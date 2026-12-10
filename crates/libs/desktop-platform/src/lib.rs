@@ -15,6 +15,8 @@ pub mod native_crash;
 
 #[cfg(target_os = "macos")]
 pub mod window;
+#[cfg(windows)]
+pub mod windows_title_bar;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_lifecycle;

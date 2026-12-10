@@ -6333,6 +6333,7 @@ dependencies = [
  "urlencoding",
  "vw-api-app-identity",
  "vw-api-mcp-management",
+ "windows-sys 0.61.2",
  "winreg 0.55.0",
 ]
 

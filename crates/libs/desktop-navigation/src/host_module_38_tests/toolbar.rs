@@ -57,19 +57,27 @@ async fn history_buttons_are_centered_at_different_window_widths() {
     let renderer = Renderer::new(Font::DEFAULT, 14.0.into(), Some("tiny-skia"))
         .await
         .unwrap();
-    let mut element = test_app().view();
-    let mut tree = Tree::new(element.as_widget());
-
-    for width in [800.0, 1440.0] {
-        let node = element.as_widget_mut().layout(
-            &mut tree,
-            &renderer,
-            &Limits::new(Size::ZERO, Size::new(width, top_bar::TOP_BAR_HEIGHT)),
-        );
-        let layout = Layout::new(&node);
-        let row = layout.children().next().unwrap();
-        let history = row.children().nth(1).unwrap();
-        assert!((history.bounds().center_x() - width / 2.0).abs() < 0.5);
+    for (height, insets) in [
+        (top_bar::TOP_BAR_HEIGHT, iced::Padding::ZERO),
+        (40.0, iced::Padding::ZERO.top(8.0).right(140.0)),
+    ] {
+        let mut element = test_app().view_with_caption(height, insets);
+        let mut tree = Tree::new(element.as_widget());
+        for width in [800.0, 1440.0] {
+            let node = element.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &Limits::new(Size::ZERO, Size::new(width, height)),
+            );
+            let layout = Layout::new(&node);
+            let row = layout.children().next().unwrap();
+            let mut sections = row.children();
+            let history = sections.nth(1).unwrap();
+            let settings = sections.next().unwrap().children().last().unwrap();
+            assert!((history.bounds().center_x() - width / 2.0).abs() < 0.5);
+            assert!(settings.bounds().x + settings.bounds().width <= width - insets.right);
+            assert_eq!(layout.bounds().height, height);
+        }
     }
 }
 
@@ -141,6 +149,10 @@ struct ToolbarInput {
 }
 impl ToolbarInput {
     fn view(&self) -> iced::Element<'static, ()> {
+        self.view_with_caption(top_bar::TOP_BAR_HEIGHT, iced::Padding::ZERO)
+    }
+
+    fn view_with_caption(&self, height: f32, insets: iced::Padding) -> iced::Element<'static, ()> {
         use top_bar::{controls, drag, external, gateway, menus, workspace_mode};
         let locale = config_ui::DesktopLocale::SimplifiedChinese;
         let i18n = desktop_i18n::I18n::new(locale);
@@ -196,25 +208,29 @@ impl ToolbarInput {
             #[cfg(not(target_arch = "wasm32"))]
             lsp_status: None,
         };
-        top_bar::toolbar(top_bar::Sections {
-            traffic_light_spacer: drag::traffic_light_spacer().map(|_| ()),
-            workspace_mode: workspace_mode::selector(i18n, self.workspace_mode, false).map(|_| ()),
-            file_menu: menus::file_menu(&inputs).map(|_| ()),
-            edit_menu: menus::edit_menu(&inputs).map(|_| ()),
-            view_menu: menus::view_menu(&inputs).map(|_| ()),
-            help_menu: menus::help_menu(&inputs).map(|_| ()),
-            left_drag_spacer: drag::drag_spacer().map(|_| ()),
-            page_history: iced::widget::row![
-                iced::widget::Space::new().width(24).height(24),
-                iced::widget::Space::new().width(24).height(24),
-            ]
-            .spacing(4)
-            .into(),
-            right_drag_spacer: drag::drag_spacer().map(|_| ()),
-            open_external_module: external::open_external_module(&external).map(|_| ()),
-            gateway_services: gateway::gateway_services_module(&gateway).map(|_| ()),
-            project_view_tools: controls::project_view_tools(&controls).map(|_| ()),
-            settings: controls::settings_button(i18n).map(|_| ()),
-        })
+        top_bar::toolbar(
+            top_bar::Sections {
+                traffic_light_spacer: drag::traffic_light_spacer().map(|_| ()),
+                workspace_mode: workspace_mode::selector(i18n, self.workspace_mode, false).map(|_| ()),
+                file_menu: menus::file_menu(&inputs).map(|_| ()),
+                edit_menu: menus::edit_menu(&inputs).map(|_| ()),
+                view_menu: menus::view_menu(&inputs).map(|_| ()),
+                help_menu: menus::help_menu(&inputs).map(|_| ()),
+                left_drag_spacer: drag::drag_spacer().map(|_| ()),
+                page_history: iced::widget::row![
+                    iced::widget::Space::new().width(24).height(24),
+                    iced::widget::Space::new().width(24).height(24),
+                ]
+                .spacing(4)
+                .into(),
+                right_drag_spacer: drag::drag_spacer().map(|_| ()),
+                open_external_module: external::open_external_module(&external).map(|_| ()),
+                gateway_services: gateway::gateway_services_module(&gateway).map(|_| ()),
+                project_view_tools: controls::project_view_tools(&controls).map(|_| ()),
+                settings: controls::settings_button(i18n).map(|_| ()),
+            },
+            height,
+            insets,
+        )
     }
 }

@@ -38,6 +38,8 @@ pub(crate) fn poll_tray() -> Vec<crate::app::message::GeneralSettingsMessage> {
 }
 
 mod window;
+#[cfg(windows)]
+pub(crate) use window::windows_title_bar_insets;
 #[cfg(not(target_os = "macos"))]
 pub(crate) use window::hide_main_window;
 

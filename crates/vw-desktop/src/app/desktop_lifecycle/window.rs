@@ -4,6 +4,19 @@ use iced::advanced::graphics::futures::MaybeSend;
 use iced::{Task, window};
 
 impl crate::app::App {
+    #[cfg(windows)]
+    pub fn prepare_windows_main_window(id: window::Id) -> Task<crate::app::Message> {
+        window::run(id, |handle| {
+            if let Err(error) = desktop_platform::windows_title_bar::install(handle) {
+                tracing::warn!(%error, "Windows 主窗口使用默认标题栏");
+            }
+        })
+        .discard()
+        .chain(window::set_mode(id, window::Mode::Windowed))
+        .chain(window::maximize(id, true))
+        .chain(windows_title_bar_insets(id))
+    }
+
     /// macOS 轻量模式释放原生窗口，页面模型与订阅仍由 App 持有。
     #[cfg(target_os = "macos")]
     pub(crate) fn release_main_window(&mut self) -> Task<crate::app::Message> {
@@ -64,6 +77,18 @@ impl crate::app::App {
         Task::none()
     }
 }
+
+#[cfg(windows)]
+pub(crate) fn windows_title_bar_insets(id: window::Id) -> Task<crate::app::Message> {
+    window::run(id, desktop_platform::windows_title_bar::insets).then(move |insets| {
+        insets.map_or_else(Task::none, |insets| {
+            Task::done(crate::app::Message::View(
+                crate::app::message::ViewMessage::WindowsTitleBar(id, insets),
+            ))
+        })
+    })
+}
+
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn hide_main_window<T: MaybeSend + 'static>(id: window::Id) -> Task<T> {
     window::set_mode(id, window::Mode::Hidden)

@@ -46,10 +46,12 @@ fn main_window_platform_settings() -> iced::window::settings::PlatformSpecific {
 fn main_window_settings() -> iced::window::Settings {
     let window = iced::window::Settings {
         size: MAIN_WINDOW_SIZE,
-        maximized: cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"))),
+        // Winit may show a Windows window when maximizing it. Install its frame first.
+        maximized: cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))),
         position: iced::window::Position::Centered,
         platform_specific: main_window_platform_settings(),
         exit_on_close_request: false,
+        visible: !cfg!(windows),
         ..Default::default()
     };
 
@@ -204,10 +206,13 @@ fn boot_app() -> (app::App, iced::Task<app::Message>) {
     {
         app.register_window_ids(main_window_id, None);
 
-        let restore_window = app.restore_main_window_state();
+        #[cfg(windows)]
+        let prepare_window = app::App::prepare_windows_main_window(main_window_id);
+        #[cfg(not(windows))]
+        let prepare_window = app.restore_main_window_state();
         (
             app,
-            iced::Task::batch([startup_task, main_window_task.discard().chain(restore_window)]),
+            iced::Task::batch([startup_task, main_window_task.discard().chain(prepare_window)]),
         )
     }
 }

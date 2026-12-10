@@ -410,6 +410,10 @@ pub enum ViewMessage {
     /// - 新的宽度
     /// - 新的高度
     WindowResized(iced::window::Id, f32, f32),
+    #[cfg(windows)]
+    WindowsTitleBar(iced::window::Id, desktop_platform::windows_title_bar::Insets),
+    #[cfg(windows)]
+    WindowsTitleBarRescaled(iced::window::Id),
     /// 窗口关闭完成
     WindowClosed(iced::window::Id),
     /// 窗口获得焦点
@@ -1296,6 +1300,23 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WindowMoved(_, _, _)
         | ViewMessage::WindowDragPressed => layout::update(app, message),
 
+        #[cfg(windows)]
+        ViewMessage::WindowsTitleBarRescaled(window) => {
+            if app.main_window_id == Some(window) {
+                crate::app::desktop_lifecycle::windows_title_bar_insets(window)
+            } else {
+                Task::none()
+            }
+        }
+        #[cfg(windows)]
+        ViewMessage::WindowsTitleBar(window, insets) => {
+            if app.main_window_id == Some(window) && app.windows_title_bar != insets {
+                app.windows_title_bar = insets;
+                panel::sync_work_browser(app)
+            } else {
+                Task::none()
+            }
+        }
         ViewMessage::AppThemeSelected(_) => theme::update(app, message),
     };
 

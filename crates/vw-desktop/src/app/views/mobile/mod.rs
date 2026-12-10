@@ -115,6 +115,10 @@ fn header<'a>(app: &App, title: &'a str) -> Element<'a, Message> {
         container(container(controls).padding(7).width(Length::Fill).max_width(430))
             .center_x(Length::Fill)
             .into();
+    #[cfg(windows)]
+    let controls = container(controls)
+        .padding(crate::app::components::top_bar::windows_caption_insets(app))
+        .into();
     // macOS 使用透明标题栏，原生红黄绿按钮仍占用顶部 28px。
     #[cfg(target_os = "macos")]
     {

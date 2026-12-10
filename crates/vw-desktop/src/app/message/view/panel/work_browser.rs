@@ -92,7 +92,7 @@ fn placement_for(app: &App, browser_resource: bool, promoted: bool) -> domain::P
         split_ratio: workspace.work_split_ratio,
         resource_fullscreen: workspace.work_resource_fullscreen,
         resource_half_fullscreen: workspace.work_resource_half_fullscreen,
-        top_bar_height: crate::app::components::top_bar::TOP_BAR_HEIGHT,
+        top_bar_height: crate::app::components::top_bar::height(app),
         status_bar_height: crate::app::impls::STATUS_BAR_HEIGHT,
     }
 }

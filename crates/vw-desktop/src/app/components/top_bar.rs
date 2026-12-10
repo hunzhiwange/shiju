@@ -15,6 +15,23 @@ use iced::Element;
 /// 顶部菜单栏的高度（像素）
 pub use desktop_navigation::components::top_bar::TOP_BAR_HEIGHT;
 
+pub(crate) fn height(_app: &App) -> f32 {
+    #[cfg(windows)]
+    {
+        let caption = _app.windows_title_bar;
+        caption.top + TOP_BAR_HEIGHT.max(caption.button_height)
+    }
+    #[cfg(not(windows))]
+    TOP_BAR_HEIGHT
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_caption_insets(app: &App) -> iced::Padding {
+    iced::Padding::new(0.0)
+        .top(app.windows_title_bar.top)
+        .right(app.windows_title_bar.right)
+}
+
 pub fn view(app: &App) -> Element<'_, Message> {
     let file_menu = menus::file_menu(app);
     let edit_menu = menus::edit_menu(app);
@@ -39,6 +56,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let project_view_tools = controls::project_view_tools(app);
     let traffic_light_spacer = drag::traffic_light_spacer();
     let workspace_mode = workspace_mode::selector(app);
+    #[cfg(windows)]
+    let caption_insets = windows_caption_insets(app);
+    #[cfg(not(windows))]
+    let caption_insets = iced::Padding::ZERO;
 
     desktop_navigation::components::top_bar::toolbar(
         desktop_navigation::components::top_bar::Sections {
@@ -56,5 +77,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
             project_view_tools,
             settings,
         },
+        height(app),
+        caption_insets,
     )
 }

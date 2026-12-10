@@ -201,6 +201,10 @@ fn map_global_event(
     status: iced::event::Status,
     id: iced::window::Id,
 ) -> Option<Message> {
+    #[cfg(windows)]
+    if matches!(event, iced::Event::Window(iced::window::Event::Rescaled(_))) {
+        return Some(Message::View(message::ViewMessage::WindowsTitleBarRescaled(id)));
+    }
     #[cfg(not(target_os = "macos"))]
     if let Some(direction) = crate::app::page_history::shortcut(&event, status) {
         return Some(Message::View(message::ViewMessage::NavigateHistory(

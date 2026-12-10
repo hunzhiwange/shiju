@@ -97,6 +97,8 @@ pub struct App {
     pub(crate) window_position: (f32, f32),
     /// 主窗口 ID
     pub(crate) main_window_id: Option<iced::window::Id>,
+    #[cfg(windows)]
+    pub(crate) windows_title_bar: desktop_platform::windows_title_bar::Insets,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) cli_workbench: crate::app::cli_workbench::Workbench,
     #[cfg(not(target_arch = "wasm32"))]

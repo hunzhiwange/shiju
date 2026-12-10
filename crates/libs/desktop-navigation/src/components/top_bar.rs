@@ -10,13 +10,11 @@ pub mod types;
 
 pub mod widgets;
 
-use iced::widget::{Row, container, row};
-use iced::{Element, Length, Theme};
+use iced::widget::{container, row};
+use iced::{Element, Length, Padding, Theme};
 use widgets::color_with_alpha;
 
-/// 顶部菜单栏的高度（像素）
-///
-/// 此常量定义了顶部菜单栏的固定高度，用于布局计算和样式设置。
+/// 顶部菜单栏的基本高度，不含原生窗口边框。
 pub const TOP_BAR_HEIGHT: f32 = 28.0;
 
 /// 已映射到调用者消息的顶栏分区；导航领域固定排列与布局。
@@ -36,7 +34,11 @@ pub struct Sections<'a, M> {
     pub settings: Element<'a, M>,
 }
 
-pub fn toolbar<'a, M: 'a>(sections: Sections<'a, M>) -> Element<'a, M> {
+pub fn toolbar<'a, M: 'a>(
+    sections: Sections<'a, M>,
+    height: f32,
+    caption_insets: Padding,
+) -> Element<'a, M> {
     let left = row![
         sections.traffic_light_spacer,
         sections.workspace_mode,
@@ -58,15 +60,11 @@ pub fn toolbar<'a, M: 'a>(sections: Sections<'a, M>) -> Element<'a, M> {
     ]
     .width(Length::Fill)
     .spacing(2)
+    .padding(Padding::ZERO.right(caption_insets.right))
     .align_y(iced::Alignment::Center);
-    view(vec![left.into(), sections.page_history, right.into()])
-}
-
-pub fn view<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
-    let bar = Row::with_children(items);
-    container(bar.spacing(2).align_y(iced::Alignment::Center))
-        .padding([0, 6])
-        .height(Length::Fixed(TOP_BAR_HEIGHT))
+    container(row![left, sections.page_history, right].spacing(2).align_y(iced::Alignment::Center))
+        .padding(Padding::ZERO.horizontal(6.0).top(caption_insets.top))
+        .height(Length::Fixed(height))
         .style(top_bar_style)
         .into()
 }

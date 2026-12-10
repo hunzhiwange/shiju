@@ -48,10 +48,18 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             if app.main_window_id == Some(window_id) {
                 app.work_browser.window_focused = true;
                 #[cfg(not(target_arch = "wasm32"))]
-                return crate::app::message::settings::voice::update(
-                    app,
-                    crate::app::message::settings::voice::Event::RefreshLocal,
-                );
+                {
+                    let refresh = crate::app::message::settings::voice::update(
+                        app,
+                        crate::app::message::settings::voice::Event::RefreshLocal,
+                    );
+                    #[cfg(windows)]
+                    let refresh = Task::batch([
+                        refresh,
+                        crate::app::desktop_lifecycle::windows_title_bar_insets(window_id),
+                    ]);
+                    return refresh;
+                }
             }
             Task::none()
         }
@@ -114,10 +122,15 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
             app.mobile_layout.update_size(w, h);
             let blocked = app.fullscreen_layout_settling || app.is_chat_fullscreen() || app.is_chat_half_fullscreen() || app.git.git_diff_fullscreen || app.git.git_diff_half_fullscreen;
-            if let Some(size) = desktop_navigation::window_lifecycle::resize_main_window(app.main_window_id, window_id, &mut app.window_size, &mut app.startup_resize_checked, blocked, w, h) {
-                return iced::window::resize::<Message>(window_id, size);
-            }
-            Task::none()
+            let resize = desktop_navigation::window_lifecycle::resize_main_window(
+                app.main_window_id, window_id, &mut app.window_size,
+                &mut app.startup_resize_checked, blocked, w, h,
+            )
+            .map_or_else(Task::none, |size| iced::window::resize(window_id, size));
+            #[cfg(windows)]
+            let resize =
+                resize.chain(crate::app::desktop_lifecycle::windows_title_bar_insets(window_id));
+            resize
         }
         ViewMessage::HoveredFilePath(path) => {
             app.file_tree_interaction.hover_external_file(path);

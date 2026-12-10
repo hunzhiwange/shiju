@@ -124,7 +124,7 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
     if parsed.permission_mode == Some(PermissionMode::DenyAll) && !effective.skills.is_empty() {
         return Err(acp_option_error("default skill is denied by permission policy"));
     }
-    if matches!(backend, "dimcode" | "dirac")
+    if matches!(backend, "dimcode" | "dirac" | "antigravity")
         && mcp.mcp_servers.iter().any(|server| {
             if !effective.mcp.iter().any(|id| id == mcp_client::server_name(server)) {
                 return false;
@@ -133,10 +133,10 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
             !policy.allowed_tools.is_empty() || !policy.denied_tools.is_empty()
         })
     {
-        let message = if backend == "dirac" {
-            "Dirac cannot enforce host MCP tool filters"
-        } else {
-            "DimCode cannot enforce host MCP tool filters"
+        let message = match backend {
+            "dirac" => "Dirac cannot enforce host MCP tool filters",
+            "antigravity" => "Antigravity cannot enforce host MCP tool filters",
+            _ => "DimCode cannot enforce host MCP tool filters",
         };
         return Err(acp_option_error(message));
     }

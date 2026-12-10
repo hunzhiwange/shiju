@@ -467,7 +467,12 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             Some(r) => r.split_once(':').map_or((Some(r), None), |(n, a)| (Some(n), Some(a))),
             None => (None, None),
         };
-        if name.is_some_and(|n| n != state.binding.identity().model) {
+        // The reviewed Antigravity runtime uses two fixed Gemini API resources.
+        // The authenticated request is still rewritten to its bound catalog model below.
+        let antigravity = state.binding.identity().session.ends_with(":antigravity");
+        if name.is_some_and(|n| n != state.binding.identity().model
+            && !(antigravity && matches!(n, "gemini-3.1-pro-preview" | "gemini-3.1-flash-lite-preview")))
+        {
             return StatusCode::FORBIDDEN.into_response();
         }
         match (metadata, action, name) {

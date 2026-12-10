@@ -170,9 +170,9 @@ pub(crate) fn acp_connection_protocol(
     let auggie_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && agent == "auggie"
         && source == Chat;
-    let gemini_subscription = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        && agent == "gemini"
-        && source == Gemini;
+    let gemini_subscription = source == Gemini
+        && ((agent == "gemini" && cfg!(all(target_os = "macos", target_arch = "aarch64")))
+            || (agent == "antigravity" && acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET));
     let openclaw_subscription = agent == "openclaw" && source == Chat;
     let codebuddy_subscription = agent == "codebuddy" && source == Chat && model.connection().is_some();
     let managed_messages_subscription = matches!(agent, "amp-acp" | "nova")
@@ -212,7 +212,7 @@ pub(crate) fn acp_connection_protocol(
                 model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route)
             }
             "openclaw" => model_transport::routing_selection::is_openai_chat_token_sharing_bridge(&route),
-            "gemini" if gemini_subscription => {
+            "gemini" | "antigravity" if gemini_subscription => {
                 model_transport::routing_selection::is_openai_gemini_subscription_bridge(&route)
             }
             "auggie" if auggie_subscription => {

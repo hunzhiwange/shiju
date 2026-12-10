@@ -111,7 +111,7 @@ fn resolve_opencode_command() -> Option<String> {
 }
 
 #[cfg(any(not(windows), test))]
-fn resolve_local_agent_command(candidates: &[&str]) -> Option<String> {
+pub(super) fn resolve_local_agent_command(candidates: &[&str]) -> Option<String> {
     candidates.iter().find_map(|candidate| {
         resolve_executable(candidate)
             .or_else(|| {
@@ -507,7 +507,7 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         command: "agy",
         args: &["acp"],
         env: &[],
-        local_command_candidates: &["agy"],
+        local_command_candidates: &["agy", "antigravity"],
         local_args: &["acp"],
     },
     BuiltInAgentDefinition {

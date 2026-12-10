@@ -74,6 +74,7 @@ pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result
         // The Linux driver must discover the installed, reviewed model entry.
         anyhow::ensure!(
             (LINUX_GNU && matches!(agent, "glm-acp-agent" | "iflow"))
+                || (agent == "antigravity" && acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET)
                 || drivers::linux_driver(agent).is_some(),
             "{agent}: no verified Linux session_model launch"
         );
@@ -141,6 +142,9 @@ fn verify_session_model_config_for_connection(
     config: &agent_config::schema::AcpAgentConfig,
     bound: bool,
 ) -> anyhow::Result<()> {
+    if agent == "antigravity" {
+        return drivers::antigravity::verify_config(config).map(|_| ());
+    }
     validate_linux_session_model_target(agent)?;
     if let Some(driver) = drivers::linux_driver(agent) {
         return driver.verify(agent, config);
@@ -214,21 +218,26 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
     let bound = resolved.connection().is_some();
     let bound_config = bound.then(|| connection_launch_config(agent, config)).transpose()?;
     let config = bound_config.as_deref().unwrap_or(config);
-    let config = match verify_session_model_config_for_connection(agent, config, bound) {
-        Ok(()) => Cow::Borrowed(config),
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        Err(error) if agent == "copilot" => {
-            let command = acp_agent_registry::agent_registry::reviewed_macos_copilot_session_command(
-                &config.command,
-                &config.args,
-            )
-            .map_err(anyhow::Error::msg)?
-            .ok_or(error)?;
-            let config = agent_config::schema::AcpAgentConfig { command, ..config.clone() };
-            verify_session_model_config_for_connection(agent, &config, bound)?;
-            Cow::Owned(config)
+    let config = if agent == "antigravity" {
+        let command = drivers::antigravity::verify_config(config)?;
+        Cow::Owned(agent_config::schema::AcpAgentConfig { command, ..config.clone() })
+    } else {
+        match verify_session_model_config_for_connection(agent, config, bound) {
+            Ok(()) => Cow::Borrowed(config),
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            Err(error) if agent == "copilot" => {
+                let command = acp_agent_registry::agent_registry::reviewed_macos_copilot_session_command(
+                    &config.command,
+                    &config.args,
+                )
+                .map_err(anyhow::Error::msg)?
+                .ok_or(error)?;
+                let config = agent_config::schema::AcpAgentConfig { command, ..config.clone() };
+                verify_session_model_config_for_connection(agent, &config, bound)?;
+                Cow::Owned(config)
+            }
+            Err(error) => return Err(error),
         }
-        Err(error) => return Err(error),
     };
     let mut profile = profile::AcpLaunchProfile::new_for_agent(agent, &config, identity)?;
     profile.apply_model(resolved);

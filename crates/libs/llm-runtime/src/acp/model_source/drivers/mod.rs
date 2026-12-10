@@ -1,5 +1,6 @@
 use super::profile::AcpLaunchProfile;
 pub mod aionrs;
+pub(super) mod antigravity;
 pub mod amp_acp;
 pub mod harn;
 pub mod junie;
@@ -176,6 +177,9 @@ pub fn capabilities(
 
 #[cfg(not(windows))]
 fn non_windows_model_sources(agent: &str) -> (bool, bool) {
+    if agent == "antigravity" {
+        return (true, antigravity::available());
+    }
     let patched = matches!(
         agent,
         "aionrs"
@@ -235,6 +239,7 @@ fn non_windows_model_sources(agent: &str) -> (bool, bool) {
 /// These are evidence bounds, never a compatibility claim for a newer release.
 pub fn verified_release(agent: &str) -> Option<&'static str> {
     Some(match agent {
+        "antigravity" if acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET => "1.5.27",
         "claude" => {
             "0.26.0 (SDK 0.2.96 / Claude Code 2.1.96); 0.31.0 (SDK 0.2.119 / Claude Code 2.1.119)"
         }
@@ -294,7 +299,7 @@ pub fn source_protocol(
     Ok(match agent {
         "nova" | "amp-acp" | "claude" => P::Messages,
         "codex" | "kiro" => P::Responses,
-        "gemini" => P::Gemini,
+        "gemini" | "antigravity" => P::Gemini,
         "corust-agent" | "cortex-code" | "aionrs" | "omp" | "mimo-code" | "junie" | "harn" | "vtcode" | "poolside" | "stakpak" | "grok" | "dimcode" | "deepagents" | "autohand" | "sigit" | "glm-acp-agent" | "dirac" | "auggie" | "cursor" | "droid"
         | "codebuddy" | "goose" | "hermes" | "iflow" | "kilocode" | "openclaw" | "qoder"
         | "qwen" | "trae" => P::Chat,
@@ -363,6 +368,7 @@ pub fn configure(
         return (driver.configure)(profile, endpoint, directory);
     }
     match agent {
+        "antigravity" => antigravity::configure(profile, endpoint),
         "aionrs" => aionrs::configure(profile, endpoint, directory),
         "amp-acp" => amp_acp::configure(profile, endpoint),
         "junie" => junie::configure(profile, endpoint, directory),

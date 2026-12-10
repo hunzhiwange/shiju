@@ -9,6 +9,9 @@ mod install_consent;
 pub use install_consent::{InstallConsent, InstallTerms, INSTALL_CONSENT_REQUIRED, builtin_agent_install_terms, validate_install_consent};
 mod managed_runtime;
 
+mod antigravity;
+pub use antigravity::{ANTIGRAVITY_SESSION_MODEL_TARGET, reviewed_antigravity_executable};
+
 pub use agent_registry::{
     AgentCommandSpec, DEFAULT_AGENT_NAME, EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_PROFILE,
     EMPLOYEE_ACP_CREDENTIAL_ENV, built_in_agent_registry, built_in_agent_specs,

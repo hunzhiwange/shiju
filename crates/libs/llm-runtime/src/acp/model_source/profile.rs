@@ -39,7 +39,7 @@ pub(in crate::acp) fn verify_linux_directory_tree(path: &Path) -> anyhow::Result
 }
 
 #[cfg(unix)]
-fn verify_private_directory(path: &Path) -> anyhow::Result<()> {
+pub(super) fn verify_private_directory(path: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::MetadataExt;
 
     let metadata = path.symlink_metadata()?;

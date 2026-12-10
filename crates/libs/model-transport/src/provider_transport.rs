@@ -516,6 +516,24 @@ impl ProviderTransport {
         };
         let mut input: serde_json::Value =
             serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let antigravity = gemini_request && identity.session.ends_with(":antigravity");
+        if antigravity && let Some(config) = input.get_mut("generationConfig") {
+            let config = config.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+            // agy computes these defaults from its native model catalog. The
+            // gateway-selected deployment owns the output limit and reasoning.
+            if let Some(max) = config.get_mut("maxOutputTokens")
+                && model.limit.output > 0
+                && max.as_u64().is_some_and(|count| count > model.limit.output)
+            {
+                *max = model.limit.output.into();
+            }
+            if !model.capabilities.reasoning
+                || crate::routing_selection::client_protocol(&model.api).ok() != Some(P::Gemini)
+                || chatgpt_plan
+            {
+                config.remove("thinkingConfig");
+            }
+        }
         let managed_messages_token_sharing = managed_messages && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"));
         if amp_messages && managed_messages_token_sharing && model.capabilities.reasoning {
@@ -807,10 +825,10 @@ impl ProviderTransport {
         if iflow_subscription {
             prepare_iflow_subscription(&mut input)?;
         }
-        let gemini_subscription = identity.session.ends_with(":gemini")
+        let gemini_subscription = (identity.session.ends_with(":gemini") || antigravity)
             && chatgpt_plan
             && crate::routing_selection::is_openai_gemini_subscription_bridge(&route);
-        if gemini_request && identity.session.ends_with(":gemini")
+        if gemini_request && (identity.session.ends_with(":gemini") || antigravity)
             && matches!(&credential, CredentialSource::Bound(_))
             && route.conversion_required && !gemini_subscription
         {
@@ -985,8 +1003,6 @@ impl ProviderTransport {
             responses_request && !native_responses && identity.session.ends_with(":codex");
         let mut response_tools = model_protocol::responses::ChatTools::default();
         let mut body = if gemini_request {
-            let input =
-                serde_json::from_slice(body).map_err(|_| StatusCode::BAD_REQUEST)?;
             if native_gemini {
                 model_protocol::gemini::native(&input, model)?
             } else {

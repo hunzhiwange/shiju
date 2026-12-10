@@ -18,6 +18,7 @@ pub(super) mod droid;
 #[cfg(test)]
 mod deepagents_tests;
 mod gemini;
+pub(super) mod antigravity;
 pub(super) mod glm_acp_agent;
 mod goose;
 mod grok;
@@ -140,6 +141,7 @@ pub(super) async fn prepare_linux_mcp(
 pub(super) fn linux_reviewed_skill_target(agent: &str) -> bool {
     super::model_source::LINUX_GNU
         && match agent {
+            "antigravity" => acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET,
             "glm-acp-agent" => glm_acp_agent::supports_session_view_target(),
             "iflow" => true,
             #[cfg(target_os = "linux")]
@@ -171,6 +173,7 @@ pub fn validate(agent: &str, selected: bool) -> Result<(), Error> {
         "claude" | "claude code" => return Ok(()),
         "qwen" => return Ok(()),
         "gemini" => return Ok(()),
+        "antigravity" if acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET => return Ok(()),
         "glm-acp-agent" if glm_acp_agent::supports_session_view_target() => return Ok(()),
         "codebuddy" => return Ok(()),
         "goose" => return Ok(()),

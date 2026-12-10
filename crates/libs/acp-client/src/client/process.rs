@@ -273,6 +273,20 @@ impl AcpClient {
                 .map_err(AcpError::Initialize)?;
         }
         let mut args = self.launch_args()?;
+        let managed_antigravity = self.agent_name == "antigravity"
+            && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE");
+        if managed_antigravity {
+            acp_agent_registry::reviewed_antigravity_executable(&self.config.command)
+                .map_err(AcpError::Initialize)?;
+            if self.desktop_workspace.is_none()
+                || !self.full_access
+                || self.permission_mode != PermissionMode::ApproveAll
+                || self.non_interactive_permissions.is_some()
+                || !self.config.env.contains_key(crate::CONNECTION_RELAY_ENV)
+            {
+                return Err(AcpError::Initialize("Antigravity managed ACP requires a current full access grant and model relay".into()));
+            }
+        }
         #[cfg(windows)]
         if acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name) == Some("qwen")
             && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
@@ -303,6 +317,16 @@ impl AcpClient {
             })
             .transpose()
             .map_err(AcpError::Initialize)?;
+        if managed_antigravity {
+            args.push("--dangerously-skip-permissions".into());
+        } else if self.agent_name == "antigravity"
+            && args == ["acp"]
+            && (!self.mcp_servers.is_empty() || self.workflow_mcp.is_some())
+        {
+            // HTTP ACP mounts use per-session workers. Apply after verifying
+            // the base executable and arguments on Windows.
+            args.push("--process-per-session".into());
+        }
         let managed_iflow = self.managed_linux_iflow();
         if managed_iflow {
             if args != ["--experimental-acp", "--shiju-model-source"]

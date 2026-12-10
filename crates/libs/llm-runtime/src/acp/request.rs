@@ -401,6 +401,19 @@ pub async fn do_stream_request_acp<H: Host>(
             .map_err(to_api_error)?;
         }
     }
+    if acp_agent_name == "antigravity" {
+        if (source == AcpModelSource::SessionModel || !parsed_options.mcp_servers.is_empty())
+            && (parsed_options.desktop_workspace.is_none()
+                || !parsed_options.full_access
+                || parsed_options.non_interactive_permissions.is_some()
+                || merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true))
+        {
+            return Err(acp_option_error("Antigravity session models and MCP require a current workspace full access grant with tools enabled"));
+        }
+        if !parsed_options.skill_mounts.is_empty() && source != AcpModelSource::SessionModel {
+            return Err(acp_option_error("Antigravity skill mounts require the gateway-owned session model launch"));
+        }
+    }
     #[cfg(windows)]
     if acp_agent_name == "junie" && source == AcpModelSource::SessionModel {
         acp_agent_registry::junie_windows::validate_access(
@@ -926,6 +939,12 @@ pub async fn do_stream_request_acp<H: Host>(
         publish(profile, &cwd, view.root())?;
         view.validate()?;
     }
+    if acp_agent_name == "antigravity" && let Some(view) = &parsed_options.skill_view {
+        super::skill_mounts::antigravity::publish(
+            launch_profile.as_mut().ok_or_else(|| acp_option_error("Missing Antigravity session model launch"))?,
+            view,
+        )?;
+    }
     if acp_agent_name == "aionrs"
         && linux_mounts.skills.is_none()
         && parsed_options.skill_view.is_some()
@@ -1032,6 +1051,11 @@ pub async fn do_stream_request_acp<H: Host>(
     }
     let _workflow_mcp = H::mount_workflow_mcp(session_id, merged_options, &mut parsed_options).await?;
     validate_linux_session_mcp(&acp_agent_name, source, parsed_options.workflow_mcp.is_some())?;
+    if acp_agent_name == "antigravity" && parsed_options.workflow_mcp.is_some()
+        && merged_options.get("disable_tools").and_then(Value::as_bool) == Some(true)
+    {
+        return Err(acp_option_error("Antigravity MCP requires tools to be enabled"));
+    }
     if let Some(server) = &parsed_options.workflow_mcp
         && let Some(messages) = chat_messages.as_array_mut()
     {
@@ -2068,7 +2092,7 @@ pub(super) fn validate_linux_session_mcp(
     let supported = match (backend, source) {
         // Preserve GLM's native MCP and explicit custom ACP declarations.
         (None, _) | (Some("glm-acp-agent"), AcpModelSource::CliLocal) => true,
-        (Some("glm-acp-agent" | "iflow"), AcpModelSource::SessionModel) => {
+        (Some("glm-acp-agent" | "iflow" | "antigravity"), AcpModelSource::SessionModel) => {
             super::model_source::LINUX_GNU
         }
         (Some(backend), AcpModelSource::SessionModel) => {
@@ -2093,13 +2117,17 @@ pub(super) fn validate_linux_skill_launch(
 ) -> Result<(), Error> {
     use acp_types::PermissionMode;
     use vw_api_acp_model::acp_model_source::AcpModelSource;
+    let permission_allowed = if agent == "antigravity" {
+        full_access && permission_mode == Some(PermissionMode::ApproveAll)
+    } else {
+        !full_access && permission_mode != Some(PermissionMode::DenyAll)
+            && (agent == "iflow" || permission_mode != Some(PermissionMode::ApproveAll))
+    };
     if !super::skill_mounts::linux_reviewed_skill_target(agent)
         || source != AcpModelSource::SessionModel
-        || full_access
+        || !permission_allowed
         || non_interactive
         || tools_disabled
-        || permission_mode == Some(PermissionMode::DenyAll)
-        || (agent != "iflow" && permission_mode == Some(PermissionMode::ApproveAll))
     {
         return Err(acp_option_error(format!(
             "{agent}: Linux skills require a reviewed session_model launch with interactive tool approvals"

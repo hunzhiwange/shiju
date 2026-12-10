@@ -260,6 +260,31 @@ async fn http(run_cli: bool) {
         assert_eq!(result.json::<Value>().await.unwrap()["error"]["status"], "INVALID_ARGUMENT");
     }
     assert_eq!(captured.lock().len(), before_rejections);
+    let antigravity_binding = RelayBinding::new(
+        RelayIdentity { session: "one:antigravity".into(), ..identity.clone() },
+        Duration::from_secs(60),
+    ).unwrap();
+    let antigravity_server = RelayServer::start(antigravity_binding.clone(), backend.clone(), context.clone()).await.unwrap();
+    let mut antigravity_body = body.clone();
+    antigravity_body["generationConfig"] = json!({
+        "maxOutputTokens": 65535,
+        "thinkingConfig": { "includeThoughts": true, "thinkingBudget": 1024 },
+    });
+    for (base, token, resource, expected) in [
+        (server.address(), binding.bearer_token(), "gemini-3.1-pro-preview", 403),
+        (antigravity_server.address(), antigravity_binding.bearer_token(), "gemini-3.1-pro-preview", 200),
+        (antigravity_server.address(), antigravity_binding.bearer_token(), "gemini-3.1-flash-lite-preview", 200),
+        (antigravity_server.address(), antigravity_binding.bearer_token(), "other-model", 403),
+    ] {
+        let response = client.post(format!("http://{base}/v1beta/models/{resource}:generateContent"))
+            .header("x-goog-api-key", token).json(&antigravity_body).send().await.unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    let calls = captured.lock();
+    assert_eq!(calls.len(), before_rejections + 2);
+    assert!(calls[before_rejections..].iter().all(|(_, call)| call["model"] == "wire-model"));
+    drop(calls);
+    antigravity_server.shutdown().await.unwrap();
     let mut slash_id = identity.clone();
     slash_id.model = "selected/variant".into();
     let slash_binding = RelayBinding::new(slash_id, Duration::from_secs(60)).unwrap();

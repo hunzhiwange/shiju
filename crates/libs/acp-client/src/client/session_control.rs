@@ -146,6 +146,7 @@ impl AcpClient {
             return Ok(());
         }
         if matches!(self.agent_name.as_str(), "harn" | "poolside" | "vtcode" | "aionrs")
+            || (self.agent_name == "antigravity" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))
             || self.managed_cortex()
             || (self.agent_name == "omp" && self.managed_workspace_io())
         {

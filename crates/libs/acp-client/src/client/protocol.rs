@@ -179,8 +179,10 @@ impl AcpClient {
             })
             && crate::access_policy::qwen::verified_entry(&self.config.command, &self.config.args);
         self.actor_state.lock().qwen_confirmed_session = None;
-        // Managed Claude authenticates exclusively through its request-owned relay.
-        if managed_claude_settings(&self.config).is_none() {
+        // These managed adapters authenticate through their request-owned relay.
+        if managed_claude_settings(&self.config).is_none()
+            && !(self.agent_name == "antigravity" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))
+        {
             self.authenticate_if_required(conn, &response.auth_methods).await?;
         }
         Ok(response.agent_capabilities.prompt_capabilities)
@@ -413,6 +415,20 @@ impl AcpClient {
     fn validate_mcp_contract(&self, servers: &[acp::McpServer]) -> Result<(), AcpError> {
         let backend = acp_agent_registry::agent_registry::desktop_permission_agent(&self.agent_name);
         self.validate_linux_iflow_mcp_servers(servers)?;
+        if self.agent_name == "antigravity" && !servers.is_empty() {
+            if !self.full_access || self.desktop_workspace.is_none()
+                || self.permission_mode != PermissionMode::ApproveAll
+                || self.non_interactive_permissions.is_some()
+            {
+                return Err(AcpError::NewSession("Antigravity MCP requires a current workspace full access grant".into()));
+            }
+            let http = self.actor_state.lock().mcp_http;
+            if servers.iter().any(|server| !matches!(server, acp::McpServer::Stdio(_))
+                && !(http && matches!(server, acp::McpServer::Http(_))))
+            {
+                return Err(AcpError::NewSession("Antigravity ACP MCP requires stdio or advertised streamable HTTP".into()));
+            }
+        }
         let vtcode_linux = self.vtcode_linux_sandbox.is_some() && self.managed_vtcode();
         let glm_linux = cfg!(target_os = "linux")
             && backend == Some("glm-acp-agent")

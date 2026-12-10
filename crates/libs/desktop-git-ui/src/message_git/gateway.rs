@@ -1,13 +1,17 @@
 //! Git 网关操作；客户端与租户范围由宿主注入。
 use super::commit::SelectedCommitRequest;
 use crate::git_panel::types::GitWorktreeOption;
+use desktop_workspace::project_message::gateway::{
+    resolve_checkout_file_context, resolve_gateway_project,
+};
 
 pub async fn execute_selected_commit_via_gateway(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: String,
     request: SelectedCommitRequest,
 ) -> Result<(), String> {
+    let project = resolve_gateway_project(client, tenant_scope, &project_path).await?;
     let context =
-        desktop_workspace::project_message::gateway::resolve_gateway_file_context(client, tenant_scope, &project_path).await?;
+        resolve_checkout_file_context(client, project.id, &project.directory, &project_path).await?;
     let response = gateway_project::GatewayProjectClient::new(client.transport().clone())
         .git_commit(&vw_api_git::GitCommitRequest {
             project_id: context.project_id,
@@ -41,8 +45,15 @@ pub async fn execute_selected_commit_via_gateway(client: &vw_gateway_client::Gat
                 .collect(),
         })
         .await?;
+    validate_commit_response(response)
+}
+
+fn validate_commit_response(response: vw_api_git::GitCommitResponse) -> Result<(), String> {
     if !response.ok {
         return Err("网关未确认提交成功".to_string());
+    }
+    if !response.created {
+        return Err("未创建提交，请刷新并检查所选变更".to_string());
     }
     if response.commit.sha.trim().is_empty() {
         return Err("网关返回的提交结果缺少 SHA".to_string());
@@ -77,8 +88,7 @@ pub async fn execute_stage_all_via_gateway(
 pub async fn load_git_worktree_options(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: String,
 ) -> Result<Vec<GitWorktreeOption>, String> {
-    let project =
-        desktop_workspace::project_message::gateway::resolve_gateway_project(client, tenant_scope, &project_path).await?;
+    let project = resolve_gateway_project(client, tenant_scope, &project_path).await?;
     if !project.git.is_repo {
         return Ok(Vec::new());
     }
@@ -121,3 +131,7 @@ pub async fn load_git_worktree_options(client: &vw_gateway_client::GatewayClient
 
     Ok(options)
 }
+
+#[cfg(test)]
+#[path = "gateway_tests.rs"]
+mod tests;

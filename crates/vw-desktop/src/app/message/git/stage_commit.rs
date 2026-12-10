@@ -16,11 +16,12 @@ pub(super) fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Messa
         }
         Effect::Commit { path, request, animate } => {
             let client = source.client(app);
+            let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
             let task = Task::perform(async move {
                 let client = client?;
                 desktop_git_ui::message_git::shared::execute_selected_commit_via_gateway(
                     &client, client.endpoint().tenant_scope(), path, request,
-                ).await
+                ).await.map_err(|error| i18n.__(&error).to_owned())
             }, move |result| source.message(GitMessage::CommitSelectedFinished(result)));
             if animate {
                 Task::batch([task, shared::schedule_commit_button_animation_tick()])

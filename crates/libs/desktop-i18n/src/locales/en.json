@@ -10996,6 +10996,7 @@
   "网关未完成 Git 同步": "Gateway did not complete Git synchronization",
   "网关未确认 Git 暂存成功": "Gateway did not confirm Git staging",
   "网关未确认提交成功": "Gateway did not confirm commit success",
+  "未创建提交，请刷新并检查所选变更": "No commit was created. Refresh and check the selected changes.",
   "网关返回的提交结果缺少 SHA": "The commit result returned by the gateway is missing its SHA",
   "聊天": "Chat",
   "团队": "Team",

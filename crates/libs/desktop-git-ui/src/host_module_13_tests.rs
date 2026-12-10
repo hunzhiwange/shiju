@@ -208,6 +208,10 @@ fn commit_selected_finished_error_keeps_form_and_reports_error() {
     assert_eq!(app.git.staged_files_selected, vec!["a.rs"]);
     assert_eq!(app.error_message.as_deref(), Some("failed"));
     assert!(app.effects.iter().any(|effect| matches!(effect, Effect::Notify { message, error } if message.replace("%s", error.as_deref().unwrap_or("")) == "提交失败: failed")));
+    assert!(app.effects.iter().any(|effect| matches!(
+        effect, Effect::Toast { success: false, message: "提交失败: %s", error }
+            if error.as_deref() == Some("failed")
+    )));
 }
 
 mod diff_tests;

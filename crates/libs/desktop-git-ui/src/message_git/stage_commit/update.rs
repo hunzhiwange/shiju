@@ -367,6 +367,11 @@ pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
                         message: "提交失败: %s",
                         error: Some(error.clone()),
                     });
+                    effects.push(Effect::Toast {
+                        success: false,
+                        message: "提交失败: %s",
+                        error: Some(error),
+                    });
                 }
             }
         }

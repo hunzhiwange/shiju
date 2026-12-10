@@ -470,19 +470,14 @@ pub fn tab_context_menu<'a, M: Clone + 'a>(
     close_tabs: impl Fn(TabCloseScope) -> M,
 ) -> Element<'a, M> {
     let i18n = I18n::new(locale);
-    let menu_item = |icon: Option<Icon>, label: &'static str, action: Option<M>, danger| {
+    let menu_item = |icon: Icon, label: &'static str, action: Option<M>, danger| {
         let enabled = action.is_some();
-        let icon: Element<'a, M> = if let Some(icon) = icon {
-            svg::Svg::new(assets::get_icon(icon))
-                .width(12)
-                .height(12)
-                .style(move |theme: &Theme, _| svg::Style {
-                    color: Some(theme.palette().text.scale_alpha(if enabled { 1.0 } else { 0.4 })),
-                })
-                .into()
-        } else {
-            Space::new().width(12).into()
-        };
+        let icon = svg::Svg::new(assets::get_icon(icon))
+            .width(12)
+            .height(12)
+            .style(move |theme: &Theme, _| svg::Style {
+                color: Some(theme.palette().text.scale_alpha(if enabled { 1.0 } else { 0.4 })),
+            });
         button(row![icon, text(label).size(13)].spacing(6).align_y(iced::Alignment::Center))
             .on_press_maybe(action)
             .padding([6, 12])
@@ -499,18 +494,18 @@ pub fn tab_context_menu<'a, M: Clone + 'a>(
                 }
             })
     };
-    let bulk_item = |label: &'static str, scope: TabCloseScope| {
+    let bulk_item = |icon, label: &'static str, scope: TabCloseScope| {
         let action = (!scope.targets(tab_ids, anchor).is_empty()).then(|| close_tabs(scope));
-        menu_item(None, i18n.__(label), action, true)
+        menu_item(icon, i18n.__(label), action, true)
     };
     container(column![
-        menu_item(Some(Icon::Pencil), i18n.__("重命名"), Some(rename), false),
-        menu_item(Some(Icon::Trash), i18n.__("关闭"), close, true),
+        menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false),
+        menu_item(Icon::Trash, i18n.__("关闭"), close, true),
         settings_divider(),
-        bulk_item("关闭左侧", TabCloseScope::Left),
-        bulk_item("关闭右侧", TabCloseScope::Right),
+        bulk_item(Icon::ArrowLeft, "关闭左侧", TabCloseScope::Left),
+        bulk_item(Icon::ArrowRight, "关闭右侧", TabCloseScope::Right),
         settings_divider(),
-        bulk_item("关闭所有", TabCloseScope::All),
+        bulk_item(Icon::XCircle, "关闭所有", TabCloseScope::All),
     ].spacing(2))
     .width(Length::Fixed(150.0))
     .padding(6)

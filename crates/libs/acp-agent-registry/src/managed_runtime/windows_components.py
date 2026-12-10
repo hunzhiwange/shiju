@@ -16,7 +16,7 @@ def digest(path):
     return value.hexdigest()
 
 
-def install(contract, assets, runtime, opener, copy_download, apply_patch=None):
+def install(contract, assets, runtime, download_artifact, apply_patch=None):
     # Rust validates paths, disjoint components and their exact output union
     # before launching this installer with -I inside its owner-only DACL stage.
     if contract.get("archive_format") != "components" or not contract.get("components"):
@@ -45,8 +45,7 @@ def install(contract, assets, runtime, opener, copy_download, apply_patch=None):
                 or parsed.fragment):
             raise RuntimeError("Windows ACP components require a fixed HTTPS source")
         archive = assets / f"component-{index}"
-        with opener.open(component["url"], timeout=30) as response, archive.open("xb") as output:
-            copy_download(response, output, component["size"])
+        download_artifact(component["url"], archive, component["size"])
         if archive.stat().st_size != component["size"] or digest(archive) != component["sha256"]:
             raise RuntimeError("Windows ACP component download identity mismatch")
         if component["format"] == "raw":

@@ -131,20 +131,17 @@ class PiWindowsRuntimeTests(unittest.TestCase):
             "original": {entry: freeze.sha(original)}, "patch_sha256": freeze.sha(patch),
         }
 
-        class Opener:
-            def open(self, url, timeout):
-                return io.BytesIO(node if url.endswith(".exe") else data)
-
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             assets = root / "assets"
             assets.mkdir()
             (assets / "reviewed.patch").write_bytes(patch)
 
-            def copy(source, destination, size):
-                payload = source.read()
+            def download(url, destination, size):
+                payload = node if url.endswith(".exe") else data
                 self.assertEqual(len(payload), size)
-                destination.write(payload)
+                with destination.open("xb") as output:
+                    output.write(payload)
 
             def apply(runtime, patch_path, originals):
                 self.assertEqual(patch_path.read_bytes(), patch)
@@ -153,7 +150,7 @@ class PiWindowsRuntimeTests(unittest.TestCase):
                 (runtime / entry).write_bytes(managed)
 
             runtime = root / "runtime"
-            windows_components.install(contract, assets, runtime, Opener(), copy, apply)
+            windows_components.install(contract, assets, runtime, download, apply)
             self.assertEqual((runtime / entry).read_bytes(), managed)
             self.assertEqual((runtime / "node.exe").read_bytes(), node)
 

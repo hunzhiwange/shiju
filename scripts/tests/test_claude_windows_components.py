@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -159,17 +159,18 @@ class ClaudeWindowsComponentsTests(unittest.TestCase):
         ]
         expected = {"node.exe": digest(node), **{f"{prefix}/{name}": item["sha256"] for name, item in files.items()}}
         contract = {"archive_format": "components", "components": components, "files": expected}
-        opener = Mock()
-        opener.open.side_effect = lambda url, **_: io.BytesIO(payloads[url])
-        def copy_download(source, output, size):
-            payload = source.read()
+
+        def download(url, destination, size):
+            payload = payloads[url]
             self.assertEqual(len(payload), size)
-            output.write(payload)
+            with destination.open("xb") as output:
+                output.write(payload)
+
         with tempfile.TemporaryDirectory() as temporary, patch("subprocess.run", side_effect=AssertionError("no execution")):
             root = Path(temporary)
             assets, runtime = root / "assets", root / "runtime"
             assets.mkdir()
-            windows_components.install(contract, assets, runtime, opener, copy_download)
+            windows_components.install(contract, assets, runtime, download)
             self.assertEqual({path.relative_to(runtime).as_posix(): digest(path.read_bytes())
                               for path in runtime.rglob("*") if path.is_file()}, expected)
             self.assertEqual((runtime / prefix / "package.json").read_bytes(), original["package.json"])

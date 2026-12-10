@@ -78,7 +78,7 @@ def installer_namespace(assets, runtime, contract):
 
 
 class WindowsAcpComponentsTests(unittest.TestCase):
-    def install(self, contract, payloads, patch_bytes=None):
+    def install(self, contract, payloads, patch_bytes=None, *, open_response=None):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         assets, runtime = root / "assets", root / "runtime"
         assets.mkdir()
@@ -86,7 +86,7 @@ class WindowsAcpComponentsTests(unittest.TestCase):
             (assets / "reviewed.patch").write_bytes(patch_bytes)
         namespace = installer_namespace(assets, runtime, contract)
         opener = Mock()
-        opener.open.side_effect = lambda url, **_: Response(payloads[url])
+        opener.open.side_effect = open_response or (lambda url, **_: Response(payloads[url]))
         with patch("urllib.request.build_opener", return_value=opener):
             namespace["install_windows_native"]("x86_64")
         return runtime, assets, opener
@@ -122,6 +122,41 @@ class WindowsAcpComponentsTests(unittest.TestCase):
         self.assertEqual(actual, contract["files"])
         self.assertFalse(list(assets.glob("component-*")))
         self.assertEqual(opener.open.call_count, 2)
+
+    def test_retries_only_the_interrupted_component_and_discards_partial_bytes(self):
+        contract, payloads = recipe()
+        node_url, npm_url = payloads
+
+        class InterruptedResponse(Response):
+            def read1(self, size):
+                if self.tell():
+                    raise ConnectionResetError(10054, "connection reset while reading")
+                return super().read1(min(size, 8))
+
+        open_response = Mock(side_effect=[
+            Response(payloads[node_url]),
+            ConnectionResetError(10054, "connection reset before response"),
+            InterruptedResponse(payloads[npm_url]),
+            Response(payloads[npm_url]),
+        ])
+        with patch.object(time, "sleep") as sleep:
+            runtime, assets, _ = self.install(contract, payloads, open_response=open_response)
+
+        self.assertEqual([request.args[0] for request in open_response.call_args_list],
+                         [node_url, npm_url, npm_url, npm_url])
+        self.assertEqual([delay.args[0] for delay in sleep.call_args_list], [1, 2])
+        self.assertEqual((runtime / "node.exe").read_bytes(), payloads[node_url])
+        self.assertFalse(list(assets.glob("component-*")))
+
+    def test_stops_after_three_connection_failures_and_identifies_the_component(self):
+        contract, payloads = recipe()
+        error = urllib.error.URLError(TimeoutError("connection timed out"))
+        open_response = Mock(side_effect=error)
+        with patch.object(time, "sleep") as sleep, self.assertRaisesRegex(
+                RuntimeError, r"component-0 \(nodejs\.org\) after 3 attempts"):
+            self.install(contract, payloads, open_response=open_response)
+        self.assertEqual(open_response.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_fixed_length_source_and_member_identity_fail_before_publication(self):
         baseline, sources = recipe()

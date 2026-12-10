@@ -118,6 +118,8 @@ def apply_reviewed_patch(root, patch, reviewed_files):
         path.write_bytes("".join(result).encode("utf-8"))
 
 def install_windows_native(arch):
+    from http.client import IncompleteRead
+    from urllib.error import URLError
     import urllib.parse
 
     manifest = json.loads((assets / 'contract.json').read_text(encoding='utf-8'))
@@ -135,19 +137,39 @@ def install_windows_native(arch):
 
     archive_format = contract.get('archive_format', 'zip')
     opener = urllib.request.build_opener(HttpsRedirect())
+
+    def download_artifact(url, path, expected_size):
+        transient_errors = (ConnectionError, TimeoutError, IncompleteRead)
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            output = path.open('xb')
+            try:
+                with output, opener.open(url, timeout=30) as response:
+                    copy_download(response, output, expected_size)
+                return
+            except (*transient_errors, URLError) as error:
+                reason = error.reason if isinstance(error, URLError) else error
+                if not isinstance(reason, transient_errors):
+                    raise
+                path.unlink()
+                if attempt == attempts:
+                    host = urllib.parse.urlsplit(url).hostname
+                    raise RuntimeError(
+                        f'Windows ACP download failed for {path.name} ({host}) after {attempts} attempts'
+                    ) from error
+                time.sleep(attempt)
+
     if archive_format == 'components':
         sys.path.insert(0, str(assets))
         from windows_components import install
-        install(contract, assets, runtime, opener, copy_download, apply_reviewed_patch)
+        install(contract, assets, runtime, download_artifact, apply_reviewed_patch)
         return
     archive_path = assets / ('artifact.msi' if archive_format == 'msi' else 'artifact')
     url = contract['archive_url']
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
         raise RuntimeError('Windows ACP downloads require an HTTPS release URL')
-    expected_size = contract.get('archive_size')
-    with opener.open(url, timeout=30) as response, archive_path.open('xb') as output:
-        copy_download(response, output, expected_size)
+    download_artifact(url, archive_path, contract.get('archive_size'))
     if digest(archive_path) != contract['archive_sha256']:
         raise RuntimeError('Windows ACP archive checksum mismatch')
 
@@ -189,8 +211,7 @@ def install_windows_native(arch):
             if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None:
                 raise RuntimeError('Windows ACP components require an HTTPS release URL')
             download = assets / ('component-' + str(index))
-            with opener.open(url, timeout=30) as response, download.open('xb') as output:
-                copy_download(response, output, component['archive_size'])
+            download_artifact(url, download, component['archive_size'])
             extract_component(download, runtime, component, inputs)
     check_files(runtime, inputs)
 

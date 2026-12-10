@@ -936,6 +936,7 @@ fn cli_workbench_layout_tabs_keep_independent_splits_and_reopen_hidden_sessions(
     assert!(!project.close_layout(first));
     assert!(project.tabs["another"].hidden);
     assert_eq!(project.tabs["another"].session.state, Process::Running);
+    assert_eq!(view::AgentStatus::for_tab(&project, &project.tabs["another"]), None);
     project.select("another");
     assert_eq!(project.active_layout, first);
     assert_eq!(project.active_tab().unwrap().session.id, "another");
@@ -965,6 +966,7 @@ fn cli_workbench_bulk_close_layouts_hides_sessions_and_keeps_one_group() {
     assert_ne!(project.active_layout, anchor);
     assert!(project.panes.is_empty());
     assert!(project.tabs.values().all(|tab| tab.hidden));
+    assert!(project.tabs.values().all(|tab| view::AgentStatus::for_tab(&project, tab).is_none()));
 }
 
 #[test]
@@ -1314,7 +1316,7 @@ fn recovery_snapshot(record: Record, live: Vec<CliWorkbenchSession>) -> recovery
 }
 
 #[test]
-fn disconnected_agent_menu_removes_open_or_closed_tabs_and_survives_rediscovery() {
+fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
     let temp = tempfile::tempdir().unwrap();
     for hidden in [false, true] {
         let mut app = App::new().0;
@@ -1341,6 +1343,9 @@ fn disconnected_agent_menu_removes_open_or_closed_tabs_and_survives_rediscovery(
         project.merge_sessions(vec![other.clone()]);
         if hidden {
             project.hide("native");
+            let _ = app.update(open_menu());
+            assert!(app.cli_workbench.agent_menu.is_none());
+            let _ = app.update(action(Action::SelectSession(key("a", "native"))));
         }
         let _ = app.update(open_menu());
         assert!(app.cli_workbench.agent_menu.is_some());
@@ -1361,6 +1366,68 @@ fn disconnected_agent_menu_removes_open_or_closed_tabs_and_survives_rediscovery(
             &recovery_snapshot(recovery_record(RecoveryStatus::Reopened), vec![native]),
         );
         assert!(!restored.projects["a"].tabs.contains_key("native"));
+    }
+}
+
+#[test]
+fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
+    use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
+    use view::AgentStatus;
+
+    let mut app = App::new().0;
+    let main = window::Id::unique();
+    app.register_window_ids(main, None);
+    let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
+    let action = |action| Surface::Workbench.message(Event::Window(main, action));
+    let mut first = project("a", vec![
+        session("a", "single", Process::Running),
+        session("a", "batch-first", Process::Ready),
+        session("a", "batch-second", Process::Disconnected),
+        session("a", "connected", Process::Ready),
+        session("a", "disconnected", Process::Disconnected),
+    ]);
+    let layout = first.active_layout;
+    let panel = |event| action(Action::Panel("a".into(), layout, Panel::Terminal(event)));
+    let single = first.tabs["single"].view_id;
+    let anchor = first.tabs["connected"].view_id;
+    let disconnected = first.tabs["disconnected"].view_id;
+    assert!(first.new_layout());
+    let parked_layout = first.active_layout;
+    first.place_started(
+        session("a", "parked", Process::Disconnected), parked_layout, first.panes.focused, None,
+    );
+    let parked = first.tabs["parked"].view_id;
+    first.select("connected");
+    let second = project("b", vec![session("b", "disconnected", Process::Disconnected)]);
+    let second_view = second.tabs["disconnected"].view_id;
+    app.cli_workbench.projects.insert("a".into(), first);
+    app.cli_workbench.projects.insert("b".into(), second);
+    app.cli_workbench.selected = Some("a".into());
+
+    let _ = app.update(panel(Term::Close(single)));
+    let _ = app.update(panel(Term::CloseTabs(anchor, TabCloseScope::Left)));
+    let first = &app.cli_workbench.projects["a"];
+    for id in ["single", "batch-first", "batch-second"] {
+        assert!(first.layout_with_tab(first.tabs[id].view_id).is_none());
+        assert_eq!(AgentStatus::for_tab(first, &first.tabs[id]), None);
+    }
+    let _ = app.update(action(Action::SelectSession(key("a", "single"))));
+    let first = &app.cli_workbench.projects["a"];
+    assert_eq!(first.active_tab().map(|tab| tab.view_id), Some(single));
+    assert_eq!(AgentStatus::for_tab(first, &first.tabs["single"]), Some(AgentStatus::Working));
+
+    let _ = app.update(action(Action::ClearDisconnectedAgents));
+    let state = &app.cli_workbench;
+    let first = &state.projects["a"];
+    assert!(first.layout_with_tab(disconnected).is_none());
+    assert!(first.layout_with_tab(parked).is_none());
+    assert!(first.layout_panes(parked_layout).unwrap().is_empty());
+    assert!(state.projects["b"].layout_with_tab(second_view).is_none());
+    assert_eq!(first.layout_with_tab(anchor), Some(layout));
+    assert!(state.disconnected_agents().next().is_none());
+    for (project, id) in [("a", "disconnected"), ("a", "parked"), ("b", "disconnected")] {
+        assert!(!state.projects[project].tabs.contains_key(id));
+        assert!(state.workspace.is_dismissed(project, id));
     }
 }
 

@@ -6,6 +6,7 @@ use desktop_ui_controls::system_settings_common::*;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::tab_overflow;
+use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_workspace::views::project::components::session_row::running_session_indicator;
 use gateway_interaction::PendingPermissionReplyDto;
 use iced::{
@@ -274,13 +275,13 @@ fn sidebar<'a>(
     app: &'a App,
     ui: View,
     state: &'a Workbench,
-    project_tooltip_position: tooltip::Position,
+    tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
     let grid = pane_grid::PaneGrid::new(&state.sidebar_layout.sections, |_, agents, _| {
         pane_grid::Content::new(if *agents {
-            sidebar_agents(ui, state)
+            sidebar_agents(ui, state, tooltip_position)
         } else {
-            sidebar_projects(app, ui, state, project_tooltip_position)
+            sidebar_projects(app, ui, state, tooltip_position)
         })
     });
     let grid = with_sidebar_divider(grid, move |event| {
@@ -405,7 +406,11 @@ fn sidebar_projects<'a>(
     sidebar_section(projects_header, projects)
 }
 
-fn sidebar_agents<'a>(ui: View, state: &'a Workbench) -> Element<'a, Message> {
+fn sidebar_agents<'a>(
+    ui: View,
+    state: &'a Workbench,
+    tooltip_position: tooltip::Position,
+) -> Element<'a, Message> {
     let grouped = state.group_agents_by_project;
     let sort = settings_select([false, true], Some(grouped), move |grouped| {
         ui.msg(Action::GroupAgentsByProject(grouped))
@@ -421,11 +426,23 @@ fn sidebar_agents<'a>(ui: View, state: &'a Workbench) -> Element<'a, Message> {
         TOOLBAR_BUTTON_INSET,
         (!refreshing).then_some(ui.msg(Action::RefreshAgentStatus)),
     );
-    let actions = row![refresh, toolbar_tooltip(sort.into(), ui.label("智能体排序"))]
+    let mut actions = row![refresh, toolbar_tooltip(sort.into(), ui.label("智能体排序"))]
         .spacing(3)
         .align_y(Alignment::Center);
+    if grouped && state.disconnected_agents().next().is_some() {
+        actions = actions.push(clear_disconnected_agents_button(ui));
+    }
     let agents_header = sidebar_header(ui.label("智能体"), actions.into());
-    sidebar_section(agents_header, agent_sessions(ui, state))
+    sidebar_section(agents_header, agent_sessions(ui, state, tooltip_position))
+}
+
+fn clear_disconnected_agents_button(ui: View) -> Element<'static, Message> {
+    toolbar_icon(
+        Icon::Trash,
+        ui.label("一键清理"),
+        TOOLBAR_BUTTON_INSET,
+        Some(ui.msg(Action::ClearDisconnectedAgents)),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -443,7 +460,7 @@ impl AgentStatus {
     pub(super) fn for_tab(project: &Project, tab: &Tab) -> Option<Self> {
         use CliWorkbenchAgentActivity as Activity;
 
-        if matches!(tab.session.target, CliWorkbenchTarget::Shell) {
+        if tab.hidden || matches!(tab.session.target, CliWorkbenchTarget::Shell) {
             return None;
         }
         Some(match tab.session.state {
@@ -497,7 +514,36 @@ fn agent_attention_dot<M: 'static>() -> Element<'static, M> {
         .into()
 }
 
-fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
+fn agent_status_heading(ui: View, status: AgentStatus) -> Element<'static, Message> {
+    let marker = container(Space::new())
+        .width(3)
+        .height(16)
+        .style(|theme: &Theme| container::Style::default().background(theme.palette().primary));
+    let label = text(ui.label(status.label()))
+        .size(14)
+        .width(Length::Fill)
+        .style(move |theme: &Theme| text::Style {
+            color: matches!(status, AgentStatus::NeedsInput | AgentStatus::Working)
+                .then(|| status.color(theme)),
+        });
+    let mut heading = row![marker, label].spacing(8).align_y(Alignment::Center);
+    if status == AgentStatus::Disconnected {
+        heading = heading.push(clear_disconnected_agents_button(ui));
+    }
+    column![
+        container(heading).padding(iced::Padding::ZERO.top(4)),
+        settings_divider(),
+    ]
+    .spacing(4)
+    .width(Length::Fill)
+    .into()
+}
+
+fn agent_sessions<'a>(
+    ui: View,
+    state: &'a Workbench,
+    tooltip_position: tooltip::Position,
+) -> Column<'a, Message> {
     let grouped = state.group_agents_by_project;
     let mut list = column![].spacing(3);
     let mut sessions = Vec::new();
@@ -522,46 +568,25 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
     for (status, project_id, project, tab) in sessions {
         let section = if grouped { project_id.as_str() } else { status.label() };
         if previous != Some(section) {
-            let label = if grouped { &project.name } else { ui.label(status.label()) };
-            let mut heading = sidebar_note(label);
-            if !grouped && matches!(status, AgentStatus::NeedsInput | AgentStatus::Working) {
-                heading = heading.style(move |theme: &Theme| text::Style {
-                    color: Some(status.color(theme)),
-                });
+            if grouped {
+                list = list.push(container(sidebar_note(&project.name)).padding([5, 6]));
+            } else {
+                list = list.push(agent_status_heading(ui, status));
             }
-            list = list.push(container(heading).padding([5, 6]));
             previous = Some(section);
         }
         let selected = state.selected.as_ref() == Some(project_id)
             && project.active_tab().is_some_and(|active| active.view_id == tab.view_id);
         let disconnected = status == AgentStatus::Disconnected;
         let title = agent_title(state, tab);
-        let label = if grouped { title } else { format!("{} · {title}", project.name) };
-        let mut summary = column![SingleLineLabel::new(label, 13.0)].width(Length::Fill).spacing(3);
-        let mut details = row![].spacing(6).align_y(Alignment::Center);
-        let mode = session_mode_label(tab);
-        if let Some(mode) = mode {
-            let mode = text(ui.label(mode)).size(11).style(move |theme: &Theme| text::Style {
-                color: disconnected.then(|| status.color(theme)),
+        let full_title = format!("{} · {title}", project.name);
+        let label = if grouped { title } else { full_title.clone() };
+        let summary = container(SingleLineLabel::new(label, 13.0))
+            .width(Length::Fill)
+            .style(move |theme| container::Style {
+                text_color: disconnected.then(|| status.color(theme)),
+                ..Default::default()
             });
-            details = details.push(
-                container(mode).padding([2, 6]).style(settings_value_badge_style),
-            );
-        }
-        if grouped {
-            details = details.push(
-                text(ui.label(status.label())).size(10).style(move |theme: &Theme| text::Style {
-                    color: Some(status.color(theme)),
-                }),
-            );
-        }
-        if mode.is_some() || grouped {
-            summary = summary.push(details.wrap());
-        }
-        let summary = container(summary).width(Length::Fill).style(move |theme| container::Style {
-            text_color: disconnected.then(|| status.color(theme)),
-            ..Default::default()
-        });
         let mut icon = agent_icon(tab);
         if disconnected {
             icon = icon.style(move |theme, _| svg::Style { color: Some(status.color(theme)) });
@@ -572,6 +597,18 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
                 &tab.session.id,
                 ui.status_animation_frame,
             ));
+        } else if grouped && status == AgentStatus::NeedsInput {
+            content = content.push(agent_attention_dot());
+        }
+        let (mode, mode_icon) = match session_mode(tab) {
+            Some((mode, icon)) => (ui.label(mode), icon),
+            None => ("SSH", Some(Icon::Terminal)),
+        };
+        if let Some(mode_icon) = mode_icon {
+            let opacity = if disconnected { 0.55 } else { 0.85 };
+            content = content.push(icon_svg(mode_icon, 14.0).style(move |theme: &Theme, _| {
+                svg::Style { color: Some(theme.palette().text.scale_alpha(opacity)) }
+            }));
         }
         let key = SessionKey { project: project_id.clone(), session: tab.session.id.clone() };
         let button = sidebar_button(
@@ -579,19 +616,64 @@ fn agent_sessions<'a>(ui: View, state: &'a Workbench) -> Column<'a, Message> {
             Some(ui.msg(Action::SelectSession(key.clone()))),
             selected,
         );
+        let details = agent_session_details(ui, tab, full_title, mode, status);
+        let item = tooltip(button, details, tooltip_position)
+            .gap(8)
+            .padding(10)
+            .style(tooltip_dark_style);
         let item: Element<'_, Message> = if disconnected {
             RightClickArea::new(
-                button.into(),
+                item.into(),
                 Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),
             )
             .use_global_position()
             .into()
         } else {
-            button.into()
+            item.into()
         };
         list = list.push(item);
     }
     list
+}
+
+fn agent_session_details<'a>(
+    ui: View,
+    tab: &'a Tab,
+    title: String,
+    mode: &'static str,
+    status: AgentStatus,
+) -> Element<'a, Message> {
+    let mut details = column![
+        text(title)
+            .size(13)
+            .shaping(text::Shaping::Advanced)
+            .wrapping(Wrapping::WordOrGlyph),
+        text(format!("{mode} · {}", ui.label(status.label())))
+            .size(12)
+            .wrapping(Wrapping::WordOrGlyph),
+    ]
+    .spacing(4);
+    let model = match &tab.session.target {
+        CliWorkbenchTarget::ManagedCodex { model } => Some(model.as_str()),
+        _ => tab.conversation.model(),
+    };
+    if let Some(model) = model {
+        details = details.push(
+            text(format!("{} · {model}", ui.label("模型")))
+                .size(12)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(Wrapping::WordOrGlyph),
+        );
+    }
+    if !tab.session.directory.is_empty() {
+        details = details.push(
+            text(tab.session.directory.as_str())
+                .size(12)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(Wrapping::WordOrGlyph),
+        );
+    }
+    container(details).max_width(280).into()
 }
 
 fn with_agent_menu<'a>(
@@ -1227,7 +1309,7 @@ fn toolbar_tooltip<'a>(control: Element<'a, Message>, label: &'static str) -> El
     tooltip(control, text(label).size(12), tooltip::Position::Bottom)
         .gap(6)
         .padding(7)
-        .style(desktop_ui_controls::tooltip::tooltip_dark_style)
+        .style(tooltip_dark_style)
         .into()
 }
 
@@ -1400,26 +1482,29 @@ fn draft_dialog<'a>(
     settings_modal_overlay_with_escape(base, close, card)
 }
 
-fn session_mode_label(tab: &Tab) -> Option<&'static str> {
+fn session_mode(tab: &Tab) -> Option<(&'static str, Option<Icon>)> {
     match &tab.session.target {
         CliWorkbenchTarget::Acp { .. } => {
-            let source = tab.session.acp_model_source
+            let source = tab.session
+                .acp_model_source
                 .or_else(|| tab.recovery.as_ref().and_then(|record| record.acp_model_source));
             Some(match source {
-                Some(AcpModelSource::SessionModel) => "ACP 客户端模型",
-                Some(AcpModelSource::CliLocal) => "ACP 原生模型",
-                None => "ACP 来源未知",
+                Some(AcpModelSource::SessionModel) => {
+                    ("ACP 客户端模型", Some(Icon::LayoutTextWindow))
+                }
+                Some(AcpModelSource::CliLocal) => ("ACP 原生模型", Some(Icon::Gear)),
+                None => ("ACP 来源未知", None),
             })
         }
-        CliWorkbenchTarget::NativeCli { .. } => Some("原生 TUI"),
-        CliWorkbenchTarget::ManagedCodex { .. } => Some("托管 TUI"),
+        CliWorkbenchTarget::NativeCli { .. } => Some(("原生 TUI", Some(Icon::Terminal))),
+        CliWorkbenchTarget::ManagedCodex { .. } => Some(("托管 TUI", Some(Icon::Terminal))),
         CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => None,
     }
 }
 
 pub(super) fn workbench_tab_title(i18n: I18n, state: &Workbench, tab: &Tab) -> String {
-    match session_mode_label(tab) {
-        Some(mode) => format!("{} · {}", i18n.__(mode), agent_title(state, tab)),
+    match session_mode(tab) {
+        Some((mode, _)) => format!("{} · {}", i18n.__(mode), agent_title(state, tab)),
         None => tab_label(state, tab),
     }
 }

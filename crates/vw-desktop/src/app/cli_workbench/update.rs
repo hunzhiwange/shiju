@@ -144,6 +144,7 @@ pub(crate) enum Action {
     OpenAgentMenu(SessionKey, iced::Point),
     CloseAgentMenu,
     DeleteDisconnectedAgent(SessionKey),
+    ClearDisconnectedAgents,
     ShowLocalTerminal,
     NewLocalShell,
     AgentsLoaded(u64, Result<Vec<Agent>, ()>),
@@ -1187,7 +1188,13 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         Action::DeleteDisconnectedAgent(key)
             if state.agent_menu.take().is_some_and(|(target, _)| target == key) =>
         {
-            return delete_disconnected_agent(state, id, key, visible);
+            return delete_disconnected_agents(state, id, [key], visible);
+        }
+        Action::ClearDisconnectedAgents
+            if state.surface == Surface::Workbench && state.dialog.is_none() =>
+        {
+            let keys: Vec<_> = state.disconnected_agents().collect();
+            return delete_disconnected_agents(state, id, keys, visible);
         }
         Action::ShowLocalTerminal if state.surface == Surface::Terminal => {
             if let Some(project) = state.selected.as_ref().and_then(|id| state.projects.get_mut(id)) {
@@ -1475,6 +1482,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::CloseLayout(project, layout) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project).is_some_and(|project| project.close_layout(layout)) {
+                state.checkpoint_layout();
                 return fill_empty_layout(state, id, visible);
             }
         }
@@ -1791,27 +1799,32 @@ fn hide_tabs(
     super::terminal::focus(state)
 }
 
-fn delete_disconnected_agent(
+fn delete_disconnected_agents(
     state: &mut Workbench,
     id: window::Id,
-    key: SessionKey,
+    keys: impl IntoIterator<Item = SessionKey>,
     visible: bool,
 ) -> Task<Message> {
-    let Some(view_id) = state.disconnected_agent(&key).map(|tab| tab.view_id) else {
-        return Task::none();
-    };
-    let project = state.projects.get_mut(&key.project).expect("agent project exists");
-    let affected_active_layout = state.selected.as_ref() == Some(&key.project)
-        && project.layout_with_tab(view_id) == Some(project.active_layout);
-    project.hide(&key.session);
-    project.tabs.remove(&key.session);
-    let emptied_layout = affected_active_layout && project.panes.is_empty();
-    state.workspace.dismiss_agent(key.project, key.session);
-    state.checkpoint_layout();
-    if emptied_layout {
-        return fill_empty_layout(state, id, visible);
+    let mut removed = false;
+    let mut affected_active_layout = false;
+    for key in keys {
+        let Some(view_id) = state.disconnected_agent(&key).map(|tab| tab.view_id) else { continue };
+        let project = state.projects.get_mut(&key.project).expect("agent project exists");
+        affected_active_layout |= state.selected.as_ref() == Some(&key.project)
+            && project.layout_with_tab(view_id) == Some(project.active_layout);
+        project.hide(&key.session);
+        project.tabs.remove(&key.session);
+        state.workspace.dismiss_agent(key.project, key.session);
+        removed = true;
     }
+    if !removed {
+        return Task::none();
+    }
+    state.checkpoint_layout();
     if affected_active_layout {
+        if state.selected_project().is_some_and(|(_, project)| project.panes.is_empty()) {
+            return fill_empty_layout(state, id, visible);
+        }
         return super::terminal::focus(state);
     }
     Task::none()

@@ -841,6 +841,13 @@ impl Workbench {
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn has_visible_agent(&self) -> bool {
+        self.projects.values().any(|project| {
+            project.tabs.values().any(|tab| view::AgentStatus::for_tab(project, tab).is_some())
+        })
+    }
+
     pub(crate) fn restore_sidebar_preference(&mut self, cfg: &serde_json::Value) {
         if let Some(collapsed) = cfg.get(WORKBENCH_SIDEBAR_COLLAPSED).and_then(|value| value.as_bool())
         {
@@ -880,6 +887,15 @@ impl Workbench {
         let tab = project.tabs.get(&key.session)?;
         (view::AgentStatus::for_tab(project, tab) == Some(view::AgentStatus::Disconnected))
             .then_some(tab)
+    }
+
+    fn disconnected_agents(&self) -> impl Iterator<Item = SessionKey> + '_ {
+        self.projects.iter().flat_map(|(project_id, project)| {
+            project.tabs.values().filter_map(move |tab| {
+                (view::AgentStatus::for_tab(project, tab) == Some(view::AgentStatus::Disconnected))
+                    .then(|| SessionKey { project: project_id.clone(), session: tab.session.id.clone() })
+            })
+        })
     }
 
     pub(super) fn close_agent_menu(&mut self) {

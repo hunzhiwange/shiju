@@ -11361,6 +11361,7 @@
   "工作台消息过长": "The workbench message is too long",
   "输出已截断": "Output was truncated",
   "连接已断开": "Disconnected",
+  "一键清理": "Clear disconnected sessions",
   "等待审批": "Waiting for approval",
   "已接受": "Accepted",
   "待提交": "Pending submission",

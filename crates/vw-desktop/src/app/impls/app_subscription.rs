@@ -320,7 +320,12 @@ impl App {
                 .filter(|surface| surface.state(self).has_visible_terminal())
                 .chain(tick_ssh.then_some(Surface::Terminal));
             Subscription::batch(refresh.map(|surface| {
-                iced::time::every(std::time::Duration::from_secs(3))
+                let seconds = if surface == Surface::Workbench && self.cli_workbench.has_visible_agent() {
+                    1
+                } else {
+                    3
+                };
+                iced::time::every(std::time::Duration::from_secs(seconds))
                     .with(surface)
                     .map(|(surface, _)| surface.message(Event::Tick))
             }).chain(terminals.map(|surface| {

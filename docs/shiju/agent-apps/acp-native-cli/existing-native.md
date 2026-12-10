@@ -53,7 +53,7 @@ Unix 配方覆盖 macOS arm64、macOS x64、Linux arm64 和 Linux x64。Windows 
 | macOS ARM64 | 见上述定向和官方发行验收。 |
 | macOS x64（Rosetta） | 受管聚焦 3 项通过。Antigravity 1.5.2 → 1.5.28、Oh My Pi 19.4.10 → 19.4.11、Hermes 0.23.6 → 1.0.0 均通过正式隔离首装、升级和回读。 |
 | Linux ARM64（Debian 容器） | 受管聚焦 3 项通过，三个产品均通过正式隔离首装、升级和回读。 |
-| Linux x64（Ubuntu QEMU 客机） | 受管聚焦 3 项和 Oh My Pi 官方用例通过。Antigravity 首装后的状态回读超时，Hermes 官方用例运行中断。 |
+| Linux x64（Ubuntu 22.04） | QEMU 客机的受管聚焦 3 项和 Oh My Pi 官方用例通过。Antigravity 和 Hermes 在 amd64 用户态容器通过正式首装、升级及受管回读。 |
 
 Rosetta 和 Linux ARM64 的供应商首装命令均为 `bash agy.sh --dir "$HOME/bin"`、`PI_INSTALL_DIR="$HOME/bin" sh omp.sh --binary --ref v19.4.11`，随后执行各自的 `--version`。Antigravity 公开清单的 darwin/arm64、darwin/amd64、linux/arm64、linux/amd64 均为 1.5.28。Oh My Pi 的相应构建服务稳定清单均为 19.4.11。
 
@@ -108,4 +108,21 @@ Antigravity 单独重试时，1850 MiB 上限下的容器同样被 Docker 因内
 "$test_bin" --ignored --nocapture --exact local::native_cli_tests::existing_native::official_native_cli_existing_native_antigravity
 ```
 
-Hermes 随后在同一客机单独复验。Docker 未报告 OOM。运行约 27 分钟后，诊断 SSH 多次在握手阶段超时，测试进程未输出验收结果。停止本任务客机后，SSH 退出 255。两项均需在具备足够内存、能满足现有探测时限的 Linux x64 执行环境复验。
+Hermes 随后在同一客机单独复验。Docker 未报告 OOM。运行约 27 分钟后，诊断 SSH 多次在握手阶段超时，测试进程未输出验收结果。停止本任务客机后，SSH 退出 255。后续使用 Ubuntu amd64 用户态容器复验这两项。
+
+### Linux x64 用户态容器复验
+
+从现有 Ubuntu 22.04 amd64 验收镜像 `shiju-acp-linux-env:ubuntu22-amd64` 派生临时镜像，使用 Ubuntu 仓库的 `curl`、`openssl`、`xz-utils` 和 `unzip`。两个用例分别在 Docker Desktop ARM64 后端的 `--platform linux/amd64` 用户态容器运行。容器报告 `x86_64`、LinuxKit `7.0.14-linuxkit` 和 glibc 2.35，用户 UID 为 10001。测试 ELF 只读挂载。每个容器独立创建 `HOME` 与 `TMPDIR`，移除所有容器 capabilities 并启用 `no-new-privileges`。
+
+从共享槽位 1 复用保留的 `app-uninstall` x64 测试产物，主机和容器的 SHA-256 均为 `fb640f182d6d13e2f49d9677b6f4b74b7282511ccad30763f7c3d6c33aa27484`。这份缓存产物的摘要与此前 QEMU 客机使用的产物不同。运行前以 `--list official_native_cli_existing_native_` 核对两个官方用例名称。用例沿用内置的正式安装器及旧发行校验，状态回读时限保持 2 秒。
+
+```sh
+"$test_bin" --ignored --nocapture --test-threads=1 --exact local::native_cli_tests::existing_native::official_native_cli_existing_native_antigravity
+"$test_bin" --ignored --nocapture --test-threads=1 --exact local::native_cli_tests::existing_native::official_native_cli_existing_native_hermes
+```
+
+Antigravity 用例退出 0，1 项通过、0 项失败。官方首装后校验种入的 `1.5.2`，经受管入口升级并回读 `1.5.28`，保持安装 ID 与入口来源。
+
+Hermes 首轮用例退出 101，0 项通过、1 项失败，固定提交首装时上游安装器退出 1。独立运行同一官方安装器和固定提交复现退出 1。检出和 Python 安装成功后，官方工具安装器下载的 Node 在 `--version` 阶段因缺少 `libatomic.so.1` 退出 127。临时镜像补装 Ubuntu `libatomic1` `12.3.0-1ubuntu1~22.04.3` 后，原用例完成 `0.23.6` 首装及受管回读。其后的官方升级中安装器退出 1，用例退出 101，Docker 记录 `OOMKilled=true`。当时其他回归容器也在共用 Docker Desktop 的约 5 GiB 内存。
+
+前序回归容器退出后，在新建容器用同一带 `libatomic1` 的镜像和同一测试程序复跑 Hermes。用例退出 0，1 项通过、0 项失败，Docker 记录 `OOMKilled=false`。正式首装回读 `0.23.6`，再通过同一受管入口升级并回读 `1.0.0`，升级前后的安装 ID、实际入口和来源检查均通过。

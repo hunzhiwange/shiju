@@ -11,7 +11,8 @@ use iced::{
     window,
 };
 use vw_api_types::cli_workbench::{
-    CliWorkbenchDeliveryCapability, CliWorkbenchDraft, CliWorkbenchError, CliWorkbenchMessage, CliWorkbenchNativeApp,
+    CliWorkbenchDeliveryCapability, CliWorkbenchDraft, CliWorkbenchError, CliWorkbenchMessage,
+    CliWorkbenchMessageState, CliWorkbenchNativeApp,
     CliWorkbenchProcessState as Process, CliWorkbenchSession, CliWorkbenchTarget, SshSessionSurface,
 };
 
@@ -293,6 +294,7 @@ struct Turn {
     error: Option<&'static str>,
     recover: bool,
     submitting: Option<window::Id>,
+    subscribing: bool,
 }
 
 enum Dialog {
@@ -365,6 +367,7 @@ impl Tab {
                 error: None,
                 recover: true,
                 submitting: None,
+                subscribing: false,
             });
         }
     }
@@ -907,9 +910,11 @@ impl Workbench {
         request: &str,
         result: Result<CliWorkbenchMessage, CliWorkbenchError>,
         submitted: bool,
-    ) {
-        let Some(tab) = self.tab_mut(key) else { return };
-        let Some(turn) = tab.turns.iter_mut().find(|turn| turn.request == request) else { return };
+    ) -> bool {
+        let Some(tab) = self.tab_mut(key) else { return false };
+        let Some(index) = tab.turns.iter().position(|turn| turn.request == request) else { return false };
+        let latest = index + 1 == tab.turns.len();
+        let turn = &mut tab.turns[index];
         if submitted {
             turn.submitting = None;
         }
@@ -922,6 +927,22 @@ impl Workbench {
                         .as_ref()
                         .is_none_or(|old| snapshot.revision >= old.revision) =>
             {
+                // The turn gives us the timing. The gateway session snapshot owns process state.
+                let refresh_status = latest && !tab.hidden && !tab.missing && !tab.stopping
+                    && matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
+                    && turn.snapshot.as_ref().is_none_or(|old| old.state != snapshot.state)
+                    && match snapshot.state {
+                        CliWorkbenchMessageState::Accepted | CliWorkbenchMessageState::Submitted => {
+                            matches!(tab.session.state, Process::Ready | Process::WaitingForApproval)
+                        }
+                        CliWorkbenchMessageState::WaitingForApproval => {
+                            matches!(tab.session.state, Process::Ready | Process::Running)
+                        }
+                        CliWorkbenchMessageState::Completed | CliWorkbenchMessageState::Failed => {
+                            matches!(tab.session.state, Process::Running | Process::WaitingForApproval)
+                        }
+                        CliWorkbenchMessageState::PendingSubmission => false,
+                    };
                 turn.recover = !snapshot.is_settled();
                 turn.error = None;
                 if turn.snapshot.is_none() && turn.prompt.as_ref().is_some_and(|prompt| {
@@ -931,6 +952,7 @@ impl Workbench {
                     tab.reply_context.clear_draft();
                 }
                 turn.snapshot = Some(snapshot);
+                return refresh_status;
             }
             Ok(_) => {}
             Err(error) => {
@@ -943,6 +965,7 @@ impl Workbench {
                 };
             }
         }
+        false
     }
 }
 

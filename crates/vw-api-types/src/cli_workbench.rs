@@ -294,6 +294,9 @@ pub struct CliWorkbenchMessage {
     /// Identifies the assistant message once the gateway binds it to this turn.
     pub assistant_message_id: Option<String>,
     pub output: String,
+    /// Live conversation content with tool blocks interleaved with the streamed text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<String>,
     pub output_truncated: bool,
     pub error: Option<CliWorkbenchErrorCode>,
 }

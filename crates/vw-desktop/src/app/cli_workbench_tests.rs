@@ -182,6 +182,7 @@ fn message(target: &str, revision: u64, output: &str) -> CliWorkbenchMessage {
         approval_history: Vec::new(),
         assistant_message_id: None,
         output: output.into(),
+        transcript: None,
         output_truncated: false,
         error: None,
     }
@@ -224,10 +225,11 @@ fn cli_workbench_window_applies_newer_updates_to_a_background_tab() {
         error: None,
         recover: true,
         submitting: None,
+        subscribing: false,
     });
-    workbench.apply_turn(&other, "req", Ok(message("other", 3, "new result")), false);
-    workbench.apply_turn(&other, "req", Ok(message("other", 2, "old result")), false);
-    workbench.apply_turn(&other, "req", Ok(message("front", 4, "wrong target")), false);
+    assert!(workbench.apply_turn(&other, "req", Ok(message("other", 3, "new result")), false));
+    assert!(!workbench.apply_turn(&other, "req", Ok(message("other", 2, "old result")), false));
+    assert!(!workbench.apply_turn(&other, "req", Ok(message("front", 4, "wrong target")), false));
 
     let project = &workbench.projects["a"];
     assert_eq!(project.active_tab().map(|tab| tab.session.id.as_str()), Some("front"));
@@ -256,6 +258,78 @@ fn cli_workbench_window_discovers_cli_turns_without_duplicating_them() {
     assert!(!turns[0].recover);
     assert_eq!(turns[1].request, "next");
     assert!(turns[1].recover);
+}
+
+#[tokio::test]
+async fn cli_workbench_acp_applies_live_updates_without_a_refresh_tick() {
+    use iced::futures::StreamExt;
+    use serde_json::json;
+
+    let mut accepted = message("agent", 1, "");
+    accepted.state = CliWorkbenchMessageState::Accepted;
+    let mut partial = message("agent", 2, "partial");
+    partial.state = CliWorkbenchMessageState::Submitted;
+    let completed = message("agent", 3, "partial and complete");
+    let mut ready = session("a", "agent", Process::Ready);
+    ready.recent_request_ids.push("req".into());
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!(partial)),
+        ("200 OK", json!(completed)),
+        ("200 OK", json!({
+            "projects": [{"id": "a", "name": "A", "directory": "/projects/a", "sessions": [ready]}],
+            "preferred_project": null,
+            "terminal_available": false,
+        })),
+    ]);
+
+    let mut app = App::new().0;
+    let main = window::Id::unique();
+    app.register_window_ids(main, None);
+    let state = &mut app.cli_workbench;
+    update::bind_scope(state);
+    state.client = Some(client);
+    let mut agent = session("a", "agent", Process::Running);
+    agent.recent_request_ids.push("req".into());
+    state.projects.insert("a".into(), project("a", vec![agent]));
+    let key = key("a", "agent");
+    state.tab_mut(&key).unwrap().turns[0].submitting = Some(main);
+    let generation = state.scope_generation;
+    let mut task = app.update(update::response(
+        main, generation, Action::Sent(key.clone(), "req".into(), Ok(accepted)),
+    ));
+
+    for (revision, output, subscribing) in [(2, "partial", true), (3, "partial and complete", false)] {
+        let mut actions = iced_runtime::task::into_stream(task).expect("ACP subscription request");
+        task = Task::none();
+        while let Some(action) = actions.next().await {
+            if let iced_runtime::Action::Output(message) = action {
+                task = app.update(message);
+            }
+        }
+        let turn = &app.cli_workbench.tab_mut(&key).unwrap().turns[0];
+        let snapshot = turn.snapshot.as_ref().unwrap();
+        assert_eq!(snapshot.revision, revision);
+        assert_eq!(snapshot.output, output);
+        assert_eq!(turn.subscribing, subscribing);
+    }
+
+    let mut actions = iced_runtime::task::into_stream(task).expect("agent status refresh");
+    while let Some(action) = actions.next().await {
+        if let iced_runtime::Action::Output(message) = action {
+            let _ = app.update(message);
+        }
+    }
+    assert_eq!(app.cli_workbench.tab_mut(&key).unwrap().session.state, Process::Ready);
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    for (index, (request, _)) in requests[..2].iter().enumerate() {
+        assert_eq!(request, &format!(
+            "GET /v1/projects/a/cli-workbench/sessions/agent/messages/req/events?after_revision={} HTTP/1.1\r\n",
+            index + 1,
+        ));
+    }
+    assert_eq!(requests[2].0, "GET /v1/cli-workbench/projects HTTP/1.1\r\n");
 }
 
 #[test]
@@ -323,6 +397,7 @@ fn cli_workbench_window_routes_terminal_drafts_only_to_native_cli() {
         error: None,
         recover: true,
         submitting: None,
+        subscribing: false,
     });
     assert!(tab.can_send());
     snapshot.revision += 1;

@@ -293,7 +293,9 @@ fn project_transcript(tab: &mut Tab, records_changed: bool) -> Task<Message> {
         if let Some(prompt) = &turn.prompt {
             append(ChatRole::User, prompt.clone());
         }
-        let output = turn.snapshot.as_ref().map_or("", |snapshot| snapshot.output.as_str());
+        let output = turn.snapshot.as_ref().map_or("", |snapshot| {
+            snapshot.transcript.as_deref().unwrap_or(&snapshot.output)
+        });
         live = turn.error.is_none()
             && turn.snapshot.as_ref().map_or(turn.recover, |snapshot| !snapshot.is_settled());
         if !output.is_empty() || live {

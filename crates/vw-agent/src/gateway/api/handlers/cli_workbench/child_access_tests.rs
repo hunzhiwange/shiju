@@ -209,6 +209,7 @@ async fn cli_workbench_parallel_dispatch_keeps_local_scope_and_rejects_forwardin
         approval_history: Vec::new(),
         assistant_message_id: None,
         output: String::new(),
+        transcript: None,
         output_truncated: false,
         error: None,
     });

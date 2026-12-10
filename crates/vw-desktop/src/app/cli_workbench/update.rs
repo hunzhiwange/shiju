@@ -178,6 +178,7 @@ pub(crate) enum Action {
     TerminalOutput(SessionKey, iced::widget::Id, u64, Result<CliWorkbenchTerminalOutput, CliWorkbenchError>),
     TerminalWritten(SessionKey, iced::widget::Id, Result<(), CliWorkbenchError>),
     Sent(SessionKey, String, Result<CliWorkbenchMessage, CliWorkbenchError>),
+    TurnUpdated(SessionKey, String, Option<CliWorkbenchMessage>),
     Approve(SessionKey, String, PendingPermissionReplyDto),
     Approved(SessionKey, String, bool),
     Panel(String, u64, desktop_terminal::message::Message),
@@ -384,7 +385,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     // Request receipts belong to the session even when the workbench tab is hidden.
     if let Event::Response(source, generation, Action::Sent(key, request, result)) = event {
         if generation == state.scope_generation
-            && state.scope.as_ref() == Some(&Scope(super::super::config::gateway_client_endpoint()))
+            && current_scope(state)
             && state.tab_mut(&key).is_some_and(|tab| {
                 tab.turns
                     .iter()
@@ -392,10 +393,24 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             })
         {
             state.epoch += 1;
-            state.apply_turn(&key, &request, result, true);
-            return conversation::sync(state, &key);
+            return update_turn(state, id, key, request, result, true);
         }
         return Task::none();
+    }
+    if let Event::Response(_, generation, Action::TurnUpdated(key, request, snapshot)) = event {
+        if generation != state.scope_generation || !current_scope(state) {
+            return Task::none();
+        }
+        let Some(turn) = state.tab_mut(&key).and_then(|tab| {
+            tab.turns.iter_mut().find(|turn| turn.request == request && turn.subscribing)
+        }) else {
+            return Task::none();
+        };
+        turn.subscribing = false;
+        // If the subscription failed, the next details refresh can recover this turn.
+        return snapshot.map_or_else(Task::none, |snapshot| {
+            update_turn(state, id, key, request, Ok(snapshot), false)
+        });
     }
     if matches!(&event, Event::Response(_, generation, _) if *generation != state.scope_generation)
     {
@@ -835,7 +850,7 @@ fn refresh_details(state: &mut Workbench, id: window::Id) -> Task<Message> {
             drafts |= state.terminal_available && tab.session.capabilities.delivery
                 == vw_api_types::cli_workbench::CliWorkbenchDeliveryCapability::Draft;
             requests.extend(tab.turns.iter()
-                .filter(|turn| turn.recover && turn.submitting.is_none())
+                .filter(|turn| turn.recover && turn.submitting.is_none() && !turn.subscribing)
                 .map(|turn| (session_id.clone(), turn.request.clone())));
         }
         if drafts || !waiting.is_empty() || !requests.is_empty() {
@@ -960,7 +975,9 @@ fn projected_session(
                     || workspace.tracks_session(project_id, project, &session.id))))
 }
 
-fn apply_projects_updates(state: &mut Workbench, batch: Vec<ProjectUpdate>) -> Task<Message> {
+fn apply_projects_updates(
+    state: &mut Workbench, id: window::Id, batch: Vec<ProjectUpdate>,
+) -> Task<Message> {
     let mut tasks = Vec::new();
     for update in batch {
         let Some(project) = state.projects.get_mut(&update.project) else { continue };
@@ -981,8 +998,7 @@ fn apply_projects_updates(state: &mut Workbench, batch: Vec<ProjectUpdate>) -> T
             }
         }
         for (key, request, result) in update.turns {
-            state.apply_turn(&key, &request, result, false);
-            tasks.push(conversation::sync(state, &key));
+            tasks.push(update_turn(state, id, key, request, result, false));
         }
     }
     Task::batch(tasks)
@@ -1097,7 +1113,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         Action::SessionDetailsLoaded(epoch, updates) => {
             state.details_refreshing = false;
             if epoch == state.epoch {
-                let transcript = apply_projects_updates(state, updates);
+                let transcript = apply_projects_updates(state, id, updates);
                 if matches!(&state.dialog, Some(Dialog::ReadDraft(key, request)) if draft_text(state, key, request).is_none())
                 {
                     state.dialog = None;
@@ -2215,6 +2231,7 @@ fn send_reply(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Me
         error: None,
         recover: true,
         submitting: Some(id),
+        subscribing: false,
     });
     state.epoch += 1;
     let transcript = conversation::sync(state, &key);
@@ -2227,6 +2244,59 @@ fn send_reply(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Me
         move |(key, request, result)| response(id, generation, Action::Sent(key, request, result)),
     );
     Task::batch([transcript, submit])
+}
+
+fn update_turn(
+    state: &mut Workbench,
+    id: window::Id,
+    key: SessionKey,
+    request: String,
+    result: Result<CliWorkbenchMessage, CliWorkbenchError>,
+    submitted: bool,
+) -> Task<Message> {
+    let received = result.is_ok();
+    let refresh_status = state.apply_turn(&key, &request, result, submitted);
+    let transcript = conversation::sync(state, &key);
+    let subscription = if received { subscribe_turn(state, id, key, request) } else { Task::none() };
+    let sessions = if refresh_status { refresh_sessions(state, id, false) } else { Task::none() };
+    Task::batch([transcript, subscription, sessions])
+}
+
+fn subscribe_turn(
+    state: &mut Workbench, id: window::Id, key: SessionKey, request: String,
+) -> Task<Message> {
+    let Some(client) = client(state) else { return Task::none() };
+    let generation = state.scope_generation;
+    let Some(tab) = state.tab_mut(&key) else { return Task::none() };
+    if !matches!(tab.session.target, CliWorkbenchTarget::Acp { .. }) {
+        return Task::none();
+    }
+    let Some(turn) = tab.turns.iter_mut().find(|turn| turn.request == request && !turn.subscribing)
+    else {
+        return Task::none();
+    };
+    let Some(snapshot) = turn.snapshot.as_ref().filter(|snapshot| !snapshot.is_settled()) else {
+        return Task::none();
+    };
+    let revision = snapshot.revision;
+    turn.subscribing = true;
+    Task::perform(
+        async move {
+            let snapshot = client
+                .cli_workbench_subscribe(&key.project, &key.session, &request, revision)
+                .await
+                .ok()
+                .filter(|snapshot| {
+                    snapshot.id.target_session_id == key.session
+                        && snapshot.id.request_id == request
+                        && snapshot.revision >= revision
+                });
+            (key, request, snapshot)
+        },
+        move |(key, request, snapshot)| {
+            response(id, generation, Action::TurnUpdated(key, request, snapshot))
+        },
+    )
 }
 
 pub(super) fn draft_text<'a>(

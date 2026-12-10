@@ -248,6 +248,11 @@ def complete(prompt, answer):
         update=dict(sessionUpdate='agent_message_chunk', content=dict(type='text', text=answer)))))
     send(dict(id=prompt['id'], result=dict(stopReason='end_turn')))
 
+def update_tool(prompt, kind, status):
+    send(dict(method='session/update', params=dict(sessionId=prompt['params']['sessionId'],
+        update=dict(sessionUpdate=kind, toolCallId='fixture-call',
+                    kind='edit', title='Fixture edit', status=status))))
+
 previous, pending = None, None
 for line in sys.stdin:
     req = json.loads(line)
@@ -266,6 +271,7 @@ for line in sys.stdin:
     if method is None and pending and req.get('id') == f"permission-{pending['id']}":
         outcome = req['result']['outcome']
         if outcome.get('optionId') == 'allow':
+            update_tool(pending, 'tool_call_update', 'completed')
             complete(pending, 'second result')
         else:
             assert outcome.get('optionId') == 'reject' or outcome['outcome'] == 'cancelled', req
@@ -311,6 +317,7 @@ for line in sys.stdin:
             # Replay the older RPC response while the second prompt owns the workbench turn.
             send(dict(id=previous, result=dict(stopReason='end_turn')))
             pending = req
+            update_tool(req, 'tool_call', 'in_progress')
             send(dict(id=f"permission-{req['id']}", method='session/request_permission',
                 params=dict(sessionId=req['params']['sessionId'],
                     toolCall=dict(toolCallId='fixture-call', kind='edit', title='Fixture edit'),
@@ -505,9 +512,14 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     let (status, accepted) = request(&tenant, "POST", &send, second.clone()).await;
     assert_eq!(status, StatusCode::OK, "{accepted}");
     let second_path = format!("{send}/second");
-    let pending =
-        wait_for_state(&tenant, &second_path, |value| value["state"] == "waiting_for_approval")
-            .await;
+    let pending = wait_for_state(&tenant, &second_path, |value| {
+        value["state"] == "waiting_for_approval"
+            && value["transcript"].as_str().is_some_and(|transcript| {
+                transcript.contains("\"toolCallId\":\"fixture-call\"")
+                    && transcript.contains("\"status\":\"running\"")
+            })
+    })
+    .await;
     assert_ne!(pending["turn_id"], first_result["turn_id"]);
     assert_eq!(pending["turn_id"], accepted["turn_id"]);
     assert_eq!(pending["output"], "");
@@ -553,6 +565,9 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     assert_eq!(second_result["turn_id"], pending["turn_id"]);
     assert_ne!(second_result["assistant_message_id"], first_result["assistant_message_id"]);
     assert_eq!(second_result["output"], "second result");
+    let transcript = second_result["transcript"].as_str().unwrap();
+    assert!(transcript.contains("\"status\":\"completed\""));
+    assert!(transcript.ends_with("second result"));
     assert_eq!(second_result["approval_history"], json!([permission]));
     assert_eq!(request(&tenant, "GET", &first_path, Value::Null).await.1, first_result);
     let (status, projects) = request(&tenant, "GET", "/v1/cli-workbench/projects", Value::Null).await;

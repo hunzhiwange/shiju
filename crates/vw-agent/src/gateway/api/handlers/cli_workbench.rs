@@ -9,6 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use gateway_chat_stream::{GatewayChatToolEvent, normalize_chat_tool_event};
 use gateway_session::{message_host::MessageHost, stream_host::StreamHost};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -817,6 +818,7 @@ fn send_message(
         approval_history: Vec::new(),
         assistant_message_id: None,
         output: String::new(),
+        transcript: None,
         output_truncated: false,
         error: None,
     };
@@ -1123,6 +1125,11 @@ async fn collect_turn(
                     turn.update(|message| append_output(message, delta))
                 });
             }
+            Some("chat.tool") if let Some(tool) = normalize_chat_tool_event(&payload) => {
+                with_turn(session_id, turn_id, |turn| {
+                    turn.update(|message| append_tool_update(message, tool))
+                });
+            }
             Some("chat.done") => {
                 if let Some(assistant_id) = payload["message_id"].as_str()
                     && !owns_assistant_message(session_id, turn_id, assistant_id)
@@ -1174,7 +1181,37 @@ fn append_output(message: &mut CliWorkbenchMessage, delta: &str) -> bool {
     let available = MAX_OUTPUT - message.output.len();
     let end = delta.floor_char_boundary(available);
     message.output.push_str(&delta[..end]);
+    if let Some(transcript) = &mut message.transcript {
+        transcript.push_str(&delta[..end]);
+    }
     message.output_truncated = end < delta.len();
+    true
+}
+
+fn append_tool_update(message: &mut CliWorkbenchMessage, mut tool: GatewayChatToolEvent) -> bool {
+    let text = message.transcript.as_deref().unwrap_or(&message.output);
+    let separator = !text.is_empty() && !text.ends_with('\n');
+    let tool_bytes = text.len() - message.output.len() + usize::from(separator);
+    let available = MAX_OUTPUT.saturating_sub(tool_bytes);
+    let mut block = tool.legacy_delta();
+    if block.len() > available {
+        // Keep the tool status visible when its payload is larger than the preview can carry.
+        tool.payload = json!({
+            "toolCallId": tool.call_id,
+            "status": tool.payload["status"],
+            "title": tool.payload["title"].as_str().unwrap_or(&tool.name),
+            "input": "",
+        });
+        block = tool.legacy_delta();
+        if block.len() > available {
+            return false;
+        }
+    }
+    let transcript = message.transcript.get_or_insert_with(|| message.output.clone());
+    if separator {
+        transcript.push('\n');
+    }
+    transcript.push_str(&block);
     true
 }
 

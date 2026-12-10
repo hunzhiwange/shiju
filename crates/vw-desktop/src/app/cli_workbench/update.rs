@@ -133,6 +133,7 @@ pub(crate) enum Event {
 pub(crate) enum Action {
     Ssh(ssh::Action),
     Refresh,
+    RefreshAgentStatus,
     ProjectsLoaded(u64, u64, Result<(CliWorkbenchProjects, bool), Code>),
     NativeAppsLoaded(u64, Result<CliWorkbenchTerminalCapability, Code>),
     SessionsLoaded(u64, u64, Result<CliWorkbenchProjects, ()>),
@@ -380,7 +381,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             }
             state.checkpoint_layout();
             Task::batch([
-                refresh_sessions(state, id),
+                refresh_sessions(state, id, false),
                 start_default_shell(state, id, visible),
                 conversation::refresh_visible(state, id),
             ])
@@ -729,7 +730,7 @@ pub(crate) async fn load_agent_profiles(
     Ok(agents)
 }
 
-fn refresh_sessions(state: &mut Workbench, id: window::Id) -> Task<Message> {
+fn refresh_sessions(state: &mut Workbench, id: window::Id, all_projects: bool) -> Task<Message> {
     if state.refreshing || state.discovering {
         return Task::none();
     }
@@ -738,7 +739,7 @@ fn refresh_sessions(state: &mut Workbench, id: window::Id) -> Task<Message> {
     let projects_epoch = state.projects_epoch;
     let generation = state.scope_generation;
     if state.legacy_projects {
-        let projects = legacy_poll_targets(state);
+        let projects = legacy_refresh_targets(state, all_projects);
         if projects.is_empty() {
             return Task::none();
         }
@@ -763,7 +764,10 @@ fn refresh_sessions(state: &mut Workbench, id: window::Id) -> Task<Message> {
     )
 }
 
-pub(super) fn legacy_poll_targets(state: &mut Workbench) -> Vec<String> {
+pub(super) fn legacy_refresh_targets(state: &mut Workbench, all_projects: bool) -> Vec<String> {
+    if all_projects {
+        return state.projects.keys().cloned().collect();
+    }
     let candidates: Vec<_> = state.projects.keys()
         .filter(|id| state.selected.as_ref() != Some(*id))
         .collect();
@@ -958,6 +962,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
     match action {
         Action::Ssh(action) => return ssh::update(state, id, action),
         Action::Refresh if !state.discovering => return reload_projects(state, id),
+        Action::RefreshAgentStatus => return refresh_sessions(state, id, true),
         Action::ProjectsLoaded(epoch, session_epoch, result) if epoch == state.projects_epoch => {
             state.discovering = false;
             match result {
@@ -991,7 +996,11 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     } else {
                         Task::none()
                     };
-                    let sessions = if legacy { refresh_sessions(state, id) } else { refresh_details(state, id) };
+                    let sessions = if legacy {
+                        refresh_sessions(state, id, false)
+                    } else {
+                        refresh_details(state, id)
+                    };
                     return Task::batch([load_agents(state, id), sessions, shell]);
                 }
                 Err(code @ (Code::Unauthorized | Code::Disconnected)) => state.error = Some(error_label(code)),
@@ -1079,7 +1088,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 state.selected = Some(project);
                 state.dialog = None;
                 let sessions = if state.legacy_projects {
-                    refresh_sessions(state, id)
+                    refresh_sessions(state, id, false)
                 } else {
                     Task::none()
                 };
@@ -1379,7 +1388,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                         state.apply_turn(&key, &request, Ok(message), false);
                         return Task::batch([
                             super::terminal::focus(state),
-                            refresh_sessions(state, id),
+                            refresh_sessions(state, id, false),
                         ]);
                     }
                     Ok(_) => state.error = Some("网关返回无效的工作台会话"),

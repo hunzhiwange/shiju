@@ -1185,20 +1185,23 @@ fn cli_workbench_snapshot_populates_project_and_pending_session_together() {
 }
 
 #[test]
-fn cli_workbench_legacy_poll_prioritizes_current_project_and_bounds_each_batch() {
+fn cli_workbench_legacy_auto_refresh_rotates_projects_and_manual_refresh_covers_all() {
     let mut workbench = Workbench::default();
-    assert!(update::legacy_poll_targets(&mut workbench).is_empty());
+    assert!(update::legacy_refresh_targets(&mut workbench, false).is_empty());
+    assert!(update::legacy_refresh_targets(&mut workbench, true).is_empty());
 
     for number in 0..=10 {
         let id = format!("p{number:02}");
         workbench.projects.insert(id.clone(), project(&id, Vec::new()));
     }
     workbench.selected = Some("p05".into());
-    let first = update::legacy_poll_targets(&mut workbench);
-    let second = update::legacy_poll_targets(&mut workbench);
+    let first = update::legacy_refresh_targets(&mut workbench, false);
+    let manual = update::legacy_refresh_targets(&mut workbench, true);
+    let second = update::legacy_refresh_targets(&mut workbench, false);
     assert_eq!(first, ["p05", "p00", "p01", "p02", "p03", "p04"]);
     assert_eq!(second, ["p05", "p06", "p07", "p08", "p09", "p10"]);
-    assert_eq!(update::legacy_poll_targets(&mut workbench), first);
+    assert_eq!(manual, workbench.projects.keys().cloned().collect::<Vec<_>>());
+    assert_eq!(update::legacy_refresh_targets(&mut workbench, false), first);
 }
 
 

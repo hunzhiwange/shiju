@@ -413,10 +413,17 @@ fn sidebar_agents<'a>(ui: View, state: &'a Workbench) -> Element<'a, Message> {
     .menu_icon(if grouped { Icon::FolderClosed } else { Icon::Clock }, 176.0)
     .width(30)
     .height(26.0);
-    let agents_header = sidebar_header(
-        ui.label("智能体"),
-        toolbar_tooltip(sort.into(), ui.label("智能体排序")),
+    let refreshing = state.refreshing || state.discovering;
+    let refresh = toolbar_icon(
+        Icon::ArrowClockwise,
+        ui.label(if refreshing { "刷新中…" } else { "刷新状态" }),
+        TOOLBAR_BUTTON_INSET,
+        (!refreshing).then_some(ui.msg(Action::RefreshAgentStatus)),
     );
+    let actions = row![refresh, toolbar_tooltip(sort.into(), ui.label("智能体排序"))]
+        .spacing(3)
+        .align_y(Alignment::Center);
+    let agents_header = sidebar_header(ui.label("智能体"), actions.into());
     sidebar_section(agents_header, agent_sessions(ui, state))
 }
 

@@ -35,6 +35,7 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Padding, Theme};
 
 const WORKSPACE_PADDING: Padding = Padding { top: 10.0, right: 4.0, bottom: 10.0, left: 4.0 };
+const FILE_PREVIEW_PADDING: Padding = Padding { top: 0.0, right: 9.0, bottom: 9.0, left: 9.0 };
 const FILE_DIVIDER_HIT_WIDTH: f32 = 13.0;
 const DEFAULT_FILE_MANAGER_WIDTH: f32 = 270.0;
 
@@ -370,7 +371,10 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
         },
     );
     let Some(file) = active else {
-        return panel(column![tabs, centered(i18n.__("未选择文件"))].spacing(8), 9);
+        return panel(
+            column![tabs, centered(i18n.__("未选择文件"))].spacing(8),
+            FILE_PREVIEW_PADDING,
+        );
     };
     let editor = file.editor().map(|document| &document.editor.inner);
     let loaded = file.content.as_ref().and_then(|result| result.as_ref().ok());
@@ -426,7 +430,7 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
         if markdown_mode.is_some() { MarkdownContent::editing(source) } else { source }
     };
     // 普通 Column 会检查子控件类型，避免加载提示与滚动区共用状态。
-    panel(column![tabs, title, body].spacing(8), 9)
+    panel(column![tabs, title, body].spacing(8), FILE_PREVIEW_PADDING)
 }
 
 fn git_input(app: &App) -> page::ViewContext<'_> {

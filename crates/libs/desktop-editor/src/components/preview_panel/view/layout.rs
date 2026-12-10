@@ -17,6 +17,7 @@ pub struct ViewInput<'a> {
     pub active_path: Option<&'a str>,
     pub project_path: Option<&'a str>,
     pub read_only_title: Option<&'a str>,
+    pub show_header_background: bool,
     pub show_fullscreen_controls: bool,
     pub fullscreen: bool,
     pub show_changes: bool,
@@ -120,11 +121,14 @@ pub fn view<'a, External: Clone + 'static>(
             container(header_tabs).padding([0, 4]).width(Length::Fill).into()
         };
 
-        // Keep the theme's foreground legible over custom wallpapers.
         let header = container(column![header_row, header_trace_nav])
             .width(Length::Fill)
-            .style(|theme: &Theme| {
-                container::background(theme.extended_palette().background.base.color)
+            .style(move |theme: &Theme| {
+                if input.show_header_background {
+                    container::background(theme.extended_palette().background.base.color)
+                } else {
+                    container::Style::default()
+                }
             });
         layout = column![header, layout];
     }

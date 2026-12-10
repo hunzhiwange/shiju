@@ -6,7 +6,10 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, r
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, column, container, mouse_area, responsive, row, text};
-use iced::{Background, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{
+    Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
+    Vector,
+};
 
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::settings_divider_style;
@@ -254,10 +257,11 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
         let width = file_manager_width.clamp(min_width, max_width);
 
         let (preview, files) = panes();
+        let preview_padding = Padding::from([2, 0]);
         let file_manager = container(files)
             .width(Length::Fixed(width))
             .height(Length::Fill)
-            .padding(6)
+            .padding(Padding::from(6).top(preview_padding.top))
             .clip(true);
         let line =
             container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
@@ -267,7 +271,7 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
         let preview = container(preview)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([2, 0])
+            .padding(preview_padding)
             .clip(true);
 
         row![preview, divider, file_manager].width(Length::Fill).height(Length::Fill).into()

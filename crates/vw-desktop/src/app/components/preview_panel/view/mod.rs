@@ -55,6 +55,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     layout::view(ViewInput {
         active_path: app.navigation_tabs.active_preview_path.as_deref(), project_path: app.navigation_tabs.project_path.as_deref(),
         read_only_title: tab.filter(|tab| tab.read_only).map(|tab| tab.title.as_str()),
+        show_header_background: app.navigation_tabs.screen != Screen::Project,
         show_fullscreen_controls: false, fullscreen: app.git.git_diff_fullscreen,
         show_changes: app.navigation_tabs.screen != Screen::Preview && app.file_manager.file_manager_show_changes,
         show_context_menu: app.preview_state.show_preview_context_menu,

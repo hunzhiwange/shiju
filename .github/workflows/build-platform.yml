@@ -356,7 +356,7 @@ jobs:
   package-macos:
     needs: build
     if: ${{ github.event_name == 'push' && contains(join(fromJSON(inputs.platform).targets, ','), 'apple-darwin') }}
-    runs-on: macos-15
+    runs-on: ${{ contains(fromJSON(inputs.platform).targets, 'x86_64-apple-darwin') && 'macos-26' || 'macos-15' }}
     permissions:
       contents: read
     env:

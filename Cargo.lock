@@ -5967,6 +5967,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiny-skia",
+ "unicode-script",
 ]
 
 [[package]]

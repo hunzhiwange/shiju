@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ffi::{CStr, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -5,13 +6,39 @@ use std::ptr;
 use std::sync::OnceLock;
 
 use iced::advanced::graphics::text::{cosmic_text, font_system};
+use unicode_script::Script;
 
+use super::{BUNDLED_UI_FONT, NOTO_SANS_CJK_SC_BOLD, NOTO_SANS_CJK_SC_REGULAR};
 use cosmic_text::fontdb::{Database, FaceInfo, Source, Style, Weight};
 use cosmic_text::skrifa::{FontRef, MetadataProvider, Tag};
+use cosmic_text::{Fallback, FontSystem, PlatformFallback};
 
 const PING_FANG_SC: &str = "PingFang SC";
-const PING_FANG_FAMILIES: &[&str] = &[PING_FANG_SC, "PingFang TC", "PingFang HK"];
+const PING_FANG_TC: &str = "PingFang TC";
+const PING_FANG_HK: &str = "PingFang HK";
+const PING_FANG_FAMILIES: &[&str] = &[PING_FANG_SC, PING_FANG_TC, PING_FANG_HK];
 static SYSTEM_UI_FAMILY: OnceLock<Option<String>> = OnceLock::new();
+
+struct UiFallback(Vec<&'static str>);
+
+impl Fallback for UiFallback {
+    fn common_fallback(&self) -> &[&'static str] {
+        &self.0
+    }
+
+    fn forbidden_fallback(&self) -> &[&'static str] {
+        PlatformFallback.forbidden_fallback()
+    }
+
+    fn script_fallback(&self, script: Script, locale: &str) -> &[&'static str] {
+        match PlatformFallback.script_fallback(script, locale) {
+            [PING_FANG_SC] => &[PING_FANG_SC, BUNDLED_UI_FONT],
+            [PING_FANG_TC] => &[PING_FANG_TC, BUNDLED_UI_FONT],
+            [PING_FANG_HK] => &[PING_FANG_HK, BUNDLED_UI_FONT],
+            families => families,
+        }
+    }
+}
 
 pub(super) fn configure_macos_ui_fonts() {
     SYSTEM_UI_FAMILY.get_or_init(configure_font_database);
@@ -23,7 +50,11 @@ pub(super) fn system_ui_family() -> Option<&'static str> {
 
 fn configure_font_database() -> Option<String> {
     let mut fonts = font_system().write().ok()?;
-    let db = fonts.raw().db_mut();
+    fonts.load_font(Cow::Borrowed(NOTO_SANS_CJK_SC_REGULAR));
+    fonts.load_font(Cow::Borrowed(NOTO_SANS_CJK_SC_BOLD));
+    let raw = fonts.raw();
+    let locale = raw.locale().to_owned();
+    let db = raw.db_mut();
     let system_family = system_font_path().and_then(|path| {
         if !db.faces().any(|face| font_file(face) == Some(path.as_path())) {
             db.load_font_file(&path).ok()?;
@@ -46,7 +77,9 @@ fn configure_font_database() -> Option<String> {
         let _ = db.load_font_file(path);
     }
 
-    let family = system_family.as_deref().unwrap_or(super::BUNDLED_UI_FONT);
+    remove_unsupported_ping_fang_faces(db);
+
+    let family = system_family.as_deref().unwrap_or(BUNDLED_UI_FONT);
     let faces: Vec<_> = db
         .faces()
         .filter(|face| {
@@ -57,8 +90,51 @@ fn configure_font_database() -> Option<String> {
     for face in faces {
         register_variable_weights(db, face);
     }
+    register_bundled_fallback_weights(db);
     db.set_sans_serif_family(family);
+    let db = std::mem::take(db);
+    let mut common = PlatformFallback.common_fallback().to_vec();
+    let cjk_position = common.iter().position(|&name| name == "Arial Unicode MS");
+    common.insert(cjk_position.unwrap_or(common.len()), BUNDLED_UI_FONT);
+    *raw = FontSystem::new_with_locale_and_db_and_fallback(locale, db, UiFallback(common));
     system_family
+}
+
+fn remove_unsupported_ping_fang_faces(db: &mut Database) {
+    // macOS can expose PingFang faces whose Apple-specific outlines are unavailable to Swash.
+    let unsupported: Vec<_> = db
+        .faces()
+        .filter(|face| face.families.iter().any(|(name, _)| name.contains("PingFang")))
+        .map(|face| face.id)
+        .filter(|&id| {
+            db.with_face_data(id, |data, index| {
+                FontRef::from_index(data, index)
+                    .is_ok_and(|font| font.outline_glyphs().format().is_some())
+            }) != Some(true)
+        })
+        .collect();
+    for id in unsupported {
+        db.remove_face(id);
+    }
+}
+
+fn register_bundled_fallback_weights(db: &mut Database) {
+    let upright: Vec<_> = db
+        .faces()
+        .filter(|face| face.style == Style::Normal && has_family(face, BUNDLED_UI_FONT))
+        .cloned()
+        .collect();
+    // Cosmic Text requires an exact weight and style when choosing script fallbacks.
+    // Chinese glyphs stay upright in italic runs and use the nearest bundled weight.
+    for weight in (100..=900).step_by(100).map(Weight) {
+        let Some(face) = upright.iter().min_by_key(|face| face.weight.0.abs_diff(weight.0)) else {
+            return;
+        };
+        if weight != face.weight {
+            db.push_face_info(FaceInfo { weight, ..face.clone() });
+        }
+        db.push_face_info(FaceInfo { weight, style: Style::Italic, ..face.clone() });
+    }
 }
 
 fn font_file(face: &FaceInfo) -> Option<&Path> {

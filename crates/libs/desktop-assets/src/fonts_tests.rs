@@ -1,5 +1,5 @@
 //! 桌面内嵌字体的测试，覆盖注册顺序、文件签名和字重资产差异。
-//! 断言只检查二进制契约，不尝试用等宽字体渲染非 ASCII 文本。
+//! 渲染检查覆盖内嵌字体和 macOS 的实际界面字体回退。
 use std::borrow::Cow;
 
 #[test]
@@ -82,5 +82,48 @@ fn embedded_cjk_font_shapes_and_rasterizes_mixed_ui_text() {
             }
         }
         assert!(count > 20, "mixed UI text must produce shaped glyphs");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_ui_font_rasterizes_chinese_in_mixed_text() {
+    use iced::advanced::graphics::text::{
+        cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping, Style, SwashCache, Weight},
+        font_system,
+    };
+
+    super::configure_ui_fonts();
+    let mut system = font_system().write().unwrap();
+    let fonts = system.raw();
+    let attrs = Attrs::new().family(Family::Name(super::ui_font_name()));
+    let mut cache = SwashCache::new();
+    let text = "A1中文「」";
+    for style in [Style::Normal, Style::Italic] {
+        for weight in [Weight::NORMAL, Weight::MEDIUM, Weight::BOLD] {
+            let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 24.0));
+            buffer.set_text(
+                fonts,
+                text,
+                &attrs.clone().style(style).weight(weight),
+                Shaping::Advanced,
+                None,
+            );
+            let mut glyph_count = 0;
+            for glyph in buffer.layout_runs().flat_map(|run| run.glyphs) {
+                glyph_count += 1;
+                let source = &text[glyph.start..glyph.end];
+                assert_ne!(glyph.glyph_id, 0, "missing glyph for {source:?}");
+                let key = glyph.physical((0.0, 0.0), 1.0).cache_key;
+                assert!(
+                    cache
+                        .get_image(fonts, key)
+                        .as_ref()
+                        .is_some_and(|image| { image.data.iter().any(|&value| value != 0) }),
+                    "no visible pixels for {source:?} at {style:?} {weight:?}"
+                );
+            }
+            assert_eq!(glyph_count, text.chars().count());
+        }
     }
 }

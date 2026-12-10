@@ -56,7 +56,7 @@ pub(super) fn configure_composer<'a>(
         .then(|| message(AiEvent::UsePlanSkill(!ai.use_plan_skill)));
     let plan = composer_icon_toggle(
         icon_svg(Icon::ClipboardCheck, BOTTOM_BAR_ICON_SIZE),
-        i18n.__("使用计划技能 创建"),
+        i18n.__("使用计划技能创建"),
         ai.use_plan_skill,
         toggle_plan.clone(),
     );

@@ -15,6 +15,7 @@ use iced::advanced::{
 };
 use iced::{Event, Font, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
+use std::hash::{Hash, Hasher};
 
 fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_UI_REFRESH_18_CHILD";
@@ -1266,6 +1267,14 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                     assert!(guide.auth.contains("opencode auth login"));
                     assert!(guide.model.contains("/models"));
                 }
+                drop(ui);
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                copied.hash(&mut hasher);
+                app.last_copied_code_hash = Some(hasher.finish());
+                let mut ui = scene(view(&app), &mut renderer, size);
+                let positions = geometry(&mut ui, &renderer);
+                positions.label(tr("已复制"));
+                assert!(!positions.labels.iter().any(|(label, _)| label == copy_all));
                 assert_eq!(positions.labels.iter().filter(|(label, _)| label == link).count(), 1);
                 // Draw every portion of the real page, including CJK prose and paths,
                 // using the existing fonts and software renderer before clicking the link.
@@ -1300,8 +1309,10 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 );
                 drop(ui);
 
+                app.last_copied_code_hash = None;
                 let mut ui = scene(view(&app), &mut renderer, size);
                 let positions = geometry(&mut ui, &renderer);
+                positions.label(copy_all);
                 let point = positions.label(help_title).center() - positions.scroll_offset;
                 let messages = click(&mut ui, &mut renderer, point);
                 assert!(matches!(messages.as_slice(),
@@ -1320,7 +1331,7 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 ..crate::acp_native_model_help::guide("opencode", locale).unwrap()
             };
             let element =
-                crate::acp_view::native_model_help(locale, "opencode", true, guide).map(|event| match event {
+                crate::acp_view::native_model_help(locale, "opencode", true, guide, None).map(|event| match event {
                     crate::message::Event::CopyText(text) => Message::CopyCode(text),
                     other => panic!("unexpected native help event {other:?}"),
                 });

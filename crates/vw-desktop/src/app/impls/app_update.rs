@@ -123,13 +123,14 @@ pub(crate) fn copy_chat_message(
     copy_code(app, text)
 }
 
+const COPY_FEEDBACK_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn copy_code(app: &mut App, text: String) -> Task<Message> {
-    use std::time::Duration;
     let hash = app.clipboard_state.copied(&text);
 
     Task::batch(vec![
         copy_text_task(text, hash),
-        message::after(Duration::from_secs(2), Message::CopyFeedbackExpired(hash)),
+        message::after(COPY_FEEDBACK_DURATION, Message::CopyFeedbackExpired(hash)),
     ])
 }
 
@@ -575,7 +576,14 @@ impl App {
             Message::CopyDone => Task::none(),
 
             Message::CopyFeedbackExpired(hash) => {
-                self.clipboard_state.clear(hash);
+                let copy_is_recent = self
+                    .clipboard_state
+                    .last_copy_time
+                    .and_then(|copied_at| copied_at.elapsed().ok())
+                    .is_some_and(|elapsed| elapsed < COPY_FEEDBACK_DURATION);
+                if !copy_is_recent {
+                    self.clipboard_state.clear(hash);
+                }
                 Task::none()
             }
 

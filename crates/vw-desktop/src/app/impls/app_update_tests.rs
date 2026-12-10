@@ -539,6 +539,11 @@ fn copy_feedback_expiration_only_clears_matching_hash_and_close_error_clears_mes
     app.clipboard_state.last_copied_code_hash = Some(11);
     app.clipboard_state.last_copy_time = Some(web_time::SystemTime::now());
 
+    let _ = app.update(Message::CopyFeedbackExpired(11));
+    assert_eq!(app.clipboard_state.last_copied_code_hash, Some(11));
+
+    app.clipboard_state.last_copy_time =
+        Some(web_time::SystemTime::now() - super::COPY_FEEDBACK_DURATION);
     let _ = app.update(Message::CopyFeedbackExpired(12));
     assert_eq!(app.clipboard_state.last_copied_code_hash, Some(11));
     assert!(app.clipboard_state.last_copy_time.is_some());
@@ -557,7 +562,8 @@ fn batch_message_applies_each_nested_update_in_order() {
     let mut app = test_app();
     app.input_feedback.error_message = Some("boom".to_string());
     app.clipboard_state.last_copied_code_hash = Some(99);
-    app.clipboard_state.last_copy_time = Some(web_time::SystemTime::now());
+    app.clipboard_state.last_copy_time =
+        Some(web_time::SystemTime::now() - super::COPY_FEEDBACK_DURATION);
 
     let _ = app.update(Message::Batch(vec![
         Message::BootstrapAcpAgentsLoaded(Ok(vec![

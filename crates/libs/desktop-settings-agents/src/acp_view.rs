@@ -11,7 +11,8 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
     primary_action_btn_style, rounded_action_btn_style,
     settings_close_button, settings_divider, settings_error_banner, settings_field_label,
-    settings_flexible_row, settings_group_card, settings_group_header, settings_icon_tile_style,
+    settings_flexible_row, settings_group_card, settings_group_header, settings_help_copy_state,
+    settings_icon_tile_style,
     settings_modal_card_style, settings_modal_header, settings_modal_layout, settings_modal_overlay,
     settings_muted_text_style, settings_panel, settings_panel_style, settings_section_content,
     settings_select, settings_success_banner, settings_success_banner_style, settings_text_input,
@@ -165,6 +166,7 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
                     &agent,
                     input.state.native_model_help_expanded.contains(&agent),
                     guide,
+                    input.last_copied_code_hash,
                 )
             } else {
                 text(tr(if builtin {
@@ -221,6 +223,7 @@ pub(crate) fn native_model_help(
     agent: &str,
     expanded: bool,
     guide: crate::acp_native_model_help::NativeModelGuide,
+    last_copied_code_hash: Option<u64>,
 ) -> Element<'static, Event> {
     let i18n = I18n::new(locale);
     let tr = |label: &'static str| i18n.__(label);
@@ -257,7 +260,13 @@ pub(crate) fn native_model_help(
     }
     paragraphs.push(tr("完成厂商配置后，在 ACP 卡片测试连接以确认握手；原生来源可用时，新建 ACP 会话选择「智能体原生模型」（工作台也称「CLI 本地模型」），发送「只回复 OK，不调用工具」验证模型请求。来源不可选时，按本条限制及现有能力界面核对执行环境。").to_owned());
     let body = paragraphs.join("\n\n");
-    let copy = button(text(tr("复制全部")).size(12))
+    let (icon, copied_label) = settings_help_copy_state(last_copied_code_hash, &body);
+    let copy_label = if icon == Icon::Check {
+        copied_label
+    } else {
+        "复制全部"
+    };
+    let copy = button(text(tr(copy_label)).size(12))
         .padding([7, 12])
         .style(rounded_action_btn_style)
         .on_press(Event::CopyText(body.clone()));
@@ -803,4 +812,5 @@ pub struct Input<'a> {
     pub theme: &'a iced::Theme,
     pub frame: usize,
     pub employee_icon: Option<&'a str>,
+    pub last_copied_code_hash: Option<u64>,
 }

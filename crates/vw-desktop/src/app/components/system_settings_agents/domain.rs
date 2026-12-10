@@ -105,6 +105,7 @@ pub(in crate::app::components) fn acp_input(app: &App) -> domain::acp_view::Inpu
         locale: app.general_settings.desktop_locale,
         theme: &app.appearance.app_theme,
         frame: app.status_animation_frame,
+        last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
         employee_icon: app.agents_settings.entries.iter()
             .find(|entry| entry.key == domain::acp::EMPLOYEE_ACP_PROFILE)
             .and_then(|entry| entry.icon.as_deref()),

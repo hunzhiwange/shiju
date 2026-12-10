@@ -7,6 +7,7 @@ pub(super) struct AcpPageFixture {
     pub mcp_settings: desktop_settings_mcp::state::State,
     pub desktop_locale: config_ui::DesktopLocale,
     pub app_theme: iced::Theme,
+    pub last_copied_code_hash: Option<u64>,
 }
 #[derive(Debug, Clone)]
 pub(super) enum Message {
@@ -54,6 +55,7 @@ pub(super) fn view(app: &AcpPageFixture) -> Element<'_, Message> {
         theme: &app.app_theme,
         frame: 0,
         employee_icon: None,
+        last_copied_code_hash: app.last_copied_code_hash,
     })
     .map(event)
 }
@@ -170,4 +172,14 @@ fn update_message(event: McpMessage) -> desktop_settings_mcp::configuration_upda
     }
 }
 
-impl Default for AcpPageFixture { fn default() -> Self { Self { acp_settings: Default::default(), mcp_settings: Default::default(), desktop_locale: Default::default(), app_theme: iced::Theme::Light } } }
+impl Default for AcpPageFixture {
+    fn default() -> Self {
+        Self {
+            acp_settings: Default::default(),
+            mcp_settings: Default::default(),
+            desktop_locale: Default::default(),
+            app_theme: iced::Theme::Light,
+            last_copied_code_hash: None,
+        }
+    }
+}

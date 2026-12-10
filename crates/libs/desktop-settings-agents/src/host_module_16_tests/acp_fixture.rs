@@ -14,6 +14,7 @@ impl AcpFixture {
             theme: &THEME,
             frame: self.status_animation_frame,
             employee_icon: None,
+            last_copied_code_hash: None,
         }
     }
 }

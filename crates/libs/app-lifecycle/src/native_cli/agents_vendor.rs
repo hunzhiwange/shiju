@@ -15,9 +15,22 @@ pub(super) const RECIPES: &[Recipe] = &[
         channel: Channel::Archive(MIMO_MACOS_ARM64),
     },
     Recipe {
+        app: AppId::MiMoCode,
+        executable: "mimo",
+        platforms: &[HostPlatform::MacosX64, HostPlatform::LinuxX64],
+        // Both tested x64 hosts exceed the current discovery deadline.
+        channel: Channel::Archive(&[]),
+    },
+    Recipe {
+        app: AppId::MiMoCode,
+        executable: "mimo",
+        platforms: &[HostPlatform::LinuxArm64],
+        channel: Channel::Archive(MIMO_LINUX_ARM64),
+    },
+    Recipe {
         app: AppId::KiloCode,
         executable: "kilo",
-        platforms: &[HostPlatform::MacosArm64],
+        platforms: UNIX_PLATFORMS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package: "@kilocode/cli", minimum_major: 7 },
             allowed_scripts: None,
@@ -26,7 +39,7 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Vibe,
         executable: "vibe",
-        platforms: &[HostPlatform::MacosArm64],
+        platforms: &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64, HostPlatform::LinuxX64],
         channel: Channel::Official(Official {
             validate: validate_vibe,
             prepare_home: prepare_vibe_home,
@@ -37,6 +50,20 @@ pub(super) const RECIPES: &[Recipe] = &[
             record: record_vibe,
         }),
     },
+    Recipe {
+        app: AppId::Vibe,
+        executable: "vibe",
+        platforms: &[HostPlatform::MacosX64],
+        // Current PyPI releases pin a cryptography version without an Intel wheel.
+        channel: Channel::Archive(&[]),
+    },
+];
+
+const UNIX_PLATFORMS: &[HostPlatform] = &[
+    HostPlatform::MacosArm64,
+    HostPlatform::MacosX64,
+    HostPlatform::LinuxArm64,
+    HostPlatform::LinuxX64,
 ];
 
 const MIMO_MACOS_ARM64: &[Archive] = &[
@@ -67,6 +94,39 @@ const MIMO_MACOS_ARM64: &[Archive] = &[
             0x25, 0x4d, 0x13, 0x72, 0x46, 0x5a, 0xe6, 0x0e, 0x28, 0xa2, 0x68, 0x4b, 0x97, 0xd0,
             0x88, 0xa1, 0x05, 0xd0, 0xe3, 0x46, 0x72, 0x11, 0x03, 0x45, 0xa7, 0xa8, 0x7e, 0xd1,
             0x52, 0xbe, 0x52, 0x70,
+        ],
+        member: "mimo",
+    },
+];
+
+const MIMO_LINUX_ARM64: &[Archive] = &[
+    Archive {
+        version: "0.1.18",
+        url: "https://github.com/XiaomiMiMo/MiMo-Code/releases/download/v0.1.18/mimocode-linux-arm64.tar.gz",
+        sha256: [
+            0xff, 0x60, 0x8a, 0x85, 0x49, 0x25, 0x84, 0x88, 0x9a, 0x00, 0xe0, 0x36, 0xc8, 0x83,
+            0xfa, 0xe6, 0xb9, 0xfa, 0xb5, 0xa8, 0x65, 0x82, 0xef, 0x10, 0x8b, 0x38, 0xa1, 0x36,
+            0xde, 0x7c, 0x4b, 0xf7,
+        ],
+        executable_sha256: [
+            0x69, 0x75, 0x9a, 0x7d, 0xd2, 0x9f, 0x60, 0x3b, 0xe2, 0x6c, 0x9e, 0x72, 0xa3, 0x30,
+            0xb1, 0x81, 0xf6, 0x81, 0x6e, 0xa8, 0x60, 0xcc, 0x40, 0x21, 0x62, 0x7b, 0x40, 0x8c,
+            0xbf, 0x97, 0xfa, 0x31,
+        ],
+        member: "mimo",
+    },
+    Archive {
+        version: "0.1.17",
+        url: "https://github.com/XiaomiMiMo/MiMo-Code/releases/download/v0.1.17/mimocode-linux-arm64.tar.gz",
+        sha256: [
+            0xc7, 0x68, 0x50, 0x12, 0xab, 0xae, 0x6a, 0xb6, 0x3e, 0x1b, 0x38, 0xba, 0x52, 0x66,
+            0x6e, 0xa8, 0xba, 0xc4, 0xa0, 0xfd, 0x33, 0xe2, 0xb8, 0x6b, 0xd8, 0xea, 0x2d, 0xe7,
+            0x26, 0xb8, 0x0a, 0x43,
+        ],
+        executable_sha256: [
+            0xf8, 0xcc, 0x14, 0x05, 0x48, 0xb4, 0x86, 0xf7, 0xea, 0xa9, 0x9c, 0xe5, 0x70, 0x5d,
+            0xf1, 0x8c, 0x06, 0x76, 0xa4, 0x58, 0xb0, 0x88, 0x62, 0x58, 0x2b, 0xf5, 0x88, 0x17,
+            0xf5, 0x12, 0x20, 0xc1,
         ],
         member: "mimo",
     },

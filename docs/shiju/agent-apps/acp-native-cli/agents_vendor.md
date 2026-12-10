@@ -1,11 +1,11 @@
 # 工具链与桥接产品的原生 CLI 验收
 
-2026-12-11，macOS 27.0（26A428）arm64。使用独立临时 HOME、安装前缀及配置，执行厂商 CLI 的版本读取。当前宿主可运行真实发行。macOS x64、Linux x64/arm64 及 Windows 未取得本组实机证据，Windows 执行矩阵由任务 14 验收。
+2026-12-11 首验使用 macOS 27.0（26A428）arm64。所有验收均使用独立临时 HOME、安装前缀及配置。Windows 执行矩阵由任务 14 验收。
 
 ## MiMo Code
 
 - ACP 键为 `mimo-code`，终端入口为 `mimo`。配方使用小米 GitHub Release 的 macOS arm64 ZIP，校验 ZIP 和其中的 `mimo` 文件摘要。MIT 许可。薄 npm 启动器与仓库专用 ACP 构建均有独立来源。 [官方发行](https://github.com/XiaomiMiMo/MiMo-Code/releases) · [许可](https://github.com/XiaomiMiMo/MiMo-Code/blob/main/LICENSE)
-- 两个 ZIP 的 GitHub SHA-256 与本地 SHA-256 一致。提取单个成员，`env -i HOME=<临时目录> PATH=/usr/bin:/bin <mimo> --version` 分别输出 `0.1.17` 与 `0.1.18`。官方另有 macOS x64、Linux 及 Windows 的发布资产，本组只注册已审查的 macOS arm64 归档。
+- macOS arm64 的两个 ZIP 的 GitHub SHA-256 与本地 SHA-256 一致。提取单个成员，`env -i HOME=<临时目录> PATH=/usr/bin:/bin <mimo> --version` 分别输出 `0.1.17` 与 `0.1.18`。本次补验的 Intel macOS ZIP 及两组 Linux GNU tar.gz 均含同名的 `mimo` 成员。下载归档与官方发布摘要一致，并单独核对了提取成员的 SHA-256。 [0.1.17](https://github.com/XiaomiMiMo/MiMo-Code/releases/tag/v0.1.17) · [0.1.18](https://github.com/XiaomiMiMo/MiMo-Code/releases/tag/v0.1.18)
 - 本地拒绝用例覆盖未审版本、伪造二进制以及外部实例 ID。受管身份依赖固定可执行摘要和已注册发行。
 
 ## Cortex Code
@@ -55,3 +55,28 @@
 | `mimo-code` | 首装 0.1.17，升至 0.1.18 | 同版拒绝，撤销写权限后只读，升级后保留实例 ID 并关闭无新版的升级动作 |
 | `kilocode` | 首装 7.8.38，升至 7.8.40 | 同版拒绝，撤销写权限后只读，外部入口拒绝升级，升级后同一实例 ID 回读新版本 |
 | `vibe` | 冷安装读取 3.2.2，另准备官方旧轮包 3.2.1 并通过共用入口升至 3.2.2 | 同版返回无更新，撤销写权限后只读，升级后同一实例 ID 回读新版本 |
+
+## Unix 补验
+
+补验使用 Rosetta 下的 Intel macOS、原生 Debian 12 ARM64 容器（glibc 2.36）和 Ubuntu 22.04 x64 QEMU 系统客机（内核 `5.15.0-203-generic`，glibc 2.35）。验证以普通用户运行，源码从提交快照加任务独占文件准备。联网只用于官方发行，以及对应的 Node.js、uv 和 Python 依赖。 [Linux 双架构验收环境](../../../dev/acp/linux-acceptance-environment.md)
+
+- Ubuntu x64 客机的 CPU 未公开 AVX2，MiMo 常规 Linux x64 归档的程序启动时退出 132。补验改试小米的 GNU x64 基线发行，并核对归档及成员的 SHA-256。Linux ARM64 配方使用官方 GNU ARM64 发行。
+- Vibe 3.2.1 与 3.2.2 的 PyPI 清单提供这三个目标的原生 wheel。Linux 两种架构的 wheel 均标记 `manylinux_2_28`。 [PyPI 3.2.1](https://pypi.org/project/mistral-vibe/3.2.1/#files) · [PyPI 3.2.2](https://pypi.org/project/mistral-vibe/3.2.2/#files)
+- Linux 构建使用 `e0cf88f191` 加任务独占文件，在共享槽位 1 依次执行 `cargo test --locked -j 1 -p app-uninstall --lib --target <Linux triple> --no-run`。`CARGO_TARGET_DIR` 和 `CARGO_BUILD_BUILD_DIR` 均为仓库 `target/rust-slot-1` 的绝对路径。Debian 使用 Node.js 22.23.4、npm 10.9.9。Ubuntu 使用 Node.js 24.22.3、npm 11.19.1。两组使用 uv 0.11.33。
+- Debian ARM64 定向用例退出 0，3 通过、2 忽略。首轮联网退出 101。Vibe 完成官方安装与升级，Kilo 的升级前版本探测和 MiMo 的初装暂存探测失败。编译结束后用同一程序单独串行重跑 Kilo 与 MiMo，退出 0，2 通过，耗时 58.06 秒。三个产品均读回表中所列的升级版本。
+- Intel macOS 的 Cargo 命令加 `--target x86_64-apple-darwin`，使用共享槽位 1、Node.js 24.22.3、npm 11.19.1 与 Intel uv 0.11.33。首轮定向用例退出 0，3 通过、2 忽略。首轮联网退出 101，Kilo 完成官方安装与升级。MiMo 首装完成，但状态没有读回 `0.1.17`。同一宿主直接运行两版官方 Intel 二进制，各三次均读回正确版本，耗时 2.45 至 2.62 秒，超出共用发现的 2 秒时限。两版 Intel 基线 ZIP 的二进制 SHA-256 与对应普通 ZIP 相同。MiMo 保留只读发现。
+- Intel Vibe 冷安装退出 1。复现发现 Vibe 3.2.2 固定依赖 `cryptography==51.0.0`，后者没有 Intel macOS wheel，uv 尝试源码构建并失败。限制 wheel 无法满足该精确依赖。Vibe 在该目标保留只读发现。 [Vibe 3.2.2 依赖元数据](https://pypi.org/pypi/mistral-vibe/3.2.2/json) · [cryptography 51.0.0 发行](https://pypi.org/project/cryptography/51.0.0/#files)
+- Intel 的最终定向回归使用共享槽位 3，两个 Cargo 缓存变量均指向该槽位，执行 `cargo test -j 1 -p app-uninstall --lib --target x86_64-apple-darwin native_cli_agents_vendor_ -- --skip official_native_cli_agents_vendor_ --test-threads=1`，退出 0，3 通过、2 忽略，覆盖 MiMo 与 Vibe 的只读门控。
+- Linux x64 用户态容器通过定向用例（退出 0，3 通过、2 忽略）。联网首轮退出 101，Vibe 完成官方安装与升级，Kilo 和 MiMo 首装后状态均无版本。测试程序 SHA-256 是 `fce1d2799204d0d9813fbab35c9b50034e327bbf160d447af3d689cfb71ff608`。QEMU 系统客机同摘要程序的定向用例退出 0，3 通过、2 忽略。官方用例执行 Kilo 期间，SSH 因容器内存限制断开，SSH 退出 255，容器退出 137。此前两次系统客机也由内存限制终止。
+- Linux x64 用户态容器改用镜像自带的 Node.js 22.23.2 和 npm 10.9.8，串行复跑 Kilo 和 MiMo。Kilo 完成安装 7.8.38 与升级 7.8.40，MiMo 首装后再次无法从状态读回版本，官方用例结果为 1 通过、1 失败。另在同镜像禁网运行两版官方 GNU 基线二进制，各三次均读回正确版本，耗时 2.209 至 2.361 秒，超出共用发现的 2 秒时限。MiMo 保留只读发现。
+
+Linux x64 的 MiMo GNU 基线归档 SHA-256 分别为 `92b0d0e5e7cc93691a072aa34a6496d01799e84ae0f13f369cdc14a07a35d66a`（0.1.17）和 `ffbf03d12028d3989a6b61ad74e0f5751e85b114cf70c2a16a5712c298d1bb7d`（0.1.18）。
+
+Linux x64 的最终门控在槽位 1 重新生成测试程序（退出 0），SHA-256 为 `5b150da56032cd856e4407ded4505fcd2b534c84c5228b972a2208f13d81944e`。在禁网 Ubuntu amd64 用户态容器执行 `native_cli_agents_vendor_ --skip official_native_cli_agents_vendor_ --test-threads=1`，退出 0，3 通过、2 忽略，其中 MiMo 验证外部发现与受管写入拒绝。
+
+| 补验目标 | MiMo | Kilo | Vibe |
+| --- | --- | --- | --- |
+| Debian Linux ARM64 原生容器 | 0.1.17 → 0.1.18 | 7.8.38 → 7.8.40 | 3.2.1 → 3.2.2 |
+| Intel macOS，Rosetta | 只读，版本探测超时 | 7.8.38 → 7.8.40 | 只读，固定依赖缺 Intel wheel |
+| Ubuntu Linux x64 用户态 | 只读，版本探测超时 | 7.8.38 → 7.8.40 | 3.2.1 → 3.2.2 |
+| Ubuntu Linux x64 系统客机 | 官方验收未完成 | 官方验收未完成 | 官方验收未完成 |

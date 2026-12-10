@@ -1,4 +1,7 @@
-#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#![cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    any(target_arch = "aarch64", target_arch = "x86_64"),
+))]
 
 use super::*;
 use vw_api_app_identity::AppInstallationEnvironment;
@@ -31,6 +34,13 @@ fn assert_external(fixture: &mut Fixture, app: AppId, command: &str) -> AppInsta
 fn native_cli_agents_vendor_mimo() {
     let mut fixture = Fixture::new();
     let app = AppId::MiMoCode;
+    if cfg!(target_arch = "x86_64") {
+        assert!(!fixture.status(app).can_install);
+        assert!(fixture.apply(Fixture::request(app, "0.1.18", None)).is_err());
+        let external = assert_external(&mut fixture, app, "mimo");
+        assert!(fixture.apply(Fixture::request(app, "0.1.18", Some(external))).is_err());
+        return;
+    }
     assert_empty(&fixture, app, "mimo", NativeCliVersionMode::FixedRelease);
     assert!(preview(Fixture::request(app, "0.1.17", None), &fixture.env, &fixture.write).is_ok());
     assert!(preview(Fixture::request(app, "0.1.16", None), &fixture.env, &fixture.write).is_err());
@@ -47,9 +57,16 @@ fn native_cli_agents_vendor_mimo() {
 #[test]
 fn native_cli_agents_vendor_kilo() {
     let mut fixture = Fixture::new();
+    let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "darwin-arm64",
+        ("macos", "x86_64") => "darwin-x64",
+        ("linux", "aarch64") => "linux-arm64",
+        ("linux", "x86_64") => "linux-x64",
+        _ => unreachable!("test is gated to supported Unix hosts"),
+    };
     executable(
         &fixture.write.npm,
-        r#"#!/bin/sh
+        &r#"#!/bin/sh
 set -eu
 [ "$1 $2" = "install --global" ]
 [ "${3%@*}" = "@kilocode/cli" ]
@@ -66,7 +83,8 @@ printf '#!/bin/sh\nexec "$(dirname "$0")/../lib/node_modules/@kilocode/cli/node_
 chmod 700 "$package/bin/kilo" "$optional/bin/kilo"
 ln -s ../lib/node_modules/@kilocode/cli/bin/kilo "$prefix/bin/kilo"
 ln -s ../lib/node_modules/@kilocode/cli/bin/kilo "$prefix/bin/kilocode"
-"#,
+"#
+        .replace("darwin-arm64", platform),
     );
     let app = AppId::KiloCode;
     assert_empty(&fixture, app, "kilo", NativeCliVersionMode::Selectable);
@@ -106,7 +124,13 @@ fn vibe_install() -> AppActionPreviewRequest {
     AppActionPreviewRequest {
         app_id: AppId::Vibe,
         action: AppLifecycleAction::Install,
-        target: AppActionTarget::Environment { environment: AppInstallationEnvironment::Macos },
+        target: AppActionTarget::Environment {
+            environment: if cfg!(target_os = "macos") {
+                AppInstallationEnvironment::Macos
+            } else {
+                AppInstallationEnvironment::Linux
+            },
+        },
     }
 }
 
@@ -120,6 +144,14 @@ fn vibe_update(installation_id: AppInstallationId) -> AppActionPreviewRequest {
 
 #[test]
 fn native_cli_agents_vendor_vibe() {
+    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        let mut fixture = Fixture::new();
+        assert!(!fixture.status(AppId::Vibe).can_install);
+        assert!(fixture.apply(vibe_install()).is_err());
+        let external = assert_external(&mut fixture, AppId::Vibe, "vibe");
+        assert!(fixture.apply(vibe_update(external)).is_err());
+        return;
+    }
     // Scope the fake uv to this test in a child. Other tests retain the host PATH.
     let marker = "SHIJU_VENDOR_VIBE_FIXTURE";
     if std::env::var_os(marker).is_none() {
@@ -173,8 +205,13 @@ touch "$tool/uv-receipt.toml"
     let app = AppId::Vibe;
     assert_empty(&fixture, app, "vibe", NativeCliVersionMode::InPlace);
     let mut wrong_host = vibe_install();
-    wrong_host.target =
-        AppActionTarget::Environment { environment: AppInstallationEnvironment::Linux };
+    wrong_host.target = AppActionTarget::Environment {
+        environment: if cfg!(target_os = "macos") {
+            AppInstallationEnvironment::Linux
+        } else {
+            AppInstallationEnvironment::Macos
+        },
+    };
     assert!(fixture.apply(wrong_host).is_err());
     let companion = fixture.write.prefix.join("bin/vibe-acp");
     executable(&companion, "#!/bin/sh\necho external\n");
@@ -218,6 +255,7 @@ fn native_cli_agents_vendor_amp() {
     );
 }
 
+#[cfg(target_arch = "aarch64")]
 #[test]
 #[ignore = "downloads two Xiaomi release archives and executes them in a temporary prefix"]
 fn official_native_cli_agents_vendor_mimo() {
@@ -243,6 +281,7 @@ fn official_native_cli_agents_vendor_kilo() {
     official_npm(AppId::KiloCode, "7.8.38", "7.8.40");
 }
 
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 #[test]
 #[ignore = "downloads Mistral Vibe wheels and executes them in temporary uv environments"]
 fn official_native_cli_agents_vendor_vibe() {
@@ -256,7 +295,7 @@ fn official_native_cli_agents_vendor_vibe() {
     // Prepare an older official PyPI wheel with uv, then run the normal update
     // action. The independent cold install above uses the regular recipe.
     let older = official_npm_fixture();
-    let recipe = native_cli::registered(AppId::Vibe, HostPlatform::MacosArm64).unwrap();
+    let recipe = native_cli::registered(AppId::Vibe, HostPlatform::current().unwrap()).unwrap();
     let Channel::Official(official) = &recipe.channel else {
         panic!("expected Vibe uv recipe");
     };

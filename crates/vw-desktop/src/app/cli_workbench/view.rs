@@ -587,7 +587,7 @@ fn agent_sessions<'a>(
                 text_color: disconnected.then(|| status.color(theme)),
                 ..Default::default()
             });
-        let mut icon = agent_icon(tab);
+        let mut icon = agent_icon(tab, 17.0);
         if disconnected {
             icon = icon.style(move |theme, _| svg::Style { color: Some(status.color(theme)) });
         }
@@ -716,12 +716,12 @@ fn agent_title(state: &Workbench, tab: &Tab) -> String {
     name.map_or_else(|| tab_label(state, tab), str::to_owned)
 }
 
-fn agent_icon(tab: &Tab) -> svg::Svg<'static> {
+fn agent_icon(tab: &Tab, size: f32) -> svg::Svg<'static> {
     let key = match &tab.session.target {
         CliWorkbenchTarget::Acp { agent } => agent.strip_prefix("acp-").unwrap_or(agent),
         CliWorkbenchTarget::NativeCli { app_id } => app_id,
         CliWorkbenchTarget::ManagedCodex { .. } => super::CODEX_APP_ID,
-        CliWorkbenchTarget::Ssh { .. } => return icon_svg(Icon::Globe, 17.0).style(icon_btn_svg_style),
+        CliWorkbenchTarget::Ssh { .. } => return icon_svg(Icon::Globe, size).style(icon_btn_svg_style),
         CliWorkbenchTarget::Shell => "",
     };
     let icon = match key {
@@ -734,9 +734,9 @@ fn agent_icon(tab: &Tab) -> svg::Svg<'static> {
         "pi" => Icon::AppPi,
         "kimi" => Icon::AppKimiCode,
         "agy" => Icon::AppAntigravity,
-        _ => return icon_svg(Icon::Robot, 17.0).style(icon_btn_svg_style),
+        _ => return icon_svg(Icon::Robot, size).style(icon_btn_svg_style),
     };
-    icon_svg(icon, 17.0)
+    icon_svg(icon, size)
 }
 
 #[derive(Clone, PartialEq)]
@@ -1204,10 +1204,17 @@ fn session_content<'a>(
     use desktop_chat_view::panel::{CONVERSATION_GUTTER, conversation_reading_column};
     use desktop_workspace::views::project::layout::chat::conversation_layout;
 
-    let summary = column![
+    let title_row = row![
         SingleLineLabel::new(agent_title(state, tab), 15.0)
             .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
             .shrink(),
+    ]
+    .extend(recovery_actions.map(|actions| actions.align_y(Alignment::Center).wrap().into()))
+    .align_y(Alignment::Center)
+    .spacing(10)
+    .wrap();
+    let summary = column![
+        title_row,
         container(SingleLineLabel::new(tab.session.directory.clone(), 11.0).shrink())
             .style(|theme| container::Style {
                 text_color: settings_muted_text_style(theme).color,
@@ -1216,21 +1223,22 @@ fn session_content<'a>(
     ]
     .spacing(4);
     let identity = row![summary]
-        .extend(recovery_actions.map(|actions| actions.align_y(Alignment::Center).wrap().into()))
         .extend(recovery_status)
         .align_y(Alignment::Center)
         .spacing(10)
         .width(Length::Fill)
         .wrap();
     let header = row![
-        agent_icon(tab),
+        agent_icon(tab, 48.0).height(Length::Fill),
         identity,
         text(ui.label(process_label(tab, disconnected))).size(12).style(settings_muted_text_style),
     ]
+    .height(Length::Shrink)
     .align_y(Alignment::Center)
     .spacing(10);
     let header = conversation_reading_column(container(header).padding([10, 0]), CONVERSATION_GUTTER);
-    let mut content = column![].spacing(8);
+    let transcript_padding = if ui.surface == Surface::Workbench { 8 } else { 0 };
+    let mut content = column![].spacing(8).padding([transcript_padding, 0]);
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
     }

@@ -213,6 +213,19 @@ pub enum CliWorkbenchRecoveryReason {
     LaunchFailed,
 }
 
+impl CliWorkbenchRecoveryReason {
+    pub fn blocks_automatic_recovery(self) -> bool {
+        matches!(
+            self,
+            Self::DifferentHost
+                | Self::UnsupportedTarget
+                | Self::MissingReference
+                | Self::MissingHistory
+                | Self::HistoryMismatch
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CliWorkbenchAcpOptions {

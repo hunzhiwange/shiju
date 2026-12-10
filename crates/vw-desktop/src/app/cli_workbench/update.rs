@@ -15,7 +15,7 @@ use vw_api_types::cli_workbench::{
     CliWorkbenchAcpOptions, CliWorkbenchProjects, CliWorkbenchDraft, CliWorkbenchDraftAction,
     CliWorkbenchError, CliWorkbenchErrorCode as Code,
     CliWorkbenchMessage, CliWorkbenchProcessState as Process, CliWorkbenchRecoveryAction,
-    CliWorkbenchRecoveryStatus, CliWorkbenchSession,
+    CliWorkbenchRecoveryReason, CliWorkbenchRecoveryStatus, CliWorkbenchSession,
     CliWorkbenchTarget, CliWorkbenchTerminalCapability, CliWorkbenchTerminalOutput, SendCliWorkbenchMessage,
     StartCliWorkbenchSession,
 };
@@ -2085,8 +2085,16 @@ pub(super) fn has_recovery_action(project: &Project, tab: &super::Tab, retry: bo
     }
     tab.recovery.as_ref().is_some_and(|record| {
         if retry {
-            matches!(record.status, CliWorkbenchRecoveryStatus::Ready
-                | CliWorkbenchRecoveryStatus::WaitingForProcess | CliWorkbenchRecoveryStatus::Unavailable)
+            matches!(
+                record.status,
+                CliWorkbenchRecoveryStatus::Ready
+                    | CliWorkbenchRecoveryStatus::WaitingForProcess
+                    | CliWorkbenchRecoveryStatus::Unavailable
+            ) && !matches!(
+                record.reason,
+                Some(CliWorkbenchRecoveryReason::DifferentHost
+                    | CliWorkbenchRecoveryReason::MissingReference)
+            )
         } else {
             record.auto_resume && record.status != CliWorkbenchRecoveryStatus::Stopped
         }

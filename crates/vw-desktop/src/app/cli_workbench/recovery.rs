@@ -262,7 +262,14 @@ pub(super) async fn load(
             snapshot
                 .sessions
                 .iter()
-                .any(|record| record.auto_resume && record.status != Status::Stopped)
+                .any(|record| {
+                    record.auto_resume
+                        && matches!(
+                            record.status,
+                            Status::Ready | Status::WaitingForProcess | Status::Unavailable
+                        )
+                        && !record.reason.is_some_and(Reason::blocks_automatic_recovery)
+                })
         });
     if let Some(action) = action.filter(|_| apply) {
         match client.cli_workbench_apply_recovery(project, &action).await {
@@ -417,9 +424,10 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Command(_, _, project, action) => request(app, &client, project, Some(action)),
         Event::Poll(_) => {
-            let round = &mut app.cli_workbench.recovery_round;
-            round.poll_scheduled = false;
-            let waiting = round
+            app.cli_workbench.recovery_round.poll_scheduled = false;
+            let waiting = app
+                .cli_workbench
+                .recovery_round
                 .tracked
                 .iter()
                 .filter(|project| {

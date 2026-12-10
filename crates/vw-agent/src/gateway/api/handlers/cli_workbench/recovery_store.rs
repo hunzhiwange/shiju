@@ -25,6 +25,7 @@ mod tests;
 
 const STORE_DIRECTORY: &str = "cli-workbench";
 const DATABASE_FILE: &str = "recovery.sqlite3";
+const MAX_AUTOMATIC_RECOVERY_ATTEMPTS: u8 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RecoveryStoreError {
@@ -161,9 +162,19 @@ pub(super) struct RecoveryRecord {
     pub acp_peer_closed: bool,
     generation: i64,
     last_automatic_round: Option<Uuid>,
+    #[serde(default)]
+    automatic_attempts: u8,
 }
 
 impl RecoveryRecord {
+    pub fn can_recover_automatically(&self) -> bool {
+        self.auto_resume
+            && self.state != RecoveryState::Stopped
+            && self.reference.is_some()
+            && self.automatic_attempts < MAX_AUTOMATIC_RECOVERY_ATTEMPTS
+            && !self.reason.is_some_and(CliWorkbenchRecoveryReason::blocks_automatic_recovery)
+    }
+
     fn ensure_active(&self, generation: i64) -> Result<(), Error> {
         if self.state == RecoveryState::Stopped
             || self.attempt.is_none_or(|attempt| attempt.generation != generation)
@@ -253,6 +264,7 @@ impl RecoveryStore {
             reopened: false,
             reason: None,
             last_automatic_round: None,
+            automatic_attempts: 0,
             acp_peer_closed,
         };
         self.write(|tx| {
@@ -333,10 +345,11 @@ impl RecoveryStore {
                 if round.is_nil() {
                     return Err(Error::InvalidRecord);
                 }
-                if !record.auto_resume || record.last_automatic_round == Some(round) {
+                if !record.can_recover_automatically() || record.last_automatic_round == Some(round) {
                     return Err(Error::NotEligible);
                 }
                 record.last_automatic_round = Some(round);
+                record.automatic_attempts += 1;
             }
             record.generation = record.generation.checked_add(1).ok_or(Error::Unavailable)?;
             record.previous_turn_interrupted = ((!record.reopened
@@ -443,6 +456,7 @@ impl RecoveryStore {
         self.change(scope, session_id, |record| {
             record.ensure_active(generation)?;
             record.reopened = true;
+            record.automatic_attempts = 0;
             record.state = RecoveryState::Running;
             record.activity = None;
             record.acp_peer_closed = true;
@@ -496,6 +510,7 @@ impl RecoveryStore {
             record.reopened = generation > 1;
             record.previous_turn_interrupted &= record.reopened;
             record.reason = None;
+            record.automatic_attempts = 0;
             record.state = RecoveryState::Running;
             record.activity = None;
             Ok(())

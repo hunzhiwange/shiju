@@ -80,6 +80,8 @@ impl Supervisor {
                 || !supports_recovery(&record.launch.target)
                 || record.state == RecoveryState::Stopped
                 || record.reference.is_none()
+                || (matches!(request, RecoveryRequest::Automatic { .. })
+                    && !record.can_recover_automatically())
             {
                 return Ok(None);
             }
@@ -288,9 +290,7 @@ async fn apply(
                 records
                     .into_iter()
                     .filter(|record| {
-                        record.auto_resume
-                            && record.state != RecoveryState::Stopped
-                            && record.reference.is_some()
+                        record.can_recover_automatically()
                             && supports_recovery(&record.launch.target)
                             && record.launch.host_id == identity.host
                     })

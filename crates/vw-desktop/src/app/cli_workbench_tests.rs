@@ -1702,6 +1702,26 @@ async fn workbench_recovery_desktop_automatic_uses_one_post_then_attaches_live_i
     assert_eq!(requests[2].0, "GET /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
 }
 
+#[tokio::test]
+async fn workbench_recovery_desktop_attaches_ready_acp_without_another_post() {
+    use serde_json::json;
+
+    let live = session("a", "agent", Process::Ready);
+    let mut record = recovery_record(RecoveryStatus::Reopened);
+    record.id.clone_from(&live.id);
+    record.target.clone_from(&live.target);
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!({"supported_targets": [&live.target], "sessions": [record]})),
+        ("200 OK", json!([&live])),
+    ]);
+
+    let snapshot = recovery::load(&client, "a", Some(RecoveryAction::Automatic)).await;
+    assert_eq!(snapshot.live, vec![live]);
+    let requests = server.join().unwrap();
+    assert_eq!(requests[0].0, "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n");
+    assert_eq!(requests[1].0, "GET /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
+}
+
 #[test]
 fn workbench_recovery_desktop_background_response_updates_workbench_without_navigation() {
     use vw_api_types::cli_workbench::CliWorkbenchProject;

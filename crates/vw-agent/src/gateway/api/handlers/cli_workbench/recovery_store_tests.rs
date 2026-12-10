@@ -261,6 +261,58 @@ fn workbench_recovery_store_disabled_automatic_choice_persists_without_blocking_
 }
 
 #[test]
+fn workbench_recovery_store_limits_automatic_attempts_across_restarts() {
+    let state = tempfile::tempdir().unwrap();
+    let scope = scope();
+    let store = RecoveryStore::open(state.path()).unwrap();
+    seed(&store, &scope, "session", launch(state.path()));
+    verify_and_exit(&store, &scope, "session", "installation");
+    drop(store);
+
+    for round in 2..=6 {
+        let store = RecoveryStore::open(state.path()).unwrap();
+        let request = RecoveryRequest::Automatic { round: Uuid::from_u128(round) };
+        let record = store.claim(&scope, "session", "host", request, owner(round)).unwrap();
+        store.finish(&scope, "session", record.generation, AttemptOutcome::Interrupted).unwrap();
+    }
+
+    let store = RecoveryStore::open(state.path()).unwrap();
+    let request = RecoveryRequest::Automatic { round: Uuid::from_u128(7) };
+    assert_eq!(store.claim(&scope, "session", "host", request, owner(7)), Err(Error::NotEligible));
+    let record = store.claim(&scope, "session", "host", RecoveryRequest::Manual, owner(7)).unwrap();
+    let child = process(42, 84);
+    store.record_process(&scope, "session", record.generation, child).unwrap();
+    let confirmed = store
+        .confirm_native_start(&scope, "session", record.generation, child, reference("installation"))
+        .unwrap();
+    assert!(confirmed.can_recover_automatically());
+}
+
+#[test]
+fn workbench_recovery_store_stops_automatic_attempts_when_history_is_missing() {
+    let state = tempfile::tempdir().unwrap();
+    let scope = scope();
+    let store = RecoveryStore::open(state.path()).unwrap();
+    seed(&store, &scope, "session", launch(state.path()));
+    verify_and_exit(&store, &scope, "session", "installation");
+    let request = RecoveryRequest::Automatic { round: Uuid::from_u128(2) };
+    let record = store.claim(&scope, "session", "host", request, owner(2)).unwrap();
+    store
+        .finish_with_reason(
+            &scope,
+            "session",
+            record.generation,
+            AttemptOutcome::Exited,
+            Some(CliWorkbenchRecoveryReason::MissingHistory),
+        )
+        .unwrap();
+
+    let next_request = RecoveryRequest::Automatic { round: Uuid::from_u128(3) };
+    assert_eq!(store.claim(&scope, "session", "host", next_request, owner(3)), Err(Error::NotEligible));
+    assert!(store.claim(&scope, "session", "host", RecoveryRequest::Manual, owner(3)).is_ok());
+}
+
+#[test]
 fn workbench_recovery_store_without_verified_reference_keeps_only_the_label() {
     let state = tempfile::tempdir().unwrap();
     let scope = scope();

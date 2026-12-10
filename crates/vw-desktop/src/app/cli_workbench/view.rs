@@ -10,7 +10,7 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_workspace::views::project::components::session_row::running_session_indicator;
 use gateway_interaction::PendingPermissionReplyDto;
 use iced::{
-    Alignment, Border, Element, Length, Theme,
+    Alignment, Border, Color, Element, Length, Theme,
     widget::{
         Column, Space, button, checkbox, column, container, pane_grid, responsive, row, svg, text,
         text::Wrapping, text_input, tooltip,
@@ -581,12 +581,26 @@ fn agent_sessions<'a>(
         let title = agent_title(state, tab);
         let full_title = format!("{} · {title}", project.name);
         let label = if grouped { title } else { full_title.clone() };
-        let summary = container(SingleLineLabel::new(label, 13.0))
-            .width(Length::Fill)
-            .style(move |theme| container::Style {
-                text_color: disconnected.then(|| status.color(theme)),
-                ..Default::default()
-            });
+        let (mode, mode_icon) = match session_mode(tab) {
+            Some((mode, icon)) => (ui.label(mode), icon),
+            None => ("SSH", Some(SessionModeIcon::Tui)),
+        };
+        const BADGE_GAP: f32 = 5.0;
+        let badge_space = mode_icon.map_or(0.0, |_| SessionModeIcon::WIDTH + BADGE_GAP);
+        let summary = responsive(move |size| {
+            let title = container(SingleLineLabel::new(label.clone(), 13.0).shrink())
+                .max_width((size.width - badge_space).max(0.0))
+                .style(move |theme| container::Style {
+                    text_color: disconnected.then(|| status.color(theme)),
+                    ..Default::default()
+                });
+            row![title]
+                .extend(mode_icon.map(SessionModeIcon::view))
+                .spacing(BADGE_GAP)
+                .align_y(Alignment::Center)
+                .into()
+        })
+        .height(Length::Shrink);
         let mut icon = agent_icon(tab, 17.0);
         if disconnected {
             icon = icon.style(move |theme, _| svg::Style { color: Some(status.color(theme)) });
@@ -599,16 +613,6 @@ fn agent_sessions<'a>(
             ));
         } else if grouped && status == AgentStatus::NeedsInput {
             content = content.push(agent_attention_dot());
-        }
-        let (mode, mode_icon) = match session_mode(tab) {
-            Some((mode, icon)) => (ui.label(mode), icon),
-            None => ("SSH", Some(Icon::Terminal)),
-        };
-        if let Some(mode_icon) = mode_icon {
-            let opacity = if disconnected { 0.55 } else { 0.85 };
-            content = content.push(icon_svg(mode_icon, 14.0).style(move |theme: &Theme, _| {
-                svg::Style { color: Some(theme.palette().text.scale_alpha(opacity)) }
-            }));
         }
         let key = SessionKey { project: project_id.clone(), session: tab.session.id.clone() };
         let button = sidebar_button(
@@ -1118,26 +1122,19 @@ fn session_content<'a>(
     let change_recovery = |retry| {
         (!project.recovery_pending).then(|| ui.msg(Action::ChangeRecovery(key.clone(), retry)))
     };
-    let recovery_actions = (show_retry || show_disable).then(|| {
-        row![]
-            .extend(show_retry.then(|| {
-                control(
-                    ui.label(if is_terminal { "重试恢复终端会话" } else { "恢复会话" }),
-                    change_recovery(true),
-                    false,
-                )
-                .into()
-            }))
-            .extend(show_disable.then(|| {
-                control(
-                    ui.label("关闭自动恢复"),
-                    change_recovery(false),
-                    false,
-                )
-                .into()
-            }))
-            .spacing(6)
-    });
+    let recovery_actions = row![]
+        .extend(show_retry.then(|| {
+            control(
+                ui.label(if is_terminal { "重试恢复终端会话" } else { "恢复会话" }),
+                change_recovery(true),
+                false,
+            )
+            .into()
+        }))
+        .extend(show_disable.then(|| {
+            control(ui.label("关闭自动恢复"), change_recovery(false), false).into()
+        }))
+        .spacing(6);
     let reopen = || {
         let label = match &tab.session.target {
             CliWorkbenchTarget::Acp { .. } => "新建会话",
@@ -1183,8 +1180,8 @@ fn session_content<'a>(
         notices.extend(recovery_error);
         notices.extend(recovery_status);
         notices.extend(interrupted);
-        if let Some(actions) = recovery_actions {
-            notices.push(actions.wrap().into());
+        if show_retry || show_disable {
+            notices.push(recovery_actions.wrap().into());
         }
         if can_reopen {
             notices.push(reopen().into());
@@ -1222,17 +1219,10 @@ fn session_content<'a>(
     use desktop_chat_view::panel::{CONVERSATION_GUTTER, conversation_reading_column};
     use desktop_workspace::views::project::layout::chat::conversation_layout;
 
-    let title_row = row![
+    let summary = column![
         SingleLineLabel::new(agent_title(state, tab), 15.0)
             .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
             .shrink(),
-    ]
-    .extend(recovery_actions.map(|actions| actions.align_y(Alignment::Center).wrap().into()))
-    .align_y(Alignment::Center)
-    .spacing(10)
-    .wrap();
-    let summary = column![
-        title_row,
         container(SingleLineLabel::new(tab.session.directory.clone(), 11.0).shrink())
             .style(|theme| container::Style {
                 text_color: settings_muted_text_style(theme).color,
@@ -1246,11 +1236,20 @@ fn session_content<'a>(
         .spacing(10)
         .width(Length::Fill)
         .wrap();
+    let actions = (show_retry || show_disable || can_reopen).then(|| {
+        recovery_actions
+            .extend(can_reopen.then(|| reopen().into()))
+            .align_y(Alignment::Center)
+            .wrap()
+            .align_x(iced::alignment::Horizontal::Right)
+            .into()
+    });
     let header = row![
         agent_icon(tab, 48.0).height(Length::Fill),
         identity,
         text(ui.label(process_label(tab, disconnected))).size(12).style(settings_muted_text_style),
     ]
+    .extend(actions)
     .height(Length::Shrink)
     .align_y(Alignment::Center)
     .spacing(10);
@@ -1260,10 +1259,10 @@ fn session_content<'a>(
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
     }
-    content = content.extend(recovery_error).extend(interrupted);
-    if can_reopen {
-        content = content.push(reopen());
+    if let Some(banner) = recovery_error {
+        content = content.push(container(banner).padding(iced::Padding::ZERO.left(8)));
     }
+    content = content.extend(interrupted);
     if let Some(approval) = &tab.approval {
         let title = approval
             .metadata
@@ -1508,7 +1507,37 @@ fn draft_dialog<'a>(
     settings_modal_overlay_with_escape(base, close, card)
 }
 
-fn session_mode(tab: &Tab) -> Option<(&'static str, Option<Icon>)> {
+#[derive(Clone, Copy)]
+enum SessionModeIcon {
+    AcpClient,
+    AcpNative,
+    Tui,
+}
+
+impl SessionModeIcon {
+    const WIDTH: f32 = 27.0;
+
+    fn view(self) -> Element<'static, Message> {
+        const ACP: &[u8] = include_bytes!("acp_mode.svg");
+        const TUI: &[u8] = include_bytes!("tui_mode.svg");
+        let (glyph, foreground, background) = match self {
+            Self::AcpClient => (ACP, Color::from_rgb8(126, 80, 0), Color::from_rgb8(255, 234, 171)),
+            Self::AcpNative => (ACP, Color::from_rgb8(9, 100, 61), Color::from_rgb8(199, 238, 215)),
+            Self::Tui => (TUI, Color::from_rgb8(98, 54, 164), Color::from_rgb8(232, 217, 254)),
+        };
+        let icon = svg::Svg::new(svg::Handle::from_memory(glyph))
+            .width(24)
+            .height(16)
+            .style(move |_, _| svg::Style { color: Some(foreground) });
+        container(icon)
+            .center_x(Self::WIDTH)
+            .center_y(16)
+            .style(move |_| container::background(background).border(Border::default().rounded(4)))
+            .into()
+    }
+}
+
+fn session_mode(tab: &Tab) -> Option<(&'static str, Option<SessionModeIcon>)> {
     match &tab.session.target {
         CliWorkbenchTarget::Acp { .. } => {
             let source = tab.session
@@ -1516,14 +1545,16 @@ fn session_mode(tab: &Tab) -> Option<(&'static str, Option<Icon>)> {
                 .or_else(|| tab.recovery.as_ref().and_then(|record| record.acp_model_source));
             Some(match source {
                 Some(AcpModelSource::SessionModel) => {
-                    ("ACP 客户端模型", Some(Icon::LayoutTextWindow))
+                    ("ACP 客户端模型", Some(SessionModeIcon::AcpClient))
                 }
-                Some(AcpModelSource::CliLocal) => ("ACP 原生模型", Some(Icon::Gear)),
+                Some(AcpModelSource::CliLocal) => {
+                    ("ACP 原生模型", Some(SessionModeIcon::AcpNative))
+                }
                 None => ("ACP 来源未知", None),
             })
         }
-        CliWorkbenchTarget::NativeCli { .. } => Some(("原生 TUI", Some(Icon::Terminal))),
-        CliWorkbenchTarget::ManagedCodex { .. } => Some(("托管 TUI", Some(Icon::Terminal))),
+        CliWorkbenchTarget::NativeCli { .. } => Some(("原生 TUI", Some(SessionModeIcon::Tui))),
+        CliWorkbenchTarget::ManagedCodex { .. } => Some(("托管 TUI", Some(SessionModeIcon::Tui))),
         CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => None,
     }
 }
@@ -1560,15 +1591,13 @@ fn id_suffix(id: &str) -> &str {
 
 fn recovery_status_label(status: RecoveryStatus, terminal: bool) -> Option<&'static str> {
     match (status, terminal) {
-        (RecoveryStatus::Attached, _) => None,
+        (RecoveryStatus::Attached | RecoveryStatus::Reopened, _) => None,
         (RecoveryStatus::Ready, true) => Some("终端会话可以恢复"),
         (RecoveryStatus::Ready, false) => Some("会话可以恢复"),
         (RecoveryStatus::WaitingForProcess, true) => Some("正在等待原终端进程退出"),
         (RecoveryStatus::WaitingForProcess, false) => Some("正在等待原会话进程退出"),
         (RecoveryStatus::Starting, true) => Some("正在恢复终端会话…"),
         (RecoveryStatus::Starting, false) => Some("正在恢复会话"),
-        (RecoveryStatus::Reopened, true) => Some("终端会话已恢复"),
-        (RecoveryStatus::Reopened, false) => Some("会话已恢复"),
         (RecoveryStatus::Unavailable, true) => Some("终端会话暂时无法恢复"),
         (RecoveryStatus::Unavailable, false) => Some("会话暂时无法恢复"),
         (RecoveryStatus::Stopped, true) => Some("终端会话已停止"),

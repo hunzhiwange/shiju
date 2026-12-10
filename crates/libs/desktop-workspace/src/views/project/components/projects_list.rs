@@ -215,7 +215,7 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
     let badge_font = if label.is_ascii() {
         iced::Font { weight: iced::font::Weight::Bold, ..Default::default() }
     } else {
-        iced::Font::with_name("Noto Sans CJK SC")
+        iced::Font::with_name(desktop_assets::fonts::ui_font_name())
     };
 
     // 构建徽章内容：图片或文字

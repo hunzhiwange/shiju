@@ -163,7 +163,7 @@ pub(super) fn dropdown_icon<'a>() -> Element<'a, Message> {
 pub(super) fn shortcut_group_title(title: &str) -> Element<'_, Message> {
     container(text(title).size(12).font(iced::Font {
         weight: iced::font::Weight::Bold,
-        ..iced::Font::with_name("Noto Sans CJK SC")
+        ..iced::Font::with_name(desktop_assets::fonts::ui_font_name())
     }))
     .padding([5, 8])
     .into()

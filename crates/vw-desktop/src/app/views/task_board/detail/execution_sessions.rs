@@ -38,7 +38,7 @@ pub(in crate::app::views::task_board) fn view(app: &App, width: f32) -> Element<
     let title = row![
         icon_svg(Icon::Robot, 15.0).style(icon_btn_svg_style),
         SingleLineLabel::new(i18n.__("执行日志").to_owned(), 14.0)
-            .font(Font { weight: iced::font::Weight::Bold, ..Font::with_name("Noto Sans CJK SC") })
+            .font(Font { weight: iced::font::Weight::Bold, ..Font::with_name(crate::fonts::ui_font_name()) })
             .shrink(),
     ]
     .spacing(7)

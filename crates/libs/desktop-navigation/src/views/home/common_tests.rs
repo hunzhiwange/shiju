@@ -118,11 +118,16 @@ fn contrast_text_color_covers_dark_light_and_threshold_backgrounds() {
 #[test]
 fn emphasis_fonts_use_expected_families_and_bold_weight() {
     let ascii = home_emphasis_font();
-    assert_eq!(ascii.family, iced::font::Family::Name("JetBrains Mono"));
+    let ascii_family = if cfg!(target_os = "macos") {
+        desktop_assets::fonts::ui_font_name()
+    } else {
+        "JetBrains Mono"
+    };
+    assert_eq!(ascii.family, iced::font::Family::Name(ascii_family));
     assert_eq!(ascii.weight, iced::font::Weight::Bold);
 
     let cjk = home_cjk_emphasis_font();
-    assert_eq!(cjk.family, iced::font::Family::Name("Noto Sans CJK SC"));
+    assert_eq!(cjk.family, iced::font::Family::Name(desktop_assets::fonts::ui_font_name()));
     assert_eq!(cjk.weight, iced::font::Weight::Bold);
 }
 

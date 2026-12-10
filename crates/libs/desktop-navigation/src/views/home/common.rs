@@ -142,8 +142,13 @@ pub fn contrast_text_color(bg: Color) -> Color {
 }
 
 pub fn home_emphasis_font() -> iced::Font {
+    let family = if cfg!(target_os = "macos") {
+        desktop_assets::fonts::ui_font_name()
+    } else {
+        "JetBrains Mono"
+    };
     iced::Font {
-        family: iced::font::Family::Name("JetBrains Mono"),
+        family: iced::font::Family::Name(family),
         weight: iced::font::Weight::Bold,
         ..Default::default()
     }
@@ -151,7 +156,7 @@ pub fn home_emphasis_font() -> iced::Font {
 
 pub fn home_cjk_emphasis_font() -> iced::Font {
     iced::Font {
-        family: iced::font::Family::Name("Noto Sans CJK SC"),
+        family: iced::font::Family::Name(desktop_assets::fonts::ui_font_name()),
         weight: iced::font::Weight::Bold,
         ..Default::default()
     }

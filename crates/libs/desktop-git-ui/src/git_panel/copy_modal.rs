@@ -62,7 +62,7 @@ pub fn copy_overlay<'a, E: Clone + 'static>(locale: config_ui::DesktopLocale, us
             .on_action(|a| CopyMessage::CopyModalEditorAction(a))
             .height(Length::Fixed(420.0))
             .padding(12)
-            .font(iced::Font::with_name("Noto Sans CJK SC"))
+            .font(iced::Font::with_name(desktop_assets::fonts::ui_font_name()))
             .style(settings_text_editor_style)
             .into()
     };

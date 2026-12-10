@@ -186,7 +186,7 @@ fn label(content: String, position: Point, align_x: Alignment, color: Color) -> 
         align_y: Vertical::Center,
         color,
         size: Pixels(12.0),
-        font: iced::Font::with_name("Noto Sans CJK SC"),
+        font: iced::Font::with_name(crate::fonts::ui_font_name()),
         ..Default::default()
     }
 }

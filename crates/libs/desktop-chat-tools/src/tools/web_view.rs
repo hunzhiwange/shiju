@@ -194,7 +194,7 @@ pub fn tool_web_view<'a>(
                 // text_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 text_idx: 0,
             },
-            "Noto Sans CJK SC",
+            crate::tool_text_support::chat_text_font_name(),
             14.0,
             false,
             true,

@@ -18,8 +18,6 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 #[derive(Clone, Debug)]
 pub enum Message { Toggle, OpenUrl(String) }
 
-const ACCOUNT_METRIC_FONT: Font = Font::with_name("Noto Sans CJK SC");
-
 pub fn view(i18n: desktop_i18n::I18n,
     snapshot: &UsageSnapshot,
     now: &DateTime<impl TimeZone>,
@@ -192,7 +190,7 @@ fn account_metric<M: 'static>(
 fn metric_text(value: impl Into<String>) -> Text<'static> {
     text(value.into())
         .size(13)
-        .font(ACCOUNT_METRIC_FONT)
+        .font(Font::with_name(desktop_assets::fonts::ui_font_name()))
         .wrapping(text::Wrapping::WordOrGlyph)
 }
 
@@ -201,7 +199,10 @@ fn metric_note(value: impl Into<String>) -> Text<'static> {
 }
 
 fn metric_value(value: String) -> Text<'static> {
-    metric_text(value).font(Font { weight: font::Weight::Bold, ..ACCOUNT_METRIC_FONT })
+    metric_text(value).font(Font {
+        weight: font::Weight::Bold,
+        ..Font::with_name(desktop_assets::fonts::ui_font_name())
+    })
 }
 
 fn credit_balance(balance: f64) -> String {

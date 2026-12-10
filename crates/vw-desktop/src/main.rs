@@ -168,13 +168,12 @@ fn install_macos_native_stderr_filter() {
 }
 
 fn default_font() -> iced::Font {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_arch = "wasm32"))]
     {
-        // 系统苹方可能仅由 CoreText 提供，目录扫描无法发现；使用已注册的内置字体。
-        iced::Font::with_name("Noto Sans CJK SC")
+        iced::Font::with_name(fonts::ui_font_name())
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
     {
         iced::Font::with_name("JetBrains Mono")
     }
@@ -266,6 +265,8 @@ pub fn main() -> iced::Result {
         tracing::info!(target: "vw_desktop", "Windows renderer forced: ICED_BACKEND=wgpu WGPU_BACKEND=dx12");
     }
 
+    #[cfg(any(target_os = "macos", target_arch = "wasm32"))]
+    fonts::configure_ui_fonts();
     #[cfg(target_os = "macos")]
     app::deep_links::install_url_handler();
 

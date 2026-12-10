@@ -313,7 +313,7 @@ pub(super) fn build_common_tool_view<'a, Host: Clone + 'static>(
                     tool_idx: view_ctx.tool_idx,
                     text_idx: 0,
                 },
-                "Noto Sans CJK SC",
+                crate::tool_text_support::chat_text_font_name(),
                 14.0,
                 false,
                 true,

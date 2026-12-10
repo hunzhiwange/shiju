@@ -217,7 +217,7 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                 let err_view: Element<'a, Message<Host>> = tool_text_editor(
                     &app.text,
                     ToolTextTarget::ToolCardText { msg_idx, tool_idx, text_idx: 0 },
-                    "Noto Sans CJK SC",
+                    crate::tool_text_support::chat_text_font_name(),
                     14.0,
                     false,
                     true,

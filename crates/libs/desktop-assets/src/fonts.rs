@@ -2,6 +2,35 @@
 
 use std::borrow::Cow;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
+const BUNDLED_UI_FONT: &str = "Noto Sans CJK SC";
+
+#[cfg(any(target_os = "macos", target_arch = "wasm32"))]
+pub fn configure_ui_fonts() {
+    #[cfg(target_os = "macos")]
+    macos::configure_macos_ui_fonts();
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Explicit Font::DEFAULT styles also need a family bundled in the Web build.
+        use iced::advanced::graphics::text::font_system;
+
+        let mut fonts = font_system().write().expect("Write font system");
+        fonts.raw().db_mut().set_sans_serif_family(BUNDLED_UI_FONT);
+    }
+}
+
+pub fn ui_font_name() -> &'static str {
+    #[cfg(target_os = "macos")]
+    if let Some(name) = macos::system_ui_family() {
+        return name;
+    }
+
+    BUNDLED_UI_FONT
+}
+
 /// JETBRAINS_MONO_REGULAR 提供跨模块复用的稳定常量。
 pub const JETBRAINS_MONO_REGULAR: &[u8] =
     include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");

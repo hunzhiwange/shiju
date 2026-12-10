@@ -578,7 +578,7 @@ pub fn tool_advanced_view<'a>(
         let err_body = crate::tool_text_support::tool_text_editor(
             &app.text,
             crate::tool_text_support::ToolTextTarget::ToolCardText { msg_idx, tool_idx, text_idx: 0 },
-            "Noto Sans CJK SC",
+            crate::tool_text_support::chat_text_font_name(),
             14.0,
             false,
             true,

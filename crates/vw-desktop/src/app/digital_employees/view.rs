@@ -1083,7 +1083,7 @@ pub(super) fn strong<'a>(
     tone: Tone,
 ) -> iced::widget::Text<'a> {
     label(value, size, tone)
-        .font(Font { weight: iced::font::Weight::Bold, ..Font::with_name("Noto Sans CJK SC") })
+        .font(Font { weight: iced::font::Weight::Bold, ..Font::with_name(crate::fonts::ui_font_name()) })
 }
 
 #[derive(Clone, Copy)]

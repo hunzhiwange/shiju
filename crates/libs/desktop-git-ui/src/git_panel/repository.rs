@@ -17,8 +17,9 @@ use unicode_width::UnicodeWidthChar;
 #[path = "repository_history_actions.rs"]
 mod history_actions;
 
-const HISTORY_TITLE_FONT: Font =
-    Font { weight: font::Weight::Bold, ..Font::with_name("Noto Sans CJK SC") };
+fn history_title_font() -> Font {
+    Font { weight: font::Weight::Bold, ..Font::with_name(desktop_assets::fonts::ui_font_name()) }
+}
 
 pub fn ellipsize(value: &str, cells: usize) -> String {
     let length: usize = value.chars().map(|c| c.width().unwrap_or(0)).sum();
@@ -250,7 +251,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
     let log_width = (width * 0.23).clamp(140.0, 240.0);
     let state = app.git_repository;
     let cells = ((log_width - 34.0) / 7.0).max(10.0) as usize;
-    let mut commits = column![text(copy.title).size(12).font(HISTORY_TITLE_FONT)].spacing(6);
+    let mut commits = column![text(copy.title).size(12).font(history_title_font())].spacing(6);
     for commit in &state.snapshot.commits {
         let selected = state.selected.as_deref() == Some(&commit.sha);
         let time = chrono::DateTime::from_timestamp(commit.time, 0)
@@ -261,7 +262,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
         let commit_row = hint(
             button(
                 column![
-                    SingleLineLabel::new(commit.summary.clone(), 13.0).font(HISTORY_TITLE_FONT),
+                    SingleLineLabel::new(commit.summary.clone(), 13.0).font(history_title_font()),
                     text(ellipsize(&caption, cells))
                         .size(11)
                         .wrapping(text::Wrapping::None)
@@ -308,7 +309,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
         let (subject, body) = detail.message.split_once('\n').unwrap_or((&detail.message, ""));
         let mut files = column![
             column![
-                text(subject.trim_end_matches('\r')).size(13).font(HISTORY_TITLE_FONT),
+                text(subject.trim_end_matches('\r')).size(13).font(history_title_font()),
                 hashes,
                 (!body.is_empty()).then(|| text(body).size(13).style(secondary_text_style)),
             ]

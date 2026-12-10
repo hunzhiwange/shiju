@@ -47,7 +47,7 @@ impl Transcript {
         }).collect())
     }
 
-    pub(super) fn from_records(records: Vec<SessionMessageRecord>) -> Self {
+    pub(crate) fn from_records(records: Vec<SessionMessageRecord>) -> Self {
         let mut transcript = Self::default();
         for SessionMessageRecord { seq_no, message_id, message } in records {
             let blocks = owned_blocks_from_raw(&message.content);
@@ -156,8 +156,14 @@ impl Transcript {
         self.cache_message(index, owned_blocks_from_raw(&assistant.content));
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.chat.is_empty()
+    }
+
+    pub(crate) fn follow_live_tail(&mut self) {
+        if self.chat.last().is_some_and(|message| message.role == ChatRole::Assistant) {
+            self.live_index = self.chat.len().checked_sub(1);
+        }
     }
 
     pub(super) fn from_plan_run(
@@ -176,8 +182,8 @@ impl Transcript {
                 message,
             });
         let mut transcript = Self::from_records(records.collect());
-        if running && transcript.chat.last().is_some_and(|msg| msg.role == ChatRole::Assistant) {
-            transcript.live_index = transcript.chat.len().checked_sub(1);
+        if running {
+            transcript.follow_live_tail();
         }
         transcript
     }
@@ -197,7 +203,7 @@ fn text_key(message_index: usize, text_index: usize) -> u64 {
 }
 
 #[derive(Default)]
-pub(super) struct Interaction {
+pub(crate) struct Interaction {
     expanded: HashSet<usize>,
     think_expanded: HashSet<u64>,
     think_collapsed: HashSet<u64>,
@@ -212,7 +218,7 @@ impl Interaction {
         self.selection.as_ref().map(|selection| selection.text.as_str())
     }
 
-    pub(super) fn refresh_selection(&mut self, previous: Option<&Transcript>, next: &Transcript) {
+    pub(crate) fn refresh_selection(&mut self, previous: Option<&Transcript>, next: &Transcript) {
         if let Some(selection) = self.selection.as_ref()
             && previous.and_then(|history| history.copy_hashes.get(selection.message_idx))
                 != next.copy_hashes.get(selection.message_idx)
@@ -233,42 +239,62 @@ pub enum Action {
     Tool(tools::Action),
 }
 
-pub(super) fn update(detail: &mut Detail, action: Action) -> Task<Message> {
+impl Action {
+    pub(crate) fn tool_detail_raw(&self) -> Option<&str> {
+        match self {
+            Self::Tool(tools::Action::OpenDetail(_, _, raw)) => Some(raw),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn apply_interaction(
+    interaction: &mut Interaction,
+    session: &str,
+    transcript: Option<&Transcript>,
+    action: Action,
+) -> Task<Message> {
     match action {
         Action::Copy(index) => {
-            let selected = detail
-                .interaction
-                .selection
+            let selected = interaction.selection
                 .as_ref()
                 .filter(|selection| selection.message_idx == index)
                 .map(|selection| selection.text.clone());
             let value = selected
-                .or_else(|| detail.displayed_history()?.visible_texts.get(index)?.clone());
+                .or_else(|| transcript?.visible_texts.get(index)?.clone());
             if let Some(value) = value.filter(|text| !text.trim().is_empty()) {
                 return Task::done(Message::CopyCode(value));
             }
         }
         Action::ToggleUser(index) => {
-            if !detail.interaction.expanded.remove(&index) {
-                detail.interaction.expanded.insert(index);
+            if !interaction.expanded.remove(&index) {
+                interaction.expanded.insert(index);
             }
         }
         Action::Think(message, think, default_expanded) => {
             desktop_session::message::chat::input::interactions::toggle_think(
-                &mut detail.interaction.think_expanded, &mut detail.interaction.think_collapsed,
+                &mut interaction.think_expanded, &mut interaction.think_collapsed,
                 message, think, default_expanded,
             );
         }
         Action::Selection { message_idx, text_idx, text } => {
             update_markdown_selection(
-                &mut detail.interaction.selection,
-                Some(detail.id.as_str()),
-                detail.id.clone(),
+                &mut interaction.selection,
+                Some(session),
+                session.to_owned(),
                 message_idx,
                 text_idx,
                 text,
             );
         }
+        Action::Tool(action) => tools::update(&mut interaction.tools, action),
+        Action::Scrolled(..) | Action::JumpToBottom => {}
+    }
+    Task::none()
+}
+
+pub(super) fn update(detail: &mut Detail, action: Action) -> Task<Message> {
+    match action {
         Action::Scrolled(at_end, height) => {
             detail.follow_latest = at_end;
             detail.viewport_height = height;
@@ -280,7 +306,12 @@ pub(super) fn update(detail: &mut Detail, action: Action) -> Task<Message> {
                 iced::widget::scrollable::RelativeOffset::END,
             );
         }
-        Action::Tool(action) => tools::update(&mut detail.interaction.tools, action),
+        action => {
+            let mut interaction = std::mem::take(&mut detail.interaction);
+            let task = apply_interaction(&mut interaction, &detail.id, detail.displayed_history(), action);
+            detail.interaction = interaction;
+            return task;
+        }
     }
     Task::none()
 }
@@ -291,8 +322,32 @@ pub(super) fn view<'a>(
     transcript: &'a Transcript,
     i18n: I18n,
 ) -> Element<'a, Message> {
-    let snapshot = snapshot(app, detail, transcript);
-    let id = detail.scroll.clone();
+    reading_pane(app, transcript, i18n, ReadingPane {
+        session: &detail.id,
+        interaction: &detail.interaction,
+        scroll: detail.scroll.clone(),
+        follow_latest: detail.follow_latest,
+        viewport_height: detail.viewport_height,
+    }, move |action| action_message(&detail.scroll, action))
+}
+
+pub(crate) struct ReadingPane<'a> {
+    pub session: &'a str,
+    pub interaction: &'a Interaction,
+    pub scroll: Id,
+    pub follow_latest: bool,
+    pub viewport_height: f32,
+}
+
+pub(crate) fn reading_pane<'a>(
+    app: &'a App,
+    transcript: &'a Transcript,
+    i18n: I18n,
+    pane: ReadingPane<'a>,
+    emit: impl Fn(Action) -> Message + 'a,
+) -> Element<'a, Message> {
+    let emit: Rc<dyn Fn(Action) -> Message + 'a> = Rc::new(emit);
+    let snapshot = snapshot(app, pane.session, pane.interaction, transcript, emit.clone());
     let count = transcript.chat.len();
     let content = panel::conversation_window(
         ConversationInput {
@@ -301,7 +356,7 @@ pub(super) fn view<'a>(
             metadata: &transcript.metadata,
             timeline: None,
             window: ChatVirtualWindow { render_end_idx: count, visible_end_idx: count, ..Default::default() },
-            scroll_id: id.clone(),
+            scroll_id: pane.scroll,
             i18n,
             timezone: app.general_settings.chat_timezone.parse().expect("validated system timezone"),
             requesting: transcript.live_index.is_some(),
@@ -312,23 +367,23 @@ pub(super) fn view<'a>(
         },
         &snapshot,
         {
-            let id = id.clone();
+            let emit = emit.clone();
             move |viewport| {
                 let max_offset = viewport.content_bounds().height - viewport.bounds().height;
                 let at_end = max_offset - viewport.absolute_offset().y < 32.0;
-                action_message(&id, Action::Scrolled(at_end, viewport.bounds().height))
+                emit(Action::Scrolled(at_end, viewport.bounds().height))
             }
         },
     );
     let jump = panel::conversation_jump_button(
-        detail.follow_latest,
-        detail.viewport_height,
-        action_message(&id, Action::JumpToBottom),
+        pane.follow_latest,
+        pane.viewport_height,
+        emit(Action::JumpToBottom),
     );
     let empty = || iced::widget::Space::new().into();
     panel::conversation_body(content, empty(), jump, empty()).map(move |event| match event {
         Message::ChatMarkdownSelectionChanged { message_idx, text_idx, text, .. } => {
-            action_message(&id, Action::Selection { message_idx, text_idx, text })
+            emit(Action::Selection { message_idx, text_idx, text })
         }
         event => event,
     })
@@ -340,37 +395,40 @@ fn action_message(id: &Id, action: Action) -> Message {
 
 fn snapshot<'a>(
     app: &'a App,
-    detail: &'a Detail,
+    session: &'a str,
+    interaction: &'a Interaction,
     transcript: &'a Transcript,
+    emit: Rc<dyn Fn(Action) -> Message + 'a>,
 ) -> MessageViewSnapshot<'a, Message> {
-    let selection = detail.interaction.selection.as_ref();
+    let selection = interaction.selection.as_ref();
     let text = ToolTextState {
         chat_message_editors: &[],
-        chat_special_text_editors: &detail.interaction.empty_text,
-        chat_tool_text_editors: &detail.interaction.empty_tool_text,
-        chat_think_editors: &detail.interaction.empty_text,
-        chat_markdown_block_editors: &detail.interaction.empty_tool_text,
+        chat_special_text_editors: &interaction.empty_text,
+        chat_tool_text_editors: &interaction.empty_tool_text,
+        chat_think_editors: &interaction.empty_text,
+        chat_markdown_block_editors: &interaction.empty_tool_text,
         markdown_selection: selection
             .map(|selection| (selection.message_idx, selection.text.as_str())),
         theme: app.theme(),
     };
     let last_copied_code_hash = app.clipboard_state.last_copied_code_hash;
+    let emit_message = emit.clone();
     MessageViewSnapshot {
         chat: &transcript.chat,
         chat_message_ids: &transcript.ids,
         chat_render_cache: &transcript.cache,
         chat_visible_text_cache: &transcript.visible_texts,
         chat_copy_hash_cache: &transcript.copy_hashes,
-        chat_message_expanded: &detail.interaction.expanded,
+        chat_message_expanded: &interaction.expanded,
         chat_markdown_blocks: &transcript.markdown,
-        chat_think_expanded: &detail.interaction.think_expanded,
-        chat_think_collapsed: &detail.interaction.think_collapsed,
+        chat_think_expanded: &interaction.think_expanded,
+        chat_think_collapsed: &interaction.think_collapsed,
         chat_think_hovered_idx: None,
         markdown_selection_text_idx: selection.map(|selection| selection.text_idx),
         text: text.clone(),
         desktop_locale: app.general_settings.desktop_locale,
         dialogue_flow_show_reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
-        active_session_id: Some(&detail.id),
+        active_session_id: Some(session),
         read_only: true,
         permission_modal_requests: &[],
         permission_modal_request: None,
@@ -388,30 +446,30 @@ fn snapshot<'a>(
         copied_recently: last_copied_code_hash.is_some_and(|hash| is_recent_copy(app, hash)),
         now_ms: crate::app::time::now_ms(),
         status_animation_frame: app.status_animation_frame,
-        links: message_view::workspace_links(app, Some(&detail.id), |index| {
+        links: message_view::workspace_links(app, Some(session), move |index| {
             transcript.source_indices[index]
         }),
-        emit: Rc::new(|event| match event {
+        emit: Rc::new(move |event| match event {
             ChatAction::CopyChatMessage { message_idx, .. } => {
-                action_message(&detail.scroll, Action::Copy(message_idx))
+                emit_message(Action::Copy(message_idx))
             }
             ChatAction::ToggleUserMessage(index) => {
-                action_message(&detail.scroll, Action::ToggleUser(index))
+                emit_message(Action::ToggleUser(index))
             }
             ChatAction::Think(desktop_chat_view::message_view::think_block::Message::ToggleThink(message, index, expanded)) => {
-                action_message(&detail.scroll, Action::Think(message, index, expanded))
+                emit_message(Action::Think(message, index, expanded))
             }
             ChatAction::CopyCode(value) => Message::CopyCode(value),
             _ => Message::None,
         }),
         tools: tools::views(
             app,
-            &detail.interaction.tools,
+            &interaction.tools,
             text,
-            Rc::new(|action| action_message(&detail.scroll, Action::Tool(action))),
+            Rc::new(move |action| emit(Action::Tool(action))),
         ),
-        attachments: Rc::new(|index, raw| {
-            message_view::attachment_view(app, Some(&detail.id), transcript.source_indices[index], raw)
+        attachments: Rc::new(move |index, raw| {
+            message_view::attachment_view(app, Some(session), transcript.source_indices[index], raw)
         }),
     }
 }

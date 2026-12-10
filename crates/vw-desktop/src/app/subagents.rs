@@ -19,7 +19,7 @@ use crate::app::{App, Message, Screen};
 mod composer;
 mod composer_context;
 pub(crate) mod execution;
-mod history;
+pub(super) mod history;
 mod live;
 mod pane;
 mod tools;

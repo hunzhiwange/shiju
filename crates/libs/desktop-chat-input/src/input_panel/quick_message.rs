@@ -12,9 +12,7 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskModelSelected(Option<String>),
  #[cfg(not(target_arch = "wasm32"))]
- WorkbenchNativeTaskEdited(iced::widget::text_editor::Action),
- #[cfg(not(target_arch = "wasm32"))]
- PublishWorkbenchNativeTask,
+ WorkbenchTaskTuiSelected(String),
  #[cfg(not(target_arch = "wasm32"))]
  MediaPromptSelected(String),
  #[cfg(not(target_arch = "wasm32"))]

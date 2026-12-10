@@ -4,6 +4,7 @@ pub use vw_api_acp_model::acp_model_source::AcpModelSource;
 
 /// Process-local connection to the session's workbench-only gateway listener.
 pub const CHILD_CONTEXT_ENV: &str = "SHIJU_WORKBENCH_CONTEXT";
+pub const MAX_WORKBENCH_MESSAGE_BYTES: usize = 64 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -146,7 +147,7 @@ pub struct StartCliWorkbenchSession {
     /// Opt in only after the gateway advertises this target in its recovery API.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_resume: bool,
-    /// Starts the first turn of a new native Codex terminal.
+    /// Starts the first turn of a new native terminal that supports an initial prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_prompt: Option<String>,
 }
@@ -290,6 +291,7 @@ pub struct CliWorkbenchMessage {
     pub approval_request_id: Option<String>,
     /// Retains the IDs of approvals encountered in this turn after resolution.
     pub approval_history: Vec<String>,
+    /// Identifies the assistant message once the gateway binds it to this turn.
     pub assistant_message_id: Option<String>,
     pub output: String,
     pub output_truncated: bool,
@@ -314,6 +316,8 @@ pub struct CliWorkbenchTerminalCapability {
 pub struct CliWorkbenchNativeApp {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_initial_prompt: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

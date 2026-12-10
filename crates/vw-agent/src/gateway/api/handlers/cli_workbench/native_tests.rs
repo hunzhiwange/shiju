@@ -10,14 +10,16 @@ use super::*;
 const CAPABILITY: &str = "/cli-workbench/terminal-capability";
 
 #[test]
-fn cli_workbench_initial_prompt_requires_a_new_native_codex_terminal() {
+fn cli_workbench_initial_prompt_requires_a_supported_new_native_terminal() {
     let codex = CliWorkbenchTarget::NativeCli { app_id: "codex".into() };
     let claude = CliWorkbenchTarget::NativeCli { app_id: "claude".into() };
+    let kimi = CliWorkbenchTarget::NativeCli { app_id: "kimi".into() };
     let acp = CliWorkbenchTarget::Acp { agent: "acp-codex".into() };
     assert!(validate_initial_prompt(&codex, false, "--flag\n帮我写5篇50字的文章").is_ok());
+    assert!(validate_initial_prompt(&claude, false, "write").is_ok());
     for (target, resume, prompt) in [
         (&codex, true, "write"),
-        (&claude, false, "write"),
+        (&kimi, false, "write"),
         (&acp, false, "write"),
         (&CliWorkbenchTarget::Shell, false, "write"),
         (&codex, false, " \n "),

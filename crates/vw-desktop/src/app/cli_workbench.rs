@@ -1,10 +1,15 @@
 //! The desktop owns workbench views, while the gateway owns their sessions.
 use std::collections::{BTreeMap, HashSet};
 
-use gateway_interaction::PendingPermissionRequestDto;
-use iced::{Task, widget::pane_grid, window};
+use desktop_session::message::chat::input::popovers::WorkbenchTaskMode;
 use desktop_terminal::message::TabCloseScope;
 use desktop_terminal::panes::TerminalPanes;
+use gateway_interaction::PendingPermissionRequestDto;
+use iced::{
+    Task,
+    widget::{pane_grid, text_editor},
+    window,
+};
 use vw_api_types::cli_workbench::{
     CliWorkbenchDeliveryCapability, CliWorkbenchDraft, CliWorkbenchError, CliWorkbenchMessage, CliWorkbenchNativeApp,
     CliWorkbenchProcessState as Process, CliWorkbenchSession, CliWorkbenchTarget, SshSessionSurface,
@@ -12,6 +17,7 @@ use vw_api_types::cli_workbench::{
 
 use super::{App, Message};
 
+mod conversation;
 pub(crate) mod history;
 pub(in crate::app) mod recovery;
 mod ssh;
@@ -22,7 +28,6 @@ pub(in crate::app) mod workspace;
 
 pub(super) use update::select_directory;
 pub(crate) use update::{Action, Event, load_agent_profiles};
-pub(in crate::app) use update::{error_label, native_codex_target};
 pub(crate) use view::{
     terminal_gateway_tabs, terminal_gateway_view, terminal_launch_menu, terminal_overlay, view,
 };
@@ -146,7 +151,6 @@ pub(crate) struct Workbench {
     recovery_discovering: bool,
     client: Option<vw_gateway_client::GatewayClient>,
     selected: Option<String>,
-    published_session: Option<SessionKey>,
     preferred_directory: Option<String>,
     require_preferred_project: bool,
     terminal_directory: Option<String>,
@@ -157,6 +161,7 @@ pub(crate) struct Workbench {
     backend: Option<String>,
     native_app: Option<String>,
     native_apps: Vec<CliWorkbenchNativeApp>,
+    legacy_native_catalog: bool,
     terminal_available: bool,
     ssh: ssh::State,
     agents: Vec<update::Agent>,
@@ -268,6 +273,8 @@ struct Tab {
     approval: Option<PendingPermissionRequestDto>,
     approving: Option<String>,
     turns: Vec<Turn>,
+    conversation: conversation::State,
+    reply: text_editor::Content,
     action_error: Option<&'static str>,
     terminal: terminal::Attachment,
     drafts: Vec<CliWorkbenchDraft>,
@@ -286,25 +293,22 @@ struct Turn {
 enum Dialog {
     Rename(SessionKey, String),
     RenameLayout(String, u64, String),
-    Compose { target: Option<String>, draft: String },
     ReadDraft(SessionKey, String),
     LaunchAgent(AgentLaunch),
     Ssh(ssh::Panel),
 }
 
 struct AgentLaunch {
-    /// A fixed ACP profile. The Codex chooser can also select the native terminal.
-    acp_agent: Option<String>,
+    target: CliWorkbenchTarget,
     project: String,
     layout: u64,
     pane: pane_grid::Pane,
     direction: Option<pane_grid::Direction>,
     replace_session: Option<SessionKey>,
     epoch: u64,
-    use_acp: bool,
+    mode: WorkbenchTaskMode,
     recovery_targets: Option<Vec<CliWorkbenchTarget>>,
     auto_resume: bool,
-    source: vw_api_acp_model::acp_model_source::AcpModelSource,
     models: Option<Result<Vec<String>, ()>>,
     model: Option<String>,
 }
@@ -332,6 +336,8 @@ impl Tab {
             approval: None,
             approving: None,
             turns: Vec::new(),
+            conversation: conversation::State::default(),
+            reply: text_editor::Content::new(),
             action_error: None,
             terminal: terminal::Attachment::default(),
             drafts: Vec::new(),
@@ -380,6 +386,13 @@ impl Tab {
                 CliWorkbenchDeliveryCapability::Draft => self.session.state == Process::Running,
                 CliWorkbenchDeliveryCapability::Unavailable => false,
             }
+    }
+
+    fn reply_text(&self) -> Option<String> {
+        let text = self.reply.text();
+        let text = text.trim();
+        (!text.is_empty() && text.len() <= vw_api_types::cli_workbench::MAX_WORKBENCH_MESSAGE_BYTES)
+            .then(|| text.to_owned())
     }
 
     fn can_stop(&self) -> bool {
@@ -894,6 +907,9 @@ impl Workbench {
             {
                 turn.recover = !snapshot.is_settled();
                 turn.error = None;
+                if turn.snapshot.is_none() && turn.prompt.as_deref() == Some(tab.reply.text().trim()) {
+                    tab.reply = text_editor::Content::new();
+                }
                 turn.snapshot = Some(snapshot);
             }
             Ok(_) => {}

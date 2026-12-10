@@ -613,7 +613,9 @@ fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
 fn cli_workbench_native_launch_requires_the_selected_installed_app() {
     let mut workbench = Workbench {
         terminal_available: true,
-        native_apps: vec![CliWorkbenchNativeApp { id: "codex".into(), name: "Codex".into() }],
+        native_apps: vec![CliWorkbenchNativeApp {
+            id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+        }],
         ..Workbench::default()
     };
     let codex = CliWorkbenchTarget::NativeCli { app_id: "codex".into() };
@@ -628,11 +630,12 @@ fn cli_workbench_native_launch_requires_the_selected_installed_app() {
 }
 
 #[test]
-fn cli_workbench_codex_launch_uses_native_pty_even_without_a_gateway_catalog() {
+fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
     let mut workbench = Workbench {
         terminal_available: true,
+        legacy_native_catalog: true,
         agents: serde_json::from_value(serde_json::json!([
-            {"key": "acp-codex", "runtime": {"kind": "acp", "backend": "codex"}},
+            {"key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}},
             {"key": "acp-claude", "runtime": {"kind": "acp", "backend": "claude"}}
         ])).unwrap(),
         ..Workbench::default()
@@ -643,19 +646,26 @@ fn cli_workbench_codex_launch_uses_native_pty_even_without_a_gateway_catalog() {
     let acp_claude = CliWorkbenchTarget::Acp { agent: "acp-claude".into() };
     let choices = view::launch_choices(&workbench, locale);
     assert_eq!(choices[0].target, CliWorkbenchTarget::Shell);
-    let codex_choice = choices.iter().find(|choice| choice.target == codex).unwrap();
-    assert_eq!(codex_choice.to_string(), locale.__("新建 Codex"));
-    assert!(update::launch_target_available(&workbench, &codex_choice.target));
-    assert!(!choices.iter().any(|choice| choice.target == acp_codex));
+    let codex_choice = choices.iter().find(|choice| choice.target == acp_codex).unwrap();
+    assert_eq!(codex_choice.to_string(), "Codex");
+    assert!(update::launch_target_available(&workbench, &codex));
+    assert!(!choices.iter().any(|choice| choice.target == codex));
     assert!(choices.iter().any(|choice| choice.target == acp_claude));
 
-    workbench.native_apps.push(CliWorkbenchNativeApp { id: "codex".into(), name: "Codex".into() });
-    assert_eq!(view::launch_choices(&workbench, locale).iter().filter(|choice| choice.target == codex).count(), 1);
+    workbench.legacy_native_catalog = false;
+    assert!(!update::launch_target_available(&workbench, &codex));
+    workbench.native_apps.push(CliWorkbenchNativeApp {
+        id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+    });
+    assert!(update::launch_target_available(&workbench, &codex));
+    let choices = view::launch_choices(&workbench, locale);
+    assert!(!choices.iter().any(|choice| choice.target == codex));
+    assert_eq!(choices.iter().filter(|choice| choice.target == acp_codex).count(), 1);
 
     workbench.terminal_available = false;
     assert!(view::launch_choices(&workbench, locale).iter().all(|choice| choice.target != codex));
     assert!(view::launch_choices(&workbench, locale).iter().any(|choice| {
-        choice.target == acp_codex && choice.to_string() == locale.__("新建 Codex")
+        choice.target == acp_codex && choice.to_string() == "Codex"
     }));
     assert!(!update::launch_target_available(&workbench, &codex));
 }
@@ -666,23 +676,27 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
 
     let project = project("a", vec![]);
     let model = "deepseek/deepseek-flash".to_owned();
+    let codex = CliWorkbenchTarget::Acp { agent: "acp-codex".into() };
+    let claude = CliWorkbenchTarget::Acp { agent: "acp-claude".into() };
     let mut dialog = AgentLaunch {
-        acp_agent: None,
+        target: codex.clone(),
         project: "a".into(),
         layout: project.active_layout,
         pane: project.panes.focused,
         direction: None,
         replace_session: None,
         epoch: 1,
-        use_acp: false,
+        mode: WorkbenchTaskMode::Tui,
         recovery_targets: Some(vec![]),
         auto_resume: true,
-        source: Source::SessionModel,
         models: Some(Ok(vec![model.clone()])),
         model: None,
     };
     let mut workbench = Workbench {
         terminal_available: true,
+        native_apps: vec![CliWorkbenchNativeApp {
+            id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+        }],
         selected: Some("a".into()),
         projects: BTreeMap::from([("a".into(), project)]),
         agents: serde_json::from_value(serde_json::json!([
@@ -695,47 +709,37 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         AcpModelSourceCapability::Supported { source: Source::CliLocal },
         AcpModelSourceCapability::Supported { source: Source::SessionModel },
     ];
+    assert!(update::agent_launch_modes(&workbench, &codex, false) == WorkbenchTaskMode::ALL);
     assert_eq!(update::agent_launch_options(&workbench, &dialog), Some((update::native_codex_target(), None)));
 
-    dialog.use_acp = true;
+    dialog.mode = WorkbenchTaskMode::CLIENT_ACP;
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
     dialog.model = Some(model.clone());
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
-        assert_eq!(target, CliWorkbenchTarget::ManagedCodex { model: model.clone() });
-        assert!(acp.is_none());
-        dialog.source = Source::CliLocal;
-        assert!(update::agent_launch_options(&workbench, &dialog).is_none());
-    } else {
-        assert!(update::agent_launch_options(&workbench, &dialog).is_none());
-        workbench.terminal_available = false;
-        let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
-        assert_eq!(target, CliWorkbenchTarget::Acp { agent: "acp-codex".into() });
-        let acp = acp.unwrap();
-        assert_eq!(acp.model_source, Source::SessionModel);
-        assert_eq!(acp.model.as_ref(), Some(&model));
-    }
+    let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
+    assert_eq!(target, codex);
+    let acp = acp.unwrap();
+    assert_eq!(acp.model_source, Source::SessionModel);
+    assert_eq!(acp.model.as_ref(), Some(&model));
 
-    workbench.terminal_available = false;
-    dialog.source = Source::CliLocal;
+    dialog.mode = WorkbenchTaskMode::NATIVE_ACP;
     let acp = update::agent_launch_options(&workbench, &dialog).unwrap().1.unwrap();
     assert_eq!(acp.model_source, Source::CliLocal);
     assert!(acp.model.is_none());
 
-    dialog.acp_agent = Some("acp-claude".into());
+    dialog.target = claude.clone();
     workbench.agents[1].sources = vec![AcpModelSourceCapability::Supported {
         source: Source::SessionModel,
     }];
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
-    dialog.source = Source::SessionModel;
+    dialog.mode = WorkbenchTaskMode::CLIENT_ACP;
     let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
-    assert_eq!(target, CliWorkbenchTarget::Acp { agent: "acp-claude".into() });
+    assert_eq!(target, claude);
     assert_eq!(acp.unwrap().model, Some(model));
 
     workbench.agents[1].sources.push(AcpModelSourceCapability::Supported { source: Source::CliLocal });
-    dialog.source = Source::CliLocal;
+    dialog.mode = WorkbenchTaskMode::NATIVE_ACP;
     let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
-    assert_eq!(target, CliWorkbenchTarget::Acp { agent: "acp-claude".into() });
+    assert_eq!(target, claude);
     let acp = acp.unwrap();
     assert_eq!(acp.model_source, Source::CliLocal);
     assert!(acp.model.is_none());
@@ -1644,8 +1648,12 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     assert_eq!(choices[0].target, CliWorkbenchTarget::Shell);
 
     app.terminal_ssh.native_apps = vec![
-        CliWorkbenchNativeApp { id: CODEX_APP_ID.into(), name: "Codex".into() },
-        CliWorkbenchNativeApp { id: "claude-code".into(), name: "Claude".into() },
+        CliWorkbenchNativeApp {
+            id: CODEX_APP_ID.into(), name: "Codex".into(), supports_initial_prompt: true,
+        },
+        CliWorkbenchNativeApp {
+            id: "claude-code".into(), name: "Claude".into(), supports_initial_prompt: true,
+        },
     ];
     let choices = view::launch_choices(&app.terminal_ssh, i18n);
     let pane = app.terminal_ssh.projects["a"].panes.focused;

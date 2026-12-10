@@ -1,6 +1,9 @@
 use super::*;
 use super::super::media_jobs::{self, Event};
-use desktop_session::message::chat::input::popovers::{WorkbenchTaskAgent, WorkbenchTaskSchedulerPage as Page};
+use desktop_session::message::chat::input::popovers::{
+    WorkbenchTaskAgent, WorkbenchTaskAgentCatalog, WorkbenchTaskMode,
+    WorkbenchTaskSchedulerPage as Page,
+};
 use iced::widget::text_editor;
 use vw_gateway_client::media::MediaOperation;
 
@@ -60,6 +63,35 @@ fn workbench_task_shortcut_opens_model_search_without_a_default_and_does_not_cha
     let runtime = app.current_session_runtime();
 
     assert!(runtime.model.is_empty());
+}
+
+#[test]
+fn workbench_tui_shortcut_passes_the_selected_terminal_to_the_chat_agent() {
+    let mut app = App::new().0;
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::English;
+    app.navigation_tabs.project_path = Some("/tmp/team's app".into());
+    app.session_state.active_session_id = Some("workbench-dispatch-tui".into());
+    app.current_session_runtime_mut().input_editor = text_editor::Content::with_text("Review my plan.");
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    app.session_state.input_popovers.workbench_task_scheduler = Some(Page::Agents {
+        mode: WorkbenchTaskMode::Tui,
+        catalog: WorkbenchTaskAgentCatalog::Ready(vec![WorkbenchTaskAgent {
+            key: "claude".into(),
+            label: "Claude Code".into(),
+        }]),
+    });
+
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskTuiSelected("codex".into())));
+    assert!(app.session_state.input_popovers.media_shortcuts);
+    assert_eq!(app.current_session_runtime().input_editor.text().trim(), "Review my plan.");
+
+    let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskTuiSelected("claude".into())));
+    let draft = &app.session_state.input_text;
+    assert!(draft.starts_with("Review my plan."));
+    assert!(draft.contains("Use this turn's request and the conversation context"));
+    assert!(draft.contains("\n```sh\nshiju workbench start native-cli 'claude' --directory='/tmp/team'\"'\"'s app' --prompt-stdin --yes\n```"));
+    assert!(!app.session_state.input_popovers.media_shortcuts);
+    assert!(!app.current_session_runtime().request_lifecycle.is_requesting);
 }
 
 #[test]

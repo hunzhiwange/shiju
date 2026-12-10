@@ -1,15 +1,16 @@
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_session::message::chat::input::popovers::{
-    WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskSchedulerPage as Page,
+    WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
+    WorkbenchTaskSchedulerPage as Page,
 };
 use desktop_settings_providers::state::{ModelSettingsState, ProviderModelsSummary};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_muted_text_style,
-    primary_action_btn_style, settings_text_editor, settings_text_input_style,
+    settings_text_input_style,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Id, button, column, container, scrollable, text, text_editor, text_input};
+use iced::widget::{Id, column, container, scrollable, text, text_input};
 use iced::{Element, Length};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 
@@ -19,7 +20,6 @@ use super::quick_message::Message;
 
 pub const SEARCH_ID: &str = "workbench-task-model-search";
 pub const RESULTS_ID: &str = "workbench-task-model-results";
-pub const NATIVE_TASK_EDITOR_ID: &str = "workbench-native-task-editor";
 
 #[derive(Clone, Copy)]
 pub struct Scheduler<'a> {
@@ -30,10 +30,9 @@ pub struct Scheduler<'a> {
 pub(super) fn view(i18n: I18n, scheduler: Scheduler<'_>) -> Element<'_, Message> {
     match scheduler.page {
         Page::Modes => modes(i18n),
-        Page::Agents { source, catalog } => agents(i18n, *source, catalog),
+        Page::Agents { mode, catalog } => agents(i18n, *mode, catalog),
         Page::Managed(agent) => managed(i18n, agent),
         Page::Models { agent, query } => model_picker(i18n, scheduler.models, agent, query),
-        Page::NativeCodex { editor, submission } => native_task(i18n, editor, submission.is_some()),
     }
 }
 
@@ -44,25 +43,22 @@ fn modes(i18n: I18n) -> Element<'static, Message> {
             Some(Message::WorkbenchTaskSchedulerPageChanged(None)),
         ),
         shortcut_item(
-            i18n.__("受管 ACP"),
-            Some(i18n.__("网关模型").into()),
-            Icon::ChevronRight,
-            Some(open_agents(AcpModelSource::SessionModel)),
+            "ACP",
+            Some(i18n.__("客户端模型").into()),
+            Icon::Code,
+            Some(open_agents(Mode::CLIENT_ACP)),
         ),
         shortcut_item(
-            i18n.__("原生 ACP"),
-            Some(i18n.__("CLI 本地模型").into()),
-            Icon::ChevronRight,
-            Some(open_agents(AcpModelSource::CliLocal)),
+            "ACP",
+            Some(i18n.__("智能体原生模型").into()),
+            Icon::Code,
+            Some(open_agents(Mode::NATIVE_ACP)),
         ),
         shortcut_item(
-            i18n.__("Codex 原生终端"),
-            Some(i18n.__("发布后直接执行").into()),
+            "TUI",
+            Some(i18n.__("智能体原生模型").into()),
             Icon::Terminal,
-            Some(Message::WorkbenchTaskSchedulerPageChanged(Some(Page::NativeCodex {
-                editor: text_editor::Content::new(),
-                submission: None,
-            }))),
+            Some(open_agents(Mode::Tui)),
         ),
     ]
     .spacing(5)
@@ -70,60 +66,34 @@ fn modes(i18n: I18n) -> Element<'static, Message> {
     .into()
 }
 
-fn native_task<'a>(i18n: I18n, content: &'a text_editor::Content, submitting: bool) -> Element<'a, Message> {
-    let editor = settings_text_editor(content)
-        .id(Id::new(NATIVE_TASK_EDITOR_ID))
-        .placeholder(i18n.__("输入任务内容"))
-        .height(112);
-    let editor = if submitting { editor } else { editor.on_action(Message::WorkbenchNativeTaskEdited) };
-    let label = if submitting { "正在发布…" } else { "发布并执行" };
-    let publish = button(text(i18n.__(label)))
-        .padding([7, 12])
-        .style(primary_action_btn_style)
-        .on_press_maybe((!submitting && !content.text().trim().is_empty()).then_some(Message::PublishWorkbenchNativeTask));
-    column![
-        submenu_header(
-            i18n.__("Codex 原生终端"),
-            (!submitting).then_some(Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Modes))),
-        ),
-        editor,
-        publish,
-    ]
-    .spacing(7)
-    .width(Length::Fill)
-    .into()
-}
-
-fn open_agents(source: AcpModelSource) -> Message {
+fn open_agents(mode: Mode) -> Message {
     Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Agents {
-        source,
+        mode,
         catalog: Catalog::Loading(Id::unique()),
     }))
 }
 
-fn agents(i18n: I18n, source: AcpModelSource, catalog: &Catalog) -> Element<'_, Message> {
-    let title = match source {
-        AcpModelSource::SessionModel => "受管 ACP",
-        AcpModelSource::CliLocal => "原生 ACP",
-    };
+fn agents(i18n: I18n, mode: Mode, catalog: &Catalog) -> Element<'_, Message> {
+    let icon = if mode == Mode::Tui { Icon::Terminal } else { Icon::Code };
     let header = submenu_header(
-        i18n.__(title),
+        i18n.__(mode.label()),
         Some(Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Modes))),
     );
     let body: Element<'_, Message> = match catalog {
         Catalog::Ready(agents) if !agents.is_empty() => {
             let mut rows = column![].spacing(3).width(Length::Fill);
             for agent in agents {
-                let message = match source {
-                    AcpModelSource::SessionModel => Message::WorkbenchTaskSchedulerPageChanged(
+                let message = match mode {
+                    Mode::Acp(AcpModelSource::SessionModel) => Message::WorkbenchTaskSchedulerPageChanged(
                         Some(Page::Managed(agent.clone())),
                     ),
-                    AcpModelSource::CliLocal => {
+                    Mode::Acp(AcpModelSource::CliLocal) => {
                         Message::MediaPromptSelected(acp_task_prompt(i18n, &agent.key, None))
                     }
+                    Mode::Tui => Message::WorkbenchTaskTuiSelected(agent.key.clone()),
                 };
                 let id = (agent.label != agent.key).then(|| agent.key.clone());
-                rows = rows.push(shortcut_item(&agent.label, id, Icon::Code, Some(message)));
+                rows = rows.push(shortcut_item(&agent.label, id, icon, Some(message)));
             }
             container(scrollable(rows).direction(Direction::Vertical(
                 Scrollbar::new().width(4).scroller_width(4).spacing(7),
@@ -134,6 +104,8 @@ fn agents(i18n: I18n, source: AcpModelSource, catalog: &Catalog) -> Element<'_, 
         _ => {
             let status = match catalog {
                 Catalog::Loading(_) => "加载中…",
+                Catalog::Ready(_) if mode == Mode::Tui => "此工作台暂无支持任务投递的原生终端",
+                Catalog::Failed if mode == Mode::Tui => "无法读取原生终端，请返回后重试",
                 Catalog::Ready(_) => "此项目暂无支持该模型来源的 ACP 配置",
                 Catalog::Failed => "无法读取 ACP 配置，请返回后重试",
             };
@@ -151,7 +123,7 @@ fn managed(i18n: I18n, agent: &WorkbenchTaskAgent) -> Element<'_, Message> {
         query: String::new(),
     }));
     column![
-        submenu_header(&agent.label, Some(open_agents(AcpModelSource::SessionModel))),
+        submenu_header(&agent.label, Some(open_agents(Mode::Acp(AcpModelSource::SessionModel)))),
         shortcut_item(
             i18n.__("使用当前模型"),
             Some(i18n.__("自动投递并回收结果").into()),
@@ -265,6 +237,17 @@ pub fn acp_task_prompt(i18n: I18n, agent: &str, model: Option<&str>) -> String {
     task_prompt(
         i18n,
         "请使用 shiju-cli-workbench 技能处理本条消息中的任务。先用 shiju workbench list 核对当前项目和工作目录。为每项独立任务使用以下命令启动 ACP 会话。使用各自的会话 ID 和请求 ID 投递，先发送互不依赖的任务，再用 wait 和 read 核对并汇总结果。配置或模型来源不可用时，报告具体问题并停止该任务。缺少任务内容时，请先询问。\n\n```sh\n%s\n```",
+        &command,
+    )
+}
+
+pub fn tui_task_prompt(i18n: I18n, app_id: &str, directory: &str) -> String {
+    let app_id = app_id.replace('\'', "'\"'\"'");
+    let directory = directory.replace('\'', "'\"'\"'");
+    let command = format!("shiju workbench start native-cli '{app_id}' --directory='{directory}' --prompt-stdin --yes");
+    task_prompt(
+        i18n,
+        "请将本条消息中的任务投递到工作台。先用 shiju workbench list 和下方相同的 --directory 核对项目。根据本轮需求和会话上下文，为每项独立任务编写可执行的正文，通过标准输入交给下方命令，在工作台新建的原生终端中执行。启动后回报会话 ID 和工作目录，供我在工作台查看。缺少任务内容时，请先询问。\n\n```sh\n%s\n```",
         &command,
     )
 }

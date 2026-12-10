@@ -128,7 +128,7 @@ pub(crate) fn employee_commands_available(app: &App) -> bool {
 /// out of transcript chunk preparation, even while the streaming tail is dirty.
 pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
-    if matches!(message, ChatMessage::SelectComputerControl | ChatMessage::WorkbenchNativeTaskEdited(_)) {
+    if matches!(message, ChatMessage::SelectComputerControl) {
         return true;
     }
     matches!(
@@ -146,6 +146,7 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
             | ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
             | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
             | ChatMessage::WorkbenchTaskModelSelected(_)
+            | ChatMessage::WorkbenchTaskTuiSelected(_)
             | ChatMessage::MediaPromptSelected(_)
             | ChatMessage::EmployeeCommandMenuChanged(_)
             | ChatMessage::EmployeeCommandSelected { needs_argument: true, .. }
@@ -240,13 +241,12 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::WorkbenchTaskModelSelected(model) => workbench_task::select_model(app, model),
         #[cfg(not(target_arch = "wasm32"))]
-        ChatMessage::WorkbenchNativeTaskEdited(action) => workbench_task::edit_native_task(app, action),
-        #[cfg(not(target_arch = "wasm32"))]
-        ChatMessage::PublishWorkbenchNativeTask => workbench_task::publish_native_task(app),
+        ChatMessage::WorkbenchTaskTuiSelected(app_id) => workbench_task::select_tui(app, &app_id),
         #[cfg(target_arch = "wasm32")]
         ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
         | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
-        | ChatMessage::WorkbenchTaskModelSelected(_) => Task::none(),
+        | ChatMessage::WorkbenchTaskModelSelected(_)
+        | ChatMessage::WorkbenchTaskTuiSelected(_) => Task::none(),
         ChatMessage::MediaPromptSelected(prompt) => append_media_prompt(app, prompt, None, None),
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::SelectVideoEditorSkill

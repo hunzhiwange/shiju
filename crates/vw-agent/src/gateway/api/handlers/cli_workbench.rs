@@ -23,8 +23,8 @@ use vw_api_types::cli_workbench::{
     CliWorkbenchAcpOptions, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchError,
     CliWorkbenchErrorCode as ErrorCode, CliWorkbenchMessage, CliWorkbenchMessageId,
     CliWorkbenchMessageState as MessageState, CliWorkbenchProcessState as ProcessState,
-    CliWorkbenchProject, CliWorkbenchProjects,
-    CliWorkbenchSession, CliWorkbenchTarget, SendCliWorkbenchMessage, StartCliWorkbenchSession,
+    CliWorkbenchProject, CliWorkbenchProjects, CliWorkbenchSession, CliWorkbenchTarget,
+    MAX_WORKBENCH_MESSAGE_BYTES as MAX_TEXT, SendCliWorkbenchMessage, StartCliWorkbenchSession,
 };
 
 use super::session::stream::Host;
@@ -55,7 +55,6 @@ pub(crate) const TURN_OPTION: &str = "cli_workbench_turn_id";
 const MAX_SESSIONS_PER_PROJECT: usize = 256;
 const MAX_REQUESTS_PER_PROJECT: usize = 4096;
 const RECENT_REQUESTS_PER_SESSION: usize = 16;
-const MAX_TEXT: usize = 64 * 1024;
 const MAX_OUTPUT: usize = 16 * 1024;
 const TURN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -563,13 +562,22 @@ async fn start(
     insert_session(session, None)
 }
 
-fn validate_initial_prompt(target: &CliWorkbenchTarget, auto_resume: bool, prompt: &str) -> Result<(), WorkbenchError> {
+fn validate_initial_prompt(
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] target: &CliWorkbenchTarget,
+    auto_resume: bool,
+    prompt: &str,
+) -> Result<(), WorkbenchError> {
     let invalid = |message| error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, message);
-    if !matches!(target, CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex") || auto_resume {
-        return Err(invalid("initial prompt requires a new non-resumable native Codex terminal"));
+    #[cfg(not(target_arch = "wasm32"))]
+    let supported = matches!(target, CliWorkbenchTarget::NativeCli { app_id }
+        if gateway_agent_apps::launch::workbench_supports_initial_prompt(app_id));
+    #[cfg(target_arch = "wasm32")]
+    let supported = false;
+    if auto_resume || !supported {
+        return Err(invalid("initial prompt requires a new native terminal that supports startup prompts"));
     }
     if prompt.trim().is_empty() || prompt.len() > MAX_TEXT || prompt.contains('\0') {
-        return Err(invalid("invalid initial Codex prompt"));
+        return Err(invalid("invalid native terminal initial prompt"));
     }
     Ok(())
 }
@@ -944,6 +952,10 @@ pub(crate) fn bind_assistant_message(
         && turn.assistant_message_id.is_none()
     {
         turn.assistant_message_id = Some(assistant_id.into());
+        turn.update(|message| {
+            message.assistant_message_id = Some(assistant_id.into());
+            true
+        });
     }
 }
 

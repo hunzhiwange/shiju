@@ -7,7 +7,7 @@ use gateway_interaction::{
 use iced::{
     Task,
     futures::{StreamExt, stream},
-    widget::pane_grid,
+    widget::{pane_grid, text_editor},
     window,
 };
 use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
@@ -23,8 +23,8 @@ use vw_gateway_client::GatewayClient;
 use vw_api_project::ResolveProjectRequest;
 
 use super::{
-    ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, Dialog, Message, Project, SessionKey,
-    Surface, Tab, Turn, Workbench,
+    conversation, ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, WorkbenchTaskMode, Dialog,
+    Message, Project, SessionKey, Surface, Tab, Turn, Workbench,
 };
 
 pub(super) const TAB_ID: &str = "cli_workbench";
@@ -79,18 +79,31 @@ impl Agent {
     }
 }
 
-pub(super) fn codex_agent(state: &Workbench) -> Option<&Agent> {
-    state.agents.iter()
-        .filter(|agent| agent.matching_backend(Some(super::CODEX_APP_ID)).is_some())
-        .min_by(|left, right| {
-            (left.key != "acp-codex", &left.key).cmp(&(right.key != "acp-codex", &right.key))
-        })
+pub(super) fn agent_native_app_id(agent: &Agent) -> Option<&str> {
+    agent.matching_backend(None).map(|backend| match backend.strip_prefix("acp-").unwrap_or(backend) {
+        "claude-code" => "claude",
+        "gemini-cli" => "gemini",
+        "grok" => "grokbuild",
+        "antigravity" => "agy",
+        backend => backend,
+    })
 }
 
-pub(super) fn agent_launch_profile<'a>(state: &'a Workbench, agent: Option<&str>) -> Option<&'a Agent> {
-    match agent {
-        Some(key) => state.agents.iter().find(|profile| profile.key == key),
-        None => codex_agent(state),
+pub(super) fn agent_launch_profile<'a>(
+    state: &'a Workbench,
+    target: &CliWorkbenchTarget,
+) -> Option<&'a Agent> {
+    match target {
+        CliWorkbenchTarget::Acp { agent } => state.agents.iter().find(|profile| &profile.key == agent),
+        CliWorkbenchTarget::NativeCli { app_id } if state.surface == Surface::Workbench => {
+            state.agents.iter()
+                .filter(|agent| agent_native_app_id(agent) == Some(app_id.as_str()))
+                .min_by(|left, right| {
+                    (left.key.strip_prefix("acp-") != Some(app_id.as_str()), &left.key)
+                        .cmp(&(right.key.strip_prefix("acp-") != Some(app_id.as_str()), &right.key))
+                })
+        }
+        _ => None,
     }
 }
 
@@ -109,7 +122,6 @@ pub(crate) enum Event {
     Recovery(super::recovery::Event),
     Open { backend: Option<String>, native_app: Option<String> },
     OpenProject(String),
-    NativeTaskPublished(iced::widget::Id, Result<CliWorkbenchSession, &'static str>),
     OpenSsh,
     Tick,
     TerminalTick,
@@ -122,7 +134,7 @@ pub(crate) enum Action {
     Ssh(ssh::Action),
     Refresh,
     ProjectsLoaded(u64, u64, Result<(CliWorkbenchProjects, bool), Code>),
-    NativeAppsLoaded(u64, CliWorkbenchTerminalCapability),
+    NativeAppsLoaded(u64, Result<CliWorkbenchTerminalCapability, Code>),
     SessionsLoaded(u64, u64, Result<CliWorkbenchProjects, ()>),
     LegacySessionsLoaded(u64, u64, Vec<(String, Result<Vec<CliWorkbenchSession>, CliWorkbenchError>)>),
     SessionDetailsLoaded(u64, Vec<ProjectUpdate>),
@@ -135,11 +147,10 @@ pub(crate) enum Action {
     NewLocalShell,
     AgentsLoaded(u64, Result<Vec<Agent>, ()>),
     Start(String, u64, CliWorkbenchTarget, pane_grid::Pane),
-    LaunchMode(bool),
+    LaunchMode(WorkbenchTaskMode),
     LaunchAutoResume(bool),
     LaunchRecoveryTargets(u64, Vec<CliWorkbenchTarget>),
     ChangeRecovery(SessionKey, bool),
-    LaunchModelSource(AcpModelSource),
     LaunchModel(String),
     LaunchModelsLoaded(u64, Result<Vec<String>, ()>),
     Started(String, u64, CliWorkbenchTarget, pane_grid::Pane, Option<pane_grid::Direction>, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
@@ -149,9 +160,10 @@ pub(crate) enum Action {
     Stop(SessionKey),
     Stopped(SessionKey, Result<CliWorkbenchSession, CliWorkbenchError>),
     Rename(SessionKey),
-    Compose(Option<String>),
+    EditReply(SessionKey, text_editor::Action),
+    SendReply(SessionKey),
+    Conversation(SessionKey, conversation::Action),
     Draft(String),
-    Target(String),
     Confirm,
     Dismiss,
     ShowDraft(SessionKey, String),
@@ -204,36 +216,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     use crate::app::Screen;
     use crate::app::workbench_projects;
 
-    let published = if let Event::NativeTaskPublished(submission_id, result) = &event {
-        use desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage;
-        use crate::app::state::ToastKind;
-
-        let popovers = &mut app.session_state.input_popovers;
-        let current_submission = matches!(
-            &popovers.workbench_task_scheduler,
-            Some(WorkbenchTaskSchedulerPage::NativeCodex { submission, .. })
-                if submission.as_ref() == Some(submission_id)
-        );
-        match result {
-            Ok(session) if current_submission => {
-                popovers.set_media_shortcuts(false);
-                Some(session.clone())
-            }
-            Ok(_) => return app.show_localized_toast(ToastKind::Success, "Codex 任务已发布", vec![]),
-            Err(error) => {
-                if current_submission
-                    && let Some(WorkbenchTaskSchedulerPage::NativeCodex { submission, .. }) =
-                        &mut popovers.workbench_task_scheduler
-                {
-                    *submission = None;
-                }
-                return app.show_localized_toast(ToastKind::Error, error, vec![]);
-            }
-        }
-    } else {
-        None
-    };
-
     let navigation_target = match surface {
         Surface::Workbench => Some((Screen::CliWorkbench, TAB_ID, "我的工作台")),
         Surface::Terminal => None,
@@ -255,7 +237,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         return rejection;
     }
     if let Some((screen, tab_id, title)) = navigation_target
-        && (published.is_some() || matches!(&event, Event::Open { .. } | Event::OpenProject(_)))
+        && matches!(&event, Event::Open { .. } | Event::OpenProject(_))
     {
         let navigation = &mut app.navigation_tabs;
         if !navigation.open_tabs.iter().any(|tab| tab.id == tab_id) {
@@ -320,24 +302,17 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     let open = match &event {
         Event::Open { backend, native_app } => Some((backend.clone(), native_app.clone(), None)),
         Event::OpenProject(directory) => Some((None, None, Some(directory.clone()))),
-        Event::NativeTaskPublished(..) => published.as_ref().map(|session| (None, None, Some(session.directory.clone()))),
         _ => None,
     };
     if let Some((backend, native_app, directory)) = open {
         let linked = app.workbench_projects.linked_directory().map(str::to_owned);
-        let explicit = directory.clone().filter(|_| published.is_none());
+        let explicit = directory.clone();
         let directory = directory.or(linked);
         bind_scope(state);
-        state.published_session = published.as_ref().map(|session| SessionKey {
-            project: session.project_id.clone(),
-            session: session.id.clone(),
-        });
         state.backend = backend;
         state.native_app = native_app;
-        state.require_preferred_project = directory.is_some() && published.is_none();
-        if let Some(session) = &published {
-            state.selected = Some(session.project_id.clone());
-        } else if let Some(directory) = directory.as_deref() {
+        state.require_preferred_project = directory.is_some();
+        if let Some(directory) = directory.as_deref() {
             state.selected = state.projects.iter()
                 .find(|(_, project)| project.directory == directory)
                 .map(|(id, _)| id.clone());
@@ -350,7 +325,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         } else {
             directory
         };
-        state.default_shell_pending = published.is_none();
+        state.default_shell_pending = true;
         state.dialog = None;
         state.agent_menu = None;
         state.agents.clear();
@@ -386,6 +361,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         {
             state.epoch += 1;
             state.apply_turn(&key, &request, result, true);
+            return conversation::sync(state, &key);
         }
         return Task::none();
     }
@@ -403,7 +379,11 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 return reload_projects(state, id);
             }
             state.checkpoint_layout();
-            Task::batch([refresh_sessions(state, id), start_default_shell(state, id, visible)])
+            Task::batch([
+                refresh_sessions(state, id),
+                start_default_shell(state, id, visible),
+                conversation::refresh_visible(state, id),
+            ])
         }
         Event::Window(_, _) if !visible => Task::none(),
         Event::Window(source, _) if source != id => Task::none(),
@@ -421,9 +401,9 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             if !matches!(
                 &action,
                 Action::Draft(_)
+                    | Action::EditReply(..)
                     | Action::ResizeSidebarWidth(_)
                     | Action::ResizeSidebarSections(_)
-                    | Action::Target(_)
                     | Action::TerminalOutput(..)
                     | Action::TerminalWritten(..)
                     | Action::TerminalEvent(..)
@@ -580,12 +560,12 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.terminal_available = false;
     state.ssh = ssh::State::default();
     state.native_apps.clear();
+    state.legacy_native_catalog = false;
     state.scope_generation += 1;
     state.projects.clear();
     state.legacy_projects = false;
     state.legacy_poll_cursor = 0;
     state.selected = None;
-    state.published_session = None;
     state.preferred_directory = None;
     state.require_preferred_project = false;
     state.agents.clear();
@@ -625,7 +605,7 @@ pub(super) fn reload_projects(state: &mut Workbench, id: window::Id) -> Task<Mes
     let catalog_client = client.clone().filter(|client| client.endpoint().is_loopback());
     let catalog = catalog_client.map_or_else(Task::none, |client| {
         Task::perform(
-            async move { client.cli_workbench_terminal_catalog().await.unwrap_or_default() },
+            async move { client.cli_workbench_terminal_catalog().await.map_err(|error| error.code) },
             move |catalog| response(id, generation, Action::NativeAppsLoaded(epoch, catalog)),
         )
     });
@@ -946,7 +926,8 @@ fn projected_session(
                     || workspace.tracks_session(project_id, project, &session.id))))
 }
 
-fn apply_projects_updates(state: &mut Workbench, batch: Vec<ProjectUpdate>) {
+fn apply_projects_updates(state: &mut Workbench, batch: Vec<ProjectUpdate>) -> Task<Message> {
+    let mut tasks = Vec::new();
     for update in batch {
         let Some(project) = state.projects.get_mut(&update.project) else { continue };
         for (id, tab) in &mut project.tabs {
@@ -967,8 +948,10 @@ fn apply_projects_updates(state: &mut Workbench, batch: Vec<ProjectUpdate>) {
         }
         for (key, request, result) in update.turns {
             state.apply_turn(&key, &request, result, false);
+            tasks.push(conversation::sync(state, &key));
         }
     }
+    Task::batch(tasks)
 }
 
 fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible: bool) -> Task<Message> {
@@ -1003,27 +986,21 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     state.legacy_poll_cursor = 0;
                     let apply_sessions = !legacy && session_epoch == state.epoch;
                     apply_projects(state, snapshot, apply_sessions);
-                    let select = if apply_sessions {
-                        state.published_session.take().map_or_else(Task::none, |key| {
-                            Task::done(state.surface.message(Event::Window(id, Action::SelectSession(key))))
-                        })
-                    } else {
-                        Task::none()
-                    };
                     let shell = if apply_sessions {
                         start_default_shell(state, id, visible)
                     } else {
                         Task::none()
                     };
                     let sessions = if legacy { refresh_sessions(state, id) } else { refresh_details(state, id) };
-                    return Task::batch([load_agents(state, id), sessions, shell, select]);
+                    return Task::batch([load_agents(state, id), sessions, shell]);
                 }
                 Err(code @ (Code::Unauthorized | Code::Disconnected)) => state.error = Some(error_label(code)),
                 Err(_) => state.error = Some("无法读取工作台项目"),
             }
         }
         Action::NativeAppsLoaded(epoch, catalog) if epoch == state.projects_epoch => {
-            state.native_apps = catalog.native_apps;
+            state.legacy_native_catalog = matches!(&catalog, Err(Code::NotFound));
+            state.native_apps = catalog.map_or_else(|_| Vec::new(), |catalog| catalog.native_apps);
         }
         Action::SessionsLoaded(epoch, projects_epoch, result) => {
             state.refreshing = false;
@@ -1081,12 +1058,13 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         Action::SessionDetailsLoaded(epoch, updates) => {
             state.details_refreshing = false;
             if epoch == state.epoch {
-                apply_projects_updates(state, updates);
+                let transcript = apply_projects_updates(state, updates);
                 if matches!(&state.dialog, Some(Dialog::ReadDraft(key, request)) if draft_text(state, key, request).is_none())
                 {
                     state.dialog = None;
-                    return super::terminal::focus(state);
+                    return Task::batch([transcript, super::terminal::focus(state)]);
                 }
+                return transcript;
             }
         }
         Action::SelectProject(project) if state.projects.contains_key(&project) => {
@@ -1130,11 +1108,12 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     state.checkpoint_layout();
                 }
                 state.default_shell_pending = false;
+                let transcript = conversation::refresh_visible(state, id);
                 if changed {
                     state.dialog = None;
-                    return Task::batch([load_agents(state, id), super::terminal::focus(state)]);
+                    return Task::batch([transcript, load_agents(state, id), super::terminal::focus(state)]);
                 }
-                return super::terminal::focus(state);
+                return Task::batch([transcript, super::terminal::focus(state)]);
             }
         }
         Action::OpenAgentMenu(key, point)
@@ -1180,31 +1159,18 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if state.surface == Surface::Terminal && !launch_target_available(state, &target) {
                 return Task::none();
             }
-            match &target {
-                CliWorkbenchTarget::NativeCli { app_id } if app_id == super::CODEX_APP_ID => {
-                    return open_agent_launch(state, id, project, layout, pane, None, None);
-                }
-                CliWorkbenchTarget::Acp { agent } if state.surface == Surface::Workbench => {
-                    let fixed_profile = (!codex_agent(state).is_some_and(|profile| &profile.key == agent))
-                        .then(|| agent.clone());
-                    return open_agent_launch(state, id, project, layout, pane, None, fixed_profile);
-                }
-                _ => {}
+            let agent = matches!(&target, CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. });
+            if agent && (state.surface == Surface::Workbench || target == native_codex_target()) {
+                return open_agent_launch(state, id, project, layout, pane, None, target);
             }
             return start(state, id, target, pane, None, None, false);
         }
-        Action::LaunchMode(use_acp) => {
-            let managed_terminal = managed_codex_available(state);
-            let local_only = codex_agent(state).is_some_and(|agent| !agent.supports(AcpModelSource::SessionModel));
-            if let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
-                && dialog.acp_agent.is_none()
+        Action::LaunchMode(mode) => {
+            if matches!(&state.dialog, Some(Dialog::LaunchAgent(dialog)) if
+                agent_launch_modes(state, &dialog.target, dialog.replace_session.is_some()).contains(&mode))
+                && let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
             {
-                dialog.use_acp = use_acp;
-                if use_acp && managed_terminal {
-                    dialog.source = AcpModelSource::SessionModel;
-                } else if use_acp && local_only {
-                    dialog.source = AcpModelSource::CliLocal;
-                }
+                dialog.mode = mode;
             }
         }
         Action::LaunchAutoResume(enabled) => {
@@ -1235,14 +1201,6 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             return Task::done(Message::CliWorkbench(Event::Recovery(super::recovery::Event::Command(
                 state.surface, state.scope_generation, key.project, action,
             ))));
-        }
-        Action::LaunchModelSource(source) => {
-            if matches!(&state.dialog, Some(Dialog::LaunchAgent(dialog)) if
-                agent_launch_profile(state, dialog.acp_agent.as_deref()).is_some_and(|agent| agent.supports(source)))
-                && let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
-            {
-                dialog.source = source;
-            }
         }
         Action::LaunchModel(model) => {
             if let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
@@ -1363,20 +1321,17 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 return iced::widget::operation::focus(super::view::DIALOG_INPUT);
             }
         }
-        Action::Compose(target) => {
-            state.dialog = Some(Dialog::Compose { target, draft: String::new() });
-            return iced::widget::operation::focus(super::view::DIALOG_INPUT);
-        }
-        Action::Draft(value) => match state.dialog.as_mut() {
-            Some(Dialog::Compose { draft, .. } | Dialog::Rename(_, draft)
-                | Dialog::RenameLayout(_, _, draft)) => *draft = value,
-            _ => {}
-        },
-        Action::Target(value) => {
-            if let Some(Dialog::Compose { target, .. }) = state.dialog.as_mut() {
-                *target = Some(value);
+        Action::EditReply(key, action) => {
+            if let Some(tab) = active_conversation(state, &key) {
+                tab.reply.perform(action);
             }
         }
+        Action::SendReply(key) => return send_reply(state, id, key),
+        Action::Conversation(key, action) => return conversation::update(state, id, &key, action),
+        Action::Draft(value) => match state.dialog.as_mut() {
+            Some(Dialog::Rename(_, draft) | Dialog::RenameLayout(_, _, draft)) => *draft = value,
+            _ => {}
+        },
         Action::Dismiss => {
             state.dialog = None;
             return super::terminal::focus(state);
@@ -1401,7 +1356,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if matches!(&state.dialog, Some(Dialog::ReadDraft(target, current)) if target == &key && current == &request)
                 && let Some(text) = draft_text(state, &key, &request).map(str::to_owned)
             {
-                return super::terminal::paste_prompt(state, id, key, text, false);
+                return super::terminal::paste_prompt(state, id, key, text);
             }
         }
         Action::ResolveDraft(key, request, action) => {
@@ -1648,9 +1603,9 @@ fn panel(
             let current = project.panes.grid.get(pane).and_then(|pane| pane.active_id)
                 .and_then(|id| project.tab_for_view(id));
             if let Some(target) = split_target(state, current) {
-                if let CliWorkbenchTarget::Acp { agent } = target {
+                if matches!(&target, CliWorkbenchTarget::Acp { .. }) {
                     return open_agent_launch(
-                        state, id, project_id.into(), layout, pane, Some(direction), Some(agent),
+                        state, id, project_id.into(), layout, pane, Some(direction), target,
                     );
                 }
                 return start(state, id, target, pane, Some(direction), None, false);
@@ -1739,7 +1694,8 @@ pub(super) fn launch_target_available(state: &Workbench, target: &CliWorkbenchTa
         CliWorkbenchTarget::Ssh { connection_id } => state.ssh.connection(connection_id).is_some(),
         CliWorkbenchTarget::NativeCli { app_id } => {
             // Keep the workbench's older gateway fallback. The gateway authorizes the launch.
-            let legacy_codex = state.surface == Surface::Workbench && app_id == super::CODEX_APP_ID;
+            let legacy_codex = state.surface == Surface::Workbench && state.legacy_native_catalog
+                && app_id == super::CODEX_APP_ID;
             state.terminal_available
                 && (legacy_codex || state.native_apps.iter().any(|app| &app.id == app_id))
         }
@@ -1754,7 +1710,8 @@ pub(super) fn managed_codex_available(state: &Workbench) -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && state.surface == Surface::Workbench
         && state.terminal_available
-        && codex_agent(state).is_some_and(|agent| agent.supports(AcpModelSource::SessionModel))
+        && agent_launch_profile(state, &native_codex_target())
+            .is_some_and(|agent| agent.supports(AcpModelSource::SessionModel))
 }
 
 fn hide_tabs(
@@ -1840,6 +1797,33 @@ pub(in crate::app) fn native_codex_target() -> CliWorkbenchTarget {
     CliWorkbenchTarget::NativeCli { app_id: super::CODEX_APP_ID.into() }
 }
 
+fn native_launch_target(state: &Workbench, target: &CliWorkbenchTarget) -> Option<CliWorkbenchTarget> {
+    let target = match target {
+        CliWorkbenchTarget::NativeCli { .. } => target.clone(),
+        CliWorkbenchTarget::Acp { .. } => CliWorkbenchTarget::NativeCli {
+            app_id: agent_native_app_id(agent_launch_profile(state, target)?)?.into(),
+        },
+        _ => return None,
+    };
+    launch_target_available(state, &target).then_some(target)
+}
+
+pub(super) fn agent_launch_modes(
+    state: &Workbench,
+    target: &CliWorkbenchTarget,
+    fixed_target: bool,
+) -> Vec<WorkbenchTaskMode> {
+    WorkbenchTaskMode::ALL.into_iter().filter(|mode| match mode.model_source() {
+        Some(source) => {
+            state.surface == Surface::Workbench
+                && (!fixed_target || matches!(target, CliWorkbenchTarget::Acp { .. }))
+                && agent_launch_profile(state, target).is_some_and(|agent| agent.supports(source))
+        }
+        None => (!fixed_target || matches!(target, CliWorkbenchTarget::NativeCli { .. }))
+            && native_launch_target(state, target).is_some(),
+    }).collect()
+}
+
 fn open_agent_launch(
     state: &mut Workbench,
     id: window::Id,
@@ -1847,7 +1831,7 @@ fn open_agent_launch(
     layout: u64,
     pane: pane_grid::Pane,
     direction: Option<pane_grid::Direction>,
-    acp_agent: Option<String>,
+    target: CliWorkbenchTarget,
 ) -> Task<Message> {
     let (Some(client), Some(project_state)) = (client(state), state.projects.get(&project)) else {
         return Task::none();
@@ -1867,19 +1851,13 @@ fn open_agent_launch(
     let generation = state.scope_generation;
     state.agent_launch_epoch += 1;
     let epoch = state.agent_launch_epoch;
-    let profile = agent_launch_profile(state, acp_agent.as_deref());
-    let use_acp = acp_agent.is_some() || !launch_target_available(state, &native_codex_target());
-    let source = if profile.is_some_and(|profile| {
-        profile.supports(AcpModelSource::CliLocal)
-            && (acp_agent.is_some() || !profile.supports(AcpModelSource::SessionModel))
-    }) {
-        AcpModelSource::CliLocal
-    } else {
-        AcpModelSource::SessionModel
+    let modes = agent_launch_modes(state, &target, false);
+    let mode = match &target {
+        CliWorkbenchTarget::NativeCli { .. } => WorkbenchTaskMode::Tui,
+        _ => *modes.first().unwrap_or(&WorkbenchTaskMode::NATIVE_ACP),
     };
-    let load_models = state.surface == Surface::Workbench
-        && (profile.is_some_and(|profile| profile.supports(AcpModelSource::SessionModel))
-            || (acp_agent.is_none() && state.agents_loading));
+    let load_models = modes.contains(&WorkbenchTaskMode::CLIENT_ACP)
+        || (state.surface == Surface::Workbench && state.agents_loading);
     let recovery = {
         let client = client.clone();
         let project = project.clone();
@@ -1889,8 +1867,8 @@ fn open_agent_launch(
         )
     };
     state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
-        acp_agent, project, layout, pane, direction, replace_session: None,
-        epoch, use_acp, recovery_targets: None, auto_resume: true, source, models: None, model: None,
+        target, project, layout, pane, direction, replace_session: None,
+        epoch, mode, recovery_targets: None, auto_resume: true, models: None, model: None,
     }));
     if !load_models {
         return recovery;
@@ -1928,18 +1906,14 @@ pub(super) fn agent_launch_options(
     {
         return None;
     }
-    if !dialog.use_acp && dialog.acp_agent.is_none() {
-        let target = native_codex_target();
-        return launch_target_available(state, &target).then_some((target, None));
-    }
-    let agent = agent_launch_profile(state, dialog.acp_agent.as_deref())
-        .filter(|agent| agent.supports(dialog.source))?;
-    let managed_terminal = dialog.acp_agent.is_none() && managed_codex_available(state);
-    if dialog.acp_agent.is_none() && state.terminal_available && !managed_terminal {
+    if !agent_launch_modes(state, &dialog.target, dialog.replace_session.is_some()).contains(&dialog.mode) {
         return None;
     }
-    let model = match dialog.source {
-        AcpModelSource::CliLocal if managed_terminal => return None,
+    let Some(source) = dialog.mode.model_source() else {
+        return native_launch_target(state, &dialog.target).map(|target| (target, None));
+    };
+    let agent = agent_launch_profile(state, &dialog.target)?;
+    let model = match source {
         AcpModelSource::CliLocal => None,
         AcpModelSource::SessionModel => {
             let model = dialog.model.as_ref()?;
@@ -1949,12 +1923,9 @@ pub(super) fn agent_launch_options(
             Some(model.clone())
         }
     };
-    if managed_terminal {
-        return Some((CliWorkbenchTarget::ManagedCodex { model: model? }, None));
-    }
     Some((
         CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-        Some(CliWorkbenchAcpOptions { model_source: dialog.source, model }),
+        Some(CliWorkbenchAcpOptions { model_source: source, model }),
     ))
 }
 
@@ -2069,12 +2040,19 @@ fn reopen(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Messag
         return Task::none();
     };
     let target = tab.session.target.clone();
-    if let CliWorkbenchTarget::Acp { agent } = target {
+    if matches!(&target, CliWorkbenchTarget::Acp { .. }) {
+        let saved_mode = tab.session.acp_model_source.and_then(|source| {
+            agent_launch_modes(state, &target, true).into_iter()
+                .find(|mode| mode.model_source() == Some(source))
+        });
         let task = open_agent_launch(
-            state, id, key.project.clone(), project.active_layout, pane, None, Some(agent),
+            state, id, key.project.clone(), project.active_layout, pane, None, target,
         );
         if let Some(Dialog::LaunchAgent(dialog)) = &mut state.dialog {
             dialog.replace_session = Some(key);
+            if let Some(mode) = saved_mode {
+                dialog.mode = mode;
+            }
         }
         return task;
     }
@@ -2164,56 +2142,53 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
             }
             return super::terminal::focus(state);
         }
-        Some(Dialog::Compose { target: Some(session), draft }) if !draft.trim().is_empty() => {
-            let (Some(project), Some(client)) = (state.selected.clone(), client(state)) else {
-                return Task::none();
-            };
-            let key = SessionKey { project, session: session.clone() };
-            if state.projects.get(&key.project).is_none_or(|project| project.disconnected) {
-                return Task::none();
-            }
-            let prompt = draft.clone();
-            if state.projects.get(&key.project).and_then(|project| project.tabs.get(&key.session))
-                .is_some_and(|tab| tab.session.capabilities.terminal)
-            {
-                return super::terminal::paste_prompt(state, id, key, prompt, true);
-            }
-            let generation = state.scope_generation;
-            let Ok(request) = ordered_id::ascending(ordered_id::Prefix::Message, None) else {
-                state.error = Some("无法生成工作台请求编号");
-                return Task::none();
-            };
-            let Some(tab) = state.tab_mut(&key).filter(|tab| tab.can_send()) else {
-                return Task::none();
-            };
-            tab.action_error = None;
-            tab.turns.push(Turn {
-                request: request.clone(),
-                prompt: Some(prompt.clone()),
-                snapshot: None,
-                error: None,
-                recover: true,
-                submitting: Some(id),
-            });
-            state.dialog = None;
-            state.epoch += 1;
-            // Polling must wait for the POST result before an absent receipt can end recovery.
-            return Task::perform(
-                async move {
-                    let payload =
-                        SendCliWorkbenchMessage { request_id: request.clone(), text: prompt };
-                    let result =
-                        client.cli_workbench_send(&key.project, &key.session, &payload).await;
-                    (key, request, result)
-                },
-                move |(key, request, result)| {
-                    response(id, generation, Action::Sent(key, request, result))
-                },
-            );
-        }
         _ => {}
     }
     Task::none()
+}
+
+fn active_conversation<'a>(state: &'a mut Workbench, key: &SessionKey) -> Option<&'a mut Tab> {
+    if state.dialog.is_some() || state.selected.as_ref() != Some(&key.project) {
+        return None;
+    }
+    let project = state.projects.get_mut(&key.project)?;
+    let tab = project.tabs.get_mut(&key.session)?;
+    (matches!(&tab.session.target, CliWorkbenchTarget::Acp { .. })
+        && !project.disconnected && project.panes.is_visible_tab(tab.view_id))
+        .then_some(tab)
+}
+
+fn send_reply(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
+    let Some(client) = client(state) else { return Task::none() };
+    let generation = state.scope_generation;
+    let Some(tab) = active_conversation(state, &key).filter(|tab| tab.can_send()) else {
+        return Task::none();
+    };
+    let Some(prompt) = tab.reply_text() else { return Task::none() };
+    let Ok(request) = ordered_id::ascending(ordered_id::Prefix::Message, None) else {
+        tab.action_error = Some("无法生成工作台请求编号");
+        return Task::none();
+    };
+    tab.action_error = None;
+    tab.turns.push(Turn {
+        request: request.clone(),
+        prompt: Some(prompt.clone()),
+        snapshot: None,
+        error: None,
+        recover: true,
+        submitting: Some(id),
+    });
+    state.epoch += 1;
+    let transcript = conversation::sync(state, &key);
+    let submit = Task::perform(
+        async move {
+            let payload = SendCliWorkbenchMessage { request_id: request.clone(), text: prompt };
+            let result = client.cli_workbench_send(&key.project, &key.session, &payload).await;
+            (key, request, result)
+        },
+        move |(key, request, result)| response(id, generation, Action::Sent(key, request, result)),
+    );
+    Task::batch([transcript, submit])
 }
 
 pub(super) fn draft_text<'a>(

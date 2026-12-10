@@ -12,13 +12,42 @@ pub enum ComposerScene {
 #[derive(Debug, Clone)]
 pub enum WorkbenchTaskSchedulerPage {
     Modes,
-    Agents { source: AcpModelSource, catalog: WorkbenchTaskAgentCatalog },
+    Agents { mode: WorkbenchTaskMode, catalog: WorkbenchTaskAgentCatalog },
     Managed(WorkbenchTaskAgent),
     Models { agent: WorkbenchTaskAgent, query: String },
-    NativeCodex {
-        editor: iced::widget::text_editor::Content,
-        submission: Option<iced::widget::Id>,
-    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkbenchTaskMode {
+    Acp(AcpModelSource),
+    Tui,
+}
+
+impl WorkbenchTaskMode {
+    pub const CLIENT_ACP: Self = Self::Acp(AcpModelSource::SessionModel);
+    pub const NATIVE_ACP: Self = Self::Acp(AcpModelSource::CliLocal);
+    pub const ALL: [Self; 3] = [Self::CLIENT_ACP, Self::NATIVE_ACP, Self::Tui];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Acp(AcpModelSource::SessionModel) => "ACP · 客户端模型",
+            Self::Acp(AcpModelSource::CliLocal) => "ACP · 智能体原生模型",
+            Self::Tui => "TUI · 智能体原生模型",
+        }
+    }
+
+    pub fn model_source(self) -> Option<AcpModelSource> {
+        match self {
+            Self::Acp(source) => Some(source),
+            Self::Tui => None,
+        }
+    }
+}
+
+impl std::fmt::Display for WorkbenchTaskMode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.label())
+    }
 }
 
 #[derive(Debug, Clone)]

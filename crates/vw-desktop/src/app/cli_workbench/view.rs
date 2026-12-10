@@ -15,16 +15,16 @@ use iced::{
     },
     window,
 };
-use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_types::cli_workbench::{
-    CliWorkbenchAgentActivity, CliWorkbenchDraftAction, CliWorkbenchMessageState as Delivery,
+    AcpModelSource, CliWorkbenchAgentActivity, CliWorkbenchDraftAction,
+    CliWorkbenchMessageState as Delivery,
     CliWorkbenchProcessState as Process, CliWorkbenchRecoveryReason as RecoveryReason,
     CliWorkbenchRecoveryStatus as RecoveryStatus, CliWorkbenchTarget,
 };
 
 use super::{
-    App, AgentLaunch, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
-    update::{Action, Event, draft_text},
+    App, AgentLaunch, WorkbenchTaskMode, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
+    conversation, update::{Action, Event, draft_text},
 };
 use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::terminal_panel::group_tab;
@@ -103,7 +103,7 @@ pub(crate) fn terminal_gateway_view(app: &App, group: u64, resource_tab: bool) -
     let (id, project) = state.selected_project()?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
     let dock_fullscreen = (!resource_tab).then_some(app.terminal.is_fullscreen);
-    Some(workspace(ui, state, id, project, group, None, dock_fullscreen))
+    Some(workspace(app, ui, state, id, project, group, None, dock_fullscreen))
 }
 
 pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_, Message>> {
@@ -184,7 +184,7 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             .as_ref()
             .and_then(|id| state.projects.get(id).map(|project| (id, project)));
         let main = || match selected {
-            Some((id, project)) => workspace(ui, state, id, project, project.active_layout, return_to_project, None),
+            Some((id, project)) => workspace(app, ui, state, id, project, project.active_layout, return_to_project, None),
             None => {
                 let label = if state.discovering { "加载中" } else { "请选择项目" };
                 let prompt = container(text(ui.label(label)).size(16)).center(Length::Fill);
@@ -253,13 +253,7 @@ fn overlay<'a>(ui: View, state: &'a Workbench, base: Element<'a, Message>) -> El
         Some(Dialog::Ssh(panel)) => super::ssh::view(ui, base, state, panel),
         Some(Dialog::ReadDraft(key, request)) => draft_dialog(ui, base, state, key, request),
         Some(Dialog::LaunchAgent(dialog)) => agent_launch_dialog(ui, base, state, dialog),
-        Some(dialog) => dialog_view(
-            ui,
-            base,
-            dialog,
-            state.selected_project().map(|(_, project)| project),
-            state,
-        ),
+        Some(dialog) => dialog_view(ui, base, dialog),
         None => base,
     }
 }
@@ -670,26 +664,33 @@ impl std::fmt::Display for LaunchChoice {
 }
 
 pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice> {
+    use super::update::{agent_launch_profile, launch_target_available, native_codex_target};
+
     let mut choices = Vec::new();
     if state.surface == Surface::Terminal || state.terminal_available {
         choices.push(LaunchChoice::shell(i18n));
     }
     if state.terminal_available {
         let mut apps: Vec<_> = state.native_apps.iter()
-            .map(|app| (app.id.as_str(), app.name.as_str()))
+            .map(|app| (CliWorkbenchTarget::NativeCli { app_id: app.id.clone() }, app.name.as_str()))
             .collect();
-        if state.surface == Surface::Workbench && !apps.iter().any(|(id, _)| *id == super::CODEX_APP_ID) {
-            apps.push((super::CODEX_APP_ID, "Codex"));
+        let codex = native_codex_target();
+        if launch_target_available(state, &codex) && !apps.iter().any(|(target, _)| *target == codex) {
+            apps.push((codex, "Codex"));
         }
-        apps.sort_by_key(|(id, _)| state.native_app.as_deref() != Some(*id));
-        choices.extend(apps.into_iter().map(|(id, name)| LaunchChoice {
-            target: CliWorkbenchTarget::NativeCli { app_id: id.into() },
-            label: if state.surface == Surface::Workbench && id == super::CODEX_APP_ID {
-                i18n.__("新建 Codex").into()
-            } else {
-                format!("{name} · {}", i18n.__("终端"))
-            },
-        }));
+        apps.sort_by_key(|(target, _)| {
+            !matches!(target, CliWorkbenchTarget::NativeCli { app_id } if Some(app_id.as_str()) == state.native_app.as_deref())
+        });
+        choices.extend(apps.into_iter()
+            .filter(|(target, _)| agent_launch_profile(state, target).is_none())
+            .map(|(target, name)| LaunchChoice {
+                target,
+                label: if state.surface == Surface::Workbench {
+                    name.into()
+                } else {
+                    format!("{name} · {}", i18n.__("终端"))
+                },
+            }));
     }
     if let Some(catalog) = &state.ssh.catalog {
         choices.extend(catalog.saved.iter().map(|connection| LaunchChoice {
@@ -698,19 +699,10 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
         }));
     }
     if state.surface == Surface::Workbench {
-        let codex = super::update::codex_agent(state);
-        if !state.terminal_available && let Some(agent) = codex {
-            choices.push(LaunchChoice {
+        choices.extend(state.agents.iter().map(|agent| LaunchChoice {
                 target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-                label: i18n.__("新建 Codex").into(),
-            });
-        }
-        choices.extend(state.agents.iter()
-            .filter(|agent| codex.is_none_or(|codex| agent.key != codex.key))
-            .map(|agent| LaunchChoice {
-                target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-                label: format!("{} · {}", agent.label(), i18n.__("ACP 对话")),
-            }));
+                label: agent.label().into(),
+        }));
     }
     choices
 }
@@ -732,6 +724,7 @@ fn launch_menu<'a>(
 }
 
 fn workspace<'a>(
+    app: &'a App,
     ui: View,
     state: &'a Workbench,
     project_id: &'a str,
@@ -743,12 +736,6 @@ fn workspace<'a>(
     let Some(panes) = project.layout_panes(layout) else { return Space::new().into() };
     let active = project.layout_active_tab(layout);
     let active_layout = layout == project.active_layout;
-    let sendable = |tab: &Tab| {
-        tab.can_send()
-            && !project.disconnected
-            && (!tab.session.capabilities.terminal || state.terminal_available)
-    };
-    let active_target = active.filter(|tab| sendable(tab)).map(|tab| tab.session.id.clone());
     let can_start = !state.starting && !project.disconnected;
     let mut choices = launch_choices(state, ui.i18n);
     if ui.surface == Surface::Terminal && !can_start {
@@ -810,17 +797,6 @@ fn workspace<'a>(
                     can_stop.then_some(ui.msg(Action::Stop(key))),
                 ));
             }
-            if top_right && state.surface != Surface::Terminal
-                && (state.surface != Surface::Workbench || active.is_some_and(Tab::is_agent))
-            {
-                controls = controls.push(toolbar_icon(
-                    Icon::ArrowUp,
-                    ui.label("发送消息"),
-                    TOOLBAR_BUTTON_INSET,
-                    project.tabs.values().any(sendable)
-                        .then(|| ui.msg(Action::Compose(active_target.clone()))),
-                ));
-            }
             if top_right && state.surface == Surface::Terminal {
                 controls = controls.push(local_terminal_tab(ui, false));
                 if let Some(fullscreen) = dock_fullscreen {
@@ -873,7 +849,7 @@ fn workspace<'a>(
             let body = if let Some(tab) = current {
                 let key = SessionKey { project: project_id.into(), session: tab.session.id.clone() };
                 session_content(
-                    ui, &key, tab,
+                    app, ui, state, &key, tab,
                     project.disconnected || (tab.session.capabilities.terminal && !state.pty_available(&tab.session.target)),
                     active_layout.then_some(project.content_menu).flatten(),
                     layout,
@@ -1022,7 +998,9 @@ fn layout_label(project: &Project, id: u64) -> String {
 }
 
 fn session_content<'a>(
+    app: &'a App,
     ui: View,
+    state: &Workbench,
     key: &SessionKey,
     tab: &'a Tab,
     disconnected: bool,
@@ -1104,14 +1082,29 @@ fn session_content<'a>(
             .height(Length::Fill)
             .into();
     }
-    let mut content = column![
-        text(&tab.session.directory)
-            .size(12)
-            .wrapping(Wrapping::Glyph)
-            .style(settings_muted_text_style),
-        text(ui.label(process_label(tab, disconnected))).size(13),
+    use desktop_chat_view::panel::{CONVERSATION_GUTTER, conversation_reading_column};
+    use desktop_workspace::views::project::layout::chat::conversation_layout;
+
+    let summary = column![
+        SingleLineLabel::new(agent_title(state, tab), 15.0)
+            .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT }),
+        container(SingleLineLabel::new(tab.session.directory.clone(), 11.0))
+            .style(|theme| container::Style {
+                text_color: settings_muted_text_style(theme).color,
+                ..Default::default()
+            }),
     ]
-    .spacing(8);
+    .spacing(4)
+    .width(Length::Fill);
+    let header = row![
+        agent_icon(tab),
+        summary,
+        text(ui.label(process_label(tab, disconnected))).size(12).style(settings_muted_text_style),
+    ]
+    .align_y(Alignment::Center)
+    .spacing(10);
+    let header = conversation_reading_column(container(header).padding([10, 0]), CONVERSATION_GUTTER);
+    let mut content = column![].spacing(8);
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
     }
@@ -1135,7 +1128,8 @@ fn session_content<'a>(
         ]
         .spacing(6);
         if let Some(arguments) = arguments {
-            body = body.push(text(arguments).size(12).wrapping(Wrapping::Glyph));
+            let details = vertical(column![text(arguments).size(12).wrapping(Wrapping::Glyph)]);
+            body = body.push(container(details).max_height(128));
         }
         let active = !disconnected && tab.approving.is_none() && !tab.stopping;
         let buttons = row![
@@ -1162,40 +1156,64 @@ fn session_content<'a>(
         .wrap();
         content = content.push(settings_panel(body.push(buttons)));
     }
-    for turn in &tab.turns {
-        let label = if turn.prompt.is_some() { "你" } else { "协作任务" };
-        let mut message = column![text(ui.label(label)).size(12).style(settings_muted_text_style)]
-            .spacing(5);
-        if let Some(prompt) = &turn.prompt {
-            message = message.push(text(prompt).size(14).wrapping(Wrapping::Glyph));
-        }
-        if let Some(snapshot) = &turn.snapshot {
-            message = message.push(
-                text(ui.label(delivery_label(snapshot.state)))
-                    .size(12)
-                    .style(settings_muted_text_style),
-            );
-            if !snapshot.output.is_empty() {
-                message = message.push(text(&snapshot.output).size(14).wrapping(Wrapping::Glyph));
-            }
-            if snapshot.output_truncated {
-                message = message
-                    .push(text(ui.label("输出已截断")).size(12).style(settings_muted_text_style));
-            }
-            if let Some(error) = snapshot.error {
-                message = message.push(text(ui.label(super::update::error_label(error))).size(12));
-            }
-        } else if turn.recover {
-            let label = if turn.prompt.is_some() { "正在发送消息…" } else { "正在加载请求…" };
-            message = message
-                .push(text(ui.label(label)).size(12).style(settings_muted_text_style));
-        }
-        if let Some(error) = turn.error {
-            message = message.push(text(ui.label(error)).size(12).wrapping(Wrapping::Glyph));
-        }
-        content = content.push(settings_panel(message));
-    }
-    vertical(content).width(Length::Fill).height(Length::Fill).into()
+    let transcript = conversation::view(app, ui, key, tab, content);
+    let composer = conversation_reading_column(reply_composer(app, ui, key, tab, disconnected), CONVERSATION_GUTTER);
+    let body = conversation_layout(transcript, Some(composer.into()), 0.0, 12.0, false);
+    column![header, settings_divider(), body].height(Length::Fill).into()
+}
+
+fn reply_composer<'a>(
+    app: &App,
+    ui: View,
+    key: &SessionKey,
+    tab: &'a Tab,
+    disconnected: bool,
+) -> Element<'a, Message> {
+    use desktop_chat_input::input_panel::{
+        composer_icons::ComposerIcon, input_editor::composer_editor,
+        layout::{composer_surface, composer_toolbar}, send_controls::composer_action_button,
+        surface_styles::BOTTOM_BAR_ICON_SIZE,
+    };
+
+    let inactive = disconnected || tab.stopping || matches!(
+        tab.session.state, Process::Disconnected | Process::Exited | Process::Stopping,
+    );
+    let pending = tab.turns.iter().any(|turn| turn.submitting.is_some());
+    let too_long = tab.reply.text().trim().len() > vw_api_types::cli_workbench::MAX_WORKBENCH_MESSAGE_BYTES;
+    let hint = if inactive {
+        Some("当前无法继续回复")
+    } else if too_long {
+        Some("工作台消息过长")
+    } else if pending {
+        Some("正在发送消息…")
+    } else {
+        None
+    };
+    let send = (!inactive && tab.can_send() && tab.reply_text().is_some())
+        .then(|| ui.msg(Action::SendReply(key.clone())));
+    let editor_key = key.clone();
+    let (editor, _) = composer_editor(&tab.reply);
+    let placeholder = if tab.conversation.has_messages() || !tab.turns.is_empty() {
+        "继续回复…"
+    } else {
+        "输入消息"
+    };
+    let editor = editor.placeholder(ui.label(placeholder));
+    let editor = if inactive || pending {
+        editor
+    } else {
+        editor.on_action(move |action| ui.msg(Action::EditReply(editor_key.clone(), action)))
+    };
+    let status: Element<'_, Message> = match hint {
+        Some(label) => text(ui.label(label)).size(12).style(settings_muted_text_style).width(Length::Fill).into(),
+        None => Space::new().width(Length::Fill).into(),
+    };
+    let send = composer_action_button(ComposerIcon::Send.svg(BOTTOM_BAR_ICON_SIZE), ui.label("发送消息"), send);
+    let chrome = crate::app::theme_catalog::resolve_chrome_style_from_skin(
+        app.appearance.active_theme_skin.as_ref(), &app.appearance.app_theme,
+    );
+    let body = column![editor, composer_toolbar(row![status, send])];
+    composer_surface(body, None, false, chrome, None).into()
 }
 
 fn toolbar_icon(
@@ -1224,42 +1242,15 @@ fn dialog_view<'a>(
     ui: View,
     base: Element<'a, Message>,
     dialog: &'a Dialog,
-    project: Option<&'a Project>,
-    state: &'a Workbench,
 ) -> Element<'a, Message> {
     let close = ui.msg(Action::Dismiss);
     let confirm = ui.msg(Action::Confirm);
-    let (title, draft, enabled, select) = match dialog {
-        Dialog::Rename(_, draft) | Dialog::RenameLayout(_, _, draft) => {
-            (ui.label("重命名"), draft, !draft.trim().is_empty(), None)
-        }
+    let draft = match dialog {
+        Dialog::Rename(_, draft) | Dialog::RenameLayout(_, _, draft) => draft,
         Dialog::ReadDraft(..) | Dialog::LaunchAgent(..) | Dialog::Ssh(..) => return base,
-        Dialog::Compose { target, draft } => {
-            let targets: Vec<_> = project
-                .into_iter()
-                .flat_map(|project| {
-                    project.tabs.iter().filter(move |(_, tab)| {
-                        !project.disconnected
-                            && tab.can_send()
-                            && (!tab.session.capabilities.terminal || state.terminal_available)
-                    })
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
-            let selected = target.as_ref().filter(|id| targets.contains(id)).cloned();
-            let enabled = selected.is_some() && !draft.trim().is_empty();
-            let select =
-                settings_select(targets, selected, move |id| ui.msg(Action::Target(id)))
-                    .format_labels(|id| {
-                        project
-                            .and_then(|project| project.tabs.get(id))
-                            .map_or_else(|| id.clone(), |tab| tab_label(state, tab))
-                    })
-                    .placeholder(ui.label("选择目标会话"))
-                    .width(Length::Fill);
-            (ui.label("发送消息"), draft, enabled, Some(select))
-        }
     };
+    let title = ui.label("重命名");
+    let enabled = !draft.trim().is_empty();
     let input = text_input(title, draft)
         .id(DIALOG_INPUT)
         .padding(SETTINGS_CONTROL_PADDING)
@@ -1267,18 +1258,11 @@ fn dialog_view<'a>(
         .style(settings_text_input_style)
         .on_input(move |value| ui.msg(Action::Draft(value)))
         .on_submit_maybe(enabled.then_some(confirm.clone()));
-    let mut fields = column![].spacing(8);
-    if let Some(select) = select {
-        fields = fields.push(column![
-            settings_field_label(ui.label("目标会话")),
-            select,
-        ].spacing(6));
-    }
     let card = settings_modal_card(
         column![
             row![text(title).size(17).width(Length::Fill), settings_close_button(close.clone())]
                 .align_y(Alignment::Center),
-            fields.push(input),
+            input,
             row![
                 Space::new().width(Length::Fill),
                 control(ui.label("取消"), Some(close.clone()), false),
@@ -1299,59 +1283,44 @@ fn agent_launch_dialog<'a>(
     state: &'a Workbench,
     dialog: &'a AgentLaunch,
 ) -> Element<'a, Message> {
-    let agent = super::update::agent_launch_profile(state, dialog.acp_agent.as_deref());
-    let managed_terminal = dialog.acp_agent.is_none() && super::update::managed_codex_available(state);
-    let mut fields = column![].spacing(8);
-    let title = if dialog.acp_agent.is_none() {
-        let native = super::update::launch_target_available(state, &super::update::native_codex_target());
-        let alternate = if state.terminal_available { managed_terminal } else { agent.is_some() };
-        let modes = [false, true].into_iter().filter(|acp| if *acp { alternate } else { native });
-        let mode = settings_select(modes, Some(dialog.use_acp), move |acp| ui.msg(Action::LaunchMode(acp)))
-            .format_labels(move |acp| ui.label(match (*acp, managed_terminal) {
-                (false, _) => "原生终端",
-                (true, true) => "受控终端",
-                (true, false) => "ACP 对话",
-            }).into())
-            .width(Length::Fill);
-        if state.surface == Surface::Workbench {
-            fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
-        }
+    let agent = super::update::agent_launch_profile(state, &dialog.target);
+    let title = if ui.surface == Surface::Terminal {
         ui.label("新建 Codex").to_owned()
     } else {
-        agent.map_or_else(
-            || ui.label("新建 ACP 会话").to_owned(),
-            |profile| format!("{} · {}", profile.label(), ui.label("ACP 对话")),
-        )
+        ui.label("新建会话").to_owned()
     };
-    if dialog.use_acp {
-        let sources = [false, true].into_iter().filter(|gateway| {
-            let source = if *gateway { AcpModelSource::SessionModel } else { AcpModelSource::CliLocal };
-            agent.is_some_and(|agent| agent.supports(source))
+    let mut fields = column![].spacing(8);
+    if ui.surface == Surface::Workbench {
+        let name = agent.map(|agent| agent.label()).or_else(|| match &dialog.target {
+            CliWorkbenchTarget::NativeCli { app_id } => Some(state.native_apps.iter()
+                .find(|app| &app.id == app_id)
+                .map_or_else(|| if app_id == super::CODEX_APP_ID { "Codex" } else { app_id.as_str() }, |app| app.name.as_str())),
+            _ => None,
         });
-        let gateway = dialog.source == AcpModelSource::SessionModel;
-        if !managed_terminal {
-            let source = settings_select(sources, Some(gateway), move |gateway| {
-                ui.msg(Action::LaunchModelSource(if gateway { AcpModelSource::SessionModel } else { AcpModelSource::CliLocal }))
-            })
-            .format_labels(move |gateway| ui.label(if *gateway { "网关模型" } else { "CLI 本地模型" }).into())
+        if let Some(name) = name {
+            fields = fields.push(text(name).size(14).wrapping(Wrapping::Glyph));
+        }
+        let modes = super::update::agent_launch_modes(state, &dialog.target, dialog.replace_session.is_some());
+        let selected = modes.contains(&dialog.mode).then_some(dialog.mode);
+        let mode = settings_select(modes, selected, move |mode| ui.msg(Action::LaunchMode(mode)))
+            .format_labels(move |mode| ui.label(mode.label()).into())
             .width(Length::Fill);
-            fields = fields.push(settings_field_label(ui.label("模型来源"))).push(source);
-        }
-        if gateway || managed_terminal {
-            fields = fields.push(settings_field_label(ui.label(if managed_terminal { "网关模型" } else { "模型" })));
-            let model: Element<'a, Message> = match &dialog.models {
-                Some(Ok(models)) if !models.is_empty() => settings_select(
-                    models.iter().cloned(), dialog.model.clone(), move |model| ui.msg(Action::LaunchModel(model)),
-                )
-                .placeholder(ui.label("选择网关模型"))
-                .width(Length::Fill)
-                .into(),
-                Some(Ok(_)) => text(ui.label("此项目暂无可用的网关模型")).size(13).into(),
-                Some(Err(())) => settings_error_banner(ui.label("无法读取网关模型").to_owned()).into(),
-                None => text(ui.label("正在读取网关模型…")).size(13).into(),
-            };
-            fields = fields.push(model);
-        }
+        fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
+    }
+    if dialog.mode == WorkbenchTaskMode::CLIENT_ACP {
+        fields = fields.push(settings_field_label(ui.label("模型")));
+        let model: Element<'a, Message> = match &dialog.models {
+            Some(Ok(models)) if !models.is_empty() => settings_select(
+                models.iter().cloned(), dialog.model.clone(), move |model| ui.msg(Action::LaunchModel(model)),
+            )
+            .placeholder(ui.label("选择网关模型"))
+            .width(Length::Fill)
+            .into(),
+            Some(Ok(_)) => text(ui.label("此项目暂无可用的网关模型")).size(13).into(),
+            Some(Err(())) => settings_error_banner(ui.label("无法读取网关模型").to_owned()).into(),
+            None => text(ui.label("正在读取网关模型…")).size(13).into(),
+        };
+        fields = fields.push(model);
     }
     let options = super::update::agent_launch_options(state, dialog);
     if options.as_ref().is_some_and(|(target, _)| dialog.supports_auto_resume(target)) {
@@ -1578,7 +1547,7 @@ fn process_label(tab: &Tab, disconnected: bool) -> &'static str {
     }
 }
 
-fn delivery_label(state: Delivery) -> &'static str {
+pub(super) fn delivery_label(state: Delivery) -> &'static str {
     match state {
         Delivery::Accepted => "已接受",
         Delivery::PendingSubmission => "待提交",

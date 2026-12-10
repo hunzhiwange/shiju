@@ -1,13 +1,12 @@
 use desktop_chat_input::input_panel::workbench_task_shortcut as shortcut;
 use desktop_session::message::chat::input::popovers::{
-    WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskSchedulerPage as Page,
+    WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
+    WorkbenchTaskSchedulerPage as Page,
 };
 use iced::Task;
-use iced::widget::{Id, operation, scrollable::AbsoluteOffset, text_editor};
-use vw_api_acp_model::acp_model_source::AcpModelSource;
-use vw_api_types::cli_workbench::{CliWorkbenchErrorCode as Code, StartCliWorkbenchSession};
+use iced::widget::{Id, operation, scrollable::AbsoluteOffset};
 
-use crate::app::cli_workbench::{self, Event};
+use crate::app::cli_workbench;
 use crate::app::i18n::I18n;
 use crate::app::message::{ChatMessage, SettingsMessage};
 use crate::app::state::ToastKind;
@@ -18,19 +17,15 @@ pub(super) fn set_page(app: &mut App, page: Option<Page>) -> Task<Message> {
     if !popovers.media_shortcuts {
         return Task::none();
     }
-    if matches!(page, Some(Page::NativeCodex { .. })) {
-        popovers.workbench_task_scheduler = page;
-        return operation::focus(Id::new(shortcut::NATIVE_TASK_EDITOR_ID));
-    }
     let was_searching = matches!(popovers.workbench_task_scheduler, Some(Page::Models { .. }));
     let searching = matches!(page, Some(Page::Models { .. }));
     let loading = match &page {
-        Some(Page::Agents { source, catalog: Catalog::Loading(id) }) => Some((*source, id.clone())),
+        Some(Page::Agents { mode, catalog: Catalog::Loading(id) }) => Some((*mode, id.clone())),
         _ => None,
     };
     popovers.workbench_task_scheduler = page;
-    if let Some((source, id)) = loading {
-        return load_agents(app, source, id);
+    if let Some((mode, id)) = loading {
+        return load_agents(app, mode, id);
     }
 
     match (was_searching, searching) {
@@ -49,78 +44,53 @@ pub(super) fn set_page(app: &mut App, page: Option<Page>) -> Task<Message> {
     }
 }
 
-pub(super) fn edit_native_task(app: &mut App, action: text_editor::Action) -> Task<Message> {
-    if let Some(Page::NativeCodex { editor, submission: None }) =
-        &mut app.session_state.input_popovers.workbench_task_scheduler
-    {
-        editor.perform(action);
-    }
-    Task::none()
-}
-
-pub(super) fn publish_native_task(app: &mut App) -> Task<Message> {
-    let directory = app.session_state.active_session_id.as_deref()
-        .and_then(|id| app.known_session_directory(id))
-        .or_else(|| app.navigation_tabs.project_path.clone());
-    let Some(Page::NativeCodex { editor, submission }) =
-        &mut app.session_state.input_popovers.workbench_task_scheduler
-    else {
-        return Task::none();
-    };
-    let prompt = editor.text().to_string();
-    if submission.is_some() || prompt.trim().is_empty() {
-        return Task::none();
-    }
-    let Some(directory) = directory else {
-        return app.show_localized_toast(ToastKind::Error, "请先打开工作台项目", vec![]);
-    };
-    let id = Id::unique();
-    *submission = Some(id.clone());
-    let client = crate::app::gateway_client();
-    Task::perform(
-        async move {
-            let client = client.map_err(|_| cli_workbench::error_label(Code::Disconnected))?;
-            let project = client.cli_workbench_registered_project(&directory).await
-                .map_err(|error| cli_workbench::error_label(error.code))?
-                .ok_or("请先打开工作台项目")?;
-            let request = StartCliWorkbenchSession {
-                target: cli_workbench::native_codex_target(),
-                directory: Some(directory),
-                ssh_surface: None,
-                acp: None,
-                auto_resume: false,
-                initial_prompt: Some(prompt),
-            };
-            let session = client.cli_workbench_start(&project, &request).await
-                .map_err(|error| cli_workbench::error_label(error.code))?;
-            if session.project_id != project || session.target != request.target {
-                return Err("网关返回无效的工作台会话");
-            }
-            Ok(session)
-        },
-        move |result| Message::CliWorkbench(Event::NativeTaskPublished(id.clone(), result)),
-    )
-}
-
-fn load_agents(app: &App, source: AcpModelSource, id: Id) -> Task<Message> {
-    let directory = app
-        .session_state
+fn task_directory(app: &App) -> Option<String> {
+    app.session_state
         .active_session_id
         .as_deref()
         .and_then(|id| app.known_session_directory(id))
-        .or_else(|| app.navigation_tabs.project_path.clone());
+        .or_else(|| app.navigation_tabs.project_path.clone())
+}
+
+fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
+    let directory = task_directory(app);
     let client = crate::app::gateway_client();
     Task::perform(
         async move {
             let client = client.map_err(|_| ())?;
-            let agents =
-                crate::app::cli_workbench::load_agent_profiles(client, directory.as_deref(), None)
-                    .await?;
-            Ok(agents
-                .into_iter()
-                .filter(|agent| agent.supports(source))
-                .map(|agent| WorkbenchTaskAgent { label: agent.label().to_owned(), key: agent.key })
-                .collect())
+            match mode {
+                Mode::Acp(source) => {
+                    let agents = cli_workbench::load_agent_profiles(client, directory.as_deref(), None)
+                        .await?;
+                    Ok(agents
+                        .into_iter()
+                        .filter(|agent| agent.supports(source))
+                        .map(|agent| WorkbenchTaskAgent {
+                            label: agent.label().to_owned(),
+                            key: agent.key,
+                        })
+                        .collect())
+                }
+                Mode::Tui => {
+                    let Some(directory) = directory else {
+                        return Ok(Vec::new());
+                    };
+                    let project = client.cli_workbench_registered_project(&directory).await.map_err(|_| ())?;
+                    if project.is_none() {
+                        return Ok(Vec::new());
+                    }
+                    let catalog = client.cli_workbench_terminal_catalog().await.map_err(|_| ())?;
+                    let mut agents: Vec<_> = catalog.native_apps
+                        .into_iter()
+                        .filter(|app| app.supports_initial_prompt)
+                        .map(|app| WorkbenchTaskAgent { key: app.id, label: app.name })
+                        .collect();
+                    agents.sort_by(|left, right| {
+                        left.label.cmp(&right.label).then(left.key.cmp(&right.key))
+                    });
+                    Ok(agents)
+                }
+            }
         },
         move |result| Message::Chat(ChatMessage::WorkbenchTaskAgentsLoaded(id.clone(), result)),
     )
@@ -141,6 +111,24 @@ pub(super) fn agents_loaded(
         };
     }
     Task::none()
+}
+
+pub(super) fn select_tui(app: &mut App, app_id: &str) -> Task<Message> {
+    let popovers = &app.session_state.input_popovers;
+    let available = matches!(
+        &popovers.workbench_task_scheduler,
+        Some(Page::Agents { mode: Mode::Tui, catalog: Catalog::Ready(agents) })
+            if agents.iter().any(|agent| agent.key == app_id)
+    );
+    if !popovers.media_shortcuts || !available {
+        return Task::none();
+    }
+    let Some(directory) = task_directory(app) else {
+        return app.show_localized_toast(ToastKind::Error, "请先打开工作台项目", vec![]);
+    };
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let prompt = shortcut::tui_task_prompt(i18n, app_id, &directory);
+    super::append_media_prompt(app, prompt, None, None)
 }
 
 pub(super) fn select_model(app: &mut App, model: Option<String>) -> Task<Message> {

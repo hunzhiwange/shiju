@@ -13,11 +13,55 @@ use vw_agent_apps::apps::launch::{
     posix::launch_posix_terminal,
     request::{LaunchMaterial, validate_launch_request},
 };
-use {
-    vw_api_app_identity::LaunchRequest,
-    vw_api_app_identity::LaunchResult,
-    vw_api_transport::id::TenantScope,
-};
+use vw_api_app_identity::{AppId, LaunchRequest, LaunchResult};
+use vw_api_transport::id::TenantScope;
+
+enum WorkbenchInitialPrompt {
+    Positional,
+    Message,
+    Flag(#[cfg_attr(not(target_os = "macos"), allow(dead_code))] &'static str),
+    Hermes,
+    OpenClaw,
+}
+
+impl WorkbenchInitialPrompt {
+    fn for_app(app_id: AppId) -> Option<Self> {
+        match app_id {
+            AppId::Codex | AppId::Claude | AppId::GrokBuild => Some(Self::Positional),
+            AppId::Pi | AppId::Omp | AppId::Mcode => Some(Self::Message),
+            AppId::Gemini | AppId::Agy => Some(Self::Flag("--prompt-interactive")),
+            AppId::OpenCode => Some(Self::Flag("--prompt")),
+            AppId::Hermes => Some(Self::Hermes),
+            AppId::OpenClaw => Some(Self::OpenClaw),
+            AppId::ClaudeDesktop | AppId::Dsh | AppId::Kimi => None,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn append(self, args: &mut Vec<String>, prompt: &str) {
+        match self {
+            Self::Positional => args.extend(["--".into(), prompt.into()]),
+            // These launchers can treat positional arguments as subcommands, options or @files.
+            Self::Message => args.push(format!(" {prompt}")),
+            Self::Flag(option) => args.push(format!("{option}={prompt}")),
+            Self::Hermes => args.extend(["chat".into(), "--tui".into(), format!("--query={prompt}")]),
+            Self::OpenClaw => args.extend([
+                "tui".into(),
+                format!("--session=workbench-{}", uuid::Uuid::new_v4()),
+                format!("--message={prompt}"),
+            ]),
+        }
+    }
+}
+
+/// Whether this app has a terminal invocation that starts with a prompt.
+pub fn workbench_supports_initial_prompt(app_id: &str) -> bool {
+    serde_json::from_value(serde_json::Value::String(app_id.to_owned()))
+        .ok()
+        .and_then(WorkbenchInitialPrompt::for_app)
+        .is_some()
+}
+
 #[derive(Clone)]
 pub(super) struct Context {
     pub(super) policy: Option<PathBuf>,
@@ -282,7 +326,11 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
         ).ok()?;
         workbench_installation(&observed)?;
         let serde_json::Value::String(id) = serde_json::to_value(entry.id).ok()? else { return None };
-        Some(CliWorkbenchNativeApp { id, name: entry.name })
+        Some(CliWorkbenchNativeApp {
+            id,
+            name: entry.name,
+            supports_initial_prompt: WorkbenchInitialPrompt::for_app(entry.id).is_some(),
+        })
     }).collect()
 }
 
@@ -292,8 +340,9 @@ pub fn workbench_command(
     tenant: &TenantScope,
     target: &vw_api_types::cli_workbench::CliWorkbenchTarget,
     directory: &str,
+    initial_prompt: Option<&str>,
 ) -> Result<std::process::Command, StatusCode> {
-    workbench_command_inner(tenant, target, directory, None)
+    workbench_command_inner(tenant, target, directory, None, initial_prompt)
 }
 
 /// The executable is resolved on the gateway from the installed managed runtime.
@@ -304,7 +353,7 @@ pub fn workbench_managed_codex_command(
     directory: &str,
     executable: PathBuf,
 ) -> Result<std::process::Command, StatusCode> {
-    workbench_command_inner(tenant, target, directory, Some(executable))
+    workbench_command_inner(tenant, target, directory, Some(executable), None)
 }
 
 #[cfg(target_os = "macos")]
@@ -313,8 +362,9 @@ fn workbench_command_inner(
     target: &vw_api_types::cli_workbench::CliWorkbenchTarget,
     directory: &str,
     managed_codex: Option<PathBuf>,
+    initial_prompt: Option<&str>,
 ) -> Result<std::process::Command, StatusCode> {
-    use vw_api_app_identity::{AppId, AppRuntimeKind};
+    use vw_api_app_identity::AppRuntimeKind;
     use vw_api_types::cli_workbench::CliWorkbenchTarget;
 
     let authorization = workbench_authorization(tenant)?;
@@ -373,10 +423,17 @@ fn workbench_command_inner(
             let mut material = validate_launch_request(
                 &request, &host.id, &observed.installations, std::slice::from_ref(&root), false,
             ).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-            // These fixed arguments belong to the authorized local workbench launcher.
-            material.args.extend(workbench_native_args(app_id).iter().map(|&flag| flag.to_owned()));
+            // Keep the legacy interactive flags and the existing Codex dispatch behavior.
+            if initial_prompt.is_none() || app_id == AppId::Codex {
+                material.args.extend(workbench_native_args(app_id).iter().map(|&flag| flag.to_owned()));
+            }
             if app_id == AppId::Codex && installation.version.as_deref().is_some_and(codex_supports_no_daemon) {
                 material.args.push("--no-daemon".into());
+            }
+            if let Some(prompt) = initial_prompt {
+                WorkbenchInitialPrompt::for_app(app_id)
+                    .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?
+                    .append(&mut material.args, prompt);
             }
             material
         }

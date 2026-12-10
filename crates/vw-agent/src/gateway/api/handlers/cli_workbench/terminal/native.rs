@@ -103,14 +103,11 @@ pub(in super::super) async fn start(
                 command.env("SHIJU_CODEX_RELAY_TOKEN", launch.profile.binding.bearer_token());
                 (command, Some(launch.profile))
             }
-            None => (terminal_command(&launch_scope, &launch_target, &cwd)?, None),
+            None => (terminal_command(&launch_scope, &launch_target, &cwd, initial_prompt.as_deref())?, None),
         };
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        let command = terminal_command(&launch_scope, &launch_target, &cwd)?;
+        let command = terminal_command(&launch_scope, &launch_target, &cwd, initial_prompt.as_deref())?;
         let mut command = command;
-        if let Some(prompt) = initial_prompt {
-            command.arg("--").arg(prompt);
-        }
         set_child_context(&mut command, context);
         let size = PtySize { rows: 24, cols: 80 };
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -434,11 +431,13 @@ fn terminal_command(
     scope: &ProjectScope,
     target: &CliWorkbenchTarget,
     cwd: &str,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] initial_prompt: Option<&str>,
 ) -> Result<std::process::Command, WorkbenchError> {
     match target {
         CliWorkbenchTarget::Ssh { connection_id } => ssh::command(scope.tenant_scope(), connection_id, cwd),
         #[cfg(target_os = "macos")]
-        _ => gateway_agent_apps::launch::workbench_command(scope.tenant_scope(), target, cwd).map_err(launch_error),
+        _ => gateway_agent_apps::launch::workbench_command(scope.tenant_scope(), target, cwd, initial_prompt)
+            .map_err(launch_error),
         #[cfg(not(target_os = "macos"))]
         _ => Err(unavailable()),
     }

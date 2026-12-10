@@ -15,11 +15,12 @@ use vw_api_transport::UserId;
 use vw_gateway_client::cli_workbench::{
     AcpModelSource, CHILD_CONTEXT_ENV, CliWorkbenchAcpOptions, CliWorkbenchChildContext,
     CliWorkbenchError, CliWorkbenchErrorCode, CliWorkbenchMessage, CliWorkbenchMessageState,
-    CliWorkbenchTarget, SendCliWorkbenchMessage, StartCliWorkbenchSession,
+    CliWorkbenchTarget, MAX_WORKBENCH_MESSAGE_BYTES, SendCliWorkbenchMessage,
+    StartCliWorkbenchSession,
 };
 use vw_gateway_client::{GatewayAuth, GatewayClient, GatewayEndpoint};
 
-const MAX_TEXT_BYTES: u64 = 64 * 1024;
+const MAX_TEXT_BYTES: u64 = MAX_WORKBENCH_MESSAGE_BYTES as u64;
 
 #[derive(Debug, Args)]
 pub struct WorkbenchArgs {
@@ -95,7 +96,12 @@ enum StartTarget {
         model: Option<String>,
     },
     /// Start a supported native CLI by application ID.
-    NativeCli { app_id: String },
+    NativeCli {
+        app_id: String,
+        /// Read the first task as UTF-8 from stdin for an app that accepts a startup prompt.
+        #[arg(long)]
+        prompt_stdin: bool,
+    },
     /// Start a shell.
     Shell,
 }
@@ -126,13 +132,11 @@ impl ModelSource {
 impl StartTarget {
     fn into_request(self, directory: Option<&str>, stdin: &mut impl Read) -> Result<StartCliWorkbenchSession, Failure> {
         let (target, acp, initial_prompt) = match self {
-            Self::Codex { engine: CodexEngine::Native, model: None, prompt_stdin } => {
-                let initial_prompt = prompt_stdin.then(|| read_message(stdin)).transpose()?;
-                if initial_prompt.as_deref().is_some_and(|prompt| prompt.contains('\0')) {
-                    return Err(Failure::invalid("initial Codex prompt must not contain NUL"));
-                }
-                (CliWorkbenchTarget::NativeCli { app_id: "codex".into() }, None, initial_prompt)
-            }
+            Self::Codex { engine: CodexEngine::Native, model: None, prompt_stdin } => (
+                CliWorkbenchTarget::NativeCli { app_id: "codex".into() },
+                None,
+                read_initial_prompt(stdin, prompt_stdin)?,
+            ),
             Self::Codex { engine: CodexEngine::Native, .. } => {
                 return Err(Failure::invalid("--model requires --engine acp"));
             }
@@ -149,7 +153,11 @@ impl StartTarget {
                 Some(model_source.options(model)?),
                 None,
             ),
-            Self::NativeCli { app_id } => (CliWorkbenchTarget::NativeCli { app_id }, None, None),
+            Self::NativeCli { app_id, prompt_stdin } => (
+                CliWorkbenchTarget::NativeCli { app_id },
+                None,
+                read_initial_prompt(stdin, prompt_stdin)?,
+            ),
             Self::Shell => (CliWorkbenchTarget::Shell, None, None),
         };
         Ok(StartCliWorkbenchSession {
@@ -356,13 +364,21 @@ fn read_message(stdin: &mut impl Read) -> Result<String, Failure> {
         .read_to_end(&mut bytes)
         .map_err(|_| Failure::invalid("could not read message from stdin"))?;
     if bytes.len() as u64 > MAX_TEXT_BYTES {
-        return Err(Failure::invalid("message exceeds 65536 UTF-8 bytes"));
+        return Err(Failure::invalid(format!("message exceeds {MAX_TEXT_BYTES} UTF-8 bytes")));
     }
     let text = String::from_utf8(bytes).map_err(|_| Failure::invalid("message must use UTF-8"))?;
     if text.trim().is_empty() {
         return Err(Failure::invalid("message must not be blank"));
     }
     Ok(text)
+}
+
+fn read_initial_prompt(stdin: &mut impl Read, prompt_stdin: bool) -> Result<Option<String>, Failure> {
+    let prompt = prompt_stdin.then(|| read_message(stdin)).transpose()?;
+    if prompt.as_deref().is_some_and(|text| text.contains('\0')) {
+        return Err(Failure::invalid("initial prompt must not contain NUL"));
+    }
+    Ok(prompt)
 }
 
 async fn receive(

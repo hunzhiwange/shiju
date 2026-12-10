@@ -149,13 +149,15 @@ async fn cli_workbench_codex_defaults_to_native_and_supports_managed_models() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cli_workbench_codex_prompt_stdin_starts_a_native_turn() {
+async fn cli_workbench_prompt_stdin_starts_a_native_turn() {
     let target = json!({"kind": "native_cli", "app_id": "codex"});
-    let (port, requests) = serve([Reply::json("201 Created", json!({
+    let claude = json!({"kind": "native_cli", "app_id": "claude"});
+    let session = |target| Reply::json("201 Created", json!({
         "id": SESSION_ID, "project_id": "demo", "directory": "/demo",
         "target": target, "state": "running",
         "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
-    }))]);
+    }));
+    let (port, requests) = serve([session(target.clone()), session(claude.clone())]);
 
     let prompt = "--示例\n帮我写5篇50字的文章。\n";
     let args = ["start", "codex", "--prompt-stdin", "--yes"];
@@ -180,6 +182,14 @@ async fn cli_workbench_codex_prompt_stdin_starts_a_native_turn() {
     let request = next_request(&requests);
     assert_eq!(request.path, SESSIONS);
     assert_eq!(request.body, json!({"target": target, "directory": null, "initial_prompt": prompt}));
+
+    let args = ["start", "native-cli", "claude", "--prompt-stdin", "--yes"];
+    let (result, output) = run(port, &args, prompt.as_bytes(), None).await;
+    result.unwrap();
+    assert_eq!(output["result"]["id"], SESSION_ID);
+    let request = next_request(&requests);
+    assert_eq!(request.path, SESSIONS);
+    assert_eq!(request.body, json!({"target": claude, "directory": null, "initial_prompt": prompt}));
 }
 
 #[tokio::test(flavor = "current_thread")]

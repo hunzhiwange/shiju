@@ -18,7 +18,7 @@ pub(super) struct Attachment {
     pub(super) truncated: bool,
     pub(super) fresh: bool,
     pub(super) suppress_initial_focus: bool,
-    pending_paste: Option<(String, bool)>,
+    pending_paste: Option<String>,
     reading: bool,
     writing: bool,
     connected: bool,
@@ -48,11 +48,10 @@ pub(super) fn paste_prompt(
     id: window::Id,
     key: SessionKey,
     prompt: String,
-    submit: bool,
 ) -> Task<Message> {
     let prompt = prompt.replace("\r\n", "\n").replace('\r', "\n");
-    // Reserve space for the bracketed paste delimiters and an optional Enter.
-    let framing = 12 + usize::from(submit);
+    // Reserve space for the bracketed paste delimiters.
+    let framing = 12;
     if prompt.len() > vw_api_types::cli_workbench::CLI_WORKBENCH_MAX_TERMINAL_INPUT - framing {
         state.error = Some("终端输入过长，已丢弃");
         return Task::none();
@@ -68,7 +67,7 @@ pub(super) fn paste_prompt(
         return Task::none();
     }
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
-    tab.terminal.pending_paste = Some((prompt, submit));
+    tab.terminal.pending_paste = Some(prompt);
     state.dialog = None;
     Task::batch([focus(state), flush(state, id, key)])
 }
@@ -363,7 +362,7 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
         return Task::none();
     }
     let Some(gateway) = gateway else { return Task::none() };
-    if bytes.is_empty() && let Some((prompt, submit)) = terminal.pending_paste.take() {
+    if bytes.is_empty() && let Some(prompt) = terminal.pending_paste.take() {
         if !view.paste_prompt(prompt) {
             terminal.error = Some("终端当前无法安全粘贴这段文字");
             return Task::none();
@@ -374,10 +373,6 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
             return Task::none();
         }
         bytes = pasted;
-        if submit {
-            // Enter follows the closing bracketed paste delimiter in the same PTY write.
-            bytes.push(b'\r');
-        }
     }
     let size = if terminal.size_pending { terminal.size } else { None };
     if bytes.is_empty() && size.is_none() {

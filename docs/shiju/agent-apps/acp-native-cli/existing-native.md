@@ -51,11 +51,13 @@ Unix 配方覆盖 macOS arm64、macOS x64、Linux arm64 和 Linux x64。Windows 
 | 环境 | 证据 |
 | --- | --- |
 | macOS ARM64 | 见上述定向和官方发行验收。 |
-| macOS x64（Rosetta） | Antigravity 1.5.2 → 1.5.28、Oh My Pi 19.4.10 → 19.4.11 均通过正式隔离首装、升级和回读。 |
-| Linux ARM64（Debian 容器） | 使用已有 `node:22-bookworm` 镜像，以非 root、只读根和私有临时 HOME 运行两个官方安装脚本。Antigravity 1.5.28 与 Oh My Pi 19.4.11 首装和真实 `--version` 通过。 |
-| Linux x64（Ubuntu 容器） | 已有镜像缺少 `curl`。在非 root 只读容器中用 Python 下载官方发布附件，分别按公开 SHA-512 清单与 `SHA256SUMS.txt` 校验。真实入口回读 Antigravity 1.5.28、Oh My Pi 19.4.11。 |
+| macOS x64（Rosetta） | 受管聚焦 3 项通过。Antigravity 1.5.2 → 1.5.28、Oh My Pi 19.4.10 → 19.4.11、Hermes 0.23.6 → 1.0.0 均通过正式隔离首装、升级和回读。 |
+| Linux ARM64（Debian 容器） | 受管聚焦 3 项通过，三个产品均通过正式隔离首装、升级和回读。 |
+| Linux x64（Ubuntu QEMU 客机） | 受管聚焦 3 项和 Oh My Pi 官方用例通过。Antigravity 首装后的状态回读超时，Hermes 官方用例运行中断。 |
 
 Rosetta 和 Linux ARM64 的供应商首装命令均为 `bash agy.sh --dir "$HOME/bin"`、`PI_INSTALL_DIR="$HOME/bin" sh omp.sh --binary --ref v19.4.11`，随后执行各自的 `--version`。Antigravity 公开清单的 darwin/arm64、darwin/amd64、linux/arm64、linux/amd64 均为 1.5.28。Oh My Pi 的相应构建服务稳定清单均为 19.4.11。
+
+Linux x64 的容器预验分别按公开 SHA-512 清单与 `SHA256SUMS.txt` 校验官方制品，真实入口回读 Antigravity 1.5.28 和 Oh My Pi 19.4.11。
 
 ## Rosetta 验收
 
@@ -64,6 +66,46 @@ python3 scripts/cargo_slot.py cargo test -j 1 --target x86_64-apple-darwin -p ap
 python3 scripts/cargo_slot.py cargo test -j 1 --target x86_64-apple-darwin -p app-uninstall --lib official_native_cli_existing_native_ -- --ignored --nocapture --skip official_native_cli_existing_native_hermes
 ```
 
-槽位 3，两个 Cargo 缓存变量均指向该槽位的绝对路径。第一条退出 101，0 项通过、3 项失败。当前机器的 Command Line Tools 仅有 ARM 架构的 `libxcrun`，Rosetta 进程无法调用 `/usr/bin/cc` 编译这些 C 夹具。第二条最终退出 0，2 项通过、0 项失败。Antigravity 与 Oh My Pi 复用仓库的 Intel 版本探测时限后，通过了此前失败的官方回读。
+槽位 3，两个 Cargo 缓存变量均指向该槽位的绝对路径。Antigravity 与 Oh My Pi 复用仓库的 Intel 版本探测时限后，官方组合计 2 项通过，退出 0。
 
-Hermes 尚需可运行 Intel Git 工具的主机完成官方验收。Linux 容器证据覆盖供应商制品及入口，Linux 的受管首装与升级套件仍待执行。
+补验使用同一槽位，执行 `cargo test --offline --locked -j 1 --target x86_64-apple-darwin -p app-uninstall --lib --no-run`。随后的 Mach-O x86_64 测试程序在 Rosetta 下运行两个筛选。
+
+```sh
+"$test_bin" native_cli_existing_native_ --skip official_native_cli_existing_native_
+"$test_bin" official_native_cli_existing_native_hermes --ignored --nocapture
+```
+
+聚焦 3 项、Hermes 官方 1 项通过，两条均退出 0。Rosetta 下由本机 ARM64 Command Line Tools 生成 x86_64 C 夹具。Hermes 启用同一系统 Git 的 ARM64 入口核验远端地址，并在专用工具目录提供该 Git 给官方安装脚本。CLI 安装器与 Python 运行时仍按 Intel 目标执行。测试程序 SHA-256 为 `8b32f89f5ed761e5769007921bedf3fd9709a33c6b2b461abc05cc18c166ab2d`。
+
+## Linux 受管验收
+
+原生 ARM64 使用任务 12 的 Debian 12 构建镜像与原生容器。Linux x64 使用同一 ARM64 编译容器交叉构建，再把测试程序传入独立 Ubuntu 22.04 QEMU 系统客机。Linux 以普通用户执行测试，源码快照只读，安装写入各自的私有临时目录。`CARGO_TARGET_DIR` 和 `CARGO_BUILD_BUILD_DIR` 均指向共享槽位 1 的仓库内 `target/rust-slot-1` 绝对路径，两个目标依次编译。 [ACP Linux 双架构验收环境](../../../dev/acp/linux-acceptance-environment.md)
+
+```sh
+cargo test --offline --locked -j 1 -p app-uninstall --lib --target aarch64-unknown-linux-gnu --no-run
+cargo test --offline --locked -j 1 -p app-uninstall --lib --target x86_64-unknown-linux-gnu --no-run
+```
+
+两条构建命令均退出 0。构建输入为提交 `218f654ad8` 与本次三个任务专属 Rust 文件的 Rosetta 适配。ARM64 测试程序 SHA-256 为 `b88d063f481d7cfaea5dfe6181e452f52876b2cfc2b097d61e6a00e16f2b10fc`，x64 为 `eb465a8de02fa696aec7cbf6ba0ae89971f26cf48686687fffaa8b0a54f2b972`。
+
+```sh
+"$test_bin" native_cli_existing_native_ --skip official_native_cli_existing_native_
+"$test_bin" official_native_cli_existing_native_ --ignored --nocapture --test-threads=1 --skip official_native_cli_existing_native_hermes
+"$test_bin" official_native_cli_existing_native_hermes --ignored --nocapture
+```
+
+在 x64 客机上，聚焦命令另加 `--test-threads=1`。
+
+ARM64 容器报告 `aarch64`、内核 `7.0.14-linuxkit`、glibc 2.36。三个聚焦用例和三个官方用例均通过，三组均退出 0。Antigravity、Oh My Pi 和 Hermes 分别回读 `1.5.2 → 1.5.28`、`19.4.10 → 19.4.11` 和 `0.23.6 → 1.0.0`。
+
+x64 客机运行 `x86_64`、内核 `5.15.0-203-generic`、glibc 2.35。客机镜像通过 Ubuntu 官方 SHA-256 校验。客机内测试程序的 SHA-256 与编译产物一致，三个聚焦用例通过，退出 0。Oh My Pi 官方用例通过并回读 `19.4.10 → 19.4.11`。
+
+x64 首轮 Antigravity 与 Oh My Pi 官方组合为 1 项通过、1 项失败，退出 101。Antigravity 首装返回成功，随后受管状态的 2 秒版本探测返回 `TimedOut`。首轮 Hermes 的 SSH 会话退出 255，Docker 记录客机容器 `OOMKilled=true`、退出 137，当时另一台验收客机也在运行。前序客机释放后，在 1152 MiB 客机内存和 1850 MiB 容器上限下重新运行 Hermes，Docker 再次记录 `OOMKilled=true`、退出 137，测试未返回首装或升级结果。
+
+Antigravity 单独重试时，1850 MiB 上限下的容器同样被 Docker 因内存压力终止，退出 137。清空 QEMU 队列并把本任务容器上限提高到 3500 MiB 后，以下命令可运行至首装后的状态检查，仍复现 `TimedOut`，0 项通过、1 项失败，退出 101。
+
+```sh
+"$test_bin" --ignored --nocapture --exact local::native_cli_tests::existing_native::official_native_cli_existing_native_antigravity
+```
+
+Hermes 随后在同一客机单独复验。Docker 未报告 OOM。运行约 27 分钟后，诊断 SSH 多次在握手阶段超时，测试进程未输出验收结果。停止本任务客机后，SSH 退出 255。两项均需在具备足够内存、能满足现有探测时限的 Linux x64 执行环境复验。

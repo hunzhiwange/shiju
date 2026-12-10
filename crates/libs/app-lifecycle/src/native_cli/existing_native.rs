@@ -13,6 +13,14 @@ const POSIX: &[HostPlatform] = &[
 
 pub const HERMES_CHECKOUT: &str = "checkout";
 
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+pub fn running_under_rosetta() -> bool {
+    std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-in", "sysctl.proc_translated"])
+        .output()
+        .is_ok_and(|output| output.status.success() && output.stdout == b"1\n")
+}
+
 pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Agy,

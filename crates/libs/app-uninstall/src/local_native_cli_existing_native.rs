@@ -69,7 +69,18 @@ fn verify_hermes_origin(stage: &Path) -> Result<(), String> {
     if !git.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
         return Err("official Hermes git directory required".into());
     }
-    let origin = std::process::Command::new("/usr/bin/git")
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    let mut git = if native_cli::existing_native::running_under_rosetta() {
+        // The system Git launcher needs the native Command Line Tools.
+        let mut command = std::process::Command::new("/usr/bin/arch");
+        command.args(["-arm64", "/usr/bin/git"]);
+        command
+    } else {
+        std::process::Command::new("/usr/bin/git")
+    };
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    let mut git = std::process::Command::new("/usr/bin/git");
+    let origin = git
         .env_clear()
         .current_dir(&checkout)
         .args(["config", "--local", "--no-includes", "--get", "remote.origin.url"])

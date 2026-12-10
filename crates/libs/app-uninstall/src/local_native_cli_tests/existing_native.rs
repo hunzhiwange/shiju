@@ -10,6 +10,18 @@ use vw_api_app_operations::NativeCliVersionMode;
 const OMP_OLD: &str = "19.4.10";
 const OMP_NEW: &str = "19.4.11";
 
+fn hermes_fixture() -> Fixture {
+    let fixture = Fixture::new();
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    if app_lifecycle::native_cli::existing_native::running_under_rosetta() {
+        executable(
+            &fixture.write.npm.with_file_name("git"),
+            "#!/bin/sh\nexec /usr/bin/arch -arm64 /usr/bin/git \"$@\"\n",
+        );
+    }
+    fixture
+}
+
 fn request(app_id: AppId, installation_id: Option<AppInstallationId>) -> AppActionPreviewRequest {
     if let Some(installation_id) = installation_id {
         return AppActionPreviewRequest {
@@ -94,8 +106,14 @@ int main(int argc, char **argv) {
     )
     .unwrap();
     let binary = root.join(format!("version-{version}"));
+    let mut compiler = Command::new("/usr/bin/cc");
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    if app_lifecycle::native_cli::existing_native::running_under_rosetta() {
+        compiler = Command::new("/usr/bin/arch");
+        compiler.args(["-arm64", "/usr/bin/cc", "-arch", "x86_64"]);
+    }
     assert!(
-        Command::new("/usr/bin/cc")
+        compiler
             .arg(format!("-DVERSION=\"{version}\""))
             .arg(&source)
             .arg("-o")
@@ -170,7 +188,7 @@ INSTALL
 }
 
 fn check_lifecycle(app: AppId, command: &str, old: &str, new: &str) {
-    let fixture = Fixture::new();
+    let fixture = if app == AppId::Hermes { hermes_fixture() } else { Fixture::new() };
     assert_installable(&fixture, app, command);
     let artifact = native_version(fixture.root.path(), old);
     let select = |version: &str, id| {
@@ -396,7 +414,7 @@ fn official_native_cli_existing_native_antigravity() {
 fn official_native_cli_existing_native_hermes() {
     const OLD: &str = "0.23.6";
     const COMMIT: &str = "a6d60eda2aa6d0bf59189a79647ca8e35600a141";
-    let fixture = Fixture::new();
+    let fixture = hermes_fixture();
     let app = AppId::Hermes;
     assert_installable(&fixture, app, "hermes");
     // Add the release commit only to the first installer's argv. The bootstrap,

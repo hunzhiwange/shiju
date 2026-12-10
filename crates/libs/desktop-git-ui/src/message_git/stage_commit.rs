@@ -18,7 +18,7 @@ pub(crate) fn set_visible_files_selected(
         app.staged_files_selected.extend(
             app.git_diff_file_metas
                 .iter()
-                .filter(|meta| paths.remove(&meta.path))
+                .filter(|meta| !meta.submodule_needs_commit && paths.remove(&meta.path))
                 .map(|meta| meta.path.clone()),
         );
     }

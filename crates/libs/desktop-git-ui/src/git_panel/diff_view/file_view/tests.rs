@@ -28,6 +28,7 @@ fn render_file(
         contents,
         loading,
         status,
+        false,
         1,
         1,
         DiffTheme::GitHub,

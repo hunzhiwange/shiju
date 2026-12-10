@@ -232,19 +232,24 @@ pub fn apply_diff_metas(
     let mut previous_paths: HashSet<_> = app
         .git_diff_file_metas
         .iter()
-        .filter(|_| same_repo)
+        .filter(|meta| same_repo && !meta.submodule_needs_commit)
         .map(|meta| meta.path.as_str())
         .collect();
-    let current_paths: HashSet<_> = metas.iter().map(|meta| meta.path.as_str()).collect();
+    let selectable_paths: HashSet<_> = metas
+        .iter()
+        .filter(|meta| !meta.submodule_needs_commit)
+        .map(|meta| meta.path.as_str())
+        .collect();
 
-    app.staged_files_selected.retain(|file| current_paths.contains(file.as_str()));
-    app.staged_hunks_selected.retain(|(file, _)| current_paths.contains(file.as_str()));
-    app.staged_lines_selected.retain(|(file, _)| current_paths.contains(file.as_str()));
-    app.staged_old_lines_selected.retain(|(file, _)| current_paths.contains(file.as_str()));
+    app.staged_files_selected.retain(|file| selectable_paths.contains(file.as_str()));
+    app.staged_hunks_selected.retain(|(file, _)| selectable_paths.contains(file.as_str()));
+    app.staged_lines_selected.retain(|(file, _)| selectable_paths.contains(file.as_str()));
+    app.staged_old_lines_selected.retain(|(file, _)| selectable_paths.contains(file.as_str()));
 
     previous_paths.extend(app.staged_files_selected.iter().map(String::as_str));
     let new_selections: Vec<_> = metas
         .iter()
+        .filter(|meta| !meta.submodule_needs_commit)
         .filter(|meta| previous_paths.insert(meta.path.as_str()))
         .map(|meta| meta.path.clone())
         .collect();

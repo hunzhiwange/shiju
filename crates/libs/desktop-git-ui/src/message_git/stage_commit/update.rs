@@ -136,7 +136,13 @@ pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
             );
         }
         GitMessage::ToggleStageFile(file, checked) => {
-            toggle_stage_file(&mut *app.staged_files_selected, file, checked);
+            if !checked
+                || !app.git_diff_file_metas.iter().any(|meta| {
+                    meta.path == file && meta.submodule_needs_commit
+                })
+            {
+                toggle_stage_file(&mut *app.staged_files_selected, file, checked);
+            }
         }
         GitMessage::ToggleStageHunk(file, idx, checked) => {
             toggle_stage_hunk(&mut *app.staged_hunks_selected, file, idx, checked);

@@ -57,9 +57,12 @@ mod standard_tests;
 mod start_end_tests;
 
 use desktop_assets::assets::Icon;
+use desktop_ui_controls::system_settings_common::settings_muted_text_style;
 use crate::DiffTheme;
 use super::DiffMessage as Message;
-use crate::git_panel::ui::{secondary_action_button_style, small_plain_icon_button};
+use crate::git_panel::ui::{
+    secondary_action_button_style, small_plain_icon_button, small_plain_icon_button_maybe,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileLineSelectionState {
@@ -284,6 +287,7 @@ pub fn view_file(
     contents: Option<(&str, &str)>,
     loading: bool,
     status: FileStatus,
+    submodule_needs_commit: bool,
     insertions: usize,
     deletions: usize,
     effective_theme: DiffTheme,
@@ -294,6 +298,8 @@ pub fn view_file(
     del_word_bg: Color,
     is_modified: bool,
 ) -> Element<'static, Message> {
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let submodule_hint = i18n.__("请先在子模块中提交变更");
     let (old_content, new_content) = contents.unwrap_or(("", ""));
     let show_text_diff = render_ctx.read_only || insertions > 0 || deletions > 0;
     let file_staged = render_ctx.is_file_staged(file);
@@ -365,7 +371,9 @@ pub fn view_file(
             .width(Length::Fill)
             .padding([4, 6])
             .clip(true),
-            stats.map(|stats| container(stats).padding([0, 4]))
+            stats.map(|stats| container(stats).padding([0, 4])),
+            submodule_needs_commit
+                .then(|| text(submodule_hint).size(11).style(settings_muted_text_style))
         ]
         .spacing(10)
         .width(Length::FillPortion(1))
@@ -409,7 +417,13 @@ pub fn view_file(
             });
 
         let mut content = row![];
-        if !render_ctx.read_only {
+        if submodule_needs_commit {
+            content = content.push(small_plain_icon_button_maybe(
+                Some(Icon::Square),
+                submodule_hint.to_owned(),
+                None,
+            ));
+        } else if !render_ctx.read_only {
             let (icon, tip, action) = if show_text_diff && !file_staged {
                 match line_selection_state {
                     FileLineSelectionState::None => (
@@ -436,7 +450,7 @@ pub fn view_file(
                 };
                 (icon, tip, Message::ToggleStageFile(file.to_owned(), !file_staged))
             };
-            let tip = desktop_i18n::I18n::new(app.desktop_locale).__(tip).to_owned();
+            let tip = i18n.__(tip).to_owned();
             content = content.push(small_plain_icon_button(Some(icon), tip, action));
         }
         let content = content

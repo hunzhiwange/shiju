@@ -40,6 +40,7 @@ pub fn view_file(
         contents,
         loading,
         status,
+        false,
         insertions,
         deletions,
         effective_theme,

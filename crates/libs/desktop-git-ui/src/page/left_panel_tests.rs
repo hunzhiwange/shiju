@@ -486,6 +486,7 @@ async fn workbench_and_project_show_the_same_changes_above_the_commit_form() {
         .map(|(path, insertions)| super::DiffFileMeta {
             path: path.into(),
             status: FileStatus::Modified,
+            submodule_needs_commit: false,
             #[cfg(not(target_arch = "wasm32"))]
             old_oid: None,
             old_size: 0,

@@ -136,6 +136,55 @@ fn diff_metas_include_nested_untracked_files_and_match_changed_paths() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn diff_metas_distinguish_dirty_submodules_from_changed_references() {
+    use std::path::Path;
+
+    let temp = tempfile::tempdir().expect("temp repo");
+    let repo = git2::Repository::init(temp.path()).expect("init repo");
+    let module_path = Path::new("deps/nested");
+    let mut module = repo
+        .submodule("https://example.invalid/nested.git", module_path, true)
+        .expect("prepare submodule");
+    let module_repo = module.open().expect("open submodule");
+    let tracked = temp.path().join(module_path).join("tracked.txt");
+    std::fs::write(&tracked, "before\n").expect("write initial file");
+    commit_file(&module_repo, "tracked.txt", "initial submodule commit");
+    module.add_finalize().expect("stage submodule and .gitmodules");
+    commit_file(&repo, ".gitmodules", "add submodule");
+
+    let path = temp.path().to_str().expect("utf8 path");
+    assert!(get_diff_file_metas_for_repo_path(path).is_empty());
+
+    std::fs::write(&tracked, "after\n").expect("modify tracked submodule file");
+    let metas = get_diff_file_metas_for_repo_path(path);
+    assert_eq!(metas.len(), 1);
+    assert!(metas[0].submodule_needs_commit);
+    assert_eq!((metas[0].insertions, metas[0].deletions), (0, 0));
+
+    stage_path(&module_repo, "tracked.txt");
+    let parent = module_repo.head().expect("submodule head").peel_to_commit().expect("commit");
+    let tree_id = module_repo.index().expect("submodule index").write_tree().expect("write tree");
+    let tree = module_repo.find_tree(tree_id).expect("find tree");
+    let signature = parent.author();
+    let new_head = module_repo
+        .commit(Some("HEAD"), &signature, &signature, "update submodule", &tree, &[&parent])
+        .expect("commit inside submodule");
+    std::fs::write(&tracked, "unsaved in Git\n").expect("leave an uncommitted edit in the submodule");
+
+    let metas = get_diff_file_metas_for_repo_path(path);
+    assert_eq!(metas.len(), 1);
+    assert_eq!(metas[0].path, "deps/nested");
+    assert!(!metas[0].submodule_needs_commit);
+    assert_eq!((metas[0].insertions, metas[0].deletions), (0, 0));
+
+    stage_path(&repo, "deps/nested");
+    let link = repo.index().expect("parent index").get_path(module_path, 0).expect("gitlink");
+    assert_eq!(link.id, new_head);
+    assert_eq!(link.mode, u32::from(git2::FileMode::Commit));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn changed_paths_filter_ignored_directories_and_ds_store() {
     let temp = tempfile::tempdir().expect("temp repo");
     let repo = git2::Repository::init(temp.path()).expect("init repo");
@@ -186,6 +235,7 @@ fn diff_content_defaults_to_empty_for_missing_blob_and_worktree_file() {
     let meta = DiffFileMeta {
         path: "missing.txt".to_string(),
         status: FileStatus::Modified,
+        submodule_needs_commit: false,
         old_oid: Some(git2::Oid::ZERO_SHA1),
         old_size: 0,
         new_size: 0,
@@ -228,6 +278,7 @@ fn diff_content_refuses_absent_or_deleted_worktree_content() {
     let mut meta = DiffFileMeta {
         path: "present.txt".to_string(),
         status: FileStatus::Modified,
+        submodule_needs_commit: false,
         old_oid: None,
         old_size: 0,
         new_size: 0,

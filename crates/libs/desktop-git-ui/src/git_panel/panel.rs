@@ -149,7 +149,8 @@ pub fn project_files(app: &ViewInput<'_>) -> FileProjection {
                 || (app.git_filter_deleted && matches!(m.status, utils::FileStatus::Deleted))
         });
     }
-    let mut states = diff_files.iter().map(|meta| {
+    let selectable_files = diff_files.iter().filter(|meta| !meta.submodule_needs_commit);
+    let mut states = selectable_files.map(|meta| {
         use FileLineSelectionState::{All, None, Partial};
 
         let file = meta.path.as_str();
@@ -369,6 +370,7 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
                 cached_contents,
                 loading,
                 status,
+                m.submodule_needs_commit,
                 insertions,
                 deletions,
                 effective_theme,

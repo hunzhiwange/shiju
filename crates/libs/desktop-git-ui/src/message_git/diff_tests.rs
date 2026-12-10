@@ -29,6 +29,7 @@ fn app_with_selected_text_file() -> Fixture {
         git_diff_file_metas: vec![DiffFileMeta {
             path: "src/main.rs".into(),
             status: FileStatus::Modified,
+            submodule_needs_commit: false,
             #[cfg(not(target_arch = "wasm32"))]
             old_oid: None,
             old_size: 9,

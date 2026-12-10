@@ -54,6 +54,8 @@ pub struct DiffFileMeta {
     pub path: String,
     /// 文件变更状态（新增、修改、删除等）
     pub status: FileStatus,
+    /// 子模块只有内部变更，父仓库没有可提交的新引用。
+    pub submodule_needs_commit: bool,
     /// 旧文件的 Git 对象 ID（如果存在）
     pub old_oid: Option<git2::Oid>,
     /// 旧文件大小（字节）
@@ -79,6 +81,8 @@ pub struct DiffFileMeta {
     pub path: String,
     /// 文件变更状态（新增、修改、删除等）
     pub status: FileStatus,
+    /// 子模块只有内部变更，父仓库没有可提交的新引用。
+    pub submodule_needs_commit: bool,
     /// 旧文件大小（字节）
     pub old_size: u64,
     /// 新文件大小（字节）
@@ -289,6 +293,10 @@ pub fn get_diff_file_metas_for_repo_path(path: &str) -> Vec<DiffFileMeta> {
             // 确定文件路径（优先使用新文件路径，回退到旧文件路径）
             let old_file = delta.old_file();
             let new_file = delta.new_file();
+            if old_file.mode() == git2::FileMode::Commit || new_file.mode() == git2::FileMode::Commit
+            {
+                return true;
+            }
             let path_str: String = new_file
                 .path()
                 .or_else(|| old_file.path())
@@ -331,6 +339,18 @@ pub fn get_diff_file_metas_for_repo_path(path: &str) -> Vec<DiffFileMeta> {
             .unwrap_or("unknown")
             .to_string();
 
+        let old_is_submodule = old_file.mode() == git2::FileMode::Commit;
+        let new_is_submodule = new_file.mode() == git2::FileMode::Commit;
+        let is_submodule = old_is_submodule || new_is_submodule;
+        let submodule_needs_commit = old_is_submodule
+            && new_is_submodule
+            && repo
+                .find_submodule(&path_str)
+                .ok()
+                .and_then(|module| module.workdir_id())
+                .unwrap_or_else(|| new_file.id())
+                == old_file.id();
+
         // 获取旧文件的信息（如果存在）
         let (old_oid, old_size) = if old_file.exists() {
             let oid = old_file.id();
@@ -349,7 +369,10 @@ pub fn get_diff_file_metas_for_repo_path(path: &str) -> Vec<DiffFileMeta> {
             line_stats.get(&path_str).copied().unwrap_or((0usize, 0usize));
 
         // 对于新增或未跟踪的文件，如果行统计为 0，则直接计算总行数
-        if matches!(status, FileStatus::Added | FileStatus::Untracked) && insertions == 0 {
+        if !is_submodule
+            && matches!(status, FileStatus::Added | FileStatus::Untracked)
+            && insertions == 0
+        {
             let full_path = std::path::Path::new(path).join(&path_str);
             let content = std::fs::read_to_string(full_path).unwrap_or_default();
             insertions = content.lines().count();
@@ -357,7 +380,8 @@ pub fn get_diff_file_metas_for_repo_path(path: &str) -> Vec<DiffFileMeta> {
         }
 
         // 对于删除的文件，如果行统计为 0，则从仓库中读取旧内容计算行数
-        if matches!(status, FileStatus::Deleted)
+        if !is_submodule
+            && matches!(status, FileStatus::Deleted)
             && deletions == 0
             && let Some(oid) = old_oid
         {
@@ -372,6 +396,7 @@ pub fn get_diff_file_metas_for_repo_path(path: &str) -> Vec<DiffFileMeta> {
         results.push(DiffFileMeta {
             path: path_str,
             status,
+            submodule_needs_commit,
             old_oid,
             old_size,
             new_size,

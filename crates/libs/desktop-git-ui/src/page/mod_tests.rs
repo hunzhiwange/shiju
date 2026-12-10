@@ -25,6 +25,7 @@ fn meta(
     super::DiffFileMeta {
         path: path.to_string(),
         status,
+        submodule_needs_commit: false,
         old_oid: None,
         old_size: 0,
         new_size: 0,
@@ -44,6 +45,7 @@ fn meta(
     super::DiffFileMeta {
         path: path.to_string(),
         status,
+        submodule_needs_commit: false,
         old_size: 0,
         new_size: 0,
         new_exists: true,

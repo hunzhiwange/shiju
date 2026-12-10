@@ -33,6 +33,7 @@ fn render_file(app: &App, status: FileStatus, contents: Option<(&str, &str)>, lo
         contents,
         loading,
         status,
+        false,
         2,
         1,
         DiffTheme::GitHub,

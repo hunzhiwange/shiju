@@ -3718,6 +3718,7 @@
   "收起详细描述": "Hide description",
   "选中整个文件": "Select whole file",
   "取消选中整个文件": "Deselect whole file",
+  "请先在子模块中提交变更": "Commit the changes in the submodule first",
   "添加评论": "Add comment",
   "输入评论…": "Enter a comment…",
   "评论": "Comment",

@@ -54,6 +54,7 @@ fn diff_meta(path: &str, insertions: usize) -> DiffFileMeta {
     DiffFileMeta {
         path: path.into(),
         status: FileStatus::Modified,
+        submodule_needs_commit: false,
         #[cfg(not(target_arch = "wasm32"))]
         old_oid: None,
         old_size: 10,
@@ -83,6 +84,34 @@ fn diff_refresh_selects_new_files_and_preserves_manual_exclusions() {
     refresh_metas(&mut app, &ctx, vec![diff_meta("keep.rs", 3), diff_meta("new.rs", 1)]);
 
     assert_eq!(app.staged_files_selected, ["new.rs"]);
+}
+
+#[test]
+fn submodule_selection_requires_a_new_reference() {
+    let mut app = test_app();
+    let ctx = Context { repo_path: Some("/repo".into()), ..Context::default() };
+    let mut submodule = diff_meta("deps/nested", 0);
+    submodule.submodule_needs_commit = true;
+    refresh_metas(&mut app, &ctx, vec![submodule.clone()]);
+    update(&mut app, &ctx, GitMessage::ToggleStageFile(submodule.path.clone(), true));
+    update(
+        &mut app,
+        &ctx,
+        GitMessage::SetVisibleFilesSelected { files: vec![submodule.path.clone()], selected: true },
+    );
+    assert!(app.staged_files_selected.is_empty());
+
+    submodule.submodule_needs_commit = false;
+    refresh_metas(&mut app, &ctx, vec![submodule.clone()]);
+    assert_eq!(app.staged_files_selected, ["deps/nested"]);
+    update(&mut app, &ctx, GitMessage::ToggleStageFile(submodule.path.clone(), false));
+    assert!(app.staged_files_selected.is_empty());
+    update(&mut app, &ctx, GitMessage::ToggleStageFile(submodule.path.clone(), true));
+    assert_eq!(app.staged_files_selected, ["deps/nested"]);
+
+    submodule.submodule_needs_commit = true;
+    refresh_metas(&mut app, &ctx, vec![submodule]);
+    assert!(app.staged_files_selected.is_empty());
 }
 
 #[test]

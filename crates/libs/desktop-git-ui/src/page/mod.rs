@@ -282,9 +282,15 @@ fn view_layout<'a, E: Clone + 'static>(
         .map(map)
         .map(Local::External)
     });
-    let selection = projection
-        .selection
-        .map(|state| (state, projection.diff_files.iter().map(|meta| meta.path.clone()).collect()));
+    let selection = projection.selection.map(|state| {
+        let paths = projection
+            .diff_files
+            .iter()
+            .filter(|meta| !meta.submodule_needs_commit)
+            .map(|meta| meta.path.clone())
+            .collect();
+        (state, paths)
+    });
     let (actions, header) = if workbench {
         let actions = header::workbench_actions(app, selection).map(map);
         let actions = if app.git.show_git_filter_help_modal || app.git.show_git_copy_modal {

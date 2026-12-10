@@ -4,36 +4,74 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $contract = (Get-Content -LiteralPath $env:SHIJU_VIBE_CONTRACT -Raw | ConvertFrom-Json).x86_64
 $archive = Join-Path $env:SHIJU_VIBE_STAGE 'vibe.zip'
 $runtime = Join-Path $env:SHIJU_VIBE_STAGE 'runtime'
-$url = [Uri]$contract.archive_url
-for ($redirect = 0; $redirect -le 5; $redirect++) {
-    if ($url.Scheme -cne 'https' -or $url.UserInfo) { throw 'Vibe requires HTTPS' }
-    $request = [System.Net.HttpWebRequest]::Create($url)
-    $request.AllowAutoRedirect = $false
-    $request.Timeout = 30000
-    $request.ReadWriteTimeout = 30000
-    $response = $request.GetResponse()
-    $status = [int]$response.StatusCode
-    if ($status -in @(301,302,303,307,308)) {
-        try { $url = [Uri]::new($url, $response.Headers['Location']) }
-        finally { $response.Dispose() }
-        continue
+
+function Test-VibeDownloadInterrupted([Exception]$failure) {
+    # PowerShell and .NET can wrap the transport exception in a method or stream error.
+    while ($null -ne $failure) {
+        if ($failure -is [System.Net.WebException]) {
+            return ([string]$failure.Status) -in @(
+                'ConnectFailure', 'SendFailure', 'ReceiveFailure', 'ConnectionClosed',
+                'KeepAliveFailure', 'Timeout'
+            )
+        }
+        if ($failure -is [System.Net.Sockets.SocketException]) {
+            return ([string]$failure.SocketErrorCode) -in @(
+                'ConnectionAborted', 'ConnectionRefused', 'ConnectionReset', 'TimedOut'
+            )
+        }
+        if ($failure -is [System.IO.EndOfStreamException]) { return $true }
+        $failure = $failure.InnerException
     }
-    try {
-        if ($status -ne 200) { throw 'Vibe download failed' }
-        $inputStream = $response.GetResponseStream()
-        $output = [System.IO.File]::Open($archive, 'CreateNew', 'Write', 'None')
+    return $false
+}
+
+function Save-VibeArchive([Uri]$url, [System.IO.Stream]$output, [long]$expectedSize) {
+    for ($redirect = 0; $redirect -le 5; $redirect++) {
+        if ($url.Scheme -cne 'https' -or $url.UserInfo) { throw 'Vibe requires HTTPS' }
+        $request = [System.Net.HttpWebRequest]::Create($url)
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = 30000
+        $request.ReadWriteTimeout = 30000
+        $response = $request.GetResponse()
         try {
-            $buffer = New-Object byte[] 65536
-            [long]$total = 0
-            while (($count = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-                $total += $count
-                if ($total -gt $contract.archive_size) { throw 'Vibe archive exceeds pin' }
-                $output.Write($buffer, 0, $count)
+            $status = [int]$response.StatusCode
+            if ($status -in @(301,302,303,307,308)) {
+                $url = [Uri]::new($url, $response.Headers['Location'])
+                continue
             }
-            if ($total -ne $contract.archive_size) { throw 'Vibe archive size differs' }
-        } finally { $output.Dispose(); $inputStream.Dispose() }
-    } finally { $response.Dispose() }
-    break
+            if ($status -ne 200) { throw 'Vibe download failed' }
+            $inputStream = $response.GetResponseStream()
+            try {
+                $buffer = New-Object byte[] 65536
+                [long]$total = 0
+                while (($count = $inputStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $total += $count
+                    if ($total -gt $expectedSize) { throw 'Vibe archive exceeds pin' }
+                    $output.Write($buffer, 0, $count)
+                }
+                if ($total -ne $expectedSize) {
+                    throw [System.IO.EndOfStreamException]::new('Vibe archive download ended early')
+                }
+            } finally { $inputStream.Dispose() }
+            return
+        } finally { $response.Dispose() }
+    }
+    throw 'Vibe download exceeded redirect limit'
+}
+
+$maxAttempts = 3
+for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+    $output = [System.IO.File]::Open($archive, 'CreateNew', 'Write', 'None')
+    try {
+        try { Save-VibeArchive $contract.archive_url $output $contract.archive_size }
+        finally { $output.Dispose() }
+        break
+    } catch {
+        if (-not (Test-VibeDownloadInterrupted $_.Exception)) { throw }
+        [System.IO.File]::Delete($archive)
+        if ($attempt -eq $maxAttempts) { throw }
+        Start-Sleep -Seconds $attempt
+    }
 }
 if (-not (Test-Path -LiteralPath $archive) -or
     (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $contract.archive_sha256) {

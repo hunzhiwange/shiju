@@ -565,7 +565,8 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
     let _env = Host::env_lock().lock().await;
     let _fixture = Host::recovery("https://example.test/v1", None).await;
     Host::update_config(json!({"agents": {
-        "handoff-codex":{"enabled":true,"runtime":{"kind":"acp","backend":"codex"}}
+        "handoff-codex":{"enabled":true,"runtime":{"kind":"acp","backend":"codex"}},
+        "handoff-claude":{"enabled":true,"runtime":{"kind":"acp","backend":"claude"}}
     }}))
     .await?;
     let temporary = tempfile::tempdir()?;
@@ -573,12 +574,16 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
     let tenant = Host::current_tenant_scope();
     let result = Host::with_tenant_instance(tenant, directory.clone(), move || {
         Box::pin(async move {
-            for (index, source, model) in [
-                (0, Some(AcpModelSource::CliLocal), None),
-                (1, Some(AcpModelSource::SessionModel), Some("model-recovery/original")),
-                (2, None, None),
-            ] {
-                let mut request = execution_request(Some("handoff-codex"), None).unwrap();
+            let session_model = Some(AcpModelSource::SessionModel);
+            let model = Some("model-recovery/original");
+            let cases = [
+                ("handoff-codex", "codex", Some(AcpModelSource::CliLocal), None),
+                ("handoff-codex", "codex", session_model, model),
+                ("handoff-codex", "codex", None, None),
+                ("handoff-claude", "claude", session_model, model),
+            ];
+            for (index, (profile, backend, source, model)) in cases.into_iter().enumerate() {
+                let mut request = execution_request(Some(profile), None).unwrap();
                 request.run_id = RunId::new(format!("handoff-acp-{workflow_enabled}-{index}")).unwrap();
                 request.workspace.path.clone_from(&directory);
                 request.model = model.map(str::to_owned);
@@ -638,7 +643,7 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                 )
                 .await;
                 let mut capabilities = vw_api_acp_model::acp_session::AcpSessionOptions::default();
-                crate::session::llm::annotate_acp_model_source(&mut capabilities, "codex");
+                crate::session::llm::annotate_acp_model_source(&mut capabilities, backend);
                 let expected_source = source.unwrap_or(AcpModelSource::SessionModel);
                 if let Some(reason) = capabilities.model_source_capabilities.iter().find_map(|cap| {
                     use vw_api_acp_model::acp_model_source::AcpModelSourceCapability::Unsupported;
@@ -653,8 +658,8 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                     continue;
                 }
                 let resolved = resolved?;
-                assert_eq!(resolved.agent.as_deref(), Some("handoff-codex"));
-                assert_eq!(resolved.acp_backend.as_deref(), Some("codex"));
+                assert_eq!(resolved.agent.as_deref(), Some(profile));
+                assert_eq!(resolved.acp_backend.as_deref(), Some(backend));
                 if source.is_some() {
                     assert_eq!(resolved.model.as_deref(), model);
                 }
@@ -671,6 +676,16 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                         vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX,
                     );
                     body.session_id = Some(reply_session.clone().into());
+                    let options = body.options.as_mut().unwrap();
+                    options["full_access"] = json!(false);
+                    options["acp_permission_mode"] = json!("approve-reads");
+                    let denied = gateway_session::stream::prepare_gateway_agent_request::<Host>(
+                        &mut body,
+                        Some(false),
+                    )
+                    .await
+                    .expect_err("a reply session ID does not prove scheduler ownership");
+                    assert!(denied.message.contains("server-owned"));
                     let reply_context = Arc::new(
                         crate::tools::ToolUseContext::new(&reply_session, Some(directory.clone()))
                             .as_task_reply(),
@@ -684,8 +699,10 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                     )
                     .await?;
                     let options = body.options.unwrap();
-                    assert_eq!(options["full_access"], false);
-                    assert_eq!(options["acp_permission_mode"], "approve-reads");
+                    assert_eq!(options["full_access"], true);
+                    assert_eq!(options["acp_permission_mode"], "approve-all");
+                    assert_eq!(options["acp_non_interactive_permissions"], "deny");
+                    assert_eq!(options["acp_force_new_session"], false);
                 }
             }
             Ok(())

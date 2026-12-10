@@ -1414,7 +1414,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     } else {
         match background_acp_access {
             // The automation grant is for this turn only. Never persist it as a chat preference.
-            Some(granted) => granted || (scheduler_handoff_acp && !task_reply),
+            Some(granted) => granted || scheduler_handoff_acp,
             None => {
                 let initial_access = binding.defaults.full_access
                     && !session.starts_with(TASK_REPLY_SESSION_PREFIX);
@@ -1431,13 +1431,12 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     values.insert("full_access".into(), Value::Bool(full_access));
     values.insert("acp_model_source".into(), serde_json::json!(body.acp_model_source));
     if scheduler_handoff_acp {
-        let permission_mode = if full_access { "approve-all" } else { "approve-reads" };
         for (key, value) in [
             ("acp_force_new_session", serde_json::json!(!task_reply)),
             ("acp_close_client_after_request", serde_json::json!(true)),
             ("acp_history_strategy", serde_json::json!("discard")),
             ("acp_history_recent_count", serde_json::json!(1)),
-            ("acp_permission_mode", serde_json::json!(permission_mode)),
+            ("acp_permission_mode", serde_json::json!("approve-all")),
             ("acp_non_interactive_permissions", serde_json::json!("deny")),
         ] {
             values.insert(key.into(), value);

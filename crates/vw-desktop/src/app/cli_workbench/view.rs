@@ -860,8 +860,7 @@ fn workspace<'a>(
             let body = if let Some(tab) = current {
                 let key = SessionKey { project: project_id.into(), session: tab.session.id.clone() };
                 session_content(
-                    app, ui, state, &key, tab,
-                    project.disconnected || (tab.session.capabilities.terminal && !state.pty_available(&tab.session.target)),
+                    app, ui, state, project, &key, tab,
                     active_layout.then_some(project.content_menu).flatten(),
                     layout,
                     super::update::can_reopen(state, project, tab),
@@ -1012,15 +1011,49 @@ fn session_content<'a>(
     app: &'a App,
     ui: View,
     state: &Workbench,
+    project: &'a Project,
     key: &SessionKey,
     tab: &'a Tab,
-    disconnected: bool,
     content_menu: Option<(u64, iced::Point)>,
     layout: u64,
     can_reopen: bool,
     can_retry: bool,
     can_disable: bool,
 ) -> Element<'a, Message> {
+    let is_terminal = tab.session.capabilities.terminal;
+    let disconnected =
+        project.disconnected || (is_terminal && !state.pty_available(&tab.session.target));
+    let recovery = tab.recovery.as_ref();
+    let recovery_error = recovery
+        .and_then(|record| record.reason)
+        .map(|reason| settings_error_banner(ui.label(recovery_reason_label(reason))));
+    let recovery_status = recovery
+        .filter(|record| record.reason.is_none())
+        .and_then(|record| recovery_status_label(record.status, is_terminal))
+        .map(|label| text(ui.label(label)).size(12).style(settings_muted_text_style).into());
+    let interrupted = recovery.filter(|record| record.previous_turn_interrupted).map(|_| {
+        text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style).into()
+    });
+    let recovery_actions = (can_retry || can_disable).then(|| {
+        row![]
+            .extend(can_retry.then(|| {
+                control(
+                    ui.label(if is_terminal { "重试恢复终端会话" } else { "恢复会话" }),
+                    Some(ui.msg(Action::ChangeRecovery(key.clone(), true))),
+                    false,
+                )
+                .into()
+            }))
+            .extend(can_disable.then(|| {
+                control(
+                    ui.label("关闭自动恢复"),
+                    Some(ui.msg(Action::ChangeRecovery(key.clone(), false))),
+                    false,
+                )
+                .into()
+            }))
+            .spacing(6)
+    });
     let reopen = || {
         let label = match &tab.session.target {
             CliWorkbenchTarget::Acp { .. } => "新建会话",
@@ -1029,7 +1062,7 @@ fn session_content<'a>(
         };
         control(ui.label(label), Some(ui.msg(Action::Reopen(key.clone()))), false)
     };
-    if tab.session.capabilities.terminal {
+    if is_terminal {
         let terminal = if let Some(view) = &tab.terminal.view {
             use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
             let key = key.clone();
@@ -1062,7 +1095,11 @@ fn session_content<'a>(
             content = content
                 .push(text(ui.label("终端回放已截断")).size(12).style(settings_muted_text_style));
         }
-        content = with_recovery_controls(ui, key, tab, can_retry, can_disable, content);
+        content = content
+            .extend(recovery_error)
+            .extend(recovery_status)
+            .extend(interrupted)
+            .extend(recovery_actions.map(|actions| actions.into()));
         if can_reopen {
             content = content.push(reopen());
         }
@@ -1098,18 +1135,25 @@ fn session_content<'a>(
 
     let summary = column![
         SingleLineLabel::new(agent_title(state, tab), 15.0)
-            .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT }),
-        container(SingleLineLabel::new(tab.session.directory.clone(), 11.0))
+            .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
+            .shrink(),
+        container(SingleLineLabel::new(tab.session.directory.clone(), 11.0).shrink())
             .style(|theme| container::Style {
                 text_color: settings_muted_text_style(theme).color,
                 ..Default::default()
             }),
     ]
-    .spacing(4)
-    .width(Length::Fill);
+    .spacing(4);
+    let identity = row![summary]
+        .extend(recovery_actions.map(|actions| actions.align_y(Alignment::Center).wrap().into()))
+        .extend(recovery_status)
+        .align_y(Alignment::Center)
+        .spacing(10)
+        .width(Length::Fill)
+        .wrap();
     let header = row![
         agent_icon(tab),
-        summary,
+        identity,
         text(ui.label(process_label(tab, disconnected))).size(12).style(settings_muted_text_style),
     ]
     .align_y(Alignment::Center)
@@ -1119,7 +1163,7 @@ fn session_content<'a>(
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
     }
-    content = with_recovery_controls(ui, key, tab, can_retry, can_disable, content);
+    content = content.extend(recovery_error).extend(interrupted);
     if can_reopen {
         content = content.push(reopen());
     }
@@ -1463,45 +1507,6 @@ pub(super) fn tab_label(state: &Workbench, tab: &Tab) -> String {
 
 fn id_suffix(id: &str) -> &str {
     id.char_indices().rev().nth(5).map_or(id, |(start, _)| &id[start..])
-}
-
-fn with_recovery_controls<'a>(
-    ui: View,
-    key: &SessionKey,
-    tab: &Tab,
-    can_retry: bool,
-    can_disable: bool,
-    mut content: Column<'a, Message>,
-) -> Column<'a, Message> {
-    let Some(recovery) = &tab.recovery else { return content };
-    let terminal = tab.session.capabilities.terminal;
-    if let Some(reason) = recovery.reason {
-        content = content.push(settings_error_banner(ui.label(recovery_reason_label(reason)).to_owned()));
-    } else if let Some(label) = recovery_status_label(recovery.status, terminal) {
-        content = content.push(text(ui.label(label)).size(12).style(settings_muted_text_style));
-    }
-    if recovery.previous_turn_interrupted {
-        content = content.push(text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style));
-    }
-    if can_retry || can_disable {
-        let mut actions = row![].spacing(6);
-        if can_retry {
-            actions = actions.push(control(
-                ui.label(if terminal { "重试恢复终端会话" } else { "恢复会话" }),
-                Some(ui.msg(Action::ChangeRecovery(key.clone(), true))),
-                false,
-            ));
-        }
-        if can_disable {
-            actions = actions.push(control(
-                ui.label("关闭自动恢复"),
-                Some(ui.msg(Action::ChangeRecovery(key.clone(), false))),
-                false,
-            ));
-        }
-        content = content.push(actions);
-    }
-    content
 }
 
 fn recovery_status_label(status: RecoveryStatus, terminal: bool) -> Option<&'static str> {

@@ -138,6 +138,9 @@ impl Fixture {
             &Authority::recovery_fixture(supervisor.clone()),
         )?;
         assert_eq!(info.id, self.id);
+        let pending_status =
+            if attempt.generation == 1 { Status::Attached } else { Status::Starting };
+        assert_eq!(self.status(supervisor), (pending_status, None));
         store
             .confirm_native_start(
                 &self.scope,

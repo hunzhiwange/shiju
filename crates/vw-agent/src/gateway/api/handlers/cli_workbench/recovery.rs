@@ -441,6 +441,8 @@ fn status(
             {
                 (Status::Unavailable, Some(Reason::ConfirmationUnavailable))
             }
+            // An initial launch can already accept input while Codex waits for hook approval.
+            RecoveryState::Starting if record.reference.is_none() => (Status::Attached, None),
             RecoveryState::Starting => (Status::Starting, None),
             _ if record.reopened => (Status::Reopened, None),
             _ => (Status::Attached, None),

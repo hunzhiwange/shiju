@@ -6,13 +6,18 @@ use std::{
 };
 use vw_api_app_identity::{AppId, AppInstallationSource};
 
-const VERIFIED_HOSTS: &[HostPlatform] = &[HostPlatform::MacosArm64];
+const UNIX_HOSTS: &[HostPlatform] = &[
+    HostPlatform::MacosArm64,
+    HostPlatform::MacosX64,
+    HostPlatform::LinuxArm64,
+    HostPlatform::LinuxX64,
+];
 
 const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Recipe {
     Recipe {
         app,
         executable,
-        platforms: VERIFIED_HOSTS,
+        platforms: UNIX_HOSTS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package, minimum_major: 0 },
             allowed_scripts: None,
@@ -21,14 +26,23 @@ const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Rec
 }
 
 pub(super) const RECIPES: &[Recipe] = &[
-    npm(AppId::Qoder, "qoder", "@qoder-ai/qodercli"),
+    Recipe {
+        // Intel macOS needs sysctl on the probe PATH. Linux x64's npm build
+        // exceeded the status probe deadline in the available test host.
+        platforms: &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64],
+        ..npm(AppId::Qoder, "qoder", "@qoder-ai/qodercli")
+    },
     npm(AppId::Qwen, "qwen", "@qwen-code/qwen-code"),
     npm(AppId::CodeBuddy, "codebuddy", "@tencent-ai/codebuddy-code"),
-    npm(AppId::Iflow, "iflow", "@iflow-ai/iflow-cli"),
+    Recipe {
+        // Linux x64's CLI exceeded the status probe deadline in acceptance.
+        platforms: &[HostPlatform::MacosArm64, HostPlatform::MacosX64, HostPlatform::LinuxArm64],
+        ..npm(AppId::Iflow, "iflow", "@iflow-ai/iflow-cli")
+    },
     Recipe {
         app: AppId::Trae,
         executable: "traecli",
-        platforms: VERIFIED_HOSTS,
+        platforms: UNIX_HOSTS,
         channel: Channel::Official(Official {
             validate: trae_validate,
             prepare_home: trae_prepare_home,
@@ -142,7 +156,32 @@ installer_sha=$4
 previous=
 manifest_url='https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/public/stable/latest.json'
 manifest=$(/usr/bin/curl -fsS --proto '=https' --max-time 30 "$manifest_url")
-field() { printf '%s' "$manifest" | /usr/bin/plutil -extract "$1" raw -o - -; }
+install_release() { /bin/sh "$@"; }
+case "$(/usr/bin/uname -s)" in
+    Darwin)
+        field() { printf '%s' "$manifest" | /usr/bin/plutil -extract "$1" raw -o - -; }
+        checksum() { /usr/bin/shasum -a 256 "$1"; }
+        publish_update() { /bin/mv -h "$1" "$2"; }
+        # The vendor selects the physical host's build under Rosetta. Run its
+        # Python and other system helpers on that same architecture.
+        if [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+            install_release() { /usr/bin/arch -arm64 /bin/sh "$@"; }
+        fi
+        ;;
+    Linux)
+        field() {
+            printf '%s' "$manifest" | node -e '
+                const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+                const value = data[process.argv[1]];
+                if (typeof value !== "string") process.exit(1);
+                process.stdout.write(value);
+            ' "$1"
+        }
+        checksum() { /usr/bin/sha256sum "$1"; }
+        publish_update() { /bin/mv -T "$1" "$2"; }
+        ;;
+    *) exit 1 ;;
+esac
 [ "$(field product)" = traecli ]
 [ "$(field distribution)" = public ]
 release=$(field version)
@@ -165,14 +204,14 @@ trap 'if [ "$(readlink "$entry" || :)" != "${link:-}" ] || [ -z "${link:-}" ]; t
 installer="$generation/installer.sh"
 /usr/bin/curl -fsSL --proto '=https' --proto-redir '=https' \
     --max-time 30 "$installer_url" -o "$installer"
-actual=$(/usr/bin/shasum -a 256 "$installer" | awk '{print $1}')
+actual=$(checksum "$installer" | awk '{print $1}')
 [ "$actual" = "$installer_sha" ]
 mkdir "$generation/home" "$generation/tmp"
 HOME="$generation/home" TMPDIR="$generation/tmp" PATH=/usr/bin:/bin \
     TRAECLI_CHANNEL=public TRAECLI_INSTALL_DIR="$generation/bin" \
     TRAECLI_STATE_DIR="$generation/state" TRAECLI_INSTALL_ASSUME_YES=1 \
     TRAECLI_INSTALL_MIGRATE_BREW=0 TRAECLI_INSTALL_KEEP_EXISTING_COMMANDS=1 \
-    /bin/sh "$installer" --release "$release" --no-auto-update
+    install_release "$installer" --release "$release" --no-auto-update
 rm "$installer"
 next=$("$generation/bin/traecli" --version | /usr/bin/sed -n '1p')
 [ "$next" = "traecli $release" ]
@@ -181,7 +220,7 @@ link="../.shiju-trae/${generation##*/}/bin/traecli"
 if [ "$operation" = update ]; then
     [ "$(readlink "$entry")" = "$previous_link" ]
     ln -s "$link" "$generation/entry"
-    /bin/mv -h "$generation/entry" "$entry"
+    publish_update "$generation/entry" "$entry"
 else
     ln -s "$link" "$entry"
 fi

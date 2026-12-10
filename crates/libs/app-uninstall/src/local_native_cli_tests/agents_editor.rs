@@ -1,4 +1,7 @@
-#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#![cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    any(target_arch = "aarch64", target_arch = "x86_64"),
+))]
 
 use super::*;
 use std::process::{Command, Stdio};
@@ -70,9 +73,21 @@ ln -s '../lib/node_modules/{package}/cli' "$npm_config_prefix/bin/{command}"
     assert!(fixture.apply(Fixture::request(app, "2.3.0", Some(id))).is_err());
 }
 
+fn assert_unavailable(app: AppId, version: &str) {
+    let fixture = Fixture::new();
+    let status = fixture.status(app);
+    assert!(!status.can_install);
+    assert!(!status.can_update);
+    assert!(fixture.apply(Fixture::request(app, version, None)).is_err());
+}
+
 #[test]
 fn native_cli_agents_editor_qoder() {
-    npm_fixture(AppId::Qoder, "@qoder-ai/qodercli", "qoder");
+    if cfg!(target_arch = "x86_64") {
+        assert_unavailable(AppId::Qoder, "1.1.88");
+    } else {
+        npm_fixture(AppId::Qoder, "@qoder-ai/qodercli", "qoder");
+    }
 }
 
 #[test]
@@ -87,7 +102,11 @@ fn native_cli_agents_editor_codebuddy() {
 
 #[test]
 fn native_cli_agents_editor_iflow() {
-    npm_fixture(AppId::Iflow, "@iflow-ai/iflow-cli", "iflow");
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        assert_unavailable(AppId::Iflow, "0.5.18");
+    } else {
+        npm_fixture(AppId::Iflow, "@iflow-ai/iflow-cli", "iflow");
+    }
 }
 
 fn trae_request(id: Option<AppInstallationId>) -> AppActionPreviewRequest {
@@ -97,7 +116,13 @@ fn trae_request(id: Option<AppInstallationId>) -> AppActionPreviewRequest {
         }
         None => (
             AppLifecycleAction::Install,
-            AppActionTarget::Environment { environment: AppInstallationEnvironment::Macos },
+            AppActionTarget::Environment {
+                environment: if cfg!(target_os = "macos") {
+                    AppInstallationEnvironment::Macos
+                } else {
+                    AppInstallationEnvironment::Linux
+                },
+            },
         ),
     };
     AppActionPreviewRequest { app_id: AppId::Trae, action, target }
@@ -121,8 +146,12 @@ fn native_cli_agents_editor_trae() {
     assert!(status.can_install);
     assert!(super::super::preview(trae_request(None), &fixture.env, &fixture.write).is_ok());
     let mut wrong_host = trae_request(None);
-    wrong_host.target =
-        AppActionTarget::Environment { environment: AppInstallationEnvironment::Linux };
+    let other = if cfg!(target_os = "macos") {
+        AppInstallationEnvironment::Linux
+    } else {
+        AppInstallationEnvironment::Macos
+    };
+    wrong_host.target = AppActionTarget::Environment { environment: other };
     assert!(super::super::preview(wrong_host, &fixture.env, &fixture.write).is_err());
 
     let generation = fixture.write.prefix.join(".shiju-trae/release.Fixture1");
@@ -151,6 +180,7 @@ fn native_cli_agents_editor_trae() {
     assert!(fixture.apply(trae_request(Some(id))).is_err());
 }
 
+#[cfg(target_arch = "aarch64")]
 #[test]
 #[ignore = "downloads official npm releases in a temporary prefix"]
 fn official_native_cli_agents_editor_qoder() {
@@ -168,6 +198,7 @@ fn official_native_cli_agents_editor_codebuddy() {
 }
 #[test]
 #[ignore = "downloads official npm releases in a temporary prefix"]
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn official_native_cli_agents_editor_iflow() {
     official_npm(AppId::Iflow, "0.5.18", "0.5.19");
 }
@@ -209,15 +240,33 @@ fn official_native_cli_agents_editor_trae() {
             .unwrap()
             .success()
     );
-    let digest =
-        Command::new("/usr/bin/shasum").args(["-a", "256"]).arg(&installer).output().unwrap();
+    let mut digest = if cfg!(target_os = "macos") {
+        let mut command = Command::new("/usr/bin/shasum");
+        command.args(["-a", "256"]);
+        command
+    } else {
+        Command::new("/usr/bin/sha256sum")
+    };
+    let digest = digest.arg(&installer).output().unwrap();
     assert!(digest.status.success());
     assert_eq!(
         String::from_utf8(digest.stdout).unwrap().split_whitespace().next(),
         Some("8cfaa9f0ef2a04d0304d57d168f5a00c08e6066432e02a354e5db93f55c9edaf")
     );
-    assert!(
+    let translated = cfg!(all(target_os = "macos", target_arch = "x86_64"))
+        && Command::new("/usr/sbin/sysctl")
+            .args(["-n", "sysctl.proc_translated"])
+            .output()
+            .is_ok_and(|output| output.status.success() && output.stdout == b"1\n");
+    let mut install = if translated {
+        let mut command = Command::new("/usr/bin/arch");
+        command.args(["-arm64", "/bin/sh"]);
+        command
+    } else {
         Command::new("/bin/sh")
+    };
+    assert!(
+        install
             .arg(&installer)
             .args(["--release", "0.220.0", "--no-auto-update"])
             .env_clear()

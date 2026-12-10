@@ -17,12 +17,13 @@ use crate::render_cache::RevisionRenderKey;
 use crate::selectable_text::{SelectableTextPolicy, selectable_text_policy};
 use crate::utils::ui::copy_tooltip_content;
 use desktop_assets::assets::Icon;
-use desktop_chat_tools::card_style::{chat_context_target_key, icon_svg};
+use desktop_chat_tools::card_style::chat_context_target_key;
 use desktop_chat_tools::tool_text_support::{chat_text_font, selected_chat_text_for_message};
 use desktop_chat_tools::tools::tool_permission::{
     pending_permission_badge_label, pending_permission_request_badge_label,
     pending_permission_request_for_message, pending_permission_targets_message,
 };
+use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use iced::widget::{button, column, container, row, text as iced_text};
 use iced::{Alignment, Element, Length, Theme};
@@ -321,9 +322,7 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         let toggle = button(
             row![
                 iced_text(i18n.__(if user_expanded { "收起" } else { "查看更多" })).size(13),
-                icon_svg(if user_expanded { Icon::ChevronUp } else { Icon::ChevronDown })
-                    .width(Length::Fixed(14.0))
-                    .height(Length::Fixed(14.0)),
+                icon_svg(if user_expanded { Icon::ChevronUp } else { Icon::ChevronDown }, 14.0),
             ]
             .spacing(6)
             .align_y(Alignment::Center),

@@ -2,20 +2,26 @@ use super::{Archive, Channel, HostPlatform, Recipe};
 use app_versions::latest::NpmReleaseSource;
 use vw_api_app_identity::AppId;
 
-const MACOS_ARM64: &[HostPlatform] = &[HostPlatform::MacosArm64];
-const OTHER_UNIX: &[HostPlatform] =
-    &[HostPlatform::MacosX64, HostPlatform::LinuxArm64, HostPlatform::LinuxX64];
+const UNIX: &[HostPlatform] = &[
+    HostPlatform::MacosArm64,
+    HostPlatform::MacosX64,
+    HostPlatform::LinuxArm64,
+    HostPlatform::LinuxX64,
+];
+const LINUX: &[HostPlatform] = &[HostPlatform::LinuxArm64, HostPlatform::LinuxX64];
+const DIMCODE: &[HostPlatform] = &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64];
 
 const fn npm(
     app: AppId,
     executable: &'static str,
     package: &'static str,
     minimum_major: u64,
+    platforms: &'static [HostPlatform],
 ) -> Recipe {
     Recipe {
         app,
         executable,
-        platforms: MACOS_ARM64,
+        platforms,
         channel: Channel::Npm {
             source: NpmReleaseSource { package, minimum_major },
             allowed_scripts: None,
@@ -23,26 +29,28 @@ const fn npm(
     }
 }
 
-const fn discover(app: AppId, executable: &'static str) -> Recipe {
-    Recipe { app, executable, platforms: OTHER_UNIX, channel: Channel::Archive(&[]) }
+const fn discover_only(
+    app: AppId,
+    executable: &'static str,
+    platforms: &'static [HostPlatform],
+) -> Recipe {
+    Recipe { app, executable, platforms, channel: Channel::Archive(&[]) }
 }
 
 pub(super) const RECIPES: &[Recipe] = &[
-    npm(AppId::DimCode, "dim", "dimcode", 0),
-    npm(AppId::Autohand, "autohand", "autohand-cli", 0),
-    npm(AppId::Auggie, "auggie", "@augmentcode/auggie", 1),
-    npm(AppId::Snow, "snow", "snow-ai", 0),
+    npm(AppId::DimCode, "dim", "dimcode", 0, DIMCODE),
+    discover_only(AppId::DimCode, "dim", &[HostPlatform::MacosX64, HostPlatform::LinuxX64]),
+    npm(AppId::Autohand, "autohand", "autohand-cli", 0, UNIX),
+    npm(AppId::Auggie, "auggie", "@augmentcode/auggie", 1, UNIX),
+    npm(AppId::Snow, "snow", "snow-ai", 0, UNIX),
     Recipe {
         app: AppId::Sigit,
         executable: "sigit",
-        platforms: MACOS_ARM64,
+        platforms: &[HostPlatform::MacosArm64],
         channel: Channel::Archive(SIGIT_MACOS_ARM64),
     },
-    discover(AppId::DimCode, "dim"),
-    discover(AppId::Autohand, "autohand"),
-    discover(AppId::Auggie, "auggie"),
-    discover(AppId::Snow, "snow"),
-    discover(AppId::Sigit, "sigit"),
+    discover_only(AppId::Sigit, "sigit", &[HostPlatform::MacosX64]),
+    npm(AppId::Sigit, "sigit", "@getsigit/sigit", 1, LINUX),
 ];
 
 // GitHub's archive contains the stock executable used by the native CLI.

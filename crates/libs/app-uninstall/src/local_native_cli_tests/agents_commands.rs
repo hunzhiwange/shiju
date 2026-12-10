@@ -1,7 +1,12 @@
-#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#![cfg(all(
+    any(target_os = "macos", all(target_os = "linux", target_env = "gnu")),
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
 
 use super::*;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use app_lifecycle::native_cli::{Archive, Channel, HostPlatform, Recipe, registered};
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use sha2::{Digest, Sha256};
 use vw_api_app_operations::NativeCliVersionMode;
 
@@ -88,8 +93,23 @@ ln -s '../lib/node_modules/{package}/cli' "$npm_config_prefix/bin/{command}"
     assert!(fixture.apply(Fixture::request(app, "9.9.9", Some(id))).is_err());
 }
 
+#[cfg(target_arch = "x86_64")]
+fn discovery_only_fixture(app: AppId, command: &str, (old, new): (&str, &str)) {
+    let mut fixture = Fixture::new();
+    let status = fixture.status(app);
+    assert_eq!(status.entry.cli_command.as_deref(), Some(command));
+    assert_eq!(status.version_mode, NativeCliVersionMode::Unavailable);
+    assert!(!status.can_install);
+    assert!(!status.can_update);
+    assert!(preview(Fixture::request(app, old, None), &fixture.env, &fixture.write).is_err());
+    assert_external(&mut fixture, app, command, old, new);
+}
+
 #[test]
 fn native_cli_agents_commands_dimcode() {
+    #[cfg(target_arch = "x86_64")]
+    discovery_only_fixture(AppId::DimCode, "dim", DIMCODE);
+    #[cfg(target_arch = "aarch64")]
     npm_fixture(AppId::DimCode, "dimcode", "dim", DIMCODE);
 }
 
@@ -108,6 +128,19 @@ fn native_cli_agents_commands_snow() {
     npm_fixture(AppId::Snow, "snow-ai", "snow", SNOW);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn native_cli_agents_commands_sigit() {
+    npm_fixture(AppId::Sigit, "@getsigit/sigit", "sigit", SIGIT);
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn native_cli_agents_commands_sigit() {
+    discovery_only_fixture(AppId::Sigit, "sigit", SIGIT);
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn native_cli_agents_commands_sigit() {
     let mut fixture = Fixture::new();
@@ -155,6 +188,7 @@ fn native_cli_agents_commands_sigit() {
     assert!(apply(&archives[0], &new_path, &update).is_err());
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn sigit_fixture_archive(fixture: &Fixture, release: &Archive) -> (Archive, PathBuf) {
     let directory = fixture.root.path().join(release.version);
     fs::create_dir(&directory).unwrap();
@@ -182,6 +216,7 @@ fn sigit_fixture_archive(fixture: &Fixture, release: &Archive) -> (Archive, Path
     (archive, path)
 }
 
+#[cfg(target_arch = "aarch64")]
 #[test]
 #[ignore = "downloads official npm releases in a temporary prefix"]
 fn official_native_cli_agents_commands_dimcode() {
@@ -206,6 +241,14 @@ fn official_native_cli_agents_commands_snow() {
     official_npm(AppId::Snow, SNOW.0, SNOW.1);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "downloads official siGit npm releases in a temporary prefix"]
+fn official_native_cli_agents_commands_sigit() {
+    official_npm(AppId::Sigit, SIGIT.0, SIGIT.1);
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 #[ignore = "downloads reviewed official siGit archives in a temporary prefix"]
 fn official_native_cli_agents_commands_sigit() {

@@ -1,5 +1,5 @@
 //! Local lifecycle adapter restricted to an administrator-approved installation prefix.
-use vw_api_app_operations::{AppActionPreviewRequest, AppActionTarget, AppLifecycleAction};
+use vw_api_app_operations::{AppActionPreviewRequest, AppActionTarget, AppLifecycleAction, OpenCodeCliStatus};
 use app_lifecycle::{npm, process, update};
 use app_discovery::{read::{self, LocalReadEnvironment}, report};
 use crate::execute;
@@ -29,6 +29,7 @@ pub struct Plan {
 enum Action {
     Install,
     Update(update::UpdatePlan),
+    NativeCli(native_cli::Plan),
     Uninstall(execute::UninstallPlan),
 }
 fn validate(write: &WriteEnvironment, read: &LocalReadEnvironment) -> Result<(), String> {
@@ -57,6 +58,23 @@ pub fn discover(app: AppId, env: &LocalReadEnvironment) -> Result<AppInstallatio
     report::build(read::read(app, env).map_err(|_| "host discovery unavailable")?.installations)
         .map_err(str::to_owned)
 }
+
+#[path = "local_native_cli.rs"]
+mod native_cli;
+pub use native_cli::{native_cli_releases, native_cli_status};
+
+pub fn open_code_cli_status(
+    env: &LocalReadEnvironment,
+    write: Option<&WriteEnvironment>,
+) -> Result<OpenCodeCliStatus, String> {
+    let status = native_cli_status(AppId::OpenCode, env, write)?;
+    Ok(OpenCodeCliStatus {
+        installations: status.installations,
+        managed_installation: status.managed_installation,
+        can_install: status.can_install,
+    })
+}
+
 /// Read using administrator-supplied package ownership anchors, without granting writes.
 pub fn scoped_discover(
     app: AppId,
@@ -119,6 +137,10 @@ fn preview_with_node(
     node_check: impl FnOnce(&AppInstallation, &WriteEnvironment) -> Result<(), String>,
 ) -> Result<Plan, String> {
     validate(write, env)?;
+    if let Some(action) = native_cli::preview(&request, env, write)? {
+        let source = action.source();
+        return Ok(Plan { request, source, action: Action::NativeCli(action) });
+    }
     if request.app_id == AppId::Agy {
         super::local_agy::validate(&write.prefix)?;
     } else if request.app_id == AppId::Omp {
@@ -168,6 +190,9 @@ pub fn run(plan: Plan, env: LocalReadEnvironment, write: WriteEnvironment) -> Re
     if fresh != plan {
         return Err("installation changed since preview".into());
     }
+    if let Action::NativeCli(action) = &plan.action {
+        return native_cli::run(action, &plan.request, &env, &write);
+    }
     let (program, args, extra) = match &plan.action {
         Action::Install if plan.request.app_id == AppId::Agy => {
             let recipe = app_lifecycle::native_hermes_agy::agy_managed_install(&write.prefix.join("bin"));
@@ -186,6 +211,7 @@ pub fn run(plan: Plan, env: LocalReadEnvironment, write: WriteEnvironment) -> Re
         Action::Update(p) => {
             (p.command.program.clone(), p.command.args.clone(), p.command.env.clone())
         }
+        Action::NativeCli(_) => unreachable!("handled by the native CLI executor"),
         Action::Uninstall(_) => return Err("uninstall must use its coordinated executor".into()),
     };
     let mut command = process::command(&program, &args, &[], None)?;
@@ -295,3 +321,11 @@ mod agy_tests;
 #[cfg(all(test, unix))]
 #[path = "local_omp_tests.rs"]
 mod omp_tests;
+
+#[cfg(test)]
+#[path = "local_opencode_tests.rs"]
+mod opencode_tests;
+
+#[cfg(test)]
+#[path = "local_native_cli_tests.rs"]
+mod native_cli_tests;

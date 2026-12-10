@@ -63,3 +63,23 @@ fn cc_apps_action_contract_roundtrip_submission_and_existing_task_result() {
         assert_eq!(serde_json::to_value(dto).unwrap(), wire);
     }
 }
+
+#[test]
+fn cc_apps_action_contract_roundtrip_native_cli_versions() {
+    for (app, kind, action, installation) in [
+        ("codex", "native_cli_version", "install", None),
+        ("gemini", "native_cli_version", "update", Some("instance-1")),
+        ("opencode", "open_code_cli_version", "update", Some("instance-2")),
+    ] {
+        let mut target = json!({"kind":kind, "version":"2.5.1"});
+        if let Some(installation) = installation {
+            target["installationId"] = json!(installation);
+        }
+        let wire = json!({"appId":app, "action":action, "target":target});
+        let dto: AppActionPreviewRequest = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(dto).unwrap(), wire);
+        let mut extra = wire;
+        extra["target"]["package"] = json!("untrusted");
+        assert!(serde_json::from_value::<AppActionPreviewRequest>(extra).is_err());
+    }
+}

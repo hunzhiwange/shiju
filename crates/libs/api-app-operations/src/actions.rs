@@ -1,8 +1,10 @@
 //! Review-only lifecycle contracts; execution recipes belong to app-operations.
-use vw_api_app_identity::{AppId, AppInstallationEnvironment, AppInstallationId, AppInstallationSource};
-use vw_api_transport::TaskId;
-use vw_api_task::TaskStatus;
 use serde::{Deserialize, Serialize};
+use vw_api_app_identity::{
+    AppId, AppInstallationEnvironment, AppInstallationId, AppInstallationSource,
+};
+use vw_api_task::TaskStatus;
+use vw_api_transport::TaskId;
 
 /// Closed action vocabulary. Unknown actions must never become shell commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +28,67 @@ pub enum AppActionTarget {
         #[serde(rename = "installationId")]
         installation_id: AppInstallationId,
     },
+    OpenCodeCliVersion {
+        version: String,
+        #[serde(rename = "installationId", default, skip_serializing_if = "Option::is_none")]
+        installation_id: Option<AppInstallationId>,
+    },
+    NativeCliVersion {
+        version: String,
+        #[serde(rename = "installationId", default, skip_serializing_if = "Option::is_none")]
+        installation_id: Option<AppInstallationId>,
+    },
+}
+
+impl AppActionTarget {
+    pub fn cli_version(&self) -> Option<(&str, Option<&AppInstallationId>)> {
+        match self {
+            Self::OpenCodeCliVersion { version, installation_id }
+            | Self::NativeCliVersion { version, installation_id } => {
+                Some((version, installation_id.as_ref()))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenCodeCliStatus {
+    pub installations: Vec<vw_api_app_identity::AppInstallation>,
+    pub managed_installation: Option<AppInstallationId>,
+    pub can_install: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NativeCliVersionMode {
+    Selectable,
+    FixedRelease,
+    InPlace,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeCliStatus {
+    pub entry: vw_api_app_identity::AppCatalogEntry,
+    pub installations: Vec<vw_api_app_identity::AppInstallation>,
+    pub managed_installation: Option<AppInstallationId>,
+    pub environment: AppInstallationEnvironment,
+    pub version_mode: NativeCliVersionMode,
+    pub can_install: bool,
+    pub can_update: bool,
+    pub manual_guidance: Vec<NativeCliManualGuidance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeCliManualGuidance {
+    pub installation_id: Option<AppInstallationId>,
+    pub action: AppLifecycleAction,
+    pub source: AppInstallationSource,
+    pub command: Option<String>,
 }
 
 /// Host/tenant identity comes from authenticated gateway context, not this body.

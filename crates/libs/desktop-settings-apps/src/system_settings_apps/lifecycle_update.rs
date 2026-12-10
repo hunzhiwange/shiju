@@ -145,41 +145,9 @@ pub fn update(
         state.batch = None;
     }
     let target_label = if let LifecycleMessage::Preview(request) = &message {
-        match &request.target {
-            AppActionTarget::Environment { environment } => {
-                if request.action == AppLifecycleAction::Uninstall {
-                    return notify_error(notice, "卸载必须选择具体实例");
-                }
-                format!("新安装环境：{environment:?}")
-            }
-            AppActionTarget::Installation { installation_id } => {
-                let Some(installation) = rows
-                    .iter()
-                    .filter(|r| r.entry.id == request.app_id)
-                    .filter_map(|r| r.observation.as_ref().ok())
-                    .flat_map(|o| &o.installations)
-                    .find(|i| &i.id == installation_id)
-                else {
-                    return notify_error(notice, "目标实例已失效，请刷新列表");
-                };
-                if request.action == AppLifecycleAction::Uninstall
-                    && !super::uninstall::selectable(
-                        request,
-                        installation,
-                    )
-                {
-                    return notify_error(notice,
-                        super::uninstall::MANUAL_GUIDANCE,
-                    );
-                }
-                format!(
-                    "实例路径：{}\n真实路径：{}\n观察来源：{:?} · {:?}",
-                    installation.path,
-                    installation.real_path.as_deref().unwrap_or("未确认"),
-                    installation.source,
-                    installation.environment
-                )
-            }
+        match target_label(request, rows) {
+            Ok(label) => label,
+            Err(error) => return notify_error(notice, error),
         }
     } else {
         String::new()
@@ -322,3 +290,55 @@ pub fn update(
             }
     })
 }
+
+fn target_label(
+    request: &AppActionPreviewRequest,
+    rows: &[CatalogRow],
+) -> Result<String, &'static str> {
+    let lifecycle_version = request.target.cli_version();
+    let installation_id = match &request.target {
+        AppActionTarget::Environment { environment } => {
+            if request.action == AppLifecycleAction::Uninstall {
+                return Err("卸载必须选择具体实例");
+            }
+            return Ok(format!("新安装环境：{environment:?}"));
+        }
+        AppActionTarget::Installation { installation_id } => installation_id,
+        AppActionTarget::OpenCodeCliVersion { version, installation_id }
+        | AppActionTarget::NativeCliVersion { version, installation_id } => {
+            match (request.action, installation_id) {
+                (AppLifecycleAction::Install, None) => return Ok(version.clone()),
+                (AppLifecycleAction::Update, Some(installation_id)) => installation_id,
+                _ => return Err("目标实例已失效，请刷新列表"),
+            }
+        }
+    };
+    let installation = rows
+        .iter()
+        .filter(|row| row.entry.id == request.app_id)
+        .filter_map(|row| row.observation.as_ref().ok())
+        .flat_map(|observation| &observation.installations)
+        .find(|inst| inst.app_id == request.app_id && &inst.id == installation_id)
+        .ok_or("目标实例已失效，请刷新列表")?;
+    if request.action == AppLifecycleAction::Uninstall
+        && !super::uninstall::selectable(request, installation)
+    {
+        return Err(super::uninstall::MANUAL_GUIDANCE);
+    }
+    let mut label = format!(
+        "实例路径：{}\n真实路径：{}\n观察来源：{:?} · {:?}",
+        installation.path,
+        installation.real_path.as_deref().unwrap_or("未确认"),
+        installation.source,
+        installation.environment
+    );
+    if let Some((version, _)) = lifecycle_version {
+        label.push('\n');
+        label.push_str(version);
+    }
+    Ok(label)
+}
+
+#[cfg(test)]
+#[path = "lifecycle_update_native_cli_tests.rs"]
+mod native_cli_tests;

@@ -280,3 +280,7 @@ const UNINSTALL: &[UninstallRecipe] = &[
         variant: None,
     },
 ];
+
+pub fn posix_argv(program: &str, args: &[String]) -> String {
+    render_argv(program, &args.iter().map(String::as_str).collect::<Vec<_>>(), ManualShell::Bash)
+}

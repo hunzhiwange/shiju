@@ -1,6 +1,7 @@
 //! Reviewed lifecycle recipes and authorized host process execution.
 pub mod manual_commands;
 pub mod npm;
+pub mod native_cli;
 #[cfg(test)]
 mod npm_tests;
 pub mod native_primary;

@@ -1,9 +1,7 @@
 //! Node upgrade checks for an installation resolved by the authorized execution host.
 use std::time::Duration;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment as Environment,
+    AppId, AppInstallation, AppInstallationEnvironment as Environment,
     AppInstallationSource as Source,
 };
 
@@ -65,18 +63,10 @@ pub async fn update_node_gap_at(
     if !applicable(installation) {
         return NodeRequirement::NotApplicable;
     }
-    let package = match installation.app_id {
-        AppId::Claude => "@anthropic-ai/claude-code",
-        AppId::Codex => "@openai/codex",
-        AppId::Gemini => "@google/gemini-cli",
-        AppId::GrokBuild => "@xai-official/grok",
-        AppId::OpenCode => "opencode-ai",
-        AppId::OpenClaw => "openclaw",
-        AppId::Pi => "@earendil-works/pi-coding-agent",
-        AppId::Kimi => "@moonshot-ai/kimi-code",
-        AppId::Dsh => "@deepseek-ai/dsh",
-        AppId::Omp => "@oh-my-pi/pi-coding-agent",
-        _ => return NodeRequirement::NotApplicable,
+    let Some(package) = super::latest::catalog_npm_package(installation.app_id)
+        .filter(|_| installation.app_id != AppId::Mcode)
+    else {
+        return NodeRequirement::NotApplicable;
     };
     let Some(current) = probe_node(installation) else {
         return NodeRequirement::Unknown;

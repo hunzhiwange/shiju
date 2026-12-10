@@ -4,15 +4,14 @@ use super::{
     report, version,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use std::{io, path::PathBuf, time::Duration};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use vw_api_app_identity::{
-    AppDesktopObservation,
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationSource,
-    AppReadResponse,
+    AppDesktopObservation, AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationSource, AppReadResponse,
 };
 
 pub struct LocalReadEnvironment {
@@ -48,6 +47,7 @@ fn cli_entries<'a>(
     app: AppId,
     command: &'a str,
     env: &'a LocalReadEnvironment,
+    include_applications: bool,
 ) -> impl Iterator<Item = io::Result<PathBuf>> + 'a {
     // A desktop-launched gateway does not inherit the shell's application bundle PATH.
     // Only use fixed Codex locations under the authorized Applications root.
@@ -56,7 +56,7 @@ fn cli_entries<'a>(
         "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
     ]
     .into_iter()
-    .filter(move |_| cfg!(target_os = "macos") && app == AppId::Codex)
+    .filter(move |_| include_applications && cfg!(target_os = "macos") && app == AppId::Codex)
     .map(move |relative| env.applications.join(relative))
     .filter(move |directory| !env.search_paths.contains(directory));
     env.search_paths.iter().cloned().chain(bundles).filter_map(move |directory| {
@@ -76,7 +76,7 @@ pub fn locate_cli(app: AppId, env: &LocalReadEnvironment) -> io::Result<PathBuf>
 
     validate_roots(env)?;
     let command = cli_command(app)?;
-    let path = cli_entries(app, &command, env)
+    let path = cli_entries(app, &command, env, true)
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "CLI not installed"))??
         .canonicalize()?;
@@ -107,7 +107,7 @@ pub fn resolve_cli_installation(
 
     validate_roots(env)?;
     let command = cli_command(app)?;
-    for path in cli_entries(app, &command, env) {
+    for path in cli_entries(app, &command, env, true) {
         let path = path?;
         if installation_id(&env.host_id, app, &path.to_string_lossy()) == *id {
             let metadata = match path.metadata() {
@@ -146,10 +146,54 @@ pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppReadRespons
         });
     }
     let command = cli_command(app)?;
+    read_cli(app, &command, env, true, |path| version::probe_local_version(path, PROBE_TIMEOUT))
+}
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+pub fn native_cli_entry(app: AppId) -> Option<vw_api_app_identity::AppCatalogEntry> {
+    app_catalog::acp_projection::catalog_with_acp().into_iter().map(|app| app.metadata).find(
+        |entry| {
+            entry.id == app
+                && entry.runtime_kinds.contains(&vw_api_app_identity::AppRuntimeKind::AcpAdapter)
+        },
+    )
+}
+
+/// Resolve only the reviewed native executable, never the ACP launch command.
+pub fn read_native_cli(
+    entry: &vw_api_app_identity::AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    probe_path: &[PathBuf],
+    include_applications: bool,
+) -> io::Result<AppReadResponse> {
+    validate_roots(env)?;
+    let Some(command) = entry.cli_command.as_deref() else {
+        return Ok(AppReadResponse { installations: vec![], desktop: None });
+    };
+    if command.is_empty()
+        || !command.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || matches!(command, "." | "..")
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
+    }
+    let paths = std::env::join_paths(probe_path).map_err(io::Error::other)?;
+    read_cli(entry.id, command, env, include_applications, |path| {
+        version::probe_host_version(path, PROBE_TIMEOUT, &env.home, &paths)
+    })
+}
+
+fn read_cli(
+    app: AppId,
+    command: &str,
+    env: &LocalReadEnvironment,
+    include_applications: bool,
+    probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
+) -> io::Result<AppReadResponse> {
     let mut installations = Vec::new();
-    for path in cli_entries(app, &command, env) {
+    for path in cli_entries(app, command, env, include_applications) {
         let path = path?;
-        let probe = version::probe_local_version(&path, Duration::from_secs(2))?;
+        let probe = probe(&path)?;
         let entry = path.to_string_lossy().into_owned();
         let is_path_default = installations.is_empty();
         installations.push(AppInstallation {

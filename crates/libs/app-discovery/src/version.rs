@@ -1,5 +1,6 @@
 //! Local execution-host version probes, never client command execution.
 use std::{
+    ffi::OsStr,
     io::{self, Read},
     os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
@@ -7,8 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vw_api_app_identity::{
-    AppInstallationProbeFailure as Failure,
-    AppInstallationRuntimeStatus as Status,
+    AppInstallationProbeFailure as Failure, AppInstallationRuntimeStatus as Status,
 };
 
 const OUTPUT_LIMIT: usize = 16 * 1024;
@@ -40,6 +40,26 @@ impl Drop for ProbeChild {
 /// Stderr is discarded, since diagnostic payloads can contain secrets.
 /// Windows and WSL execution must use their own authorized host adapters.
 pub fn probe_local_version(path: &Path, timeout: Duration) -> io::Result<VersionProbe> {
+    probe_version(path, timeout, |_| {})
+}
+
+/// Use only the authenticated host's explicit probe environment.
+pub fn probe_host_version(
+    path: &Path,
+    timeout: Duration,
+    home: &Path,
+    search_path: &OsStr,
+) -> io::Result<VersionProbe> {
+    probe_version(path, timeout, |command| {
+        command.env_clear().env("HOME", home).env("PATH", search_path).current_dir(home);
+    })
+}
+
+fn probe_version(
+    path: &Path,
+    timeout: Duration,
+    configure: impl FnOnce(&mut Command),
+) -> io::Result<VersionProbe> {
     if !path.is_absolute() || timeout.is_zero() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -57,7 +77,9 @@ pub fn probe_local_version(path: &Path, timeout: Duration) -> io::Result<Version
         }
         Err(error) => return Err(error),
     };
-    let child = Command::new(path)
+    let mut command = Command::new(path);
+    configure(&mut command);
+    let child = command
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -1,4 +1,44 @@
-use vw_api_app_identity::{AppId};
+use vw_api_app_identity::AppId;
+
+pub use app_versions::latest::open_code_cli_version;
+use app_versions::latest::{NPM_REGISTRY, NpmReleaseSource, native_cli_npm_source};
+
+pub fn open_code_cli_install_args(version: &str) -> Result<Vec<String>, &'static str> {
+    native_cli_install_args(AppId::OpenCode, version)
+}
+
+pub fn native_cli_install_args(app: AppId, version: &str) -> Result<Vec<String>, &'static str> {
+    let source = native_cli_npm_source(app).ok_or("no fixed native CLI npm source")?;
+    let scripts = allow_scripts(app).then_some(source.package);
+    fixed_install_args(source, scripts, version)
+}
+
+pub(super) fn allow_scripts(app: AppId) -> bool {
+    matches!(app, AppId::Claude | AppId::GrokBuild | AppId::OpenCode)
+}
+
+pub(super) fn fixed_install_args(
+    source: NpmReleaseSource,
+    scripts: Option<&'static str>,
+    version: &str,
+) -> Result<Vec<String>, &'static str> {
+    let version = source.version(version).ok_or("invalid fixed native CLI version")?;
+    let mut args = vec![
+        "install".into(),
+        "--global".into(),
+        format!("{}@{version}", source.package),
+        format!("--registry={NPM_REGISTRY}"),
+        "--engine-strict".into(),
+        "--include=optional".into(),
+    ];
+    if let Some(scripts) = scripts {
+        args.push("--ignore-scripts=false".into());
+        args.push(format!("--allow-scripts={scripts}"));
+    } else {
+        args.push("--ignore-scripts=true".into());
+    }
+    Ok(args)
+}
 
 /// Fixed npm argv for the authorized executor, never a shell command.
 /// No caller-supplied package, version, script or extra argument is accepted.

@@ -178,7 +178,7 @@ async fn official_native_cli_employee_updates_only_an_isolated_host_copy() {
     fs::remove_file(&copy).unwrap();
     fs::copy(&source, &copy).unwrap();
     let before_status = status(&fixture, &copy);
-    let before = &before_status.installations[0];
+    let before = before_status.installations.first().expect("probe of the older official CLI copy");
     let before_version = before.version.as_deref().unwrap();
     let expected = release.version().to_string();
     assert!(
@@ -187,7 +187,7 @@ async fn official_native_cli_employee_updates_only_an_isolated_host_copy() {
     );
     release.update_isolated_copy(&isolated, &copy).await.unwrap();
     let after_status = status(&fixture, &copy);
-    let after = &after_status.installations[0];
+    let after = after_status.installations.first().expect("probe of the updated official CLI copy");
     assert_eq!(after.id, before.id);
     assert_eq!(after.version.as_deref(), Some(expected.as_str()));
     assert_eq!(after.runtime_status, AppInstallationRuntimeStatus::Runnable);

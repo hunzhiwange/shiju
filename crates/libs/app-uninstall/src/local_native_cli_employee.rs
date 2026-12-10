@@ -7,6 +7,12 @@ pub(super) const OFFICIAL_UPDATER_REQUIRED: &str =
 pub(super) use app_self_update::OFFICIAL_RELEASE_API;
 const RELEASES_PAGE: &str = "https://github.com/hunzhiwange/shiju/releases/latest";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+// A cold launch can translate a full Intel release before shiju handles --version.
+const HOST_VERSION_TIMEOUT: Duration = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+    Duration::from_secs(45)
+} else {
+    PROBE_TIMEOUT
+};
 
 pub(in crate::local) async fn releases(
     client: &reqwest::Client,
@@ -93,7 +99,7 @@ fn observe(env: &LocalReadEnvironment, path: &Path) -> Result<Option<AppInstalla
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("Employee ACP host path unavailable".into()),
     };
-    let probe = version::probe_employee_host_version(&real, PROBE_TIMEOUT, &env.home)
+    let probe = version::probe_employee_host_version(&real, HOST_VERSION_TIMEOUT, &env.home)
         .map_err(|_| "Employee ACP host version probe failed")?;
     let Some(version) = probe.version else { return Ok(None) };
     let path = path.to_str().ok_or("Employee ACP host path is not UTF-8")?;

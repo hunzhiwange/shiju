@@ -7,6 +7,10 @@ use std::{
     process::Stdio,
 };
 
+#[path = "local_native_cli_existing_native.rs"]
+mod existing_native;
+pub(in crate::local) use existing_native::owns_hermes;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::local) struct Plan {
     pub(super) source: AppInstallationSource,
@@ -42,6 +46,9 @@ pub(super) fn owns_path(recipe: &Recipe, prefix: &Path) -> bool {
     if let Channel::Official(official) = &recipe.channel {
         return (official.validate)(prefix).is_ok() && (official.owns)(prefix, &path);
     }
+    if matches!(recipe.channel, Channel::ExistingNative { .. }) {
+        return existing_native::owns(recipe.app, prefix, &path);
+    }
     if let Channel::Archive(archives) = &recipe.channel {
         return digest(&path)
             .is_ok_and(|hash| archives.iter().any(|release| release.executable_sha256 == hash));
@@ -65,6 +72,9 @@ fn owns(recipe: &Recipe, prefix: &Path, inst: &AppInstallation) -> bool {
     }
     if let Channel::Official(official) = &recipe.channel {
         return (official.validate)(prefix).is_ok() && (official.owns)(prefix, &path);
+    }
+    if matches!(recipe.channel, Channel::ExistingNative { .. }) {
+        return existing_native::owns(recipe.app, prefix, &path);
     }
     recipe.channel.archives().is_some_and(|archives| {
         archives.iter().any(|archive| {
@@ -129,6 +139,7 @@ pub(super) fn status(
         installations.into_iter().find(|inst| owns(recipe, prefix, inst)).map(|mut inst| {
             inst.source = match &recipe.channel {
                 Channel::Official(official) => official.source,
+                Channel::ExistingNative { .. } => existing_native::source(recipe.app),
                 _ => AppInstallationSource::Native,
             };
             inst
@@ -153,6 +164,19 @@ pub(super) fn status(
                     .iter()
                     .filter_map(|archive| stable_version(archive.version))
                     .any(|candidate| candidate > version)
+            }),
+        )
+    } else if let Channel::ExistingNative { releases } = &recipe.channel
+        && existing_native::validate(recipe.app, prefix).is_ok()
+    {
+        (
+            empty,
+            current.is_some_and(|version| {
+                releases.is_empty()
+                    || releases
+                        .iter()
+                        .filter_map(|release| stable_version(release))
+                        .any(|candidate| candidate > version)
             }),
         )
     } else if let Channel::Official(official) = &recipe.channel
@@ -182,6 +206,23 @@ pub(super) fn preview(
 ) -> Result<Plan, String> {
     let (known, can_install, can_update) = status(recipe, prefix, installations);
     let (version, id, source) = match (&recipe.channel, &request.target) {
+        (
+            Channel::ExistingNative { releases },
+            AppActionTarget::NativeCliVersion { version, installation_id },
+        ) => {
+            let selected = stable_version(version)
+                .filter(|_| releases.contains(&version.as_str()))
+                .ok_or("requested release is not reviewed")?;
+            if known
+                .as_ref()
+                .and_then(|inst| inst.version.as_deref())
+                .and_then(stable_version)
+                .is_some_and(|previous| previous >= selected)
+            {
+                return Err("select a newer native CLI version".into());
+            }
+            (Some(version.clone()), installation_id.as_ref(), existing_native::source(recipe.app))
+        }
         (channel, AppActionTarget::NativeCliVersion { version, installation_id }) => {
             let archives = channel.archives().ok_or("incompatible reviewed native CLI target")?;
             let selected = stable_version(version)
@@ -196,6 +237,14 @@ pub(super) fn preview(
                 return Err("select a newer native CLI version".into());
             }
             (Some(version.clone()), installation_id.as_ref(), AppInstallationSource::Native)
+        }
+        (Channel::ExistingNative { .. }, AppActionTarget::Environment { environment })
+            if environment == &local_environment() =>
+        {
+            (None, None, existing_native::source(recipe.app))
+        }
+        (Channel::ExistingNative { .. }, AppActionTarget::Installation { installation_id }) => {
+            (None, Some(installation_id), existing_native::source(recipe.app))
         }
         (Channel::Official(official), AppActionTarget::Environment { environment })
             if environment == &local_environment() =>
@@ -242,6 +291,7 @@ pub(super) fn run(
             })
         }
         Channel::Official(official) => run_official(recipe, official, plan, write),
+        Channel::ExistingNative { .. } => existing_native::run(recipe, plan, write),
         Channel::Npm { .. } => Err("npm requires a fixed version plan".into()),
         Channel::HostRelease => Err(super::employee::OFFICIAL_UPDATER_REQUIRED.into()),
     }

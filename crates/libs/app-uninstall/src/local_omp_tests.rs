@@ -85,14 +85,10 @@ async fn cc_apps_omp_managed_install_update_and_selected_uninstall_use_real_proc
         &source,
         r#"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 int main(int argc, char **argv) {
- if (argc > 1 && strcmp(argv[1], "update") == 0) {
-  char p[4096]; snprintf(p,sizeof(p),"%s/updated",getenv("HOME"));
-  FILE *f=fopen(p,"w"); if (!f) return 5; fputs(getenv("HOME"),f); fclose(f);
- }
- puts("18.17.0"); return 0;
+ if (argc != 2 || strcmp(argv[1], "--version") != 0) return 2;
+ puts("omp/18.17.0"); return 0;
 }
 "#,
     )
@@ -166,10 +162,10 @@ INSTALL
         write.clone(),
     )
     .unwrap();
-    assert_eq!(
-        std::fs::read_to_string(write.prefix.join(".shiju-omp/updated")).unwrap(),
-        write.prefix.join(".shiju-omp").to_string_lossy()
-    );
+    let after = scoped_discover(AppId::Omp, &env, &write).unwrap();
+    assert_eq!(after.installations[0].id, id);
+    assert_eq!(after.installations[0].version.as_deref(), Some("18.17.0"));
+    assert_eq!(after.installations[0].source, AppInstallationSource::System);
     let remaining = root.path().join("other-omp");
     std::fs::copy(&artifact, &remaining).unwrap();
     let removal = preview(
@@ -214,7 +210,7 @@ async fn cc_apps_omp_managed_cancel_reaps_installer_without_source_receipt() {
     use app_lifecycle::operations::{Operation, Phase};
     let (_root, env, write) = fixture();
     let downloader = write.prefix.join("bin/curl");
-    std::fs::write(&downloader, "#!/bin/sh\necho $$ > \"$HOME/download.pid\"\nsleep 30\n").unwrap();
+    std::fs::write(&downloader, "#!/bin/sh\necho $$ > \"${HOME%/*}/download.pid\"\nsleep 30\n").unwrap();
     std::fs::set_permissions(&downloader, std::fs::Permissions::from_mode(0o700)).unwrap();
     let plan = preview(
         AppActionPreviewRequest {

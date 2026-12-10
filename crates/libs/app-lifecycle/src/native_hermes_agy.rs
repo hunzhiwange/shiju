@@ -2,6 +2,9 @@
 use super::native_primary::{InstallCommand, InstallEnvironment};
 use vw_api_app_identity::{AppId};
 
+const HERMES_INSTALLER: &str =
+    "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install";
+
 /// Native installers provide their own runtime setup; never substitute npm or pip.
 pub fn install_command(
     app: AppId,
@@ -27,9 +30,7 @@ fn recipe(
     update: bool,
 ) -> Result<InstallCommand, &'static str> {
     let base = match app {
-        AppId::Hermes => {
-            "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install"
-        }
+        AppId::Hermes => HERMES_INSTALLER,
         AppId::Agy => "https://antigravity.google/cli/install",
         _ => return Err("application has no reviewed Hermes/Antigravity native recipe"),
     };
@@ -78,4 +79,23 @@ pub fn agy_managed_install(directory: &std::path::Path) -> InstallCommand {
     InstallCommand { program: "bash", args: vec!["-c".into(),
         "(tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL https://antigravity.google/cli/install.sh -o \"$tmp\" && bash \"$tmp\" --dir \"$1\")".into(),
         "shiju-agy-install".into(), directory.to_string_lossy().into_owned()] }
+}
+
+pub(super) fn hermes_managed_install(checkout: String) -> InstallCommand {
+    InstallCommand {
+        program: "bash",
+        args: vec![
+            "-c".into(),
+            format!(
+                r#"(tmp=$(mktemp) || exit $?; trap 'rm -f "$tmp"' EXIT; curl -fsSL {HERMES_INSTALLER}.sh -o "$tmp" && bash "$tmp" "$@")"#
+            ),
+            "shiju-hermes-install".into(),
+            "--non-interactive".into(),
+            "--skip-browser".into(),
+            "--skip-computer-use".into(),
+            "--no-gateway-service".into(),
+            "--dir".into(),
+            checkout,
+        ],
+    }
 }

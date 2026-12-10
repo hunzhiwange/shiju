@@ -2,6 +2,8 @@
 use super::native_primary::{InstallCommand, InstallEnvironment};
 use vw_api_app_identity::{AppId};
 
+const OMP_INSTALLER: &str = "https://omp.sh/install";
+
 /// Oh My Pi's official installer provisions bun and its own package, never Pi's
 /// npm package. Runtime provisioning stays with the official installer.
 pub fn install_command(
@@ -10,7 +12,7 @@ pub fn install_command(
 ) -> Result<InstallCommand, &'static str> {
     let base = match app {
         AppId::Kimi => "https://code.kimi.com/kimi-code/install",
-        AppId::Omp => "https://omp.sh/install",
+        AppId::Omp => OMP_INSTALLER,
         _ => return Err("application has no reviewed Kimi/Oh My Pi native recipe"),
     };
     match environment {
@@ -20,15 +22,7 @@ pub fn install_command(
             } else {
                 (base.to_owned(), "sh")
             };
-            Ok(InstallCommand {
-                program: "bash",
-                args: vec![
-                    "-c".into(),
-                    format!(
-                        "(tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL {url} -o \"$tmp\" && {shell} \"$tmp\")"
-                    ),
-                ],
-            })
+            Ok(posix_install(&url, shell, false))
         }
         InstallEnvironment::Windows => Ok(InstallCommand {
             program: "powershell",
@@ -44,6 +38,28 @@ pub fn install_command(
             ],
         }),
     }
+}
+
+fn posix_install(url: &str, shell: &str, forward_args: bool) -> InstallCommand {
+    let installer_args = if forward_args { r#" "$@""# } else { "" };
+    InstallCommand {
+        program: "bash",
+        args: vec![
+            "-c".into(),
+            format!(
+                "(tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL {url} -o \"$tmp\" && {shell} \"$tmp\"{installer_args})"
+            ),
+        ],
+    }
+}
+
+pub(super) fn omp_managed_install(version: Option<&str>) -> InstallCommand {
+    let mut command = posix_install(OMP_INSTALLER, "sh", true);
+    command.args.extend(["shiju-omp-install".into(), "--binary".into()]);
+    if let Some(version) = version {
+        command.args.extend(["--ref".into(), format!("v{version}")]);
+    }
+    command
 }
 
 /// The executor must provide the discovered real target (resolve symlinks first)

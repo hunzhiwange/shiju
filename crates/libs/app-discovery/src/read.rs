@@ -205,9 +205,13 @@ pub fn read_native_cli_where(
             // First launch of a large Intel executable can include Rosetta translation.
             let timeout = match entry.id {
                 AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
-                AppId::Goose | AppId::VtCode | AppId::Stakpak | AppId::Poolside => {
-                    Duration::from_secs(20)
-                }
+                AppId::Goose
+                | AppId::VtCode
+                | AppId::Stakpak
+                | AppId::Poolside
+                | AppId::Agy
+                | AppId::Omp
+                | AppId::Hermes => Duration::from_secs(20),
                 _ => PROBE_TIMEOUT,
             };
             version::probe_host_version(path, timeout, &env.home, &paths)

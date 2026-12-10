@@ -11,7 +11,7 @@ mod agents_experimental;
 mod agents_vendor;
 mod copilot_cursor;
 mod employee;
-mod existing_native;
+pub mod existing_native;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostPlatform {
@@ -50,6 +50,7 @@ pub enum Channel {
     ArchiveWithNotices { releases: &'static [Archive], notices: &'static [&'static str] },
     MacosBundle(MacosBundle),
     Official(Official),
+    ExistingNative { releases: &'static [&'static str] },
     /// Shipped with the authenticated ShiJu host. Only its updater may write it.
     HostRelease,
 }

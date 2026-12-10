@@ -71,6 +71,12 @@ pub async fn native_cli_releases(
         return employee::releases(client, employee::OFFICIAL_RELEASE_API).await;
     }
     if let Some(recipe) = native_cli::registered(app, platform)
+        && let Channel::ExistingNative { releases } = recipe.channel
+        && !releases.is_empty()
+    {
+        return Ok(releases.iter().map(|version| (*version).into()).collect());
+    }
+    if let Some(recipe) = native_cli::registered(app, platform)
         && let Some(archives) = recipe.channel.archives()
     {
         return if archives.is_empty() {
@@ -108,11 +114,36 @@ fn observed(
     paths: &[PathBuf],
     include_applications: bool,
 ) -> Result<Vec<AppInstallation>, String> {
-    read::read_native_cli_where(entry, env, paths, include_applications, |path| {
-        accepts_native_entry(entry.id, path)
-    })
-    .map(|result| result.installations)
-    .map_err(|_| "native CLI discovery unavailable".into())
+    let mut installations =
+        read::read_native_cli_where(entry, env, paths, include_applications, |path| {
+            accepts_native_entry(entry.id, path)
+        })
+        .map(|result| result.installations)
+        .map_err(|_| "native CLI discovery unavailable".to_owned())?;
+    if entry.id == AppId::Hermes {
+        for inst in &mut installations {
+            let path = Path::new(&inst.path);
+            if path
+                .parent()
+                .and_then(Path::parent)
+                .is_some_and(|prefix| channels::owns_hermes(prefix, path))
+            {
+                inst.source = AppInstallationSource::Native;
+            }
+        }
+    }
+    Ok(installations)
+}
+
+pub(super) fn discover_existing(
+    app: AppId,
+    env: &LocalReadEnvironment,
+    write: &WriteEnvironment,
+) -> Result<Vec<AppInstallation>, String> {
+    let mut paths = env.search_paths.clone();
+    paths.extend(write.npm.parent().map(Path::to_owned));
+    paths.extend(["/usr/bin".into(), "/bin".into()]);
+    observed(&entry(app)?, env, &paths, true)
 }
 
 fn accepts_native_entry(app: AppId, path: &Path) -> bool {
@@ -265,7 +296,12 @@ pub fn native_cli_status(
                 {
                     NativeCliVersionMode::FixedRelease
                 }
-                Some(Channel::Official(_)) => NativeCliVersionMode::InPlace,
+                Some(Channel::ExistingNative { releases }) if !releases.is_empty() => {
+                    NativeCliVersionMode::FixedRelease
+                }
+                Some(Channel::Official(_) | Channel::ExistingNative { .. }) => {
+                    NativeCliVersionMode::InPlace
+                }
                 _ => NativeCliVersionMode::Unavailable,
             }
         },

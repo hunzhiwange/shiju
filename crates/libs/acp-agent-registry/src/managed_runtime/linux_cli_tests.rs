@@ -69,6 +69,7 @@ const TRAVERSAL_ARCHIVE: &str = "1f8b08000000000002ffedcdb10ac2300004d0ccfd8a8a7
 
 fn fixture_artifact(archive: &[u8]) -> Artifact {
     Artifact {
+        version: "1.0.0".into(),
         directory: "fixture-linux".into(),
         bin: "fixture".into(),
         args: vec!["acp".into()],

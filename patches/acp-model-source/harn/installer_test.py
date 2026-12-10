@@ -1,15 +1,17 @@
 """Verify the pinned Harn source installer and its artifact receipt."""
+from contextlib import redirect_stdout
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 
 SOURCE = 'harn-4914194ae9f56b0046210ca90ef6f927988e727e'
@@ -56,34 +58,56 @@ class SourceInstall(unittest.TestCase):
             }
             (assets / 'contracts.json').write_text(json.dumps({'harn': contract}))
             binary = b'built engine'
+            response = io.BytesIO(data)
+            response.headers = {'Content-Length': str(len(data))}
+            output = io.StringIO()
 
-            def execute(args, *, cwd, **kwargs):
+            def build(args, *, cwd, env, stdin, stdout):
                 self.assertEqual(cwd, assets / SOURCE)
                 self.assertFalse((cwd / 'alias').is_symlink())
-                if args[0] == 'cargo':
-                    self.assertEqual(args, ['cargo', '+1.99.1', 'build', '--locked', '-j', '1',
-                                            '-p', 'harn-cli', '--bin', 'harn'])
-                    self.assertEqual(kwargs['env']['CARGO_TARGET_DIR'], str(target))
-                    self.assertEqual(kwargs['env']['CARGO_BUILD_BUILD_DIR'], str(target))
-                    (target / 'debug').mkdir(parents=True)
-                    (target / 'debug/harn').write_bytes(binary)
+                self.assertEqual(args, ['cargo', '+1.99.1', 'build', '--locked', '-j', '1',
+                                        '-p', 'harn-cli', '--bin', 'harn',
+                                        '--color=never', '--message-format=json-render-diagnostics'])
+                self.assertEqual(env['CARGO_TARGET_DIR'], str(target))
+                self.assertEqual(env['CARGO_BUILD_BUILD_DIR'], str(target))
+                self.assertEqual(stdin, subprocess.DEVNULL)
+                self.assertEqual(stdout, subprocess.PIPE)
+                (target / 'debug').mkdir(parents=True)
+                (target / 'debug/harn').write_bytes(binary)
+                process = MagicMock()
+                process.__enter__.return_value = process
+                process.stdout = io.BytesIO(
+                    b'{"reason":"compiler-artifact","fresh":true}\n'
+                    b'{"reason":"compiler-artifact","fresh":false}\n'
+                    b'{"reason":"build-finished","success":true}\n'
+                )
+                process.wait.return_value = 0
+                return process
 
             with patch.object(sys, 'argv', [str(INSTALLER), str(assets), str(runtime), 'harn']), \
                     patch.dict(os.environ, {'CARGO_TARGET_DIR': str(target)}), \
-                    patch('urllib.request.urlopen', return_value=io.BytesIO(data)), \
-                    patch('subprocess.run', side_effect=execute) as invoked, \
+                    patch('urllib.request.urlopen', return_value=response), \
+                    patch('subprocess.run') as patch_source, \
+                    patch('subprocess.Popen', side_effect=build) as cargo, \
                     patch('platform.system', return_value='Darwin'), \
-                    patch('platform.machine', return_value='arm64'):
+                    patch('platform.machine', return_value='arm64'), redirect_stdout(output):
                 if bad_patch or unsafe_member:
                     with self.assertRaisesRegex(RuntimeError, 'checksum mismatch|Unsafe Harn source entry'):
                         runpy.run_path(str(INSTALLER), run_name='__main__')
-                    invoked.assert_not_called()
+                    patch_source.assert_not_called()
+                    cargo.assert_not_called()
                     self.assertFalse(runtime.exists())
                     return
                 with self.assertRaises(SystemExit) as result:
                     runpy.run_path(str(INSTALLER), run_name='__main__')
                 self.assertEqual(result.exception.code, 0)
-                self.assertEqual(invoked.call_count, 2)
+                patch_source.assert_called_once()
+                cargo.assert_called_once()
+            self.assertEqual(
+                [line for line in output.getvalue().splitlines() if line.startswith('SHIJU_HARN_')],
+                ['SHIJU_HARN_STAGE prepare', 'SHIJU_HARN_BUILD 0', 'SHIJU_HARN_BUILD 1',
+                 'SHIJU_HARN_STAGE package'],
+            )
             self.assertEqual((runtime / 'harn-native').read_bytes(), binary)
             self.assertEqual(json.loads((runtime / 'build-receipt.json').read_text()), {
                 **{key: contract[key] for key in ('version', 'source_sha256', 'patch_sha256')},

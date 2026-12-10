@@ -3,6 +3,7 @@
 use config_acp_install::acp_install_command;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// 按网关所在平台安装内置代理，不接收任意命令、包名或 URL。
 pub async fn install_builtin_agent(agent: &str) -> Result<(), String> {
@@ -13,6 +14,23 @@ pub async fn install_builtin_agent(agent: &str) -> Result<(), String> {
 pub struct InstallProgress {
     pub stage: String,
     pub download: Option<InstallDownload>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compiled_units: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest_build_package: Option<String>,
+    #[serde(
+        rename = "build_elapsed_seconds",
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_build_elapsed"
+    )]
+    build_started_at: Option<Instant>,
+}
+
+fn serialize_build_elapsed<S>(started: &Option<Instant>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serde::Serialize::serialize(&started.map(|instant| instant.elapsed().as_secs()), serializer)
 }
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -34,7 +52,7 @@ impl InstallLog {
         self.steps.push(label.to_owned());
         *self.progress.lock().unwrap() = InstallProgress {
             stage: label.to_owned(),
-            download: None,
+            ..InstallProgress::default()
         };
     }
 }
@@ -286,8 +304,8 @@ pub async fn run_installer(
     let result = async {
         let drain = async {
             tokio::try_join!(
-                stdout.read_with_progress(stdout_pipe, Some(&progress)),
-                stderr.read_with_progress(stderr_pipe, None),
+                stdout.read_with_progress(stdout_pipe, |line| update_installer_progress(&progress, line)),
+                stderr.read_with_progress(stderr_pipe, |line| update_harn_build_package(&progress, line)),
             )
             .map(|_| ())
         };
@@ -336,7 +354,7 @@ impl OutputTail {
     async fn read_with_progress(
         &mut self,
         mut pipe: impl tokio::io::AsyncRead + Unpin,
-        progress: Option<&Mutex<InstallProgress>>,
+        mut on_line: impl FnMut(&[u8]),
     ) -> std::io::Result<()> {
         use tokio::io::AsyncReadExt;
         const LIMIT: usize = 8192;
@@ -347,24 +365,15 @@ impl OutputTail {
             if size == 0 {
                 return Ok(());
             }
-            if let Some(progress) = progress {
-                for part in chunk[..size].split_inclusive(|byte| *byte == b'\n') {
-                    const MAX_PROGRESS_LINE: usize = 256;
-                    let remaining = MAX_PROGRESS_LINE.saturating_sub(line.len());
-                    line.extend_from_slice(&part[..part.len().min(remaining)]);
-                    if part.ends_with(b"\n") {
-                        if line.len() < MAX_PROGRESS_LINE
-                            && let Some(payload) = line.strip_prefix(b"SHIJU_DOWNLOAD ")
-                            && let Ok(download) = serde_json::from_slice(payload)
-                        {
-                            let mut progress = progress.lock().unwrap();
-                            progress.download = download;
-                            if progress.download.is_none() {
-                                progress.stage = "校验下载并安装".into();
-                            }
-                        }
-                        line.clear();
+            for part in chunk[..size].split_inclusive(|byte| *byte == b'\n') {
+                const MAX_PROGRESS_LINE: usize = 256;
+                let remaining = MAX_PROGRESS_LINE.saturating_sub(line.len());
+                line.extend_from_slice(&part[..part.len().min(remaining)]);
+                if part.ends_with(b"\n") {
+                    if line.len() < MAX_PROGRESS_LINE {
+                        on_line(&line);
                     }
+                    line.clear();
                 }
             }
             let excess = (self.bytes.len() + size).saturating_sub(LIMIT);
@@ -386,6 +395,70 @@ impl OutputTail {
             let notice = if self.truncated { "（仅保留输出末尾）" } else { "" };
             log.steps.push(format!("{stream}{notice}\n{}", sanitize_output(&output)));
         }
+    }
+}
+
+fn update_installer_progress(progress: &Mutex<InstallProgress>, line: &[u8]) {
+    let stage = match line.trim_ascii_end() {
+        b"SHIJU_HARN_STAGE prepare" => Some("正在校验 Harn 源码并应用 ACP 补丁"),
+        b"SHIJU_HARN_STAGE package" => Some("正在打包 Harn 并校验构建产物"),
+        _ => None,
+    };
+    if let Some(stage) = stage {
+        *progress.lock().unwrap() = InstallProgress {
+            stage: stage.into(),
+            ..Default::default()
+        };
+        return;
+    }
+    if let Some(payload) = line.strip_prefix(b"SHIJU_DOWNLOAD ")
+        && let Ok(download) = serde_json::from_slice::<Option<InstallDownload>>(payload)
+    {
+        let mut progress = progress.lock().unwrap();
+        if download.is_none() {
+            progress.stage = "校验下载并安装".into();
+        }
+        progress.download = download;
+        progress.compiled_units = None;
+        progress.latest_build_package = None;
+        progress.build_started_at = None;
+    } else if let Some(payload) = line.strip_prefix(b"SHIJU_HARN_BUILD ")
+        && let Ok(compiled_units) = serde_json::from_slice::<u64>(payload)
+    {
+        let mut progress = progress.lock().unwrap();
+        if progress.compiled_units.is_none() {
+            progress.stage = "正在编译 Harn 和 Rust 依赖".into();
+            progress.download = None;
+            progress.build_started_at = Some(Instant::now());
+        }
+        progress.compiled_units = Some(compiled_units);
+    }
+}
+
+fn update_harn_build_package(progress: &Mutex<InstallProgress>, line: &[u8]) {
+    let Some(status) = line.trim_ascii_start().strip_prefix(b"Compiling ") else {
+        return;
+    };
+    let mut fields = status.split(|byte| byte.is_ascii_whitespace());
+    let (Some(package), Some(version)) = (fields.next(), fields.next()) else {
+        return;
+    };
+    // The live status contains the Cargo package name only, without paths or diagnostics.
+    if package.is_empty()
+        || package.len() > 64
+        || !package
+            .iter()
+            .all(|&byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        || !version
+            .strip_prefix(b"v")
+            .and_then(|value| value.first())
+            .is_some_and(u8::is_ascii_digit)
+    {
+        return;
+    }
+    let mut progress = progress.lock().unwrap();
+    if progress.compiled_units.is_some() {
+        progress.latest_build_package = Some(String::from_utf8_lossy(package).into_owned());
     }
 }
 

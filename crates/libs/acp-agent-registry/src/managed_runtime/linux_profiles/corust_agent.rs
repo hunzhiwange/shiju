@@ -25,6 +25,7 @@ pub(super) fn artifact(target: &str) -> Result<Option<Artifact>, String> {
     }
     Ok(Some(Artifact {
         directory: format!("corust-agent-{}-linux-x64-native", manifest.version),
+        version: manifest.version,
         executable_sha256: manifest
             .files
             .get(&manifest.bin)

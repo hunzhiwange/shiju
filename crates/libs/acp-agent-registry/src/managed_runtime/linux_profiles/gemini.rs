@@ -7,7 +7,7 @@ use super::super::{
     reviewed_command_at, root,
 };
 
-const REVISION: &str = "gemini-0.66.0-model-source-v4";
+pub(in crate::managed_runtime) const REVISION: &str = "gemini-0.66.0-model-source-v4";
 const ACP_FLAG: &str = "--experimental-acp";
 const HASHES: &str =
     include_str!("../../../../../../patches/acp-model-source/gemini/linux-hashes.json");

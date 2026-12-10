@@ -10,7 +10,7 @@ use std::{
 };
 
 const AGENT: &str = "snow";
-const REVISION: &str = "snow-0.9.14-model-source-v5";
+pub(in crate::managed_runtime) const REVISION: &str = "snow-0.9.14-model-source-v5";
 const ENTRY: &str = "node_modules/snow-ai/bundle/cli.mjs";
 const PROJECTION: &str = "node_modules/snow-ai/bundle/shiju-mcp.mjs";
 const LINK: &str = "node_modules/.bin/snow";

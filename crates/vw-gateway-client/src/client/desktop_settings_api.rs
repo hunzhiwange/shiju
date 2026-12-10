@@ -23,6 +23,10 @@ impl GatewayClient {
         GatewayDesktopSettingsClient::new(self.transport.clone()).acp_install_instructions(agent).await
     }
 
+    pub async fn acp_check_upstream(&self, agent: &str) -> Result<AcpInstallInstructions, String> {
+        GatewayDesktopSettingsClient::new(self.transport.clone()).acp_check_upstream(agent).await
+    }
+
     pub async fn acp_install_with_consent(
         &self, agent: &str, consent: &AcpInstallConsent,
     ) -> Result<String, String> {

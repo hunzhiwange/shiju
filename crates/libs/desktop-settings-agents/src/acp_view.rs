@@ -5,6 +5,7 @@ use crate::message::{AcpMessage, AgentsMessage, Event};
 use config_aggregate::AcpAgentConfig;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
+use gateway_desktop_settings::{AcpUpgradePolicy, AcpUpstreamCheck, AcpVersionInfo};
 use desktop_ui_controls::selectable_text::markdown_selection::selectable_readonly_text;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_svg_style, icon_svg};
 use desktop_ui_controls::system_settings_common::{
@@ -157,24 +158,30 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     } else {
         let copied = input.state.copied_agent.as_deref() == Some(agent.as_str());
         let command = command_line(config);
+        let guide = builtin.then(|| crate::acp_native_model_help::guide(&agent, locale)).flatten();
         content = content
             .push(settings_divider())
-            .push(installation_section(input, &agent, builtin))
-            .push(if let Some(guide) = builtin.then(|| crate::acp_native_model_help::guide(&agent, locale)).flatten() {
-                native_model_help(
+            .push(installation_section(input, &agent, builtin, guide.is_some()));
+        if let Some(guide) = guide {
+            if input.state.native_model_help_expanded.contains(&agent) {
+                content = content.push(native_model_help(
                     locale,
-                    &agent,
-                    input.state.native_model_help_expanded.contains(&agent),
                     guide,
                     input.last_copied_code_hash,
-                )
-            } else {
+                ));
+            }
+        } else {
+            content = content.push(
                 text(tr(if builtin {
                     "请在网关主机完成 ACP 所需的登录或配置。"
                 } else {
                     setup_hint(&agent)
-                })).size(12).style(settings_muted_text_style).into()
-            })
+                }))
+                .size(12)
+                .style(settings_muted_text_style),
+            );
+        }
+        content = content
             .push(
                 container(
                     row![
@@ -220,33 +227,11 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
 
 pub(crate) fn native_model_help(
     locale: config_ui::DesktopLocale,
-    agent: &str,
-    expanded: bool,
     guide: crate::acp_native_model_help::NativeModelGuide,
     last_copied_code_hash: Option<u64>,
 ) -> Element<'static, Event> {
     let i18n = I18n::new(locale);
     let tr = |label: &'static str| i18n.__(label);
-    let chevron = if expanded {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronRight
-    };
-    let toggle = button(
-        row![
-            icon_svg(chevron, 12.0).style(icon_btn_svg_style),
-            text(tr("原生模型配置帮助")).size(14),
-        ]
-        .align_y(Alignment::Center)
-        .spacing(6),
-    )
-    .padding([7, 12])
-    .style(rounded_action_btn_style)
-    .on_press(acp_message(AcpMessage::ToggleNativeModelHelp(agent.to_owned())));
-    if !expanded {
-        return settings_panel(toggle).into();
-    }
-
     let mut paragraphs = vec![tr("先在安装区确认 CLI，再在实际执行 ACP 的主机和同一运行账户下完成厂商配置；当前设置指向网关主机，桌面可能在另一台机器。").to_owned()];
     for (title, body) in [
         ("登录或配置供应商", Some(guide.auth)),
@@ -271,7 +256,7 @@ pub(crate) fn native_model_help(
         .style(rounded_action_btn_style)
         .on_press(Event::CopyText(body.clone()));
     let mut section = column![
-        row![toggle, copy].spacing(8).align_y(Alignment::Center).wrap(),
+        copy,
         selectable_readonly_text(body, Length::Fill, Font::DEFAULT, &[], i18n),
     ]
     .spacing(8)
@@ -287,11 +272,16 @@ pub(crate) fn native_model_help(
     settings_panel(section).into()
 }
 
-fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Element<'a, Event> {
+fn installation_section<'a>(
+    input: Input<'a>,
+    agent: &str,
+    builtin: bool,
+    has_native_model_help: bool,
+) -> Element<'a, Event> {
     let i18n = I18n::new(input.locale);
     let tr = |label: &'static str| i18n.__(label);
     if !builtin {
-        return text(tr("请自行安装自定义 ACP。"))
+        return text(tr("请在网关主机自行安装或升级自定义 ACP。"))
             .size(12)
             .style(settings_muted_text_style)
             .into();
@@ -299,6 +289,9 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
     let state = input.state;
     let expanded = state.install_expanded.contains(agent);
     let instructions = state.install_instructions.get(agent).and_then(Option::as_ref);
+    let version = instructions.and_then(|result| result.as_ref().ok())
+        .and_then(|info| info.version_info.as_ref());
+    let managed = version.is_some_and(|info| info.policy == AcpUpgradePolicy::Managed);
     let installing = state.installing_agent.as_deref() == Some(agent);
     let supported = state.install_supported(agent);
     let availability = match instructions {
@@ -321,6 +314,8 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
                 "安装中…"
             } else if state.install_reports.get(agent).is_some_and(|report| !report.succeeded()) {
                 "重试安装"
+            } else if managed && state.installed.get(agent) == Some(&true) {
+                "应用网关锁定版本"
             } else {
                 "一键安装"
             })).size(13))
@@ -328,6 +323,26 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
                 .style(rounded_action_btn_style)
                 .on_press_maybe(state.installing_agent.is_none()
                     .then(|| acp_message(AcpMessage::InstallAgent(agent.to_owned())))),
+        );
+    }
+    if has_native_model_help {
+        let chevron = if state.native_model_help_expanded.contains(agent) {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        actions = actions.push(
+            button(
+                row![
+                    icon_svg(chevron, 12.0).style(icon_btn_svg_style),
+                    text(tr("原生模型配置帮助")).size(13),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            )
+            .padding([7, 14])
+            .style(rounded_action_btn_style)
+            .on_press(acp_message(AcpMessage::ToggleNativeModelHelp(agent.to_owned()))),
         );
     }
     if installing {
@@ -353,8 +368,25 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
             .size(12).style(settings_muted_text_style),
         actions.align_y(Alignment::Center).wrap(),
     ].spacing(8).width(Length::Fill);
+    if let Some(version) = version {
+        section = section.push(version_section(i18n, agent, version, state.checking_upstream.contains(agent)));
+    } else if matches!(instructions, Some(Ok(_))) {
+        section = section.push(text(tr("当前网关未提供 ACP 版本信息。"))
+            .size(12).style(settings_muted_text_style));
+    }
     if !expanded {
         return section.into();
+    }
+
+    if let Some(Ok(info)) = instructions
+        && let Some(note) = info.note.as_deref()
+    {
+        section = section.push(
+            text(i18n.__(note))
+                .size(12)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .style(settings_muted_text_style),
+        );
     }
 
     if installing {
@@ -362,9 +394,35 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
             .filter(|progress| !progress.stage.is_empty())
             .map_or_else(
                 || tr("正在网关主机安装，完成后可查看输出。").to_string(),
-                |progress| progress.stage.clone(),
+                |progress| i18n.__(&progress.stage).to_owned(),
             );
         section = section.push(text(stage).size(12).style(settings_muted_text_style));
+        if let Some(progress) = &state.install_progress
+            && let Some(compiled_units) = progress.compiled_units
+        {
+            let summary = if let Some(elapsed) = progress.build_elapsed_seconds {
+                i18n.sprintf(
+                    "已完成 %u 个编译任务 · 已用时 %u 分 %u 秒",
+                    &[compiled_units.into(), (elapsed / 60).into(), (elapsed % 60).into()],
+                )
+            } else {
+                i18n.sprintf("已完成 %u 个编译任务", &[compiled_units.into()])
+            };
+            section = section.push(
+                text(summary)
+                    .size(12)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .style(settings_muted_text_style),
+            );
+            if let Some(package) = progress.latest_build_package.as_deref() {
+                section = section.push(
+                    text(i18n.sprintf("最近开始编译 %s", &[package.into()]))
+                        .size(12)
+                        .wrapping(text::Wrapping::WordOrGlyph)
+                        .style(settings_muted_text_style),
+                );
+            }
+        }
         if let Some(download) = state.install_progress.as_ref().and_then(|progress| progress.download.as_ref()) {
             let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
             let rate = format!("{:.1} KiB/s", download.bytes_per_second as f64 / 1024.0);
@@ -404,7 +462,7 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
         }));
     }
     match instructions {
-        Some(Ok(info)) if !info.commands.is_empty() => {
+        Some(Ok(info)) if !managed && !info.commands.is_empty() => {
             let hint = if info.commands.len() > 1 {
                 "在网关主机上执行。已有 uv 可跳过第一条，否则安装 uv 后重新打开终端再执行下一条。"
             } else {
@@ -432,6 +490,82 @@ fn installation_section<'a>(input: Input<'a>, agent: &str, builtin: bool) -> Ele
         _ => {}
     }
     section.into()
+}
+
+fn version_section(
+    i18n: I18n,
+    agent: &str,
+    info: &AcpVersionInfo,
+    checking: bool,
+) -> Element<'static, Event> {
+    let tr = |label: &'static str| i18n.__(label);
+    let (policy, hint) = match info.policy {
+        AcpUpgradePolicy::Managed => (
+            "识矩受控",
+            Some("识矩发布适配版本后，更新网关，再在此安装网关锁定的版本。"),
+        ),
+        AcpUpgradePolicy::ReviewedNative => (
+            "原生安装 · 会话模型版本受控",
+            Some("原生模式可按原安装方式升级。会话模型使用识矩审查的版本，升级前请确认兼容性。"),
+        ),
+        AcpUpgradePolicy::Native => (
+            "自行升级",
+            Some("在网关主机按原安装方式升级，完成后测试连接。"),
+        ),
+        AcpUpgradePolicy::Unavailable => ("当前平台暂无识矩安装版本", None),
+    };
+    let mut section = column![text(tr(policy)).size(13)].spacing(6);
+    if let Some(pinned) = &info.pinned {
+        let label = if info.policy == AcpUpgradePolicy::ReviewedNative {
+            "会话模型审查版本 %s"
+        } else {
+            "网关锁定版本 %s"
+        };
+        section = section.push(text(i18n.sprintf(label, &[pinned.version.as_str().into()])).size(13));
+        if let Some(revision) = &pinned.revision {
+            section = section.push(text(i18n.sprintf("受控制品 %s", &[revision.as_str().into()]))
+                .size(12).wrapping(text::Wrapping::WordOrGlyph).style(settings_muted_text_style));
+        }
+        if let Some(engine_version) = &pinned.engine_version {
+            section = section.push(text(i18n.sprintf("随附引擎版本 %s", &[engine_version.as_str().into()]))
+                .size(12).style(settings_muted_text_style));
+        }
+    } else if info.policy == AcpUpgradePolicy::Managed {
+        section = section.push(text(tr("网关未报告锁定版本。")).size(12).style(settings_muted_text_style));
+    }
+    match &info.upstream {
+        Some(AcpUpstreamCheck::Latest { version, newer_than_pinned }) => {
+            section = section.push(text(i18n.sprintf("上游最新稳定版 %s", &[version.as_str().into()])).size(13));
+            if *newer_than_pinned == Some(true) {
+                section = section.push(text(tr("发现上游新版，受控版本等待识矩适配与发布。"))
+                    .size(12).style(settings_muted_text_style));
+            }
+        }
+        Some(AcpUpstreamCheck::Failed) => {
+            section = section.push(text(tr("未能获取上游稳定版，请稍后重试。"))
+                .size(12).style(settings_muted_text_style));
+        }
+        None => {}
+    }
+    if let Some(hint) = hint {
+        section = section.push(text(tr(hint)).size(12).style(settings_muted_text_style));
+    }
+    if let Some(url) = &info.upstream_url {
+        section = section.push(row![
+            button(text(tr(if checking { "正在检查上游版本…" } else { "检查上游版本" })).size(12))
+                .padding([5, 10])
+                .style(rounded_action_btn_style)
+                .on_press_maybe((!checking).then(|| acp_message(AcpMessage::CheckUpstream(agent.to_owned())))),
+            button(text(tr("查看上游发布")).size(12))
+                .padding([5, 10])
+                .style(rounded_action_btn_style)
+                .on_press(Event::OpenUrlExternal(url.clone())),
+        ].spacing(8).wrap());
+    } else {
+        section = section.push(text(tr("此组件暂无可查询的上游版本来源。"))
+            .size(12).style(settings_muted_text_style));
+    }
+    settings_panel(section).into()
 }
 
 fn install_text_block<'a>(

@@ -16,7 +16,7 @@ use super::{
     publish_linux_runtime, root,
 };
 
-const REVISION: &str = "codex-2.5.0-linux-cli-v1";
+pub(super) const REVISION: &str = "codex-2.5.0-linux-cli-v1";
 const LAUNCHER: &str = "codex-acp";
 const INSTALLER: &str =
     include_str!("../../../../../patches/acp-model-source/codex/install_linux.py");

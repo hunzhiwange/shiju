@@ -11,6 +11,9 @@ use gateway_types::ApiError;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
+#[path = "desktop_acp_versions.rs"]
+mod versions;
+
 struct ActiveInstall {
     agent: String,
     id: Option<String>,
@@ -28,7 +31,16 @@ impl Drop for InstallGuard {
     }
 }
 
-pub(super) async fn install_get(Path(agent): Path<String>) -> Json<AcpInstallInstructions> {
+#[derive(Default, serde::Deserialize)]
+pub(super) struct InstructionsQuery {
+    #[serde(default)]
+    check_upstream: bool,
+}
+
+pub(super) async fn install_get(
+    Path(agent): Path<String>,
+    Query(query): Query<InstructionsQuery>,
+) -> Json<AcpInstallInstructions> {
     let unavailable_reason = builtin_agent_install_unavailable_reason(&agent);
     Json(AcpInstallInstructions {
         supported: unavailable_reason.is_none(),
@@ -39,6 +51,9 @@ pub(super) async fn install_get(Path(agent): Path<String>) -> Json<AcpInstallIns
             agent: terms.agent, version: terms.version, architecture: terms.architecture,
             archive_sha256: terms.archive_sha256, terms_url: terms.terms_url,
         }),
+        note: (cfg!(all(target_os = "macos", target_arch = "aarch64")) && agent == "harn")
+            .then(|| "在 Apple 芯片的 Mac 上，网关会下载固定版本的 Harn Rust 源码，应用 ShiJu 的 ACP 补丁，再用 Cargo 逐个编译数百个依赖。首次编译可能需要十几分钟。".into()),
+        version_info: versions::version_info(&agent, query.check_upstream).await,
     })
 }
 

@@ -12,6 +12,44 @@ pub struct AcpInstallInstructions {
     pub unavailable_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terms: Option<AcpInstallTerms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_info: Option<AcpVersionInfo>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AcpVersionInfo {
+    pub policy: AcpUpgradePolicy,
+    pub pinned: Option<AcpPinnedVersion>,
+    pub upstream_url: Option<String>,
+    pub upstream: Option<AcpUpstreamCheck>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpUpgradePolicy {
+    Managed,
+    ReviewedNative,
+    Native,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AcpPinnedVersion {
+    pub version: String,
+    pub revision: Option<String>,
+    pub engine_version: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum AcpUpstreamCheck {
+    Failed,
+    Latest {
+        version: String,
+        newer_than_pinned: Option<bool>,
+    },
 }
 
 /// The exact gateway artifact and supplier terms the user is choosing.
@@ -53,6 +91,9 @@ impl AcpInstallReport {
 pub struct AcpInstallProgress {
     pub stage: String,
     pub download: Option<AcpInstallDownload>,
+    pub compiled_units: Option<u64>,
+    pub latest_build_package: Option<String>,
+    pub build_elapsed_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -149,6 +190,11 @@ impl GatewayDesktopSettingsClient {
     pub async fn acp_install_instructions(&self, agent: &str) -> Result<AcpInstallInstructions, String> {
         let path = acp_install_path(agent)?;
         self.transport.get_json(&path, &[]).await
+    }
+
+    pub async fn acp_check_upstream(&self, agent: &str) -> Result<AcpInstallInstructions, String> {
+        let path = acp_install_path(agent)?;
+        self.transport.get_json(&path, &[("check_upstream".into(), "true".into())]).await
     }
 
     pub async fn acp_install_report(&self, agent: &str) -> Result<AcpInstallReport, String> {

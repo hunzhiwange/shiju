@@ -14,10 +14,13 @@ use cli_api_core::output;
 
 #[derive(Subcommand, Debug)]
 pub enum DesktopCommands {
-    /// Read the gateway's fixed ACP artifact and supplier terms before choosing.
+    /// Read the gateway's ACP version, upgrade policy and supplier terms.
     AcpInstallInstructions {
         #[arg(value_parser = required)]
         agent: String,
+        /// Check the upstream release from the gateway without installing it.
+        #[arg(long)]
+        check_upstream: bool,
     },
     /// Install an ACP on the gateway. --yes does not accept a supplier EULA.
     AcpInstall {
@@ -140,8 +143,13 @@ pub async fn run(
     let client = context.client();
     let project_path = context.directory();
     let response = match command {
-        DesktopCommands::AcpInstallInstructions { agent } => {
-            json!(client.acp_install_instructions(&agent).await.map_err(anyhow::Error::msg)?)
+        DesktopCommands::AcpInstallInstructions { agent, check_upstream } => {
+            let instructions = if check_upstream {
+                client.acp_check_upstream(&agent).await
+            } else {
+                client.acp_install_instructions(&agent).await
+            }.map_err(anyhow::Error::msg)?;
+            json!(instructions)
         }
         DesktopCommands::AcpInstall { agent, consent } => {
             let message = if let Some(input) = consent {

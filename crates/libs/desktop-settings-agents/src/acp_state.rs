@@ -47,6 +47,7 @@ pub struct AcpSettingsState {
     pub(crate) expanded_cards: std::collections::BTreeSet<String>,
     pub(crate) native_model_help_expanded: std::collections::BTreeSet<String>,
     pub install_expanded: std::collections::BTreeSet<String>,
+    pub(crate) checking_upstream: std::collections::BTreeSet<String>,
     pub install_instructions: std::collections::BTreeMap<
         String,
         Option<Result<gateway_desktop_settings::AcpInstallInstructions, String>>,
@@ -119,6 +120,7 @@ impl Default for AcpSettingsState {
             expanded_cards: Default::default(),
             native_model_help_expanded: Default::default(),
             install_expanded: Default::default(),
+            checking_upstream: Default::default(),
             install_instructions: Default::default(),
             install_reports: Default::default(),
             copied_install_reports: Default::default(),

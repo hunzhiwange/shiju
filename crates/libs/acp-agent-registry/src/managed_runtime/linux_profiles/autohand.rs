@@ -44,7 +44,7 @@ fn supports_target() -> bool {
     cfg!(target_env = "gnu") && matches!(std::env::consts::ARCH, "x86_64" | "aarch64")
 }
 
-fn runtime_name(arch: &str) -> String {
+pub(in crate::managed_runtime) fn runtime_name(arch: &str) -> String {
     format!("{REVISION}-{arch}-native-v1")
 }
 

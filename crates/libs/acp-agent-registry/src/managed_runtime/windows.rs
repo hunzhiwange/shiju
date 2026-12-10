@@ -797,6 +797,29 @@ pub(crate) fn check_install(agent: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+pub(super) fn pinned_build(agent: &str) -> Option<super::versions::AcpPinnedBuild> {
+    use super::versions::AcpPinnedBuild;
+
+    match select(agent, ARCH).ok()?.0 {
+        Target::GlmCompat => super::versions::shared_build(agent),
+        Target::Reviewed { artifact } => {
+            let revision = native_directory(Path::new(""), agent, &artifact)
+                .file_name()?.to_str()?.to_owned();
+            let contract = artifact.contract;
+            let version = contract.version.split_once("-windows-")
+                .or_else(|| contract.version.split_once("-win-"))
+                .map_or(contract.version.as_str(), |(version, _)| version);
+            Some(AcpPinnedBuild {
+                version: version.to_owned(),
+                revision: Some(revision),
+                engine_version: contract.engine_version,
+            })
+        }
+        Target::Pending | Target::AuthenticatedHost => None,
+    }
+}
+
+#[cfg(windows)]
 fn native_root(agent: &str) -> Result<PathBuf, String> {
     Ok(super::root(agent)?.join("windows"))
 }

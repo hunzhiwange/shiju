@@ -30,6 +30,7 @@ pub(super) struct Target {
 }
 
 pub(super) struct Artifact {
+    pub(super) version: String,
     pub(super) directory: String,
     pub(super) bin: String,
     pub(super) args: Vec<String>,
@@ -66,6 +67,7 @@ pub(super) fn manifest_artifact(
     let Some(mut target) = manifest.targets.remove(target) else { return Ok(None) };
     configure(&mut manifest, &mut target);
     Ok(Some(Artifact {
+        version: manifest.version,
         directory: manifest.directory.ok_or("Missing Linux CLI installation directory")?,
         bin: manifest.bin,
         args: manifest.args,

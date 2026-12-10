@@ -3,6 +3,10 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "managed_runtime/versions.rs"]
+pub(crate) mod versions;
+
 #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
 #[path = "managed_runtime/windows.rs"]
 pub(crate) mod windows;
@@ -304,6 +308,17 @@ const LINUX_GNU: bool = cfg!(all(
     target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
+#[cfg(not(target_arch = "wasm32"))]
+fn uses_shared_installer(agent: &str) -> bool {
+    let mac_arm = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    match agent {
+        "amp-acp" | "iflow" => LINUX_GNU || mac_arm,
+        "glm-acp-agent" => cfg!(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+        "deepagents" => true,
+        _ => mac_arm,
+    }
+}
+
 #[derive(Deserialize)]
 struct AmpLinuxContract {
     revision: String,
@@ -346,14 +361,17 @@ fn root(_agent: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "ACP runtime installation requires a home directory".into())
 }
 fn installed_directory(agent: &str, contract: &Contract) -> Result<PathBuf, String> {
+    Ok(root(agent)?.join(runtime_revision(agent, contract)?))
+}
+fn runtime_revision(agent: &str, contract: &Contract) -> Result<String, String> {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     if agent == "iflow" {
-        return Ok(root(agent)?.join(iflow::Manifest::load()?.revision));
+        return Ok(iflow::Manifest::load()?.revision);
     }
     if agent == "amp-acp" && LINUX_GNU {
         let linux: AmpLinuxContract = serde_json::from_str(AMP_LINUX_CONTRACT)
             .map_err(|_| "Invalid Amp Linux runtime contract")?;
-        return Ok(root(agent)?.join(linux.revision));
+        return Ok(linux.revision);
     }
     // Install revised contracts beside their prior reviewed runtimes.
     let revision = match agent {
@@ -376,7 +394,7 @@ fn installed_directory(agent: &str, contract: &Contract) -> Result<PathBuf, Stri
         | "codebuddy" | "codex" | "dirac" | "iflow" | "qwen" => 2,
         _ => 1,
     };
-    Ok(root(agent)?.join(format!("{agent}-{}-model-source-v{revision}", contract.version)))
+    Ok(format!("{agent}-{}-model-source-v{revision}", contract.version))
 }
 
 fn original_vtcode_directory(contract: &mut Contract) -> Result<PathBuf, String> {
@@ -905,6 +923,9 @@ pub fn verify_bound_model_executable(agent: &str, command: &str) -> Result<(), S
 }
 
 #[cfg(target_os = "macos")]
+const MACOS_GROK_REVIEWED_VERSION: &str = "1.0.77";
+
+#[cfg(target_os = "macos")]
 fn verify_macos_grok_executable(command: &str) -> Result<(), String> {
     use std::{
         io::Read,
@@ -942,9 +963,7 @@ fn verify_macos_grok_executable(command: &str) -> Result<(), String> {
     if hex::encode(digest.finalize())
         != "197c66a63e5ac46e07450b0ca21d141ce665050a412180f185dadfae1c7a5b2a"
     {
-        return Err(
-            "Grok Build bound connections require the reviewed native 1.0.77 executable".into()
-        );
+        return Err(format!("Grok Build bound connections require the reviewed native {MACOS_GROK_REVIEWED_VERSION} executable"));
     }
     Ok(())
 }
@@ -1225,13 +1244,11 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     if agent == "amp-acp" && !amp_linux && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err("Amp reviewed runtime requires Linux GNU x86_64/aarch64 or macOS arm64".into());
     }
-    let glm_platform = agent == "glm-acp-agent"
-        && cfg!(any(target_os = "linux", target_os = "macos", target_os = "windows"));
-    let iflow_linux = agent == "iflow" && LINUX_GNU;
-    if agent != "deepagents" && !glm_platform && !iflow_linux && !amp_linux && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    if !uses_shared_installer(agent) {
         // Preserve the existing native installer for CLI-local use on unverified hosts.
         return Ok(false);
     }
+    let iflow_linux = agent == "iflow" && LINUX_GNU;
     log.step("检查托管运行时");
     let mut destination = installed_directory(agent, &contract)?;
     if installed_runtime_exists(&destination)? {
@@ -1506,7 +1523,7 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
     let python = if cfg!(windows) { "python.exe" } else { "python3" };
     crate::install::run_installer(
         log,
-        "运行托管安装脚本",
+        if agent == "harn" { "正在下载 Harn 源码" } else { "运行托管安装脚本" },
         python,
         &[
             script.to_str().ok_or("Invalid installer path")?,

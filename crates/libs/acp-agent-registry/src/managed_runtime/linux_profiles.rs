@@ -91,7 +91,7 @@ mod aionrs;
 #[path = "linux_profiles/auggie.rs"]
 mod auggie;
 #[path = "linux_profiles/autohand.rs"]
-mod autohand;
+pub(super) mod autohand;
 #[path = "linux_profiles/claude.rs"]
 mod claude;
 #[path = "linux_profiles/cortex_code.rs"]
@@ -105,7 +105,7 @@ mod dimcode;
 #[path = "linux_profiles/dirac.rs"]
 mod dirac;
 #[path = "linux_profiles/gemini.rs"]
-mod gemini;
+pub(super) mod gemini;
 #[path = "linux_profiles/glm_acp_agent.rs"]
 mod glm_acp_agent;
 #[path = "linux_profiles/grok.rs"]
@@ -121,7 +121,7 @@ mod kiro;
 #[path = "linux_profiles/nova.rs"]
 mod nova;
 #[path = "linux_profiles/openclaw.rs"]
-mod openclaw;
+pub(super) mod openclaw;
 #[path = "linux_profiles/opencode.rs"]
 mod opencode;
 #[path = "linux_profiles/pi.rs"]
@@ -129,7 +129,7 @@ mod pi;
 #[path = "linux_profiles/sigit.rs"]
 pub(super) mod sigit;
 #[path = "linux_profiles/snow.rs"]
-mod snow;
+pub(super) mod snow;
 
 pub(super) fn profile(agent: &str) -> Profile {
     match agent {

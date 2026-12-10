@@ -144,7 +144,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             if crate::acp::built_in_agent_display_name(&agent).is_some()
                 && agent != acp_agent_registry::EMPLOYEE_ACP_BACKEND
             {
-                load_install_instructions(app, agent)
+                load_install_instructions(app, agent, false)
             } else {
                 Task::none()
             }
@@ -160,9 +160,33 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 app.state.install_expanded.remove(&agent);
                 return Task::none();
             }
-            load_install_instructions(app, agent)
+            if matches!(app.state.install_instructions.get(&agent), Some(Some(Ok(_)))) {
+                return Task::none();
+            }
+            load_install_instructions(app, agent, false)
+        }
+        AcpMessage::CheckUpstream(agent) => {
+            let check_supported = app.state.install_instructions.get(&agent)
+                .and_then(Option::as_ref)
+                .and_then(|result| result.as_ref().ok())
+                .and_then(|info| info.version_info.as_ref())
+                .is_some_and(|version| version.upstream_url.is_some());
+            if !check_supported {
+                return Task::none();
+            }
+            load_install_instructions(app, agent, true)
         }
         AcpMessage::InstallInstructionsLoaded { agent, result } => {
+            if app.state.checking_upstream.remove(&agent)
+                && result.as_ref().ok().and_then(|info| info.version_info.as_ref()).is_none()
+            {
+                if let Some(Some(Ok(info))) = app.state.install_instructions.get_mut(&agent)
+                    && let Some(version) = &mut info.version_info
+                {
+                    version.upstream = Some(gateway_desktop_settings::AcpUpstreamCheck::Failed);
+                }
+                return Task::none();
+            }
             app.state.install_instructions.insert(agent, Some(result));
             Task::none()
         }
@@ -692,19 +716,28 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
     Task::batch([cancellation, task])
 }
 
-fn load_install_instructions(app: &mut Update, agent: String) -> Task<Message> {
+fn load_install_instructions(app: &mut Update, agent: String, check_upstream: bool) -> Task<Message> {
     // An empty entry denotes an in-flight request. Reopening rechecks gateway capability.
-    if matches!(app.state.install_instructions.get(&agent), Some(None)) {
+    if matches!(app.state.install_instructions.get(&agent), Some(None))
+        || app.state.checking_upstream.contains(&agent)
+    {
         return Task::none();
     }
-    app.state.install_instructions.insert(agent.clone(), None);
+    if check_upstream {
+        app.state.checking_upstream.insert(agent.clone());
+    } else {
+        app.state.install_instructions.insert(agent.clone(), None);
+    }
     let client = app.client.clone();
     Task::perform(
         async move {
             let result = async {
                 let client = client?;
-                gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone())
-                    .acp_install_instructions(&agent).await
+                if check_upstream {
+                    client.acp_check_upstream(&agent).await
+                } else {
+                    client.acp_install_instructions(&agent).await
+                }
             }.await;
             (agent, result)
         },

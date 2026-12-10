@@ -17,13 +17,15 @@ pub const ANTIGRAVITY_SESSION_MODEL_TARGET: bool = cfg!(any(
     ),
 ));
 
+#[cfg(unix)]
+pub(crate) const REVIEWED_VERSION: &str = "1.5.27";
+
 /// Google Antigravity CLI 1.5.27, reviewed with the native ACP server.
 #[cfg(unix)]
 pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String> {
     use sha2::{Digest, Sha256};
 
-    const UNREVIEWED: &str =
-        "Antigravity session model requires the reviewed CLI 1.5.27 for this platform";
+    let unreviewed = || format!("Antigravity session model requires the reviewed CLI {REVIEWED_VERSION} for this platform");
     let (size, checksum) = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => {
             (265_953_392, "55432efe2bd326182fcdba1d7492a31e2e5b10ce8282beee6e3951e25131ffd3")
@@ -34,7 +36,7 @@ pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String>
         ("linux", "x86_64") if ANTIGRAVITY_SESSION_MODEL_TARGET => {
             (323_187_688, "fc82b2d1a2bd7e70eca6aca6e77094cc05026be44ded2de33019f5cb5749ae10")
         }
-        _ => return Err(UNREVIEWED.into()),
+        _ => return Err(unreviewed()),
     };
     let path = if command.trim() == "agy" {
         super::agent_registry::resolve_local_agent_command(&["agy", "antigravity"])
@@ -54,7 +56,7 @@ pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String>
         .map_err(|_| "Cannot open Antigravity CLI")?;
     let metadata = file.metadata().map_err(|_| "Cannot inspect Antigravity CLI")?;
     if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 || metadata.len() != size {
-        return Err(UNREVIEWED.into());
+        return Err(unreviewed());
     }
     let mut hash = Sha256::new();
     let mut chunk = [0; 64 * 1024];
@@ -66,7 +68,7 @@ pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String>
         hash.update(&chunk[..count]);
     }
     if hex::encode(hash.finalize()) != checksum {
-        return Err(UNREVIEWED.into());
+        return Err(unreviewed());
     }
     Ok(path)
 }

@@ -54,7 +54,7 @@ struct PlatformManifest {
     targets: BTreeMap<String, Target>,
 }
 
-fn revision(contract: &managed_runtime::Contract) -> String {
+pub(in crate::managed_runtime) fn revision(contract: &managed_runtime::Contract) -> String {
     format!("openclaw-{}-linux-cli-v1", contract.version)
 }
 

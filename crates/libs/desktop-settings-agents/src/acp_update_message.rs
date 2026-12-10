@@ -14,6 +14,7 @@ pub enum AcpMessage {
     ToggleCardDetails(String),
     ToggleNativeModelHelp(String),
     ToggleInstallDetails(String),
+    CheckUpstream(String),
     InstallInstructionsLoaded {
         agent: String,
         result: Result<gateway_desktop_settings::AcpInstallInstructions, String>,

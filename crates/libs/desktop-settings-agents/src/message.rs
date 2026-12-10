@@ -112,6 +112,7 @@ pub enum AcpMessage {
     ToggleCardDetails(String),
     ToggleNativeModelHelp(String),
     ToggleInstallDetails(String),
+    CheckUpstream(String),
     CancelDiagnostic,
     EditAgent(String),
     CancelEditor,

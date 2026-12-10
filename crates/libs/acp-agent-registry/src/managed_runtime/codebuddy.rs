@@ -17,7 +17,7 @@ pub(super) const LINUX_ARTIFACTS: &str =
     include_str!("../../../../../patches/acp-model-source/codebuddy/linux-artifacts.json");
 const INSTALLER: &str =
     include_str!("../../../../../patches/acp-model-source/codebuddy/install_linux.py");
-const REVISION: &str = "codebuddy-2.179.3-model-source-v2";
+pub(super) const REVISION: &str = "codebuddy-2.179.3-model-source-v2";
 
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,

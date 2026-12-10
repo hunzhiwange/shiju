@@ -8,7 +8,8 @@ use std::{
     path::Path,
 };
 
-// Official Kimi Code 2.5.0 Darwin arm64 binary, recorded in cli-versions.json.
+// Official Kimi Code Darwin arm64 binary, recorded in cli-versions.json.
+pub(super) const REVIEWED_VERSION: &str = "2.5.0";
 const SHA256: &str = "d4dd02d40f18f3a784699fc37ae0c55d676a4704c37a3b91ab96541b0db673a1";
 
 pub(super) fn verify(command: &str) -> Result<(), String> {
@@ -40,9 +41,7 @@ pub(super) fn verify(command: &str) -> Result<(), String> {
         digest.update(&buffer[..len]);
     }
     if hex::encode(digest.finalize()) != SHA256 {
-        return Err(
-            "Kimi Code bound connections require the reviewed native 2.5.0 executable".into()
-        );
+        return Err(format!("Kimi Code bound connections require the reviewed native {REVIEWED_VERSION} executable"));
     }
     Ok(())
 }

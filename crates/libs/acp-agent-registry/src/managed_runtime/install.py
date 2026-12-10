@@ -603,6 +603,7 @@ if agent == 'harn':
     patch = assets / 'harn/skills.patch'
     with urllib.request.urlopen(contract['source_url'], timeout=120) as response, archive.open('wb') as output:
         copy_download(response, output)
+    print('SHIJU_HARN_STAGE prepare', flush=True)
     if digest(archive) != contract['source_sha256'] or digest(patch) != contract['patch_sha256']:
         raise RuntimeError('Harn reviewed source/patch checksum mismatch')
     revision = '4914194ae9f56b0046210ca90ef6f927988e727e'
@@ -624,8 +625,27 @@ if agent == 'harn':
     target = Path(os.environ.get('CARGO_TARGET_DIR', str(assets / 'cargo-target'))).absolute()
     build_env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target),
                      HARN_BUILD_REVISION=revision, HARN_BUILD_FRESHNESS_ID='')
-    subprocess.run(['cargo', '+1.99.1', 'build', '--locked', '-j', '1', '-p', 'harn-cli', '--bin', 'harn'],
-                   cwd=source, env=build_env, stdin=subprocess.DEVNULL, check=True)
+    build_command = ['cargo', '+1.99.1', 'build', '--locked', '-j', '1', '-p', 'harn-cli',
+                     '--bin', 'harn', '--color=never', '--message-format=json-render-diagnostics']
+    compiled = 0
+    print('SHIJU_HARN_BUILD 0', flush=True)
+    # Keep Cargo diagnostics on stderr and forward only the number of artifacts built.
+    with subprocess.Popen(build_command, cwd=source, env=build_env,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as build:
+        for line in build.stdout:
+            if not line.startswith(b'{'):
+                continue
+            try:
+                message = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if message.get('reason') == 'compiler-artifact' and message.get('fresh') is False:
+                compiled += 1
+                print(f'SHIJU_HARN_BUILD {compiled}', flush=True)
+        status = build.wait()
+        if status != 0:
+            raise subprocess.CalledProcessError(status, build_command)
+    print('SHIJU_HARN_STAGE package', flush=True)
     runtime.mkdir(mode=0o700)
     binary = runtime / 'harn-native'
     shutil.copyfile(target / 'debug/harn', binary)

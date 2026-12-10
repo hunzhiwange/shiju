@@ -1227,6 +1227,20 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 drop(collapsed);
                 super::acp_inputs::settings::update(&mut app, messages.into_iter().next().unwrap());
 
+                if width == 960 {
+                    app.acp_settings.install_instructions.insert(
+                        agent.into(),
+                        Some(Ok(gateway_desktop_settings::AcpInstallInstructions {
+                            supported: true,
+                            shell: "sh".into(),
+                            commands: Vec::new(),
+                            unavailable_reason: None,
+                            terms: None,
+                            note: None,
+                            version_info: None,
+                        })),
+                    );
+                }
                 let help_title = tr("原生模型配置帮助");
                 let copy_all = tr("复制全部");
                 let link = tr("查看官方说明");
@@ -1237,7 +1251,13 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 positions.label(tr("未启用"));
                 positions.label(tr(crate::acp::acp_title(agent)));
                 assert!(!positions.labels.iter().any(|(label, _)| label == copy_all || label == link));
-                let point = positions.label(help_title).center() - positions.scroll_offset;
+                let help_button = positions.label(help_title);
+                if width == 960 {
+                    let install_button = positions.label(tr("一键安装"));
+                    assert!(help_button.x >= install_button.x + install_button.width);
+                    assert!((help_button.center().y - install_button.center().y).abs() < 1.0);
+                }
+                let point = help_button.center() - positions.scroll_offset;
                 let messages = click(&mut folded, &mut renderer, point);
                 assert!(matches!(messages.as_slice(),
                     [Message::Acp(AcpMessage::ToggleNativeModelHelp(key))] if key == agent));
@@ -1331,7 +1351,7 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 ..crate::acp_native_model_help::guide("opencode", locale).unwrap()
             };
             let element =
-                crate::acp_view::native_model_help(locale, "opencode", true, guide, None).map(|event| match event {
+                crate::acp_view::native_model_help(locale, guide, None).map(|event| match event {
                     crate::message::Event::CopyText(text) => Message::CopyCode(text),
                     other => panic!("unexpected native help event {other:?}"),
                 });

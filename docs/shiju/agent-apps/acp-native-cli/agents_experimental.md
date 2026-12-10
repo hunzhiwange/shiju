@@ -20,11 +20,11 @@
 | --- | --- | --- |
 | macOS arm64 | 固定发行，首装、升级和版本回读通过 | npm 选版，首装、升级和版本回读通过 |
 | macOS x86_64 | 固定发行，首装、升级和版本回读通过 | npm 选版，首装、升级和版本回读通过 |
-| Linux x86_64 | 两个官方 glibc 归档与发布摘要一致。临时目录执行官方终端，分别读回 `harn 0.10.202` 和 `harn 0.10.204`。共用生命周期目前开放只读发现 | 使用 Node 22.23.2、npm 10.9.8 和临时 npm 前缀按官方方式安装及升级，依次回读 `1.1.66` 和 `1.1.70`。共用生命周期目前开放只读发现 |
-| Linux arm64 | 官方提供 glibc 发行，共用生命周期目前开放只读发现 | 官方终端支持此架构，共用生命周期目前开放只读发现 |
+| Linux x86_64 | 固定发行，首装、升级和版本回读通过 | npm 选版，首装、升级和版本回读通过 |
+| Linux arm64 | 固定发行，首装、升级和版本回读通过 | npm 选版，首装、升级和版本回读通过 |
 | Windows x86_64 / arm64 | 官方预构建包为 x86_64，厂商说明 ARM 可源码构建或使用仿真 | 所列官方版本的 Windows 平台包为 x86_64 |
 
-Linux x86_64 验收容器缺少 `cargo` 和 `rustc`，Linux arm64 未找到可用的验收宿主。两种架构均待补共用生命周期验证。Windows 执行和实机矩阵由任务 14 处理。
+Windows 执行和实机矩阵由任务 14 处理。
 
 ## 定向验证
 
@@ -38,3 +38,12 @@ python3 scripts/cargo_slot.py cargo test -j 1 -p app-uninstall --lib official_na
 - Intel 槽位 3，在相同测试目标加 `--target x86_64-apple-darwin`。本地组退出 0，2 通过、0 失败。首次官方组退出 101，Nova 通过，Harn 新版首次启动超过 5 秒时限。用 20 秒时限单独重跑 Harn 仍超时。单独运行同一官方二进制时，Rosetta 冷启动为 20.08 秒，随后启动为 0.04 秒，均回读 `harn 0.10.204`。
 - Harn 的 Intel 发现和写后探测改用 45 秒时限。在槽位 3 按 `native_cli_agents_experimental_harn` 和 `official_native_cli_agents_experimental_harn` 分别重跑本地和官方用例，两组均退出 0，各 1 通过、0 失败。
 - 所有测试的 `CARGO_TARGET_DIR` 和 `CARGO_BUILD_BUILD_DIR` 指向工作区对应槽位的绝对路径。
+
+## Linux 双架构补验
+
+使用任务 12 的同一 GNU 工具链、构建镜像和槽位 1。两个 Cargo 缓存目录均指向工作区的 `target/rust-slot-1` 绝对路径。源码基线为 `218f654ad8`，另加入本任务的 Linux 配方和测试。Linux Harn 四个正式归档均与 GitHub 发布摘要一致，并分别核对原生可执行文件摘要和随附许可证。 [Linux 验收环境](../../../dev/acp/linux-acceptance-environment.md)
+
+- ARM64 在原生 Debian 12 容器以普通用户运行，glibc 2.36、Node 22.23.4、npm 10.9.9。两个定向命令均使用 `cargo test --locked -j 1 -p app-uninstall --lib --target aarch64-unknown-linux-gnu`，再分别取上述本地和官方筛选。本地组退出 0，2 项通过。首次官方组退出 101。Harn 首装回读 `0.10.202`，从同一安装 ID 升级后回读 `0.10.204`。Nova 在从 `1.1.66` 发起升级时返回 `installed native CLI version unavailable`。
+- 独立 ARM64 容器用供应商的两个 Nova 发行包和清空后的探测环境执行 16 次 `--version`，全部在 0.370 至 0.448 秒内读回预期版本。首次单跑复用了其他会话的构建产物，筛选执行 0 项。刷新私有源码快照内本任务两个 Rust 文件的时间戳后，重新编译受影响包。用相同 ARM64 目标单跑 `official_native_cli_agents_experimental_nova -- --ignored --nocapture`，退出 0，1 项通过。首装回读 `1.1.66`，从同一安装 ID 升级后回读 `1.1.70`。
+- x64 用 ARM64 构建容器执行 `cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-unknown-linux-gnu --no-run`，退出 0。以普通用户在 Ubuntu 22.04 QEMU 系统客机运行测试，内核 `5.15.0-203-generic`，glibc 2.35，Node 22.23.2，npm 10.9.8。使用复制到客机私有目录的测试程序运行上述筛选，本地组退出 0，2 项通过。第一次正式发行组未取得结果，Docker 记录客机 OOM 退出 137，SSH 退出 255。
+- 使用已转出的同一 Linux x64 测试程序，在现有 Ubuntu 22.04 `linux/amd64` 用户态容器逐项执行 `official_native_cli_agents_experimental_harn --ignored --nocapture --test-threads=1` 和 `official_native_cli_agents_experimental_nova --ignored --nocapture --test-threads=1`。两项分别退出 0。Harn 回读 `0.10.202 → 0.10.204`，Nova 回读 `1.1.66 → 1.1.70`，各自保留原安装 ID。

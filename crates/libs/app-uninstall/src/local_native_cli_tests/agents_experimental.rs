@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use super::*;
 use app_lifecycle::native_cli::{Archive, Channel, HostPlatform, Recipe, registered};
@@ -154,11 +154,6 @@ fn native_cli_agents_experimental_nova() {
     assert_eq!(status.entry.cli_command.as_deref(), Some("nova"));
     assert_eq!(status.version_mode, NativeCliVersionMode::Selectable);
     assert!(status.can_install);
-    for platform in [HostPlatform::LinuxArm64, HostPlatform::LinuxX64] {
-        let recipe = registered(AppId::Nova, platform).unwrap();
-        assert_eq!(recipe.executable, "nova");
-        assert!(recipe.channel.archives().unwrap().is_empty());
-    }
     assert!(!native_cli_status(AppId::Nova, &fixture.env, None).unwrap().can_install);
     let request = Fixture::request(AppId::Nova, NOVA.0, None);
     assert!(preview(request.clone(), &fixture.env, &fixture.write).is_ok());

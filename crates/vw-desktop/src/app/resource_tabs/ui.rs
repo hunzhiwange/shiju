@@ -7,12 +7,14 @@ use crate::app::{App, Message};
 use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::styles::{file_icon_for, file_tab_icon_svg};
 use desktop_navigation::components::top_bar::widgets::{
-    menu_container, menu_item_btn_with_action, menu_item_button_style, menu_separator,
+    menu_container, menu_item_btn_with_action, menu_separator,
 };
 use desktop_navigation::panel::tabs::TabCloseScope;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::icons::icon_btn_style;
+use desktop_ui_controls::tab_overflow;
 use desktop_workspace::views::project::layout::work_resources::{
     NEW_TAB_SHORTCUT, NEW_TAB_SIZE, new_tab_button, resource_tooltip,
 };
@@ -82,32 +84,18 @@ fn icon(kind: Icon, size: f32) -> svg::Svg<'static> {
         .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
 }
 
-fn icon_button(
-    kind: Icon,
-    action: Event,
-    size: f32,
-    label: &'static str,
-) -> Element<'static, Message> {
-    resource_tooltip(
-        button(container(icon(kind, 13.0)).center(Length::Fill))
-            .on_press(message(action))
-            .width(size)
-            .height(size)
-            .padding(0)
-            .style(move |theme, status| {
-                let mut style = quiet_button_style(theme, status);
-                let color = theme.extended_palette().background.strong.color;
-                style.background = match status {
-                    button::Status::Pressed => Some(color.scale_alpha(0.70).into()),
-                    button::Status::Hovered => Some(color.scale_alpha(0.53).into()),
-                    _ => None,
-                };
-                style.border.radius = (size / 2.0).into();
-                style
-            }),
-        label,
-        None,
-    )
+fn icon_button(kind: Icon, action: Event, size: f32) -> Element<'static, Message> {
+    button(container(icon(kind, 13.0)).center(Length::Fill))
+        .on_press(message(action))
+        .width(size)
+        .height(size)
+        .padding(0)
+        .style(move |theme, status| {
+            let mut style = icon_btn_style(theme, status);
+            style.border.radius = (size / 2.0).into();
+            style
+        })
+        .into()
 }
 
 fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
@@ -129,6 +117,19 @@ pub(crate) fn tab_icon(app: &App, id: u64) -> Icon {
     }
 }
 
+fn tab_tooltip(
+    app: &App,
+    control: impl Into<Element<'static, Message>>,
+    label: impl text::IntoFragment<'static>,
+    shortcut: Option<&'static str>,
+) -> Element<'static, Message> {
+    if app.resource_tabs.menu.is_some() {
+        control.into()
+    } else {
+        resource_tooltip(control, label, shortcut)
+    }
+}
+
 fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let (tab_icon, tooltip) = if let Some(path) = file_path(app, id) {
@@ -139,7 +140,8 @@ fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'
     let label = row![tab_icon, SingleLineLabel::new(title.to_owned(), 12.0)]
         .spacing(TAB_LABEL_GAP)
         .align_y(Alignment::Center);
-    let label = resource_tooltip(
+    let label = tab_tooltip(
+        app,
         container(label)
             .padding(Padding::ZERO.horizontal(TAB_LABEL_PADDING))
             .center_y(Length::Fill),
@@ -148,7 +150,8 @@ fn tab(app: &App, id: u64, title: &str, width: f32, selected: bool) -> Element<'
     );
     let content =
         row![label, Space::new().width(CLOSE_GUTTER)].width(Length::Fill).height(Length::Fill);
-    let close = container(icon_button(Icon::X, Event::Close(id), CLOSE_SIZE, i18n.__("关闭标签")))
+    let close = icon_button(Icon::X, Event::Close(id), CLOSE_SIZE);
+    let close = container(tab_tooltip(app, close, i18n.__("关闭标签"), None))
         .padding([0, 3])
         .align_right(Length::Fill)
         .center_y(Length::Fill);
@@ -179,7 +182,12 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let tabs: Vec<_> = panel_tabs(app).map(|tab| (tab.id, title(app, tab.id))).collect();
     let new_button = move || {
-        new_tab_button(i18n.__("新建标签页"), Some(NEW_TAB_SHORTCUT), message(Event::New))
+        tab_tooltip(
+            app,
+            new_tab_button(message(Event::New)),
+            i18n.__("新建标签页"),
+            Some(NEW_TAB_SHORTCUT),
+        )
     };
     let show_new = cfg!(not(target_arch = "wasm32"));
     if tabs.is_empty() {
@@ -210,39 +218,31 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
             strip = strip.push(new_button());
         }
         if has_hidden || more_open {
-            let more =
-                icon_button(Icon::ChevronDown, Event::More, TAB_HEIGHT, i18n.__("更多标签页"));
+            let more = icon_button(Icon::ChevronDown, Event::More, TAB_HEIGHT);
             let more = if more_open {
-                let items = column(
-                    tabs.iter()
-                        .zip(&visible)
-                        .filter(|(_, width)| width.is_none() || !has_hidden)
-                        .map(|((id, title), _)| {
-                            let id = *id;
-                            let file_icon = file_path(app, id)
-                                .map(|path| file_tab_icon_svg(file_icon_for(path)));
-                            let label = row![file_icon, SingleLineLabel::new(title.clone(), 13.0)]
-                                .spacing(TAB_LABEL_GAP)
-                                .align_y(Alignment::Center);
-                            let option = button(label)
-                                .width(Length::Fill)
-                                .padding([5, 8])
-                                .on_press(message(Event::Select(id)))
-                                .style(|theme, status| menu_item_button_style(theme, status, true));
-                            RightClickArea::new(
-                                option.into(),
-                                Box::new(move |point| message(Event::ContextMenu(id, point))),
-                            )
-                            .use_global_position()
-                            .into()
-                        }),
-                );
-                let options = scrollable(container(items).padding([0, 7]))
-                    .height(Length::Shrink)
-                    .direction(scrollable::Direction::Vertical(
-                        scrollable::Scrollbar::new().width(4).scroller_width(4),
-                    ));
-                let menu = menu_container(container(options).max_height(260).into());
+                let items = tabs
+                    .iter()
+                    .zip(&visible)
+                    .filter(|(_, width)| width.is_none() || !has_hidden)
+                    .map(|((id, title), _)| {
+                        let id = *id;
+                        let file_icon =
+                            file_path(app, id).map(|path| file_tab_icon_svg(file_icon_for(path)));
+                        let option = tab_overflow::menu_item(
+                            title.clone(),
+                            file_icon,
+                            selected == Some(id),
+                            message(Event::Select(id)),
+                            Some(message(Event::Close(id))),
+                        );
+                        RightClickArea::new(
+                            option,
+                            Box::new(move |point| message(Event::ContextMenu(id, point))),
+                        )
+                        .use_global_position()
+                        .into()
+                    });
+                let menu = tab_overflow::menu(items);
                 PointBelowOverlay::new(more, menu)
                     .anchor(Point::new(0.0, TAB_HEIGHT))
                     .gap(4.0)
@@ -252,7 +252,7 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                     .show(true)
                     .into()
             } else {
-                more
+                tab_tooltip(app, more, i18n.__("更多标签页"), None)
             };
             strip = strip.push(more);
         }

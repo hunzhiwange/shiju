@@ -65,34 +65,54 @@ impl<'a, Message: Clone + 'a> Tab<'a, Message> {
     }
 
     fn menu_item(&self) -> Element<'a, Message> {
-        let mark: Element<'_, Message> =
-            if self.active { glyph(Icon::Check).into() } else { Space::new().width(14).into() };
-        let label = container(
-            row![mark, SingleLineLabel::new(self.title.clone(), 13.0)]
-                .spacing(6)
-                .align_y(Alignment::Center),
-        )
-        .width(Length::Fill)
-        .padding([5, 6]);
-        let mut item = row![label].align_y(Alignment::Center).spacing(2);
-        if let Some(close) = &self.close {
-            item = item.push(
-                button(container(glyph(Icon::X)).center(Length::Fill))
-                    .on_press(close.clone())
-                    .style(button::text)
-                    .padding(0)
-                    .width(24)
-                    .height(24),
-            );
-        }
-        // The close button handles its own clicks while the row paints one hover background.
-        let select = button(item)
-            .on_press(self.select.clone())
-            .style(|theme, status| menu_option_style(theme, status, false))
-            .width(Length::Fill)
-            .padding(0);
-        self.with_context_menu(select.into())
+        self.with_context_menu(menu_item(
+            self.title.clone(),
+            None,
+            self.active,
+            self.select.clone(),
+            self.close.clone(),
+        ))
     }
+}
+
+pub fn menu_item<'a, Message: Clone + 'a>(
+    title: String,
+    icon: Option<svg::Svg<'a>>,
+    active: bool,
+    select: Message,
+    close: Option<Message>,
+) -> Element<'a, Message> {
+    let mark: Element<'_, Message> =
+        if active { glyph(Icon::Check).into() } else { Space::new().width(14).into() };
+    let label = container(
+        row![mark]
+            .extend(icon.map(Element::from))
+            .push(SingleLineLabel::new(title, 13.0))
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([5, 6]);
+    let item = if let Some(close) = close {
+        let close = button(container(glyph(Icon::X)).center(Length::Fill))
+            .on_press(close)
+            .style(button::text)
+            .padding(0)
+            .width(24)
+            .height(24);
+        let row =
+            row![label, Space::new().width(24).height(24)].align_y(Alignment::Center).spacing(2);
+        hover(row, container(close).align_right(Length::Fill).center_y(Length::Fill))
+    } else {
+        label.into()
+    };
+    // The close button handles its own clicks while the row paints one hover background.
+    button(item)
+        .on_press(select)
+        .style(|theme, status| menu_option_style(theme, status, false))
+        .width(Length::Fill)
+        .padding(0)
+        .into()
 }
 
 pub fn strip<'a, Message: Clone + 'a>(
@@ -145,11 +165,6 @@ fn dropdown<'a, Message: Clone + 'a>(
     hidden: &[Tab<'a, Message>],
     label: &'static str,
 ) -> Element<'a, Message> {
-    let status = if hidden.iter().any(|tab| tab.active) {
-        button::Status::Hovered
-    } else {
-        button::Status::Active
-    };
     let trigger = |status| {
         container(glyph(Icon::ChevronDown)).center_x(OVERFLOW_WIDTH).center_y(27).style(
             move |theme: &Theme| {
@@ -163,15 +178,29 @@ fn dropdown<'a, Message: Clone + 'a>(
         )
     };
     let trigger = tooltip(
-        hover(trigger(status), trigger(button::Status::Hovered)),
+        hover(trigger(button::Status::Active), trigger(button::Status::Hovered)),
         text(label).size(12),
         tooltip::Position::Bottom,
     )
     .gap(6)
     .padding(7)
     .style(tooltip_dark_style);
-    let options = column(hidden.iter().map(Tab::menu_item)).spacing(2);
-    let menu = container(
+    let menu = menu(hidden.iter().map(Tab::menu_item));
+    BelowOverlay::new(trigger, menu)
+        .toggle_on_click()
+        .gap(4.0)
+        .within_window()
+        .align_right(true)
+        .dismiss_on_escape()
+        .capture_keyboard()
+        .into()
+}
+
+pub fn menu<'a, Message: Clone + 'a>(
+    items: impl Iterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let options = column(items).spacing(2);
+    container(
         scrollable(container(options).padding([0, 7]))
             .direction(scrollable::Direction::Vertical(
                 scrollable::Scrollbar::new().width(4).scroller_width(4),
@@ -181,13 +210,6 @@ fn dropdown<'a, Message: Clone + 'a>(
     .padding([4, 0])
     .width(260)
     .max_height(320)
-    .style(menu_card_style);
-    BelowOverlay::new(trigger, menu)
-        .toggle_on_click()
-        .gap(4.0)
-        .within_window()
-        .align_right(true)
-        .dismiss_on_escape()
-        .capture_keyboard()
-        .into()
+    .style(menu_card_style)
+    .into()
 }

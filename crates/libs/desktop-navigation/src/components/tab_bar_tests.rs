@@ -10,7 +10,6 @@ use iced::advanced::clipboard;
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, layout};
-use iced::widget::button;
 use iced::{Background, Color, Event, Font, Length, Pixels, Rectangle, Size, Theme, mouse, touch};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
@@ -472,17 +471,39 @@ fn dark_theme_detection_matches_builtin_themes() {
     assert!(!is_dark_theme(&Theme::Light));
 }
 
-#[test]
-fn overflow_button_matches_new_tab_hover_in_both_themes() {
-    use desktop_workspace::views::project::layout::work_resources::{NEW_TAB_SIZE, tab_control_style};
-
+#[tokio::test(flavor = "multi_thread")]
+async fn overflow_button_only_paints_on_hover_even_when_active_tab_is_hidden() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let tabs = [tab("home", "Home", Screen::Home), tab("project", "Project A", Screen::Project)];
+    let active = Some("project".to_owned());
+    let app = State { open_tabs: &tabs, active_tab_id: &active, ..test_app() };
+    let bounds = Size::new(120.0, 100.0);
+    let controls = row_bounds(&app, &renderer, bounds.width);
+    let trigger = controls.last().unwrap();
     for theme in [Theme::Dark, Theme::Light] {
-        let expected = tab_control_style(&theme, button::Status::Hovered);
-        let hovered = overflow_button_style(&theme, button::Status::Hovered, false);
-        let open = overflow_button_style(&theme, button::Status::Active, true);
-        assert_eq!(hovered.border.radius.top_left, NEW_TAB_SIZE / 2.0);
-        assert_eq!(hovered.background, expected.background);
-        assert_eq!(open.background, expected.background);
+        let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+        for hovered in [false, true, false] {
+            let cursor = if hovered {
+                mouse::Cursor::Available(trigger.center())
+            } else {
+                mouse::Cursor::Unavailable
+            };
+            ui.update(
+                &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            ui.draw(&mut renderer, &theme, &Default::default(), cursor);
+            let pixels = renderer.screenshot(Size::new(120, 100), 1.0, Color::TRANSPARENT);
+            // Compare the padding beside the chevron with the empty tab bar below its top edge.
+            let x = trigger.x as usize + 4;
+            let row = trigger.center_y() as usize * 120;
+            let pixels = pixels.as_chunks::<4>().0;
+            assert_eq!(pixels[row + x] != pixels[2 * 120 + x], hovered);
+        }
     }
 }
 

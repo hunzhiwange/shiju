@@ -65,6 +65,62 @@ fn resource_tabs_fit_short_titles_and_cap_long_titles() {
     assert_eq!(visible_tab_widths(&widths, None, 206.0, true, false), [Some(short); 2]);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn open_overflow_hides_trigger_tooltip_and_closes_only_the_hidden_tab() {
+    use super::super::{Event, Kind, insert, tests::project, update};
+    use crate::app::{Message, message::ViewMessage};
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Color, Font, Pixels, Point, Renderer, Size, Theme, mouse};
+    use iced_runtime::UserInterface;
+
+    let mut app = project();
+    let hidden = insert(&mut app, Kind::File("hidden-document.rs".into()));
+    let selected = insert(&mut app, Kind::File("selected-document.rs".into()));
+    let _ = update(&mut app, Event::More);
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let mut ui = UserInterface::build(
+        super::strip(&app, Some(selected)).0,
+        Size::new(260.0, 160.0),
+        Default::default(),
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let mut draw = |cursor| {
+        ui.update(
+            &[iced::Event::Window(
+                iced::window::Event::RedrawRequested(iced::time::Instant::now()),
+            )],
+            cursor,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        ui.draw(&mut renderer, &Theme::Dark, &Default::default(), cursor);
+        renderer.screenshot(Size::new(260, 160), 1.0, Color::TRANSPARENT)
+    };
+    let idle = draw(mouse::Cursor::Unavailable);
+    // Neither tab titles nor the close, add and overflow controls may obscure the open menu.
+    for x in [36.0, 102.0, 134.0, 166.0] {
+        let hovered = draw(mouse::Cursor::Available(Point::new(x, 14.0)));
+        assert!(idle[32 * 260 * 4..] == hovered[32 * 260 * 4..]);
+    }
+    ui.update(
+        &[
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        mouse::Cursor::Available(Point::new(241.0, 49.0)),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(messages.as_slice(), [Message::View(ViewMessage::ResourceTab(
+        Event::Close(id)
+    ))] if *id == hidden));
+}
+
 #[test]
 fn resource_tab_overflow_reserves_space_for_the_selected_tab() {
     let short = tab_width("用量");

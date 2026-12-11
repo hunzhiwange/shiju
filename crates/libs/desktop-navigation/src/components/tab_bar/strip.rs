@@ -2,21 +2,21 @@ use desktop_assets::assets::Icon;
 use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
-use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::icons::icon_btn_style;
 use desktop_ui_controls::tab_overflow;
 use desktop_workspace::views::project::layout::work_resources::{
-    NEW_TAB_SHORTCUT, NEW_TAB_SIZE, new_tab_button,
+    NEW_TAB_SHORTCUT, NEW_TAB_SIZE, new_tab_button, resource_tooltip,
 };
 use iced::advanced::Renderer as _;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
-use iced::widget::{Row, Space, button, column, container, row, scrollable};
+use iced::widget::{Row, Space, button, container};
 use iced::{
     Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, keyboard, touch,
     window,
 };
 
-use super::super::top_bar::{Menu, widgets};
-use super::{Message, State, is_closable_main_tab, overflow_button_style, tab_btn, tab_icon_svg};
+use super::super::top_bar::Menu;
+use super::{Message, State, is_closable_main_tab, tab_btn, tab_icon_svg};
 
 const TAB_SPACING: f32 = 3.0;
 const DRAG_THRESHOLD: f32 = 5.0;
@@ -39,6 +39,7 @@ pub(super) struct TabStrip {
     visible: Vec<usize>,
     hovered_tab_id: Option<String>,
     add_label: &'static str,
+    overflow_label: &'static str,
     add_shortcut: Option<&'static str>,
     overflow_open: bool,
     content: Element<'static, Message>,
@@ -68,6 +69,7 @@ impl TabStrip {
             visible: Vec::new(),
             hovered_tab_id: app.hovered_tab_id.clone(),
             add_label: i18n.__("新增标签页"),
+            overflow_label: i18n.__("更多标签页"),
             // In a project the workspace panel owns the same shortcut.
             add_shortcut: (cfg!(not(target_arch = "wasm32"))
                 && (app.screen != super::Screen::Project
@@ -190,7 +192,12 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 self.visible.push(selected);
             }
         }
-        buttons.push(new_tab_button(self.add_label, self.add_shortcut, Message::NewTab));
+        let add = new_tab_button(Message::NewTab);
+        buttons.push(if self.overflow_open {
+            add
+        } else {
+            resource_tooltip(add, self.add_label, self.add_shortcut)
+        });
         if self.visible.len() < self.tabs.len() {
             let pinned = self.visible.get(prefix).copied();
             let hidden = self
@@ -199,7 +206,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 .enumerate()
                 .skip(prefix)
                 .filter_map(|(i, tab)| (Some(i) != pinned).then_some(tab));
-            buttons.push(overflow_button(hidden, self.overflow_open));
+            buttons.push(overflow_button(hidden, self.overflow_open, self.overflow_label));
         }
         self.content = Row::with_children(buttons)
             .width(Length::Fill)
@@ -458,31 +465,20 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
 }
 
 fn overflow_button<'a>(
-    hidden: impl Iterator<Item = &'a Tab> + Clone,
+    hidden: impl Iterator<Item = &'a Tab>,
     open: bool,
+    label: &'static str,
 ) -> Element<'static, Message> {
-    let highlighted = open || hidden.clone().any(|tab| tab.active);
     let trigger = button(container(icon_svg(Icon::ChevronDown, 14.0)).center(Length::Fill))
         .on_press(Message::ToggleMenu(Some(Menu::TabOverflow)))
         .width(NEW_TAB_SIZE)
         .height(NEW_TAB_SIZE)
         .padding(0)
-        .style(move |theme, status| overflow_button_style(theme, status, highlighted));
+        .style(icon_btn_style);
     if !open {
-        return trigger.into();
+        return resource_tooltip(trigger, label, None);
     }
-    let items = column(hidden.map(overflow_item)).spacing(2);
-    let menu = container(
-        scrollable(container(items).padding([0, 7]))
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new().width(4).scroller_width(4),
-            ))
-            .height(Length::Shrink),
-    )
-    .padding([4, 0])
-    .width(Length::Fixed(260.0))
-    .max_height(320)
-    .style(widgets::menu_container_style);
+    let menu = tab_overflow::menu(hidden.map(overflow_item));
     BelowOverlay::new(trigger, menu)
         .show(true)
         .gap(4.0)
@@ -493,36 +489,17 @@ fn overflow_button<'a>(
 }
 
 fn overflow_item(tab: &Tab) -> Element<'static, Message> {
-    let mark: Element<'static, Message> = if tab.active {
-        widgets::icon_svg(Icon::Check).style(|theme, _| widgets::icon_svg_style(theme, true)).into()
-    } else {
-        Space::new().width(14).into()
-    };
-    let label = container(
-        row![mark, tab.icon.map(tab_icon_svg), SingleLineLabel::new(tab.title.clone(), 13.0)]
-            .spacing(6)
-            .align_y(iced::Alignment::Center),
-    )
-    .width(Length::Fill)
-    .padding([5, 6]);
-    let mut item = row![label].spacing(2).align_y(iced::Alignment::Center);
-    if tab.id != "home" {
-        item = item.push(
-            button(container(icon_svg(Icon::X, 14.0)).center(Length::Fill))
-                .on_press(Message::MenuAction(Box::new(Message::TabClosed(tab.id.clone()))))
-                .style(button::text)
-                .padding(0)
-                .width(22)
-                .height(22),
-        );
-    }
-    // The transparent close button captures clicks before the full-row selection button.
-    let select = button(item)
-        .on_press(Message::MenuAction(Box::new(Message::TabSelected(tab.id.clone()))))
-        .style(|theme, status| widgets::menu_item_button_style(theme, status, true))
-        .width(Length::Fill)
-        .padding(0);
-    with_context_menu(&tab.id, select.into())
+    let select = Message::MenuAction(Box::new(Message::TabSelected(tab.id.clone())));
+    let close = is_closable_main_tab(&tab.id)
+        .then(|| Message::MenuAction(Box::new(Message::TabClosed(tab.id.clone()))));
+    let item = tab_overflow::menu_item(
+        tab.title.clone(),
+        tab.icon.map(tab_icon_svg),
+        tab.active,
+        select,
+        close,
+    );
+    with_context_menu(&tab.id, item)
 }
 
 fn with_context_menu(id: &str, content: Element<'static, Message>) -> Element<'static, Message> {

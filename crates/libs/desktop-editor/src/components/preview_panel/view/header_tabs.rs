@@ -7,7 +7,7 @@ use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::settings_select;
-use iced::widget::{button, container, responsive, row};
+use iced::widget::{Space, button, container, hover, responsive, row};
 use iced::{Background, Color, Element, Length, Point, alignment};
 
 use super::super::styles::{
@@ -129,13 +129,15 @@ fn preview_tab<'a, M: Clone + 'a>(
         container(SingleLineLabel::new(title.to_owned(), 13.0))
             .width(Length::Fill)
             .align_y(iced::alignment::Vertical::Center),
-        container(close).width(Length::Shrink),
+        Space::new().width(18).height(18),
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center)
     .width(Length::Fill);
 
-    button(container(content).padding([4, 6]).height(TAB_HEIGHT).width(Length::Fill))
+    let tab = container(content).padding([4, 6]).height(TAB_HEIGHT).width(Length::Fill);
+    let close = container(close).padding([4, 6]).align_right(Length::Fill).center_y(Length::Fill);
+    button(hover(tab, close))
         .on_press(select)
         .style(move |theme, status| tab_button_style(theme, status, selected))
         .padding(0)

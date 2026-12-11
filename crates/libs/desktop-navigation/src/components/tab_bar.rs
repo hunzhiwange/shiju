@@ -40,16 +40,6 @@ fn is_dark_theme(theme: &Theme) -> bool {
     luma < 0.5
 }
 
-fn overflow_button_style(theme: &Theme, status: button::Status, highlighted: bool) -> button::Style {
-    use desktop_workspace::views::project::layout::work_resources::tab_control_style;
-
-    if highlighted && status == button::Status::Active {
-        tab_control_style(theme, button::Status::Hovered)
-    } else {
-        tab_control_style(theme, status)
-    }
-}
-
 fn tab_bar_style(theme: &Theme, screen: Screen) -> iced::widget::container::Style {
     let palette = theme.extended_palette();
     let base = palette.background.base.color;

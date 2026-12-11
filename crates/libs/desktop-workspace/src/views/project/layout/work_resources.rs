@@ -162,34 +162,15 @@ pub fn resource_tooltip<'a, Message: Clone + 'a>(
     .into()
 }
 
-pub fn tab_control_style(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = desktop_ui_controls::system_settings_common::rounded_action_btn_style(
-        theme, status,
-    );
-    let alpha = match status {
-        button::Status::Pressed => 0.70,
-        button::Status::Hovered => 0.53,
-        _ => 0.32,
-    };
-    let color = theme.extended_palette().background.strong.color;
-    style.background = Some(color.scale_alpha(alpha).into());
-    style.border = Border { radius: (NEW_TAB_SIZE / 2.0).into(), ..Border::default() };
-    style
-}
-
-pub fn new_tab_button<Message: Clone + 'static>(
-    label: &'static str,
-    shortcut: Option<&'static str>,
-    message: Message,
-) -> Element<'static, Message> {
+pub fn new_tab_button<Message: Clone + 'static>(message: Message) -> Element<'static, Message> {
     let plus = desktop_ui_controls::icons::icon_svg(Icon::Plus, 13.0);
-    let control = button(container(plus).center(Length::Fill))
+    button(container(plus).center(Length::Fill))
         .on_press(message)
         .width(NEW_TAB_SIZE)
         .height(NEW_TAB_SIZE)
         .padding(0)
-        .style(tab_control_style);
-    resource_tooltip(control, label, shortcut)
+        .style(desktop_ui_controls::system_settings_common::icons::icon_btn_style)
+        .into()
 }
 
 fn resource_header_icon(icon: Icon) -> svg::Svg<'static> {

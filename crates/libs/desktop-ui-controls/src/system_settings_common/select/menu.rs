@@ -3,7 +3,7 @@ use super::{MenuState, forward_shell, label::Label, option::MenuOption, styles};
 use crate::tooltip::tooltip_dark_style;
 use desktop_assets::assets::Icon;
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer, widget};
-use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
+use iced::widget::{Space, button, column, container, hover, row, scrollable, text, tooltip};
 use iced::{Alignment, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 pub(super) const ROW_HEIGHT: f32 = 36.0;
@@ -32,21 +32,25 @@ pub(super) fn content<'a, Message: Clone + 'a>(
         } else if on_close.is_none() {
             line = line.push(Space::new().width(16).height(16));
         }
-        if let Some(close) = on_close {
-            line = line.push(
+        let button = if let Some(close) = on_close {
+            let close =
                 button(container(icon_svg(Icon::X, 14.0).style(styles::icon)).center(Length::Fill))
                     .on_press_with(move || close(index))
                     .style(button::text)
                     .padding(0)
                     .width(24)
-                    .height(24),
-            );
-        }
-        let button = button(line)
+                    .height(24);
+            let label = container(line.push(Space::new().width(24))).padding([6, 10]);
+            let close =
+                container(close).padding([6, 10]).align_right(Length::Fill).center_y(Length::Fill);
+            button(hover(label, close)).padding(0)
+        } else {
+            button(line).padding([6, 10])
+        };
+        let button = button
             .on_press_with(move || on_selected(index))
             .width(Length::Fill)
             .height(row_height)
-            .padding([6, 10])
             .style(|theme: &Theme, _| button::Style {
                 text_color: theme.palette().text,
                 ..Default::default()

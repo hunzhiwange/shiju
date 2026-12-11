@@ -2896,6 +2896,7 @@ dependencies = [
 name = "app-versions"
 version = "0.7.10"
 dependencies = [
+ "futures-util",
  "reqwest 0.13.4",
  "semver",
  "serde_json",

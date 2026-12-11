@@ -153,7 +153,7 @@ async fn npm_releases(
     source: NpmReleaseSource,
 ) -> Result<Vec<String>, UnknownReason> {
     let url = format!("{registry}/{}", source.package.replace('/', "%2f"));
-    let mut response = client
+    let response = client
         .get(&url)
         .header("Accept", "application/vnd.npm.install-v1+json")
         .timeout(TIMEOUT)
@@ -165,7 +165,10 @@ async fn npm_releases(
     }
     const METADATA_LIMIT: usize = 32 * 1024 * 1024;
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| UnknownReason::Network)? {
+    use futures_util::StreamExt;
+    let mut chunks = response.bytes_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(|_| UnknownReason::Network)?;
         if chunk.len() > METADATA_LIMIT - bytes.len() {
             return Err(UnknownReason::InvalidMetadata);
         }

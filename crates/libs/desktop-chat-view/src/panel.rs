@@ -206,7 +206,13 @@ pub fn live_message_meta_fallback(
 }
 
 fn user_question_tooltip_content<Message: 'static>(label: String) -> Element<'static, Message> {
-    container(text(label).size(11))
+    let label = text(label)
+        .size(11)
+        .shaping(text::Shaping::Advanced)
+        .wrapping(text::Wrapping::WordOrGlyph);
+
+    container(label)
+        .max_width(400.0)
         .padding([4, 8])
         .style(|_theme: &Theme| iced::widget::container::Style {
             text_color: Some(Color::from_rgb8(0xF3, 0xF4, 0xF6)),

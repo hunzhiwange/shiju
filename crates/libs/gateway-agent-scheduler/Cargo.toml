@@ -32,6 +32,7 @@ axum = { version = "0.8.8", features = ["json"] }
 futures-util = "0.3.32"
 serde_json = "1"
 agent-project = { path = "../agent-project" }
+gateway-resumable-stream = { path = "../gateway-resumable-stream" }
 gateway-types = { path = "../gateway-types" }
 task-scheduler-core = { path = "../task-scheduler-core" }
 uuid = { version = "1", features = ["v4"] }

@@ -8446,6 +8446,7 @@ dependencies = [
  "async-trait",
  "axum",
  "futures-util",
+ "gateway-resumable-stream",
  "gateway-task",
  "gateway-types",
  "permission-types",

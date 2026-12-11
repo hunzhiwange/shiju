@@ -51,6 +51,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Extension, Path as AxumPath, Query};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response, Sse, sse::{Event, KeepAlive}};
 use axum::routing::{patch, post};
 use axum::{Json, Router};
@@ -145,6 +146,10 @@ where
             "/agent-scheduler/projects/{project_id}/tasks/{task_id}/detail",
             axum::routing::get(agent_scheduler_project_task_detail)
                 .patch(agent_scheduler_project_change_task_detail),
+        )
+        .route(
+            "/agent-scheduler/projects/{project_id}/tasks/{task_id}/sessions/{session_id}/stream",
+            axum::routing::get(agent_scheduler_project_task_session_stream),
         )
         .route(
             "/agent-scheduler/projects/{project_id}/work-logs",
@@ -506,6 +511,30 @@ async fn agent_scheduler_project_task_detail(
 ) -> Result<Json<AgentSchedulerTaskDetailDto>, ApiError> {
     let context = resolve_project_context(tenant, &project_id).await?;
     gateway.task_detail(context, task_id).await.map(Json)
+}
+
+#[derive(serde::Deserialize)]
+struct TaskSessionStreamQuery {
+    assistant_id: Option<String>,
+    after: Option<u64>,
+}
+
+async fn agent_scheduler_project_task_session_stream(
+    AxumPath((project_id, task_id, session_id)): AxumPath<(String, String, String)>,
+    Extension(tenant): Extension<TenantScope>,
+    Extension(gateway): Extension<SharedAgentSchedulerGateway>,
+    Query(query): Query<TaskSessionStreamQuery>,
+) -> Result<Response, ApiError> {
+    use gateway_resumable_stream::{global_stream_store, sse_response};
+
+    let context = resolve_project_context(tenant.clone(), &project_id).await?;
+    if !gateway.can_read_task_session(&context, task_id, &session_id).await? {
+        return Err(ApiError::not_found("task execution session not found"));
+    }
+    let resume = query.assistant_id.as_deref().zip(query.after);
+    Ok(global_stream_store()
+        .subscribe_scheduler_chat(&tenant, &project_id, &session_id, resume)
+        .map_or_else(|| StatusCode::NO_CONTENT.into_response(), sse_response))
 }
 
 async fn agent_scheduler_project_reply_target(

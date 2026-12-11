@@ -829,6 +829,41 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         Ok(detail)
     }
 
+    async fn can_read_task_session(
+        &self,
+        context: &AgentSchedulerContext,
+        task_id: String,
+        session_id: &str,
+    ) -> Result<bool, ApiError> {
+        use vw_api_chat::chat::{SCHEDULER_EXECUTION_SESSION_PREFIX, TASK_REPLY_SESSION_PREFIX};
+
+        let task_id = TaskId::new(task_id).map_err(map_bad_request)?;
+        if session_id.starts_with(TASK_REPLY_SESSION_PREFIX) {
+            let user = context.scope().project_scope().user_id().as_ref();
+            let detail = AgentTaskBoardService::new(&self.store)
+                .task_detail(context, &task_id)
+                .map_err(map_scheduler_error)?;
+            return Ok(detail.is_some_and(|detail| {
+                detail.collaboration.comments.iter().any(|comment| {
+                    !comment.deleted
+                        && comment.author == user
+                        && comment
+                            .agent_turn
+                            .as_ref()
+                            .is_some_and(|turn| turn.session_id == session_id)
+                })
+            }));
+        }
+        let prefix = format!("{SCHEDULER_EXECUTION_SESSION_PREFIX}{}-", task_id.as_str());
+        let Some(run_id) = session_id.strip_prefix(&prefix).filter(|id| id.starts_with("local-run-"))
+        else {
+            return Ok(false);
+        };
+        let run_id = RunId::new(run_id).map_err(map_bad_request)?;
+        let run = self.store.load_run(context, &run_id).map_err(map_scheduler_error)?;
+        Ok(run.is_some_and(|run| run.task_id == task_id))
+    }
+
     async fn reply_target(
         &self,
         context: AgentSchedulerContext,

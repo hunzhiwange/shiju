@@ -300,6 +300,15 @@ pub trait AgentSchedulerGateway: Send + Sync {
         Err(ApiError::internal("agent scheduler task detail gateway is not configured"))
     }
 
+    async fn can_read_task_session(
+        &self,
+        _context: &AgentSchedulerContext,
+        _task_id: String,
+        _session_id: &str,
+    ) -> Result<bool, ApiError> {
+        Ok(false)
+    }
+
     async fn reply_target(
         &self,
         _context: AgentSchedulerContext,

@@ -71,19 +71,10 @@ pub fn lifecycle_dto_from_task_workflow(
             .map(|status| TaskLifecycleStatusDto {
                 key: status.key.clone(),
                 label: status.label.clone(),
-                category: status_category(status.role),
+                category: status.role.progress_category(),
                 enabled: status.enabled,
             })
             .collect(),
-    }
-}
-
-pub(crate) fn status_category(role: StatusRole) -> Category {
-    match role {
-        StatusRole::Backlog | StatusRole::Queued => Category::Unstarted,
-        StatusRole::Done => Category::Done,
-        StatusRole::Archived => Category::Closed,
-        _ => Category::Started,
     }
 }
 

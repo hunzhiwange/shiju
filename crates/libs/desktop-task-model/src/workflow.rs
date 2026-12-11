@@ -66,6 +66,19 @@ pub enum StatusRole {
     Custom,
 }
 
+impl StatusRole {
+    pub fn progress_category(self) -> vw_api_task_lifecycle::TaskLifecycleStatusCategoryDto {
+        use vw_api_task_lifecycle::TaskLifecycleStatusCategoryDto as Category;
+
+        match self {
+            Self::Backlog | Self::Queued => Category::Unstarted,
+            Self::Done => Category::Done,
+            Self::Archived => Category::Closed,
+            _ => Category::Started,
+        }
+    }
+}
+
 /// 单个任务状态的元数据定义。
 ///
 /// 描述状态在工作流中的稳定属性：持久化枚举、序列化 key、展示标签、是否终态、

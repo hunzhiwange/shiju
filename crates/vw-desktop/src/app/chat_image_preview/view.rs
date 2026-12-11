@@ -1,5 +1,5 @@
 use super::editor::{self, Shape, Tool, Zoom};
-use super::{Event, Operation, Popup, Preview, event};
+use super::{Destination, Event, Operation, Popup, Preview, event};
 use crate::app::components::system_settings::task_settings::catalog::{
     color_dot, color_picker_panel_on_select,
 };
@@ -62,7 +62,7 @@ pub(in crate::app) fn with_preview<'a>(
         .style(settings_modal_backdrop_style);
     let panel = panel(preview, i18n);
     let base = settings_inactive_view(base);
-    if preview.confirm_close {
+    if preview.pending.is_some() {
         let dialog = crate::app::components::toast::confirm_dialog(
             i18n.__("有未保存的修改"),
             i18n.__("要丢弃对这张图片的修改吗？"),
@@ -81,7 +81,7 @@ fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
     let Some(image) = &preview.image else {
         return column![
             header(preview, i18n),
-            container(text(i18n.__("正在加载…")).size(14))
+            container(text(i18n.__(preview.load_error.unwrap_or("正在加载…"))).size(14))
                 .center_x(Length::Fill)
                 .center_y(Length::Fill)
                 .style(surface_style),
@@ -149,17 +149,39 @@ fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
     controls = controls.push(icon_action(
         Icon::X,
         i18n.__("关闭"),
-        idle.then_some(Event::Close),
+        idle.then_some(Event::Leave(Destination::Close)),
         false,
         tooltip::Position::Bottom,
     ));
-    let content = row![
-        icon_svg(Icon::Image, 19.0).style(icon_btn_svg_style),
-        container(title).width(Length::Fill),
-        controls,
-    ]
-    .align_y(Alignment::Center)
-    .spacing(10);
+    let mut content = row![icon_svg(Icon::Image, 19.0).style(icon_btn_svg_style)];
+    let count = preview.gallery.items.len();
+    if count > 1 {
+        let navigation = row![
+            icon_action(
+                Icon::ChevronLeft,
+                i18n.__("上一张"),
+                preview.previous().filter(|_| idle),
+                false,
+                tooltip::Position::Bottom,
+            ),
+            text(format!("{} / {count}", preview.gallery.index + 1)).size(13),
+            icon_action(
+                Icon::ChevronRight,
+                i18n.__("下一张"),
+                preview.next().filter(|_| idle),
+                false,
+                tooltip::Position::Bottom,
+            ),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center);
+        content = content.push(navigation);
+    }
+    let content = content
+        .push(container(title).width(Length::Fill))
+        .push(controls)
+        .align_y(Alignment::Center)
+        .spacing(10);
     container(content).padding([7, 10]).width(Length::Fill).style(surface_style).into()
 }
 
@@ -276,7 +298,7 @@ fn footer(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
     ]
     .spacing(5);
     let mut actions = row![tools, history].spacing(10).align_y(Alignment::Center);
-    if preview.source.can_save() {
+    if preview.gallery.current().can_save() {
         let label = if preview.busy == Some(Operation::Save) { "保存中…" } else { "保存" };
         let can_save = idle && (preview.editor.is_dirty() || preview.editor.text_draft().is_some());
         actions = actions.push(

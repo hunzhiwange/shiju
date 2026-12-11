@@ -1,5 +1,8 @@
 mod editor;
+mod gallery;
 pub(crate) mod storage;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use crate::app::message::{EditorMessage, ViewMessage};
@@ -13,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use editor::{Edit, Editor, Tool, Zoom};
+use gallery::Gallery;
 use storage::Loaded;
 pub(crate) use storage::Source;
 pub(crate) use view::inline_thumbnail;
@@ -36,7 +40,8 @@ impl State {
 
 struct Preview {
     id: u64,
-    source: Source,
+    gallery: Gallery,
+    load_error: Option<&'static str>,
     endpoint: GatewayEndpoint,
     project: Option<String>,
     session: Option<String>,
@@ -50,7 +55,25 @@ struct Preview {
     popup: Option<Popup>,
     busy: Option<Operation>,
     saved_edits: bool,
-    confirm_close: bool,
+    pending: Option<Destination>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Destination {
+    Close,
+    Image(usize),
+}
+
+impl Preview {
+    fn previous(&self) -> Option<Event> {
+        let index = self.gallery.index.checked_sub(1)?;
+        Some(Event::Leave(Destination::Image(index)))
+    }
+
+    fn next(&self) -> Option<Event> {
+        let index = self.gallery.index + 1;
+        (index < self.gallery.items.len()).then_some(Event::Leave(Destination::Image(index)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +111,7 @@ pub(crate) enum Event {
     Saved(u64, Result<PathBuf, &'static str>),
     Download,
     Downloaded(u64, Result<Option<PathBuf>, &'static str>),
-    Close,
+    Leave(Destination),
     KeepEditing,
     Discard,
 }
@@ -140,18 +163,26 @@ pub(super) fn intercept(app: &mut App, message: &Message) -> Option<Task<Message
 
 fn shortcut(preview: &Preview, key: &Key, modifiers: Modifiers) -> Option<Event> {
     if *key == Key::Named(Named::Escape) {
-        return Some(if preview.confirm_close {
+        return Some(if preview.pending.is_some() {
             Event::KeepEditing
         } else if preview.popup.is_some() {
             Event::DismissPopup
         } else if preview.editor.text_draft().is_some() {
             Event::TextCanceled
         } else {
-            Event::Close
+            Event::Leave(Destination::Close)
         });
     }
-    if preview.confirm_close || preview.popup.is_some() || preview.editor.text_draft().is_some() {
+    if preview.pending.is_some() || preview.popup.is_some() || preview.editor.text_draft().is_some()
+    {
         return None;
+    }
+    if modifiers.is_empty() {
+        match key {
+            Key::Named(Named::ArrowLeft) => return preview.previous(),
+            Key::Named(Named::ArrowRight) => return preview.next(),
+            _ => {}
+        }
     }
     if let Key::Character(character) = key
         && modifiers.command()
@@ -172,7 +203,13 @@ fn shortcut(preview: &Preview, key: &Key, modifiers: Modifiers) -> Option<Event>
 
 pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
     match action {
-        Event::Open(source) => return start(app, source),
+        Event::Open(source) => {
+            if app.chat_image_preview.is_open() {
+                return Task::none();
+            }
+            let gallery = Gallery::new(app, source);
+            return start(app, gallery, crate::app::gateway_client_endpoint());
+        }
         Event::Saved(id, result) => return finish_save(app, id, result),
         Event::Downloaded(id, result) => return finish_download(app, id, result),
         _ => {}
@@ -183,21 +220,22 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
     if preview.busy.is_some() {
         return Task::none();
     }
-    if preview.confirm_close && !matches!(action, Event::KeepEditing | Event::Discard) {
+    if preview.pending.is_some() && !matches!(action, Event::KeepEditing | Event::Discard) {
         return Task::none();
     }
     match action {
         Event::Loaded(id, result) if id == preview.id => match result {
             Ok(data) => {
                 let thumbnail = data.thumbnail.clone();
-                let source = preview.source.clone();
                 preview.image = Some(data);
                 if let Some(thumbnail) = thumbnail {
+                    let source = preview.gallery.current().clone();
                     crate::app::message::chat::media_jobs::record_image_thumbnail(
                         app, &source, thumbnail,
                     );
                 }
             }
+            Err(label) if preview.gallery.items.len() > 1 => preview.load_error = Some(label),
             Err(label) => {
                 app.chat_image_preview.active = None;
                 return feedback(app, ToastKind::Error, label);
@@ -261,39 +299,62 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
         }
         Event::Save => return save(app),
         Event::Download => return download(preview),
-        Event::Close => {
+        Event::Leave(destination) => {
+            if let Destination::Image(index) = destination
+                && (index >= preview.gallery.items.len()
+                    || index.abs_diff(preview.gallery.index) != 1)
+            {
+                return Task::none();
+            }
             if preview.editor.is_dirty() {
                 preview.popup = None;
-                preview.confirm_close = true;
+                preview.pending = Some(destination);
             } else {
-                app.chat_image_preview.active = None;
+                return leave(app, destination);
             }
         }
         Event::KeepEditing => {
-            preview.confirm_close = false;
+            preview.pending = None;
             if preview.editor.text_draft().is_some() {
                 return iced::widget::operation::focus(view::TEXT_INPUT);
             }
         }
-        Event::Discard => app.chat_image_preview.active = None,
+        Event::Discard => {
+            if let Some(destination) = preview.pending.take() {
+                return leave(app, destination);
+            }
+        }
         Event::Loaded(..) | Event::Open(_) | Event::Saved(..) | Event::Downloaded(..) => {}
     }
     Task::none()
 }
 
-fn start(app: &mut App, source: Source) -> Task<Message> {
-    let state = &mut app.chat_image_preview;
-    if state.active.is_some() {
+fn leave(app: &mut App, destination: Destination) -> Task<Message> {
+    let Some(preview) = app.chat_image_preview.active.take() else {
+        return Task::none();
+    };
+    let Destination::Image(index) = destination else {
+        return Task::none();
+    };
+    if !scope_is_current(app, &preview) {
         return Task::none();
     }
+    let mut gallery = preview.gallery;
+    gallery.index = index;
+    start(app, gallery, preview.endpoint)
+}
+
+fn start(app: &mut App, gallery: Gallery, endpoint: GatewayEndpoint) -> Task<Message> {
+    let source = gallery.current().clone();
+    let state = &mut app.chat_image_preview;
     state.serial = state.serial.wrapping_add(1);
     let id = state.serial;
-    let endpoint = crate::app::gateway_client_endpoint();
     let editor = Editor::default();
     let color_hex = color_hex(editor.color);
     state.active = Some(Preview {
         id,
-        source: source.clone(),
+        gallery,
+        load_error: None,
         endpoint: endpoint.clone(),
         project: app.navigation_tabs.project_path.clone(),
         session: app.session_state.active_session_id.clone(),
@@ -307,7 +368,7 @@ fn start(app: &mut App, source: Source) -> Task<Message> {
         popup: None,
         busy: None,
         saved_edits: false,
-        confirm_close: false,
+        pending: None,
     });
     Task::perform(storage::load(source, endpoint), move |result| {
         event(Event::Loaded(id, result.map(Arc::new)))
@@ -325,7 +386,7 @@ fn save(app: &mut App) -> Task<Message> {
     let Some(preview) = app.chat_image_preview.active.as_mut() else {
         return Task::none();
     };
-    if !preview.source.can_save() {
+    if !preview.gallery.current().can_save() {
         return Task::none();
     }
     let Some(image) = &preview.image else {
@@ -338,7 +399,7 @@ fn save(app: &mut App) -> Task<Message> {
     preview.popup = None;
     preview.busy = Some(Operation::Save);
     let id = preview.id;
-    let source = preview.source.clone();
+    let source = preview.gallery.current().clone();
     let endpoint = preview.endpoint.clone();
     let data = Arc::clone(image);
     let editor = preview.editor.clone();
@@ -388,7 +449,7 @@ fn finish_download(app: &mut App, id: u64, result: Result<Option<PathBuf>, &'sta
     preview.busy = None;
     match result {
         Ok(Some(path)) => {
-            let source = preview.source.clone();
+            let source = preview.gallery.current().clone();
             crate::app::message::chat::media_jobs::record_saved_path(app, &source, path);
             feedback(app, ToastKind::Success, "图片已下载")
         }
@@ -423,7 +484,10 @@ fn apply_saved_path(
     preview: &mut Preview,
     path: PathBuf,
 ) -> Result<(), &'static str> {
-    if !matches!(&preview.source, Source::Draft(_) | Source::SubagentDraft { .. } | Source::Queued { .. }) {
+    if !matches!(
+        preview.gallery.current(),
+        Source::Draft(_) | Source::SubagentDraft { .. } | Source::Queued { .. }
+    ) {
         return Ok(());
     }
     let missing = "原图片已从草稿或队列移除";
@@ -431,7 +495,7 @@ fn apply_saved_path(
         return Err(missing);
     }
     let replacement = path.to_str().ok_or(missing)?.to_owned();
-    match &mut preview.source {
+    match &mut preview.gallery.items[preview.gallery.index] {
         Source::Draft(old) => {
             replace_attachment(&mut app.session_state.files, old, &replacement).ok_or(missing)?;
             *old = replacement;

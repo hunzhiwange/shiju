@@ -353,11 +353,8 @@ pub(crate) fn attachment_preview_strip(
     {
         use crate::app::chat_image_preview::{Source, display_handle, open};
         let session_id = session_id.map(str::to_owned);
-        let source = move |path, index| Source::Message {
-            path,
-            session_id: session_id.clone(),
-            message_key: Some(format!("seq:{sequence}:attachment:{index}")),
-        };
+        let source =
+            move |path, index| Source::attachment(path, session_id.as_deref(), sequence, index);
         shared::attachment_preview_strip(i18n, items, |path, index| {
             display_handle(app, &source(path.to_owned(), index))
         })

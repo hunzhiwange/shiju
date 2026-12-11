@@ -23,7 +23,7 @@ const MAX_IMAGE_EDGE: u32 = 8192;
 const MAX_PIXEL_BYTES: u64 = 128 * 1024 * 1024;
 static THUMBNAIL_LOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum Source {
     Draft(String),
     SubagentDraft { path: String, composer: iced::widget::Id },
@@ -45,6 +45,19 @@ impl fmt::Debug for Source {
 }
 
 impl Source {
+    pub(crate) fn attachment(
+        path: String,
+        session_id: Option<&str>,
+        sequence: u64,
+        index: usize,
+    ) -> Self {
+        Self::Message {
+            path,
+            session_id: session_id.map(str::to_owned),
+            message_key: Some(format!("seq:{sequence}:attachment:{index}")),
+        }
+    }
+
     pub(crate) fn path(&self) -> Option<&str> {
         match self {
             Self::Draft(path) | Self::SubagentDraft { path, .. } | Self::Queued { path, .. } | Self::Message { path, .. } => {

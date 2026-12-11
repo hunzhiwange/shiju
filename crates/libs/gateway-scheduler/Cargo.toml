@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+gateway-chat-stream = { path = "../gateway-chat-stream" }
 gateway-http = { path = "../gateway-http" }
 serde_json = "1"
 vw-api-agent-scheduler = { path = "../api-agent-scheduler" }

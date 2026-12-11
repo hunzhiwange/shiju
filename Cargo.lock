@@ -9563,6 +9563,7 @@ version = "0.7.10"
 dependencies = [
  "bytes",
  "futures-util",
+ "gateway-chat-stream",
  "gateway-endpoint",
  "gateway-http",
  "reqwest 0.13.4",

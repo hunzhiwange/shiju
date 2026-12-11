@@ -18,6 +18,9 @@ use vw_api_agent_scheduler::{
 };
 
 use super::GatewaySchedulerClient;
+use gateway_chat_stream::{
+    GatewayChatStreamEvent, GatewayStreamAttemptResult, parse_stream_event, stream_json_sse,
+};
 use vw_api_transport::ProjectId;
 use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
@@ -306,6 +309,40 @@ impl GatewaySchedulerClient {
     ) -> Result<AgentSchedulerTaskDetailDto, String> {
         self.ensure_scheduler_tenant_scope(scope)?;
         self.transport.get_json(&agent_scheduler_task_detail_path(scope, task_id), &[]).await
+    }
+
+    /// Observe the most recent turn, resuming after the supplied event if it belongs to that turn.
+    pub async fn agent_scheduler_task_session_stream(
+        &self,
+        scope: &AgentSchedulerScopeDto,
+        task_id: &str,
+        session_id: &str,
+        resume: Option<(&str, u64)>,
+        mut on_event: impl FnMut(u64, GatewayChatStreamEvent) -> bool,
+    ) -> Result<GatewayStreamAttemptResult, String> {
+        self.ensure_scheduler_tenant_scope(scope)?;
+        let path = format!(
+            "{}/{}/sessions/{}/stream",
+            agent_scheduler_tasks_path(scope),
+            encode_path_segment(task_id),
+            encode_path_segment(session_id),
+        );
+        let query = resume.map_or_else(Vec::new, |(assistant_id, after)| {
+            vec![("assistant_id".into(), assistant_id.to_owned()), ("after".into(), after.to_string())]
+        });
+        let mut terminated = false;
+        let result = stream_json_sse(self.transport.endpoint(), &path, &query, |frame| {
+            let event = parse_stream_event(frame.data);
+            let is_terminal = matches!(
+                event,
+                GatewayChatStreamEvent::Done { .. } | GatewayChatStreamEvent::Error(_)
+            );
+            let keep_reading = on_event(frame.id.unwrap_or_default(), event);
+            terminated = keep_reading && is_terminal;
+            keep_reading && !is_terminal
+        })
+        .await?;
+        Ok(if terminated { GatewayStreamAttemptResult::Terminated } else { result })
     }
 
     pub async fn agent_scheduler_reply_target(

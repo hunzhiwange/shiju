@@ -15,7 +15,7 @@ use vw_gateway_client::GatewayClient;
 
 use crate::app::Screen;
 
-use super::{App, Message, Project, Surface, Workbench, update::Scope};
+use super::{App, Message, Project, Surface, Tab, Workbench, update::Scope};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -264,6 +264,7 @@ pub(super) async fn load(
                 .iter()
                 .any(|record| {
                     record.auto_resume
+                        && !record.automatic_attempts_exhausted
                         && matches!(
                             record.status,
                             Status::Ready | Status::WaitingForProcess | Status::Unavailable
@@ -376,13 +377,6 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 None => {}
             }
-            if let Some(recovery) = &snapshot.recovery {
-                if recovery.sessions.is_empty() {
-                    round.tracked.remove(&project);
-                } else {
-                    round.tracked.insert(project.clone());
-                }
-            }
             let mut starting = false;
             for state in [&mut app.cli_workbench, &mut app.terminal_ssh] {
                 if state.scope.as_ref() == Some(&scope) {
@@ -390,6 +384,18 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
             }
             let round = &mut app.cli_workbench.recovery_round;
+            if let Some(recovery) = &snapshot.recovery {
+                if starting
+                    || recovery.sessions.iter().any(|record| {
+                        record.status == Status::WaitingForProcess
+                            && !record.automatic_attempts_exhausted
+                    })
+                {
+                    round.tracked.insert(project.clone());
+                } else {
+                    round.tracked.remove(&project);
+                }
+            }
             let poll = if starting && !round.poll_scheduled {
                 round.poll_scheduled = true;
                 Task::perform(
@@ -433,11 +439,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 .filter(|project| {
                     [&app.cli_workbench, &app.terminal_ssh].into_iter().any(|state| {
                         state.projects.get(*project).is_some_and(|project| {
-                            project.tabs.values().any(|tab| {
-                                tab.recovery
-                                    .as_ref()
-                                    .is_some_and(|record| record.status == Status::Starting)
-                            })
+                            project.tabs.values().any(still_starting)
                         })
                     })
                 })
@@ -459,6 +461,11 @@ fn fill_selected_shell(app: &mut App) -> Task<Message> {
     }
     let Some(id) = app.main_window_id else { return Task::none() };
     super::update::start_default_shell(&mut app.cli_workbench, id, true)
+}
+
+fn still_starting(tab: &Tab) -> bool {
+    tab.session.state != Process::Ready
+        && tab.recovery.as_ref().is_some_and(|record| record.status == Status::Starting)
 }
 
 pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: &Snapshot) -> bool {
@@ -505,9 +512,10 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
         if live.is_some() {
             project.disconnected = false;
         }
-        starting |= record.status == Status::Starting;
         let hidden = state.workspace.is_hidden(project_id, &record.id);
         project.merge_recovery(record, live, hidden);
+        starting |= live.is_none_or(|session| session.state != Process::Ready)
+            && project.tabs.get(&record.id).is_some_and(still_starting);
     }
     state.close_stale_agent_menu();
     state.epoch = state.epoch.wrapping_add(1);

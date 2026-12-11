@@ -1105,12 +1105,8 @@ fn session_content<'a>(
     let interrupted = recovery.filter(|record| record.previous_turn_interrupted).map(|_| {
         text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style).into()
     });
-    let show_recovery_action = |retry| {
-        (is_terminal || !project.recovery_pending)
-            && super::update::has_recovery_action(project, tab, retry)
-    };
-    let show_retry = show_recovery_action(true);
-    let show_disable = show_recovery_action(false);
+    let show_retry = super::update::has_recovery_action(project, tab, true);
+    let show_disable = super::update::has_recovery_action(project, tab, false);
     let change_recovery = |retry| {
         (!project.recovery_pending).then(|| ui.msg(Action::ChangeRecovery(key.clone(), retry)))
     };

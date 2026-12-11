@@ -176,6 +176,8 @@ pub struct CliWorkbenchRecoverySession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
     pub auto_resume: bool,
+    #[serde(default)]
+    pub automatic_attempts_exhausted: bool,
     pub status: CliWorkbenchRecoveryStatus,
     pub previous_turn_interrupted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

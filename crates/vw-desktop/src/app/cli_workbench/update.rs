@@ -2159,7 +2159,15 @@ pub(super) fn has_recovery_action(project: &Project, tab: &super::Tab, retry: bo
                     | CliWorkbenchRecoveryReason::MissingReference)
             )
         } else {
-            record.auto_resume && record.status != CliWorkbenchRecoveryStatus::Stopped
+            record.auto_resume
+                && !record.automatic_attempts_exhausted
+                && tab.session.state != Process::Ready
+                && !matches!(
+                    record.status,
+                    CliWorkbenchRecoveryStatus::Attached
+                        | CliWorkbenchRecoveryStatus::Reopened
+                        | CliWorkbenchRecoveryStatus::Stopped
+                )
         }
     })
 }

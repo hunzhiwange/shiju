@@ -171,8 +171,12 @@ impl RecoveryRecord {
         self.auto_resume
             && self.state != RecoveryState::Stopped
             && self.reference.is_some()
-            && self.automatic_attempts < MAX_AUTOMATIC_RECOVERY_ATTEMPTS
+            && !self.automatic_attempts_exhausted()
             && !self.reason.is_some_and(CliWorkbenchRecoveryReason::blocks_automatic_recovery)
+    }
+
+    pub(super) fn automatic_attempts_exhausted(&self) -> bool {
+        self.automatic_attempts >= MAX_AUTOMATIC_RECOVERY_ATTEMPTS
     }
 
     fn ensure_active(&self, generation: i64) -> Result<(), Error> {

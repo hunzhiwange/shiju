@@ -273,6 +273,7 @@ fn workbench_recovery_store_limits_automatic_attempts_across_restarts() {
         let store = RecoveryStore::open(state.path()).unwrap();
         let request = RecoveryRequest::Automatic { round: Uuid::from_u128(round) };
         let record = store.claim(&scope, "session", "host", request, owner(round)).unwrap();
+        assert_eq!(record.automatic_attempts_exhausted(), round == 6);
         store.finish(&scope, "session", record.generation, AttemptOutcome::Interrupted).unwrap();
     }
 

@@ -388,6 +388,7 @@ async fn snapshot(
                     RecoveryTarget::Acp { options, .. } => Some(options.model_source),
                     _ => None,
                 };
+                let automatic_attempts_exhausted = record.automatic_attempts_exhausted();
                 CliWorkbenchRecoverySession {
                     id: record.session_id,
                     project_id: scope.project_id().as_ref().to_owned(),
@@ -395,6 +396,7 @@ async fn snapshot(
                     target: target_info(record.launch.target),
                     acp_model_source,
                     auto_resume: record.auto_resume,
+                    automatic_attempts_exhausted,
                     status,
                     previous_turn_interrupted: record.previous_turn_interrupted
                         || (matches!(

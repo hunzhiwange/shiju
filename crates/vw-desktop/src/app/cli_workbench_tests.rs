@@ -1334,6 +1334,7 @@ fn recovery_record(status: RecoveryStatus) -> Record {
         target: update::native_codex_target(),
         acp_model_source: None,
         auto_resume: true,
+        automatic_attempts_exhausted: false,
         status,
         previous_turn_interrupted: status == RecoveryStatus::Reopened,
         reason: None,
@@ -1604,6 +1605,35 @@ fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and
     assert!(project.active_tab().is_none());
     assert!(update::can_change_recovery(project, &project.tabs["native"], true));
     assert!(!update::can_change_recovery(project, &project.tabs["native"], false));
+}
+
+#[test]
+fn workbench_recovery_desktop_hides_disable_after_readiness_or_attempt_limit() {
+    let live = session("a", "agent", Process::Ready);
+    let mut record = recovery_record(RecoveryStatus::Starting);
+    record.id.clone_from(&live.id);
+    record.target.clone_from(&live.target);
+    let mut state = Workbench::default();
+    state.projects.insert("a".into(), project("a", vec![]));
+
+    let starting = recovery_snapshot(record.clone(), vec![]);
+    assert!(recovery::apply_snapshot(&mut state, "a", &starting));
+    let project = &state.projects["a"];
+    assert!(update::has_recovery_action(project, &project.tabs["agent"], false));
+
+    let ready = recovery_snapshot(record.clone(), vec![live]);
+    assert!(!recovery::apply_snapshot(&mut state, "a", &ready));
+    let project = state.projects.get_mut("a").unwrap();
+    assert!(!update::has_recovery_action(project, &project.tabs["agent"], false));
+    project.merge_sessions(vec![]);
+
+    record.status = RecoveryStatus::Ready;
+    record.automatic_attempts_exhausted = true;
+    let exhausted = recovery_snapshot(record, vec![]);
+    assert!(!recovery::apply_snapshot(&mut state, "a", &exhausted));
+    let project = &state.projects["a"];
+    assert!(!update::has_recovery_action(project, &project.tabs["agent"], false));
+    assert!(update::has_recovery_action(project, &project.tabs["agent"], true));
 }
 
 #[test]

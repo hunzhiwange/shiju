@@ -2,7 +2,6 @@
 
 mod floor;
 mod room_scene;
-mod roster;
 mod summary;
 
 use desktop_i18n::I18n;
@@ -18,7 +17,6 @@ use crate::control::ControlView;
 use crate::message::TaskBoardMessage as Message;
 
 use self::floor::build_worktree_floor;
-use self::roster::employee_roster;
 use self::summary::{task_summary, worktree_summary};
 
 const HEADING_FONT: Font = Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT };
@@ -125,32 +123,10 @@ fn grid<'a>(cells: Vec<Element<'a, Message>>, columns: usize) -> Element<'a, Mes
     rows.into()
 }
 
-fn active_worktree_slots(snapshot: &WorktreePoolSnapshot) -> Vec<&WorktreeSlotSnapshot> {
-    snapshot
-        .slots
-        .iter()
-        .filter(|slot| matches!(slot.state, WorktreeState::Idle | WorktreeState::Busy))
-        .collect()
-}
-
-fn maintenance_worktree_slots(snapshot: &WorktreePoolSnapshot) -> Vec<&WorktreeSlotSnapshot> {
-    snapshot
-        .slots
-        .iter()
-        .filter(|slot| {
-            matches!(
-                slot.state,
-                WorktreeState::Tainted | WorktreeState::Recycling | WorktreeState::Dead
-            )
-        })
-        .collect()
-}
-
-fn visible_task_status_count(app: &ControlView<'_>, status: TaskStatus) -> usize {
-    app.task_board_tasks
-        .iter()
-        .filter(|task| !task.deleted && !task.archived && task.status == status)
-        .count()
+fn group_worktree_slots(
+    slots: &[WorktreeSlotSnapshot],
+) -> (Vec<&WorktreeSlotSnapshot>, Vec<&WorktreeSlotSnapshot>) {
+    slots.iter().partition(|slot| matches!(slot.state, WorktreeState::Idle | WorktreeState::Busy))
 }
 
 pub(super) fn build_employee_office<'a>(
@@ -158,7 +134,7 @@ pub(super) fn build_employee_office<'a>(
     snapshot: Option<&'a WorktreePoolSnapshot>,
     loading: bool,
 ) -> Element<'a, Message> {
-    let floor = if let Some(snapshot) = snapshot {
+    if let Some(snapshot) = snapshot {
         build_worktree_pixel_office(app, snapshot)
     } else {
         let i18n = I18n::new(app.desktop_locale);
@@ -168,8 +144,7 @@ pub(super) fn build_employee_office<'a>(
             .center_y(112)
             .style(panel_style)
             .into()
-    };
-    column![employee_roster(app, snapshot), floor].spacing(18).width(Length::Fill).into()
+    }
 }
 
 fn build_worktree_pixel_office<'a>(
@@ -180,21 +155,18 @@ fn build_worktree_pixel_office<'a>(
     let recycle_status = app.task_board_worktree_slot_recycle_in_flight.then(|| {
         let label = i18n
             .format(
-                "正在回收 worktree%s",
+                "正在回收工位%s",
                 &[super::helpers::running_dots(runtime_time::now_ms()).into()],
             )
             .expect("valid action template");
         text(label).size(12).style(settings_muted_text_style)
     });
+    let (active_slots, maintenance_slots) = group_worktree_slots(&snapshot.slots);
     column![
         worktree_summary(i18n, app.viewport_width, snapshot),
         task_summary(i18n, app),
         recycle_status,
-        build_worktree_floor(
-            app,
-            active_worktree_slots(snapshot),
-            maintenance_worktree_slots(snapshot)
-        ),
+        build_worktree_floor(app, active_slots, maintenance_slots),
     ]
     .spacing(16)
     .width(Length::Fill)

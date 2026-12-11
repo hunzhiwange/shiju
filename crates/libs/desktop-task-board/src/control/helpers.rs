@@ -47,9 +47,7 @@ pub(super) fn worktree_state_hint(
     state: desktop_task_executor::executor::state::WorktreeState,
 ) -> &'static str {
     match state {
-        desktop_task_executor::executor::state::WorktreeState::Idle => {
-            "新任务到达后可立即执行；脏现场会在执行前统一整理"
-        }
+        desktop_task_executor::executor::state::WorktreeState::Idle => "新任务到达后可立即执行",
         desktop_task_executor::executor::state::WorktreeState::Busy => "当前正在处理任务",
         desktop_task_executor::executor::state::WorktreeState::Tainted => "需要人工或自动修复",
         desktop_task_executor::executor::state::WorktreeState::Recycling => "正在回收与整理",

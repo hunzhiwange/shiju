@@ -12,9 +12,9 @@ async fn desktop_gettext_area_12_feedback_switches_language() {
     let message =
         app.toast_state.active_toast.as_ref().unwrap().localized_message.as_ref().unwrap();
     for (locale, expected) in [
-        (DesktopLocale::SimplifiedChinese, "已回收 worktree slot-3"),
-        (DesktopLocale::TraditionalChinese, "已回收 worktree slot-3"),
-        (DesktopLocale::English, "Recycled worktree slot-3"),
+        (DesktopLocale::SimplifiedChinese, "工位已回收"),
+        (DesktopLocale::TraditionalChinese, "工位已回收"),
+        (DesktopLocale::English, "Desk recycled"),
     ] {
         assert_eq!(message.render(I18n::new(locale)).unwrap(), expected);
     }

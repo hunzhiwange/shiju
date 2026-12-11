@@ -108,7 +108,7 @@ fn worktree_cards_grow_with_content() {
         WorktreeState::Recycling,
         WorktreeState::Dead,
     ] {
-        let slot = slot("card", state);
+        let slot = slot("1", state);
         let card = build_worktree_card(&app.view(), &slot);
         let size = card.as_widget().size();
 

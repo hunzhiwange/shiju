@@ -41,7 +41,6 @@ gateway-http = { path = "../gateway-http" }
 tracing = "0.1"
 
 time = { version = "0.3", features = ["formatting"] }
-config-agent = { path = "../config-agent" }
 desktop-settings-agents = { path = "../desktop-settings-agents" }
 
 desktop-chat-view = { path = "../desktop-chat-view" }

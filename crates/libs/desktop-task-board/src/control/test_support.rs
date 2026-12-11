@@ -1,12 +1,13 @@
 //! 领域视图测试的内存数据，不初始化桌面或外部服务。
 use super::ControlView;
-use desktop_task_model::{Task, agent_activity::AgentEntry};
+use desktop_task_model::{Task, TaskBoardSettings, agent_activity::AgentEntry};
 
 #[derive(Default)]
 pub struct TestApp {
     pub desktop_locale: config_ui::DesktopLocale,
     pub viewport_width: f32,
     pub task_board_tasks: Vec<Task>,
+    pub task_board_settings: TaskBoardSettings,
     pub task_board_worktree_slot_recycle_in_flight: bool,
     pub agent_entries: Vec<AgentEntry<'static>>,
 }
@@ -21,6 +22,7 @@ impl TestApp {
             desktop_locale: self.desktop_locale,
             viewport_width: self.viewport_width,
             task_board_tasks: &self.task_board_tasks,
+            task_board_settings: &self.task_board_settings,
             task_board_worktree_slot_recycle_in_flight: self
                 .task_board_worktree_slot_recycle_in_flight,
             agent_entries: self

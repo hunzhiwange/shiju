@@ -1,5 +1,7 @@
 //! 员工看板的集成测试，覆盖空快照及全部工位状态分组。
 //! 真实绘制用于确认工位分区在明暗主题下均保持有效布局。
+use std::collections::HashMap;
+
 use iced::advanced::renderer::Headless;
 use iced::{Background, Color, Length, Theme};
 
@@ -7,6 +9,10 @@ use super::*;
 use crate::control::test_support::TestApp as App;
 use desktop_task_executor::executor::state::WorktreeSlotSnapshot;
 use desktop_task_model::Task;
+use vw_api_task::{
+    TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStatusCategoryDto as Category,
+    TaskPoolWorkflowStatusDto, TaskPoolWorkflowStepDto, TaskPoolWorkflowStepHandoffDto,
+};
 
 const EPSILON: f32 = 0.000_01;
 
@@ -118,26 +124,22 @@ fn office_builds_empty_snapshot_as_fill_width_panel() {
 fn office_builds_all_worktree_state_groups() {
     let app = test_app();
     let snapshot = snapshot(vec![
-        slot("idle", WorktreeState::Idle),
-        slot("busy", WorktreeState::Busy),
-        slot("tainted", WorktreeState::Tainted),
-        slot("recycling", WorktreeState::Recycling),
-        slot("dead", WorktreeState::Dead),
+        slot("2", WorktreeState::Idle),
+        slot("4", WorktreeState::Tainted),
+        slot("6", WorktreeState::Busy),
+        slot("8", WorktreeState::Recycling),
+        slot("10", WorktreeState::Dead),
     ]);
 
     let office = build_worktree_pixel_office(&app.view(), &snapshot);
-    let active_ids = active_worktree_slots(&snapshot)
-        .into_iter()
-        .map(|slot| slot.id.as_str())
-        .collect::<Vec<_>>();
-    let maintenance_ids = maintenance_worktree_slots(&snapshot)
-        .into_iter()
-        .map(|slot| slot.id.as_str())
-        .collect::<Vec<_>>();
+    let (active_slots, maintenance_slots) = group_worktree_slots(&snapshot.slots);
+    let active_seats = active_slots.into_iter().map(|slot| slot.id.as_str()).collect::<Vec<_>>();
+    let maintenance_seats =
+        maintenance_slots.into_iter().map(|slot| slot.id.as_str()).collect::<Vec<_>>();
 
     assert_eq!(office.as_widget().size().width, Length::Fill);
-    assert_eq!(active_ids, ["idle", "busy"]);
-    assert_eq!(maintenance_ids, ["tainted", "recycling", "dead"]);
+    assert_eq!(active_seats, ["2", "6"]);
+    assert_eq!(maintenance_seats, ["4", "8", "10"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -172,6 +174,7 @@ fn office_counts_visible_tasks_and_ignores_deleted_or_archived_tasks() {
         TaskStatus::CodeComplete,
         TaskStatus::PrSubmitted,
         TaskStatus::Completed,
+        TaskStatus::Archived,
     ];
     for (index, status) in statuses.into_iter().enumerate() {
         app.task_board_tasks.push(task(&format!("visible-{index}"), status, false, false));
@@ -183,9 +186,70 @@ fn office_counts_visible_tasks_and_ignores_deleted_or_archived_tasks() {
     let office = build_worktree_pixel_office(&app.view(), &snapshot);
 
     assert_eq!(office.as_widget().size().width, Length::Fill);
-    for status in statuses {
-        assert_eq!(visible_task_status_count(&app.view(), status), 1);
-    }
+    assert_eq!(
+        summary::task_progress_counts(&app.view()),
+        HashMap::from([
+            (Category::Unstarted, 2),
+            (Category::Started, 5),
+            (Category::Done, 1),
+            (Category::Closed, 1),
+        ])
+    );
+}
+
+#[test]
+fn office_counts_custom_steps_using_the_selected_project_workflow() {
+    let mut app = test_app();
+    let definitions = [
+        ("intake", Category::Unstarted),
+        ("review", Category::Started),
+        ("verify", Category::Started),
+        ("delivered", Category::Done),
+        ("declined", Category::Closed),
+    ];
+    let mut workflow = TaskPoolWorkflowSnapshotDto {
+        id: "delivery".into(),
+        label: "Delivery".into(),
+        initial_status_key: "intake".into(),
+        statuses: definitions
+            .iter()
+            .map(|&(key, category)| TaskPoolWorkflowStatusDto {
+                key: key.into(),
+                label: key.into(),
+                category,
+                enabled: true,
+            })
+            .collect(),
+        steps: definitions
+            .iter()
+            .map(|&(key, _)| TaskPoolWorkflowStepDto {
+                status_key: key.into(),
+                handoff: TaskPoolWorkflowStepHandoffDto::KeepAssignee,
+            })
+            .collect(),
+    };
+    app.task_board_tasks = definitions
+        .iter()
+        .map(|&(key, _)| task(key, TaskStatus::Custom(key), false, false))
+        .collect();
+
+    app.task_board_settings.apply_workflow_snapshot(Some(workflow.clone()));
+    assert_eq!(
+        summary::task_progress_counts(&app.view()),
+        HashMap::from([
+            (Category::Unstarted, 1),
+            (Category::Started, 2),
+            (Category::Done, 1),
+            (Category::Closed, 1),
+        ])
+    );
+
+    workflow.id = "acceptance".into();
+    workflow.statuses[1].category = Category::Done;
+    app.task_board_settings.apply_workflow_snapshot(Some(workflow));
+    let counts = summary::task_progress_counts(&app.view());
+    assert_eq!(counts.get(&Category::Started), Some(&1));
+    assert_eq!(counts.get(&Category::Done), Some(&2));
 }
 
 #[test]
@@ -206,10 +270,10 @@ fn task_pool_office_non_git_resolves_recorded_agent_identity() {
 fn task_pool_office_resource_changes_do_not_change_employee_count() {
     let app = test_app();
     let mut seats = snapshot(vec![slot("seat", WorktreeState::Busy)]);
-    let before = active_worktree_slots(&seats).len();
+    let before = group_worktree_slots(&seats.slots).0.len();
     seats.slots[0].path.clear();
     seats.slots[0].branch.clear();
-    assert_eq!(active_worktree_slots(&seats).len(), before);
+    assert_eq!(group_worktree_slots(&seats.slots).0.len(), before);
     let _ = build_worktree_pixel_office(&app.view(), &seats);
 }
 

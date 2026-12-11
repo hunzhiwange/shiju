@@ -26,7 +26,7 @@ fn worktree_state_text_helpers_cover_all_states() {
         (
             desktop_task_executor::executor::state::WorktreeState::Idle,
             "空闲",
-            "新任务到达后可立即执行；脏现场会在执行前统一整理",
+            "新任务到达后可立即执行",
         ),
         (desktop_task_executor::executor::state::WorktreeState::Busy, "忙碌", "当前正在处理任务"),
         (

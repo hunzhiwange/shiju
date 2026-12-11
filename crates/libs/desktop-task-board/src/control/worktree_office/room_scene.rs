@@ -1,14 +1,15 @@
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
-use desktop_task_model::Task;
+use desktop_task_model::{TASK_AGENT_MAIN, Task};
+use desktop_ui_controls::employee_desk::{DeskColors, employee_desk};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, rounded_action_btn_style, settings_muted_text_style,
 };
 use iced::widget::{button, column, container, row, svg, text};
-use iced::{Alignment, Border, Element, Length, Theme};
+use iced::{Alignment, Element, Length, Theme};
 
 use crate::control::ControlView;
 use crate::message::TaskBoardMessage as Message;
@@ -26,10 +27,16 @@ pub(super) fn build_worktree_card<'a>(
     let i18n = I18n::new(app.desktop_locale);
     let tone = worktree_tone(slot.state);
     let activity = employee_activity(app, slot);
-    let seat = i18n.format("工位 %s", &[slot.id.as_str().into()]).expect("valid seat template");
-    let (name, identity) = match activity.key.as_deref() {
+    let agent_key = activity.key.as_deref();
+    let seat = match slot.id.parse::<std::num::NonZeroUsize>() {
+        Ok(number) => {
+            i18n.format("工位 %s", &[number.to_string().into()]).expect("valid seat template")
+        }
+        Err(_) => i18n.__("工位").to_owned(),
+    };
+    let (name, identity) = match agent_key {
         Some(key) => {
-            let name = if key == desktop_task_model::TASK_AGENT_MAIN {
+            let name = if key == TASK_AGENT_MAIN {
                 i18n.__("主智能体")
             } else if activity.label.trim().is_empty() {
                 key
@@ -47,61 +54,69 @@ pub(super) fn build_worktree_card<'a>(
         None => (seat, i18n.__("未分配智能体").to_owned()),
     };
 
-    let glyph = if activity.key.is_some() { Icon::Robot } else { Icon::HddNetwork };
-    let portrait = container(tinted_icon(glyph, 23.0, tone))
-        .center(44)
-        .style(move |theme| icon_tile_style(theme, tone));
-    let header = row![
-        portrait,
-        column![SingleLineLabel::new(name, 15.0).font(HEADING_FONT), muted_line(identity, 12.0),]
-            .spacing(3)
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    let header =
+        column![SingleLineLabel::new(name, 15.0).font(HEADING_FONT), muted_line(identity, 12.0)]
+            .spacing(3);
+    let working = slot.state == WorktreeState::Busy;
+    let scene = container(employee_desk(
+        agent_key.unwrap_or(slot.id.as_str()),
+        agent_key == Some(TASK_AGENT_MAIN),
+        116.0,
+        working,
+        false,
+        move |theme| {
+            let palette = theme.extended_palette();
+            DeskColors {
+                signal: tone.color(theme),
+                muted: palette.background.base.text.scale_alpha(0.65),
+                header: palette.background.base.color,
+                surface: palette.background.weak.color,
+                border: palette.background.base.text.scale_alpha(0.32),
+            }
+        },
+    ))
+    .width(Length::Fill)
+    .style(move |theme| feature_style(theme, tone));
 
     let status = status_badge(i18n.__(worktree_state_label(slot.state)), tone);
-    let needs_attention = matches!(slot.state, WorktreeState::Tainted | WorktreeState::Dead);
-    let recycle_icon = if needs_attention {
-        tinted_icon(Icon::ArrowRepeat, 13.0, Tone::Red)
-    } else {
-        icon_svg(Icon::ArrowRepeat, 13.0).style(icon_btn_svg_style)
-    };
-    let recycle = button(
-        row![recycle_icon, text(i18n.__("回收")).size(12)]
-            .spacing(5)
-            .align_y(Alignment::Center),
-    )
-    .padding([6, 9])
-    .style(move |theme, status| {
-        let mut style = rounded_action_btn_style(theme, status);
-        style.border.radius = 7.0.into();
-        if needs_attention {
-            style.text_color = Tone::Red.color(theme);
-        }
-        style
-    })
-    .on_press(Message::RecycleWorktreeSlotPressed { slot_id: slot.id.clone() });
-
-    container(
-        column![
-            header,
-            build_worktree_activity(app, slot),
-            row![container(status).width(Length::Fill), recycle]
-                .spacing(8)
+    let mut footer =
+        row![container(status).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+    if slot.state != WorktreeState::Idle {
+        let needs_attention = matches!(slot.state, WorktreeState::Tainted | WorktreeState::Dead);
+        let recycle_icon = if needs_attention {
+            tinted_icon(Icon::ArrowRepeat, 13.0, Tone::Red)
+        } else {
+            icon_svg(Icon::ArrowRepeat, 13.0).style(icon_btn_svg_style)
+        };
+        let recycle = button(
+            row![recycle_icon, text(i18n.__("回收")).size(12)]
+                .spacing(5)
                 .align_y(Alignment::Center),
-        ]
-        .spacing(10),
-    )
-    .padding(12)
-    .width(Length::FillPortion(1))
-    .style(move |theme| {
-        let mut style = panel_style(theme);
-        if slot.state == WorktreeState::Busy {
-            style.border.color = tone.color(theme).scale_alpha(0.46);
-        }
-        style
-    })
-    .into()
+        )
+        .padding([6, 9])
+        .style(move |theme, status| {
+            let mut style = rounded_action_btn_style(theme, status);
+            style.border.radius = 7.0.into();
+            if needs_attention {
+                style.text_color = Tone::Red.color(theme);
+            }
+            style
+        })
+        .on_press(Message::RecycleWorktreeSlotPressed { slot_id: slot.id.clone() });
+        footer = footer.push(recycle);
+    }
+
+    container(column![header, scene, build_worktree_activity(app, slot), footer].spacing(10))
+        .padding(12)
+        .width(Length::FillPortion(1))
+        .style(move |theme| {
+            let mut style = panel_style(theme);
+            if working {
+                style.border.color = tone.color(theme).scale_alpha(0.46);
+            }
+            style
+        })
+        .into()
 }
 
 fn build_worktree_activity<'a>(
@@ -197,7 +212,7 @@ fn log_preview<'a>(
         .into()
 }
 
-pub(super) fn status_badge<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Message> {
+fn status_badge<'a>(label: impl text::IntoFragment<'a>, tone: Tone) -> Element<'a, Message> {
     container(row![status_dot(tone), text(label).size(11)].spacing(5).align_y(Alignment::Center))
         .padding([3, 7])
         .style(move |theme| {
@@ -216,16 +231,7 @@ fn tinted_icon(icon: Icon, size: f32, tone: Tone) -> svg::Svg<'static> {
     icon_svg(icon, size).style(move |theme, _| svg::Style { color: Some(tone.color(theme)) })
 }
 
-fn icon_tile_style(theme: &Theme, tone: Tone) -> container::Style {
-    let accent = tone.color(theme);
-    container::Style::default().background(accent.scale_alpha(0.12)).border(Border {
-        color: accent.scale_alpha(0.20),
-        width: 1.0,
-        radius: 9.0.into(),
-    })
-}
-
-pub(super) fn muted_line<'a>(value: String, size: f32) -> Element<'a, Message> {
+fn muted_line<'a>(value: String, size: f32) -> Element<'a, Message> {
     container(SingleLineLabel::new(value, size))
         .width(Length::Fill)
         .style(|theme: &Theme| container::Style {

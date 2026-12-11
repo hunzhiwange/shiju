@@ -30,6 +30,7 @@ pub struct ControlView<'a> {
     pub desktop_locale: config_ui::DesktopLocale,
     pub viewport_width: f32,
     pub task_board_tasks: &'a [desktop_task_model::Task],
+    pub task_board_settings: &'a desktop_task_model::TaskBoardSettings,
     pub task_board_worktree_slot_recycle_in_flight: bool,
     pub agent_entries: Vec<desktop_task_model::agent_activity::AgentEntry<'a>>,
 }

@@ -40,6 +40,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
                     desktop_locale: locale,
                     viewport_width: width,
                     task_board_tasks: &board.task_board_tasks,
+                    task_board_settings: &board.task_board_settings,
                     task_board_worktree_slot_recycle_in_flight: board
                         .task_board_worktree_slot_recycle_in_flight,
                     agent_entries: app

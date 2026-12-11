@@ -40,11 +40,7 @@ pub fn update_manual_worktree(
                 return Ok(ui.effects);
             };
             if *state.slot_recycle_in_flight {
-                ui.toast(
-                    ToastKind::Warning,
-                    "已有 worktree 操作进行中",
-                    vec![],
-                );
+                ui.toast(ToastKind::Warning, "已有工位操作进行中", vec![]);
                 return Ok(ui.effects);
             }
             if let Some(snapshot) = state.task_board_worktree_snapshot
@@ -55,34 +51,27 @@ pub fn update_manual_worktree(
                         | desktop_task_executor::executor::state::WorktreeState::Recycling
                 )
             {
-                ui.toast(
-                    ToastKind::Warning,
-                    "该 worktree 正在使用中，暂不能回收",
-                    vec![],
-                );
+                ui.toast(ToastKind::Warning, "该工位正在使用中，暂不能回收", vec![]);
                 return Ok(ui.effects);
             }
 
             *state.slot_recycle_in_flight = true;
             ui.effects.push(WorktreeEffect::Recycle(project_path, slot_id));
         }
-        TaskBoardMessage::WorktreeSlotRecycled { slot_id, result } => {
+        TaskBoardMessage::WorktreeSlotRecycled { result, .. } => {
             *state.slot_recycle_in_flight = false;
             match result {
                 Ok(()) => {
-                    ui.notify("worktree 槽位已回收: %s", vec![slot_id.clone().into()]);
-                    ui.toast(ToastKind::Success, "已回收 worktree %s", vec![slot_id.into()]);
+                    ui.notify("工位已回收", vec![]);
+                    ui.toast(ToastKind::Success, "工位已回收", vec![]);
                 }
                 Err(error) => {
                     ui.notify(
-                        "worktree 槽位回收失败 slot=%s：%s",
-                        vec![
-                            slot_id.into(),
-                            truncate_for_ui(&error, TASK_LOG_UI_MAX_DETAIL_CHARS).into(),
-                        ],
+                        "工位回收失败：%s",
+                        vec![truncate_for_ui(&error, TASK_LOG_UI_MAX_DETAIL_CHARS).into()],
                     );
                     ui.effects.push(WorktreeEffect::ExpandNotifications);
-                    ui.toast(ToastKind::Error, "worktree 槽位回收失败", vec![]);
+                    ui.toast(ToastKind::Error, "工位回收失败", vec![]);
                 }
             };
             ui.effects.push(WorktreeEffect::Refresh(true));

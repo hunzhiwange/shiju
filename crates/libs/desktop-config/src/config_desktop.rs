@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::sync::watch;
 use gateway_endpoint::GatewayEndpoint;
+use gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY;
 use vw_gateway_client::GatewayClient;
 use vw_api_transport::id::{TenantScope, UserId};
 use crate::config_project_chat as project_chat;
@@ -24,6 +25,8 @@ pub fn preferences_scope(endpoint: &GatewayEndpoint) -> PreferencesScope {
 }
 
 const REASONING_EFFORTS: &str = "session_reasoning_efforts";
+// These fields carry edits for individual sessions or projects, not a complete snapshot.
+const PARTIAL_MAPS: &[&str] = &[REASONING_EFFORTS, PROJECT_RESOURCE_TABS_PREF_KEY];
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub enum PatchTarget {
@@ -54,7 +57,7 @@ impl DesktopPreferencesPersistence {
         self.edited_desktop_fields
             .entry(preferences_scope(&endpoint))
             .or_default()
-            .extend(fields.keys().filter(|key| key.as_str() != REASONING_EFFORTS).cloned());
+            .extend(fields.keys().filter(|key| !PARTIAL_MAPS.contains(&key.as_str())).cloned());
         self.enqueue_patch(endpoint, PatchTarget::Desktop, fields, false)
     }
 
@@ -100,13 +103,15 @@ impl DesktopPreferencesPersistence {
                 if let Some(pending) = entry.get_mut() {
                     pending.endpoint = endpoint;
                     pending.companion_size_save |= companion_size_save;
-                    if target == PatchTarget::Desktop
-                        && let Some(Value::Object(edits)) = fields.get_mut(REASONING_EFFORTS)
-                        && let Some(Value::Object(mut earlier)) =
-                            pending.fields.remove(REASONING_EFFORTS)
-                    {
-                        earlier.append(edits);
-                        *edits = earlier;
+                    if target == PatchTarget::Desktop {
+                        for &key in PARTIAL_MAPS {
+                            if let Some(Value::Object(edits)) = fields.get_mut(key)
+                                && let Some(Value::Object(mut earlier)) = pending.fields.remove(key)
+                            {
+                                earlier.append(edits);
+                                *edits = earlier;
+                            }
+                        }
                     }
                     pending.fields.extend(fields);
                 } else {

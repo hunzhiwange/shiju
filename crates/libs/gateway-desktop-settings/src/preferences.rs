@@ -1,8 +1,89 @@
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use gateway_http::apply_request_context;
-use crate::GatewayDesktopSettingsClient;
+use crate::{GatewayDesktopSettingsClient, ProjectResourceTab};
+
+/// Project paths retain the original string representation. Built-in pages carry
+/// only a stable ID and, for project-specific pages, the target project.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum OpenTab {
+    Project(String),
+    Page {
+        id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project_path: Option<String>,
+    },
+    Resource {
+        resource: ProjectResourceTab,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project_path: Option<String>,
+    },
+}
+
+/// Only an explicit user alias travels with a tab. Never copy a generated
+/// window title, document name or web page title into preferences.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum SavedTab {
+    Plain(OpenTab),
+    Renamed { tab: OpenTab, alias: String },
+}
+
+impl SavedTab {
+    pub fn new(tab: OpenTab, alias: Option<&str>) -> Self {
+        match alias.map(str::trim).filter(|s| !s.is_empty() && !s.contains(char::is_control)) {
+            Some(alias) => Self::Renamed { tab, alias: alias.to_owned() },
+            None => Self::Plain(tab),
+        }
+    }
+
+    pub fn from_preference(value: &Value) -> Option<Self> {
+        if let Some(target) = value.get("tab") {
+            let tab = OpenTab::from_preference(target)?;
+            Some(Self::new(tab, value.get("alias").and_then(Value::as_str)))
+        } else {
+            OpenTab::from_preference(value).map(Self::Plain)
+        }
+    }
+}
+
+impl OpenTab {
+    /// Decode entries independently so one broken tab cannot discard the rest of the layout.
+    pub fn from_preference(value: &Value) -> Option<Self> {
+        let valid_path = |path: &str| !path.trim().is_empty() && !path.contains('\0');
+        match Self::deserialize(value).ok()? {
+            Self::Project(path) => valid_path(&path).then_some(Self::Project(path)),
+            Self::Page { id, project_path } => {
+                if id.is_empty()
+                    || !id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                {
+                    return None;
+                }
+                let project_path = if id == "task_board" {
+                    Some(project_path.filter(|path| valid_path(path))?)
+                } else {
+                    None
+                };
+                Some(Self::Page { id, project_path })
+            }
+            Self::Resource { resource, project_path } => {
+                match project_path.as_deref() {
+                    Some(path) if valid_path(path) => {}
+                    None if matches!(
+                        resource,
+                        ProjectResourceTab::New
+                            | ProjectResourceTab::Browser { .. }
+                            | ProjectResourceTab::Usage
+                    ) => {}
+                    _ => return None,
+                }
+                Some(Self::Resource { resource: resource.sanitized()?, project_path })
+            }
+        }
+    }
+}
 
 impl GatewayDesktopSettingsClient {
     /// 从全局配置中读取桌面系统设置并反序列化。

@@ -8888,6 +8888,7 @@ dependencies = [
  "serde_json",
  "skill-market-types",
  "tokio",
+ "url",
  "vw-api-file",
  "vw-api-transport",
 ]

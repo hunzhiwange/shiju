@@ -243,6 +243,36 @@ fn project_puts_keep_the_original_gateway_and_drain_after_a_failed_save() {
 }
 
 #[test]
+fn queued_resource_tab_changes_keep_each_projects_latest_layout() {
+    use gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY as TABS;
+    use serde_json::{Value, json};
+
+    let server = TestServer::start(2, |request| {
+        assert_eq!(request.method, "PATCH");
+        (200, "{}")
+    });
+    let endpoint = endpoint(server.port);
+    let mut state = DesktopPreferencesPersistence::default();
+    let first = state.enqueue(endpoint.clone(), json!({"theme":"dark"}).as_object().unwrap().clone());
+    for changes in [
+        json!({"/one": [{"kind":"new"}]}),
+        json!({"/two": [{"kind":"usage"}]}),
+        json!({"/one": []}),
+    ] {
+        let _ = state.enqueue(endpoint.clone(), [(TABS.to_owned(), changes)].into_iter().collect());
+    }
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let saved = collect_preference_messages(first).await.pop().unwrap();
+        let queued = finish(&mut state, saved);
+        let saved = collect_preference_messages(queued).await.pop().unwrap();
+        let _ = finish(&mut state, saved);
+    });
+    let requests = server.take_requests();
+    assert_eq!(serde_json::from_str::<Value>(&requests[1].body).unwrap(),
+        json!({(TABS): {"/one": [], "/two": [{"kind":"usage"}]}}));
+}
+
+#[test]
 fn reasoning_and_send_preferences_preserve_unrelated_sessions_and_remove_legacy_key() {
     use iced_runtime::futures::futures::StreamExt;
     use serde_json::{Value, json};

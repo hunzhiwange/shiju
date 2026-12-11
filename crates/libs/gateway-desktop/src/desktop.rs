@@ -27,6 +27,7 @@ const DESKTOP_PREFERENCES_NAMESPACE: &str = "desktop.preferences";
 const COMPOSER_MODES_BY_USER: &str = "task_board_composer_modes_by_user";
 const USER_PREFERENCE_KEYS: &[&str] = &[
     gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
+    gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY,
     "task_board_create_composer_mode",
     "task_board_reply_composer_mode",
     gateway_desktop_settings::TASK_DETAIL_COMMENT_ONLY_PREF_KEY,
@@ -328,9 +329,47 @@ fn merge_preferences_patch(current: &mut Value, patch: &Value) {
         // `null` 在偏好补丁里表示删除键，便于前端恢复默认值而不引入额外协议字段。
         if v.is_null() {
             obj.remove(k);
+        } else if k == gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY {
+            let Some(entries) = v.as_array() else { continue };
+            let tabs: Vec<_> = entries.iter()
+                .filter_map(gateway_desktop_settings::SavedTab::from_preference)
+                .collect();
+            // Only a deliberate empty list clears the previous layout.
+            if entries.is_empty() || !tabs.is_empty() {
+                obj.insert(k.clone(), serde_json::json!(tabs));
+            }
+        } else if k == gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY {
+            merge_project_resource_tabs(obj, v);
         } else {
             obj.insert(k.clone(), v.clone());
         }
+    }
+}
+
+fn merge_project_resource_tabs(preferences: &mut Map<String, Value>, patch: &Value) {
+    use gateway_desktop_settings::{PROJECT_RESOURCE_TABS_PREF_KEY as KEY, ProjectResourceTab};
+
+    let Some(changes) = patch.as_object() else { return };
+    let mut projects = match preferences.remove(KEY) {
+        Some(Value::Object(projects)) => projects,
+        _ => Map::new(),
+    };
+    for (project, tabs) in changes {
+        let Some(tabs) = tabs.as_array() else { continue };
+        if project.trim().is_empty() || project.contains('\0') {
+            continue;
+        }
+        if tabs.is_empty() {
+            projects.remove(project);
+            continue;
+        }
+        let targets: Vec<_> = tabs.iter().filter_map(ProjectResourceTab::from_preference).collect();
+        if !targets.is_empty() {
+            projects.insert(project.clone(), serde_json::json!(targets));
+        }
+    }
+    if !projects.is_empty() {
+        preferences.insert(KEY.into(), Value::Object(projects));
     }
 }
 

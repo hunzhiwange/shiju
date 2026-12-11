@@ -692,12 +692,104 @@ fn open_project_tabs_keep_order_and_empty_lists_per_user() {
     let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
     let first = TenantScope::default().with_user_id(UserId::new("first").unwrap());
     let second = TenantScope::default().with_user_id(UserId::new("second").unwrap());
-    let paths = json!(["/repo/b", "/repo/a"]);
-    let _ = preferences_patch_in_store(&store, &first, Json(json!({(TABS): paths}))).unwrap();
+    let tabs = json!([
+        "/repo/b", {"id": "apps"}, "/repo/a", {"id": "git_workbench"},
+        {"id": "task_board", "project_path": "/repo/b"}
+    ]);
+    let _ = preferences_patch_in_store(&store, &first, Json(json!({(TABS): tabs}))).unwrap();
     assert!(preferences_get_from_store(&store, &second).unwrap().0.get(TABS).is_none());
     let _ = preferences_patch_in_store(&store, &second, Json(json!({(TABS): []}))).unwrap();
-    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0[TABS], paths);
+    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0[TABS], tabs);
     assert_eq!(preferences_get_from_store(&store, &second).unwrap().0[TABS], json!([]));
+}
+
+#[test]
+fn tab_aliases_preserve_valid_targets_and_strip_generated_titles() {
+    use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
+
+    let mut current = json!({});
+    merge_preferences_patch(
+        &mut current,
+        &json!({(TABS): [
+            {"tab": "/repo/a", "alias": "  项目甲  "},
+            {"tab": {"id": "apps", "title": "temporary"}, "alias": "Tools"},
+            {"tab": {"id": "find:1"}, "alias": "Ignored"},
+            {"tab": {"id": "knowledge"}, "alias": "bad\nname"},
+            {"tab": {"resource": {"kind": "browser", "url": "https://example.org/help?q=private"},
+                     "project_path": "/repo/a"}, "alias": "Docs"}
+        ]}),
+    );
+    assert_eq!(
+        current[TABS],
+        json!([
+            {"tab": "/repo/a", "alias": "项目甲"},
+            {"tab": {"id": "apps"}, "alias": "Tools"},
+            {"id": "knowledge"},
+            {"tab": {"resource": {"kind": "browser", "url": "https://example.org/help"},
+                     "project_path": "/repo/a"}, "alias": "Docs"}
+        ])
+    );
+}
+
+#[test]
+fn main_tabs_store_only_navigation_fields_and_ignore_corrupt_replacements() {
+    use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
+
+    let mut current = json!({});
+    merge_preferences_patch(&mut current, &json!({(TABS): [
+        "/repo/a", null, " ", {"id": "apps", "title": "temporary", "state": {}},
+        {"id": "find:1"}, {"id": "task_board", "project_path": "bad\0path"},
+        {"resource": {"kind": "file", "path": "../outside"}, "project_path": "/repo/a"},
+        {"resource": {"kind": "terminal"}},
+        {"resource": {"kind": "browser", "url": "https://example.org/help?q=private#anchor"},
+         "project_path": "/repo/a"}
+    ]}));
+    let expected = json!([
+        "/repo/a", {"id": "apps"},
+        {"resource": {"kind": "browser", "url": "https://example.org/help"}, "project_path": "/repo/a"}
+    ]);
+    assert_eq!(current[TABS], expected);
+    merge_preferences_patch(&mut current, &json!({(TABS): [false, {}]}));
+    assert_eq!(current[TABS], expected);
+    merge_preferences_patch(&mut current, &json!({(TABS): []}));
+    assert_eq!(current[TABS], json!([]));
+}
+
+#[test]
+fn resource_tabs_merge_by_project_and_only_store_personal_navigation_targets() {
+    use gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY as TABS;
+    use vw_api_transport::id::UserId;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
+    let first = TenantScope::default().with_user_id(UserId::new("first").unwrap());
+    let second = TenantScope::default().with_user_id(UserId::new("second").unwrap());
+    let save = |tenant: &TenantScope, changes: Value| {
+        preferences_patch_in_store(&store, tenant, Json(json!({(TABS): changes}))).unwrap().0
+    };
+    save(&first, json!({"/a": [
+        {"kind":"new", "address":"draft"},
+        {"kind":"browser", "url":"https://example.org/docs?q=private#section", "title":"private"},
+        {"kind":"file", "path":"src/main.rs", "content":"draft"},
+        {"kind":"file", "path":"../outside"},
+        {"kind":"browser", "url":"https://user:pass@example.org/"},
+        {"kind":"terminal", "command":"ignored"},
+        {"kind":"terminal"}
+    ]}));
+    assert!(preferences_get_from_store(&store, &second).unwrap().0.get(TABS).is_none());
+    save(&second, json!({"/a": [{"kind":"usage"}]}));
+    save(&first, json!({"/b": [{"kind":"usage"}], "/a": [null, {"kind":"unknown"}]}));
+    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0[TABS], json!({
+        "/a": [
+            {"kind":"new"}, {"kind":"browser", "url":"https://example.org/docs"},
+            {"kind":"file", "path":"src/main.rs"}, {"kind":"terminal"}, {"kind":"terminal"}
+        ],
+        "/b": [{"kind":"usage"}]
+    }));
+    assert_eq!(save(&first, json!({"/a": []}))[TABS], json!({"/b": [{"kind":"usage"}]}));
+    assert!(save(&first, json!({"/b": []})).get(TABS).is_none());
+    assert_eq!(preferences_get_from_store(&store, &second).unwrap().0[TABS],
+        json!({"/a": [{"kind":"usage"}]}));
 }
 
 #[test]

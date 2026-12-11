@@ -255,7 +255,8 @@ async fn collect_task_draft(
             message: "model returned an incomplete task draft; retry generation".into(),
         });
     }
-    Ok(response.output)
+    // The chat stream embeds reasoning in its text deltas. Drafts consume only the answer.
+    Ok(session_engine::child_agent::history::visible_answer_from_execution_output(&response.output))
 }
 
 fn draft_model_error() -> ApiError {

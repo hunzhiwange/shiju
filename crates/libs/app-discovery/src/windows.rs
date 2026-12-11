@@ -82,3 +82,35 @@ pub fn search_directories(parts: &[&str], environment: &[(String, String)]) -> V
     paths.extend(extra);
     merge_paths(&[&paths.join(";")])
 }
+
+/// Only the gateway process can supply these values. Ignore remote shares and
+/// aliases before doing any filesystem IO, including looking up npm itself.
+#[cfg(windows)]
+pub fn host_directories() -> Vec<PathBuf> {
+    let environment = [
+        "APPDATA",
+        "LOCALAPPDATA",
+        "USERPROFILE",
+        "VOLTA_HOME",
+        "FNM_DIR",
+        "PNPM_HOME",
+        "NVM_SYMLINK",
+    ]
+    .into_iter()
+    .filter_map(|key| Some((key.to_owned(), std::env::var(key).ok()?)))
+    .collect::<Vec<_>>();
+    search_directories(&[&std::env::var("PATH").unwrap_or_default()], &environment)
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|dir| local_path(dir))
+        .collect()
+}
+
+#[cfg(windows)]
+pub fn local_path(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        && parts.next() == Some(Component::RootDir)
+        && parts.all(|part| matches!(part, Component::Normal(_)))
+}

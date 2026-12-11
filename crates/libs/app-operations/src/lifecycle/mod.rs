@@ -1,4 +1,4 @@
 //! Lifecycle recipes and local execution exports.
 pub use app_lifecycle::*;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use app_uninstall::local;

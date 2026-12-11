@@ -3,6 +3,7 @@
 pub mod posix;
 #[cfg(all(test, unix))]
 mod posix_tests;
+pub mod native_cli;
 pub mod windows;
 #[cfg(test)]
 mod windows_tests;

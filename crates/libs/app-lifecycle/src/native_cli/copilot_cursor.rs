@@ -1,12 +1,6 @@
 use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe, TarBundle};
 use vw_api_app_identity::AppId;
 
-const UNIX: &[HostPlatform] = &[
-    HostPlatform::MacosArm64,
-    HostPlatform::MacosX64,
-    HostPlatform::LinuxArm64,
-    HostPlatform::LinuxX64,
-];
 // Kiro's standalone distribution bundles the ACP subcommand in kiro-cli.
 // The stable index binds each archive digest. The member digests bind ownership
 // of the executable after the common archive executor installs it.
@@ -314,7 +308,7 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Copilot,
         executable: "copilot",
-        platforms: UNIX,
+        platforms: super::NPM_HOSTS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package: "@github/copilot", minimum_major: 1 },
             allowed_scripts: None,
@@ -323,7 +317,7 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Droid,
         executable: "droid",
-        platforms: UNIX,
+        platforms: super::NPM_HOSTS,
         channel: Channel::Npm {
             // The launcher shipped with the package resolves the native dependency.
             // Factory supports this route with scripts disabled and optional dependencies enabled.

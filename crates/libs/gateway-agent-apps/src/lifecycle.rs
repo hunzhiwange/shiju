@@ -1,5 +1,5 @@
 //! Fixed lifecycle endpoints; opaque IDs never confer scope or host authority.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use super::access;
 use axum::{
     Extension, Router,
@@ -8,10 +8,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use axum::{Json, routing::post};
 use serde::Deserialize;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -19,37 +19,37 @@ use std::{
 };
 use std::{path::PathBuf, time::Duration};
 use vw_agent_apps::apps::lifecycle::operations::{Operation, Phase};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use vw_agent_apps::apps::{
-    discovery::read::{LocalReadEnvironment, native_cli_entry},
+    discovery::native_cli::{LocalReadEnvironment, native_cli_entry},
     lifecycle::local,
     versions::latest::UnknownReason,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use vw_api_app_identity::AppId;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use vw_api_app_operations::{
     AppActionExecutionResult, AppActionPreview, AppActionPreviewId, AppActionPreviewRequest,
     AppActionSubmitRequest, AppLifecycleAction, NativeCliStatus, OpenCodeCliStatus,
 };
 use vw_api_app_operations::{AppOperationPhase, AppOperationStatus};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use vw_api_task::TaskStatus;
 use vw_api_transport::id::{TaskId, TenantScope};
 
 #[derive(Clone)]
 struct State {
     policy: Option<PathBuf>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     store: Arc<Mutex<Store>>,
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[derive(Default)]
 struct Store {
     previews: HashMap<String, Preview>,
     operations: HashMap<String, Running>,
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 struct Preview {
     tenant: TenantScope,
     host: String,
@@ -57,7 +57,7 @@ struct Preview {
     plan: local::Plan,
     write: local::WriteEnvironment,
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 struct Running {
     tenant: TenantScope,
     host: String,
@@ -88,7 +88,7 @@ pub fn router() -> Router {
 }
 pub fn router_with_policy(policy: Option<PathBuf>) -> Router {
     let router = Router::new();
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let router = router
         .route("/agent-apps/native-cli/{app_id}", get(native_cli))
         .route("/agent-apps/native-cli/{app_id}/releases", get(native_cli_releases))
@@ -102,19 +102,19 @@ pub fn router_with_policy(policy: Option<PathBuf>) -> Router {
         .layer(DefaultBodyLimit::max(8192))
         .layer(Extension(State {
             policy,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             store: Arc::new(Mutex::new(Store::default())),
         }))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn parse_native_cli_app(id: String) -> Result<AppId, StatusCode> {
     let app =
         serde_json::from_value(serde_json::Value::String(id)).map_err(|_| StatusCode::NOT_FOUND)?;
     native_cli_entry(app).map(|_| app).ok_or(StatusCode::NOT_FOUND)
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn native_cli(
     Extension(state): Extension<State>,
     Extension(tenant): Extension<TenantScope>,
@@ -125,7 +125,7 @@ async fn native_cli(
     read_native_cli_status(state, tenant, headers, target, id).await.map(Json)
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn open_code_cli(
     Extension(state): Extension<State>,
     Extension(tenant): Extension<TenantScope>,
@@ -140,7 +140,7 @@ async fn open_code_cli(
     }))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn read_native_cli_status(
     state: State,
     tenant: TenantScope,
@@ -159,8 +159,8 @@ async fn read_native_cli_status(
         let may_install = access.allows(AppLifecycleAction::Install);
         let may_update = access.allows(AppLifecycleAction::Update);
         let host = access.host;
-        let write = if may_install || may_update {
-            host.native_cli_lifecycle().map(write_paths)
+        let write = if may_install || may_update || cfg!(windows) {
+            write_paths(&host)
         } else {
             None
         };
@@ -181,7 +181,7 @@ async fn read_native_cli_status(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn native_cli_releases(
     Extension(state): Extension<State>,
     Extension(tenant): Extension<TenantScope>,
@@ -202,7 +202,7 @@ async fn native_cli_releases(
     .await
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn open_code_cli_releases(
     Extension(state): Extension<State>,
     Extension(tenant): Extension<TenantScope>,
@@ -222,7 +222,7 @@ async fn open_code_cli_releases(
     .await
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn read_native_cli_releases(
     state: State,
     tenant: TenantScope,
@@ -255,7 +255,7 @@ async fn read_native_cli_releases(
     })
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn action_host(
     policy: Option<&std::path::Path>,
     headers: &HeaderMap,
@@ -270,7 +270,7 @@ fn action_host(
     Ok(access.host)
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn authorize(
     state: &State,
     headers: HeaderMap,
@@ -286,16 +286,28 @@ async fn authorize(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
 }
 
-#[cfg(unix)]
-fn write_paths(write: access::Lifecycle) -> local::WriteEnvironment {
-    local::WriteEnvironment { prefix: write.prefix, npm: write.npm }
+#[cfg(any(unix, windows))]
+fn write_paths(host: &access::Host) -> Option<local::WriteEnvironment> {
+    #[cfg(unix)]
+    {
+        let write = host.native_cli_lifecycle()?;
+        Some(local::WriteEnvironment { prefix: write.prefix, npm: write.npm })
+    }
+    #[cfg(windows)]
+    {
+        Some(local::WriteEnvironment {
+            prefix: host.native_cli_prefix()?,
+            npm: host.native_cli_lifecycle().map(|write| write.npm),
+            tools: host.search_paths.clone(),
+        })
+    }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn environment(
     host: access::Host,
 ) -> Result<(LocalReadEnvironment, local::WriteEnvironment), StatusCode> {
-    let write = host.native_cli_lifecycle().ok_or(StatusCode::FORBIDDEN)?;
+    let write = write_paths(&host).ok_or(StatusCode::FORBIDDEN)?;
     Ok((
         LocalReadEnvironment {
             host_id: host.id,
@@ -304,11 +316,11 @@ fn environment(
             search_paths: vec![write.prefix.join("bin")],
             applications: host.applications,
         },
-        write_paths(write),
+        write,
     ))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn write_environment(
     state: &State,
     headers: HeaderMap,
@@ -324,7 +336,7 @@ async fn write_environment(
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn preview(
     Extension(state): Extension<State>,
     Extension(tenant): Extension<TenantScope>,
@@ -361,7 +373,7 @@ async fn preview(
     );
     Ok(Json(response))
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn submit(
     Extension(state): Extension<State>,
     Extension(tenant): Extension<TenantScope>,
@@ -408,6 +420,9 @@ async fn submit(
     let app = p.plan.request.app_id;
     // Reauthorize after queueing as well, so revoked/changed grants cannot start writes.
     if action == AppLifecycleAction::Uninstall {
+        #[cfg(windows)]
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        #[cfg(unix)]
         operation
             .start_action(async move {
                 let expected = write.clone();
@@ -450,7 +465,7 @@ async fn submit(
         }),
     ))
 }
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn owned(
     state: &State,
     tenant: TenantScope,
@@ -471,7 +486,7 @@ async fn owned(
     Ok(operation)
 }
 enum OwnedOperation {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     Lifecycle(Operation),
     #[cfg(target_os = "macos")]
     Usage(Arc<super::apps_usage_refresh::RefreshOperation>),
@@ -479,7 +494,7 @@ enum OwnedOperation {
 impl OwnedOperation {
     fn operation(&self) -> &Operation {
         match *self {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Self::Lifecycle(ref op) => op,
             #[cfg(target_os = "macos")]
             Self::Usage(ref entry) => &entry.operation,
@@ -487,7 +502,7 @@ impl OwnedOperation {
     }
     fn response(&self, id: String) -> Response {
         match *self {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             Self::Lifecycle(ref op) => Json(status(id, op)).into_response(),
             #[cfg(target_os = "macos")]
             Self::Usage(ref entry) => entry.response(),
@@ -507,12 +522,12 @@ async fn resolve_operation(state: &State, tenant: TenantScope, headers: HeaderMa
             .map_err(super::usage_read::ReadError::operation_response)?;
         return Ok(OwnedOperation::Usage(entry));
     }
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         owned(state, tenant, headers, host.to_owned(), id).await
             .map(OwnedOperation::Lifecycle).map_err(IntoResponse::into_response)
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         Err(StatusCode::NOT_FOUND.into_response())
     }
@@ -619,3 +634,7 @@ async fn cancel(
     };
     Ok(entry.response(id))
 }
+
+#[cfg(test)]
+#[path = "native_cli_windows_tests.rs"]
+mod windows_tests;

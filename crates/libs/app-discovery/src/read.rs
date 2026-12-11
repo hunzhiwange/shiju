@@ -3,23 +3,17 @@ use super::{
     claude_desktop::{self, DesktopPlatform},
     report, version,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+pub use super::native_cli::{LocalReadEnvironment, native_cli_entry};
+use super::native_cli::installation_id;
 use std::{
     io,
     path::{Path, PathBuf},
     time::Duration,
 };
 use vw_api_app_identity::{
-    AppDesktopObservation, AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppDesktopObservation, AppId, AppInstallation, AppInstallationEnvironment,
     AppInstallationSource, AppReadResponse,
 };
-
-pub struct LocalReadEnvironment {
-    pub host_id: String,
-    pub home: PathBuf,
-    pub search_paths: Vec<PathBuf>,
-    pub applications: PathBuf,
-}
 
 fn validate_roots(env: &LocalReadEnvironment) -> io::Result<()> {
     if !env.home.is_absolute()
@@ -87,21 +81,12 @@ pub fn locate_cli(app: AppId, env: &LocalReadEnvironment) -> io::Result<PathBuf>
     Ok(path)
 }
 
-fn installation_id(host: &str, app: AppId, entry: &str) -> AppInstallationId {
-    // Preserve the original opaque ID for existing Grok Build installations.
-    let key =
-        if app == AppId::GrokBuild { "grok".into() } else { app_catalog::catalog::app_id_key(app) };
-    // Length-delimited components avoid collisions across host/path boundaries.
-    let id = format!("{}:{host}:{}:{key}:{}:{entry}", host.len(), key.len(), entry.len());
-    AppInstallationId(URL_SAFE_NO_PAD.encode(id))
-}
-
 /// Revalidate an installation from the authorized search roots without running its CLI.
 #[cfg(target_os = "macos")]
 pub fn resolve_cli_installation(
     app: AppId,
     env: &LocalReadEnvironment,
-    id: &AppInstallationId,
+    id: &vw_api_app_identity::AppInstallationId,
 ) -> io::Result<bool> {
     use std::os::unix::fs::PermissionsExt;
 
@@ -205,15 +190,6 @@ pub const fn cursor_probe_timeout() -> Option<Duration> {
     } else {
         None
     }
-}
-
-pub fn native_cli_entry(app: AppId) -> Option<vw_api_app_identity::AppCatalogEntry> {
-    app_catalog::acp_projection::catalog_with_acp().into_iter().map(|app| app.metadata).find(
-        |entry| {
-            entry.id == app
-                && entry.runtime_kinds.contains(&vw_api_app_identity::AppRuntimeKind::AcpAdapter)
-        },
-    )
 }
 
 /// Resolve only the reviewed native executable, never the ACP launch command.

@@ -18,14 +18,22 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
 acp-agent-registry = { path = "../acp-agent-registry" }
 app-self-update = { path = "../app-self-update" }
 flate2 = "1"
 hex = "0.4"
-libc = "0.2"
 sha2 = "0.11"
 tar = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+config-runtime-paths = { path = "../config-runtime-paths" }
+acp-host-io = { path = "../acp-host-io" }
+tokio = { version = "1", features = ["process", "io-util", "macros"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 vw-api-types = { path = "../../vw-api-types" }

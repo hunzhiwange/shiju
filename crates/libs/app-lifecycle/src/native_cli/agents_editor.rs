@@ -17,7 +17,7 @@ const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Rec
     Recipe {
         app,
         executable,
-        platforms: UNIX_HOSTS,
+        platforms: super::NPM_HOSTS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package, minimum_major: 0 },
             allowed_scripts: None,
@@ -29,14 +29,25 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         // Intel macOS needs sysctl on the probe PATH. Linux x64's npm build
         // exceeded the status probe deadline in the available test host.
-        platforms: &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64],
+        platforms: &[
+            HostPlatform::MacosArm64,
+            HostPlatform::LinuxArm64,
+            HostPlatform::WindowsX64,
+            HostPlatform::WindowsArm64,
+        ],
         ..npm(AppId::Qoder, "qoder", "@qoder-ai/qodercli")
     },
     npm(AppId::Qwen, "qwen", "@qwen-code/qwen-code"),
     npm(AppId::CodeBuddy, "codebuddy", "@tencent-ai/codebuddy-code"),
     Recipe {
         // Linux x64's CLI exceeded the status probe deadline in acceptance.
-        platforms: &[HostPlatform::MacosArm64, HostPlatform::MacosX64, HostPlatform::LinuxArm64],
+        platforms: &[
+            HostPlatform::MacosArm64,
+            HostPlatform::MacosX64,
+            HostPlatform::LinuxArm64,
+            HostPlatform::WindowsX64,
+            HostPlatform::WindowsArm64,
+        ],
         ..npm(AppId::Iflow, "iflow", "@iflow-ai/iflow-cli")
     },
     Recipe {

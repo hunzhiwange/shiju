@@ -1793,6 +1793,7 @@ dependencies = [
  "agent-paths",
  "app-provider-services",
  "axum",
+ "config-runtime-paths",
  "gateway-pairing",
  "hex",
  "libc",
@@ -2683,10 +2684,12 @@ name = "app-uninstall"
 version = "0.7.10"
 dependencies = [
  "acp-agent-registry",
+ "acp-host-io",
  "app-discovery",
  "app-lifecycle",
  "app-self-update",
  "app-versions",
+ "config-runtime-paths",
  "flate2",
  "hex",
  "libc",
@@ -2699,6 +2702,7 @@ dependencies = [
  "vw-api-app-identity",
  "vw-api-app-operations",
  "vw-api-types",
+ "zip",
 ]
 
 [[package]]

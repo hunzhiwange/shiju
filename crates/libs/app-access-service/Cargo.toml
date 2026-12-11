@@ -36,3 +36,6 @@ vw-api-app-provider-edit = { path = "../api-app-provider-edit" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+config-runtime-paths = { path = "../config-runtime-paths" }

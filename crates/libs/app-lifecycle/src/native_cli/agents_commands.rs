@@ -2,14 +2,21 @@ use super::{Archive, Channel, HostPlatform, Recipe};
 use app_versions::latest::NpmReleaseSource;
 use vw_api_app_identity::AppId;
 
-const UNIX: &[HostPlatform] = &[
+const AUTOHAND_HOSTS: &[HostPlatform] = &[
     HostPlatform::MacosArm64,
     HostPlatform::MacosX64,
     HostPlatform::LinuxArm64,
     HostPlatform::LinuxX64,
+    HostPlatform::WindowsX64,
 ];
-const LINUX: &[HostPlatform] = &[HostPlatform::LinuxArm64, HostPlatform::LinuxX64];
-const DIMCODE: &[HostPlatform] = &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64];
+const SIGIT: &[HostPlatform] = &[
+    HostPlatform::LinuxArm64,
+    HostPlatform::LinuxX64,
+    HostPlatform::WindowsArm64,
+    HostPlatform::WindowsX64,
+];
+const DIMCODE: &[HostPlatform] =
+    &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64, HostPlatform::WindowsX64];
 
 const fn npm(
     app: AppId,
@@ -40,9 +47,9 @@ const fn discover_only(
 pub(super) const RECIPES: &[Recipe] = &[
     npm(AppId::DimCode, "dim", "dimcode", 0, DIMCODE),
     discover_only(AppId::DimCode, "dim", &[HostPlatform::MacosX64, HostPlatform::LinuxX64]),
-    npm(AppId::Autohand, "autohand", "autohand-cli", 0, UNIX),
-    npm(AppId::Auggie, "auggie", "@augmentcode/auggie", 1, UNIX),
-    npm(AppId::Snow, "snow", "snow-ai", 0, UNIX),
+    npm(AppId::Autohand, "autohand", "autohand-cli", 0, AUTOHAND_HOSTS),
+    npm(AppId::Auggie, "auggie", "@augmentcode/auggie", 1, super::NPM_HOSTS),
+    npm(AppId::Snow, "snow", "snow-ai", 0, super::NPM_HOSTS),
     Recipe {
         app: AppId::Sigit,
         executable: "sigit",
@@ -50,7 +57,7 @@ pub(super) const RECIPES: &[Recipe] = &[
         channel: Channel::Archive(SIGIT_MACOS_ARM64),
     },
     discover_only(AppId::Sigit, "sigit", &[HostPlatform::MacosX64]),
-    npm(AppId::Sigit, "sigit", "@getsigit/sigit", 1, LINUX),
+    npm(AppId::Sigit, "sigit", "@getsigit/sigit", 1, SIGIT),
 ];
 
 // GitHub's archive contains the stock executable used by the native CLI.

@@ -120,6 +120,15 @@ pub struct ManagedCommand {
     pub env: Vec<(String, String)>,
 }
 
+const NPM_HOSTS: &[HostPlatform] = &[
+    HostPlatform::MacosArm64,
+    HostPlatform::MacosX64,
+    HostPlatform::LinuxArm64,
+    HostPlatform::LinuxX64,
+    HostPlatform::WindowsX64,
+    HostPlatform::WindowsArm64,
+];
+
 const GROUPS: &[&[Recipe]] = &[
     copilot_cursor::RECIPES,
     agents_editor::RECIPES,
@@ -153,11 +162,12 @@ pub fn npm_source(app: AppId, platform: HostPlatform) -> Option<NpmReleaseSource
             _ => None,
         };
     }
-    // The current host acceptance covers macOS arm64. Preserve the existing
-    // OpenCode POSIX compatibility while the remaining platform matrix is tested.
-    if platform == HostPlatform::MacosArm64
-        || (app == AppId::OpenCode
-            && !matches!(platform, HostPlatform::WindowsArm64 | HostPlatform::WindowsX64))
+    // Only the eight fixed catalog npm sources can use this fallback.
+    if app == AppId::OpenCode
+        || matches!(
+            platform,
+            HostPlatform::MacosArm64 | HostPlatform::WindowsArm64 | HostPlatform::WindowsX64
+        )
     {
         native_cli_npm_source(app)
     } else {

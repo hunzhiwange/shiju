@@ -30,6 +30,16 @@ impl Host {
         self.search_paths.clone()
     }
 
+    #[cfg(windows)]
+    pub fn native_cli_prefix(&self) -> Option<PathBuf> {
+        if self.dynamic_cli_environment {
+            let prefix = agent_paths::paths().config.join("apps/native-cli");
+            config_runtime_paths::windows_private_dir::create_or_verify(&prefix).ok()?;
+            return Some(prefix);
+        }
+        self.lifecycle.as_ref().map(|paths| paths.prefix.clone())
+    }
+
     pub fn native_cli_lifecycle(&self) -> Option<Lifecycle> {
         #[cfg(target_os = "macos")]
         if self.dynamic_cli_environment {
@@ -38,6 +48,20 @@ impl Host {
                 .find(|path| path.join("npm").is_file() && path.join("node").is_file())?
                 .join("npm");
             return Some(Lifecycle { prefix: agent_paths::paths().config.join("apps"), npm });
+        }
+        #[cfg(windows)]
+        if self.dynamic_cli_environment {
+            let prefix = self.native_cli_prefix()?;
+            let npm = self.search_paths.iter()
+                .find(|dir| {
+                    let bin = dir.join("node_modules/npm/bin");
+                    config_runtime_paths::windows_private_dir::DirectoryGuard::open(&bin).is_ok()
+                        && dir.join("node.exe").is_file()
+                        && dir.join("npm.cmd").is_file()
+                        && bin.join("npm-cli.js").is_file()
+                })?
+                .join("npm.cmd");
+            return Some(Lifecycle { prefix, npm });
         }
         self.lifecycle.clone()
     }
@@ -75,6 +99,9 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         #[cfg(not(unix))]
         std::fs::create_dir_all(directory).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     }
+    #[cfg(windows)]
+    let mut search_paths = vw_agent_apps::apps::discovery::windows::host_directories();
+    #[cfg(not(windows))]
     let mut search_paths: Vec<_> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).filter(|p| p.is_absolute()).collect())
         .unwrap_or_default();
@@ -89,10 +116,12 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         home.join(".opencode/bin"),
         paths.config.join("apps/bin"),
     ] {
-        if !search_paths.contains(&p) {
+        if p.is_absolute() && !search_paths.contains(&p) {
             search_paths.push(p);
         }
     }
+    #[cfg(windows)]
+    search_paths.retain(|path| vw_agent_apps::apps::discovery::windows::local_path(path));
     let lifecycle = search_paths
         .iter()
         .map(|p| p.join(if cfg!(windows) { "npm.cmd" } else { "npm" }))
@@ -104,7 +133,7 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         home.join(".local/share/applications")
     };
     Ok(Host {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         dynamic_cli_environment: true,
         id: local_app_auth::HOST_ID.into(),
         online: true,

@@ -431,7 +431,7 @@ fn discard_legacy_field<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Re
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Host {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     #[serde(skip)]
     dynamic_cli_environment: bool,
     #[serde(default, rename = "data_backup_root", deserialize_with = "discard_legacy_field")]
@@ -545,6 +545,9 @@ pub fn authorize_lifecycle(
     if values.next().is_some() {
         return Err(StatusCode::UNAUTHORIZED);
     }
+    #[cfg(windows)]
+    let policy = load_windows_lifecycle(path).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    #[cfg(not(windows))]
     let policy = load(path).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let digest = hex::encode(Sha256::digest(token));
     let principal = policy
@@ -569,6 +572,17 @@ pub fn authorize_lifecycle(
     }
     if matches!(host.binding, Binding::Remote) {
         return Err(StatusCode::NOT_IMPLEMENTED);
+    }
+    #[cfg(windows)]
+    {
+        use vw_agent_apps::apps::discovery::windows::local_path;
+        if !local_path(&host.home)
+            || !local_path(&host.applications)
+            || host.search_paths.iter().any(|p| !local_path(p))
+            || host.lifecycle.as_ref().is_some_and(|w| !local_path(&w.prefix) || !local_path(&w.npm))
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
     }
     Ok(LifecycleAccess { host, actions })
 }
@@ -978,70 +992,90 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
         if bytes.len() > 65536 {
             return Err(PolicyError);
         }
-        let policy: Policy = serde_json::from_slice(&bytes).map_err(|_| PolicyError)?;
-        let mut ids = HashSet::new();
-        let mut services = Vec::new();
-        for host in &policy.hosts {
-            if host.id.trim().is_empty()
-                || !ids.insert(&host.id)
-                || !host.home.is_absolute()
-                || !host.applications.is_absolute()
-                || host.pi_directory.as_ref().is_some_and(|directory| {
-                    !directory.is_absolute() || !directory.starts_with(&host.home)
-                })
-                || host.credential_root.as_ref().is_some_and(|root| !root.is_absolute())
-                || host.native_login_owners.iter().any(|owner| {
-                    let unique = !services.contains(&owner.service);
-                    services.push(owner.service);
-                    !unique
-                        || !matches!(
-                            owner.service,
-                            AuthService::ClaudeOfficial
-                                | AuthService::AgyOauth
-                                | AuthService::CodexOauth
-                                | AuthService::KimiOauth
-                                | AuthService::DshAccount
-                        )
-                        || !policy.principals.iter().any(|principal| {
-                            principal.id == owner.principal
-                                && principal.grants.iter().any(|grant| {
-                                    grant.host_id == host.id
-                                        && grant.platform_id == owner.platform_id
-                                        && grant.company_id == owner.company_id
-                                })
-                        })
-                })
-                || host.search_paths.len() > 64
-                || host.search_paths.iter().any(|p| !p.is_absolute())
-            {
-                return Err(PolicyError);
-            }
-        }
-        let mut principals = HashSet::new();
-        let mut digests = HashSet::new();
-        for principal in &policy.principals {
-            if principal.id.trim().is_empty()
-                || !principals.insert(&principal.id)
-                || !digests.insert(&principal.token_sha256)
-                || principal.token_sha256.len() != 64
-                || !principal
-                    .token_sha256
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                || principal.grants.iter().any(|g| {
-                    g.platform_id.trim().is_empty()
-                        || g.company_id.trim().is_empty()
-                        || !ids.contains(&g.host_id)
-                        || g.identities
-                            .iter()
-                            .any(|p| vw_agent_apps::providers::validate_identity(&p.id).is_err())
-                })
-            {
-                return Err(PolicyError);
-            }
-        }
-        Ok(policy)
+        parse_policy(&bytes)
     }
+}
+
+#[cfg(windows)]
+fn load_windows_lifecycle(path: &Path) -> Result<Policy, PolicyError> {
+    use config_runtime_paths::windows_private_dir::{DirectoryGuard, open_credential_file};
+
+    let _parent = DirectoryGuard::open_private(path.parent().ok_or(PolicyError)?, false)
+        .map_err(|_| PolicyError)?;
+    let file = open_credential_file(path, false).map_err(|_| PolicyError)?;
+    let mut bytes = Vec::new();
+    file.take(65537).read_to_end(&mut bytes).map_err(|_| PolicyError)?;
+    if bytes.len() > 65536 {
+        return Err(PolicyError);
+    }
+    parse_policy(&bytes)
+}
+
+#[cfg(any(unix, windows))]
+fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyError> {
+    let policy: Policy = serde_json::from_slice(bytes).map_err(|_| PolicyError)?;
+    let mut ids = HashSet::new();
+    let mut services = Vec::new();
+    for host in &policy.hosts {
+        if host.id.trim().is_empty()
+            || !ids.insert(&host.id)
+            || !host.home.is_absolute()
+            || !host.applications.is_absolute()
+            || host.pi_directory.as_ref().is_some_and(|directory| {
+                !directory.is_absolute() || !directory.starts_with(&host.home)
+            })
+            || host.credential_root.as_ref().is_some_and(|root| !root.is_absolute())
+            || host.native_login_owners.iter().any(|owner| {
+                let unique = !services.contains(&owner.service);
+                services.push(owner.service);
+                !unique
+                    || !matches!(
+                        owner.service,
+                        AuthService::ClaudeOfficial
+                            | AuthService::AgyOauth
+                            | AuthService::CodexOauth
+                            | AuthService::KimiOauth
+                            | AuthService::DshAccount
+                    )
+                    || !policy.principals.iter().any(|principal| {
+                        principal.id == owner.principal
+                            && principal.grants.iter().any(|grant| {
+                                grant.host_id == host.id
+                                    && grant.platform_id == owner.platform_id
+                                    && grant.company_id == owner.company_id
+                            })
+                    })
+            })
+            || host.search_paths.len() > 64
+            || host.search_paths.iter().any(|p| !p.is_absolute())
+        {
+            return Err(PolicyError);
+        }
+    }
+    let mut principals = HashSet::new();
+    let mut digests = HashSet::new();
+    for principal in &policy.principals {
+        if principal.id.trim().is_empty()
+            || !principals.insert(&principal.id)
+            || !digests.insert(&principal.token_sha256)
+            || principal.token_sha256.len() != 64
+            || !principal
+                .token_sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || principal.grants.iter().any(|g| {
+                g.platform_id.trim().is_empty()
+                    || g.company_id.trim().is_empty()
+                    || !ids.contains(&g.host_id)
+                    || g.identities
+                        .iter()
+                        .any(|p| vw_agent_apps::providers::validate_identity(&p.id).is_err())
+            })
+        {
+            return Err(PolicyError);
+        }
+    }
+    Ok(policy)
 }
 
 pub fn authorize_mcp_catalog_write(

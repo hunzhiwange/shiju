@@ -43,7 +43,7 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::KiloCode,
         executable: "kilo",
-        platforms: UNIX_PLATFORMS,
+        platforms: super::NPM_HOSTS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package: "@kilocode/cli", minimum_major: 7 },
             allowed_scripts: None,

@@ -1,4 +1,5 @@
 //! Local execution-host version probes, never client command execution.
+use super::native_cli::parse_version;
 use std::{
     ffi::OsStr,
     io::{self, Read, Write},
@@ -329,22 +330,4 @@ fn probe_with_input(
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-}
-
-fn parse_version(output: &str) -> Option<String> {
-    output.split_whitespace().find_map(|word| {
-        let word = word.trim_matches(|c: char| matches!(c, '(' | ')' | ','));
-        let word = word.strip_prefix("omp/").unwrap_or(word);
-        // Some CLI banners end the sentence with a period after the version.
-        let word = word.strip_suffix('.').unwrap_or(word);
-        let version = word.strip_prefix('v').unwrap_or(word);
-        let core = version.split(['-', '+']).next()?;
-        let parts: Vec<_> = core.split('.').collect();
-        (parts.len() >= 2
-            && parts
-                .iter()
-                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-            && version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)))
-        .then(|| version.to_owned())
-    })
 }

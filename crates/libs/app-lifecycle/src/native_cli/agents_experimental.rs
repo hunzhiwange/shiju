@@ -2,11 +2,12 @@ use super::{Archive, Channel, HostPlatform, Recipe};
 use app_versions::latest::NpmReleaseSource;
 use vw_api_app_identity::AppId;
 
-const UNIX: &[HostPlatform] = &[
+const NOVA_HOSTS: &[HostPlatform] = &[
     HostPlatform::MacosArm64,
     HostPlatform::MacosX64,
     HostPlatform::LinuxArm64,
     HostPlatform::LinuxX64,
+    HostPlatform::WindowsX64,
 ];
 const HARN_NOTICES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES.txt"];
 
@@ -38,7 +39,7 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Nova,
         executable: "nova",
-        platforms: UNIX,
+        platforms: NOVA_HOSTS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package: "@compass-ai/nova", minimum_major: 0 },
             allowed_scripts: None,

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
-use vw_api_app_identity::{AppId};
+use vw_api_app_identity::AppId;
 
 struct HostWrites {
     tools: HashMap<AppId, Arc<Mutex<()>>>,
@@ -15,9 +15,15 @@ struct HostWrites {
 fn host_writes() -> &'static HostWrites {
     static WRITES: OnceLock<HostWrites> = OnceLock::new();
     WRITES.get_or_init(|| HostWrites {
-        tools: super::super::catalog::catalog()
+        tools: app_catalog::acp_projection::catalog_with_acp()
             .into_iter()
-            .filter(|app| app.metadata.cli_command.is_some())
+            .filter(|app| {
+                app.metadata.cli_command.is_some()
+                    || app
+                        .metadata
+                        .runtime_kinds
+                        .contains(&vw_api_app_identity::AppRuntimeKind::AcpAdapter)
+            })
             .map(|app| (app.metadata.id, Arc::new(Mutex::new(()))))
             .collect(),
         execution: Arc::new(Mutex::new(())),

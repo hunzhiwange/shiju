@@ -1,18 +1,11 @@
 use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe};
 use vw_api_app_identity::AppId;
 
-const UNIX: &[HostPlatform] = &[
-    HostPlatform::MacosArm64,
-    HostPlatform::MacosX64,
-    HostPlatform::LinuxArm64,
-    HostPlatform::LinuxX64,
-];
-
 const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Recipe {
     Recipe {
         app,
         executable,
-        platforms: UNIX,
+        platforms: super::NPM_HOSTS,
         channel: Channel::Npm {
             source: NpmReleaseSource { package, minimum_major: 0 },
             allowed_scripts: None,

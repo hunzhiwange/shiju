@@ -41,6 +41,8 @@ use vw_api_agent_scheduler::{
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "detail/attachments.rs"]
 mod attachments;
+#[path = "detail/comment_stream.rs"]
+mod comment_stream;
 #[path = "detail/issue_links.rs"]
 mod issue_links;
 #[cfg(not(target_arch = "wasm32"))]
@@ -136,6 +138,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         refresh_activity(app),
         if refresh_images { refresh_prompt_images(app) } else { Task::none() },
         if refresh_comment { execution::refresh_comment(app) } else { Task::none() },
+        if refresh_comment { comment_stream::sync(app) } else { Task::none() },
         if refresh_comment { reply::refresh_selected_sessions(app) } else { Task::none() },
     ])
 }
@@ -184,6 +187,9 @@ fn comment_draft(app: &mut App, target: CommentTarget) -> &mut CommentDraft {
 fn update_event(app: &mut App, event: Event) -> Task<Message> {
 
     let event = match event {
+        Event::ReplyStream { comment_id, request, update } => {
+            return comment_stream::update(app, &comment_id, request, update);
+        }
         Event::TaskCopied { project_path, request, result } => {
             return finish_copy(app, project_path, request, result);
         }

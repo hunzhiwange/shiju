@@ -771,11 +771,32 @@ fn comment_entry<'a>(
     .padding([11.0, inset])
     .width(Length::Fill);
     let Some(turn) = comment.agent_turn.as_ref() else { return entry.into() };
+    let live_reply = state.reply_streams.get(&comment.id).filter(|stream| {
+        stream.account_generation == app.session_state.gateway_user_generation
+            && stream.session_id == turn.session_id
+            && !stream.preview.trim().is_empty()
+    });
 
     column![
         entry,
         comment_execution::view(app, i18n, &comment.id, turn, false),
     ]
+    .extend(live_reply.map(|stream| {
+        container(selection.row().formatted(
+            stream.preview.as_str(),
+            14.0,
+            Length::Fill,
+            Font::DEFAULT,
+            1.5.into(),
+        ))
+        .padding(
+            iced::Padding::ZERO
+                .left(inset + f32::from(COMMENT_AVATAR_SIZE) + AVATAR_GAP)
+                .right(inset)
+                .bottom(11.0),
+        )
+        .into()
+    }))
     .width(Length::Fill)
     .into()
 }

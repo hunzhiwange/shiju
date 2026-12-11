@@ -13,6 +13,27 @@ use vw_api_transport::id::{TenantScope, UserId};
 
 pub type PreferenceScope = (String, TenantScope, UserId);
 
+#[derive(Debug, Clone)]
+pub enum StreamUpdate {
+    Started { cursor: u64, message_id: String },
+    Delta { cursor: u64, text: String },
+    Step(u64),
+    Closed { terminal: bool },
+}
+
+#[derive(Default)]
+pub struct CommentStream {
+    pub session_id: String,
+    pub account_generation: u64,
+    pub request: u64,
+    pub connection: Option<iced::task::Handle>,
+    pub message_id: Option<String>,
+    pub cursor: Option<u64>,
+    pub buffer: String,
+    pub preview: String,
+    pub terminal: bool,
+}
+
 #[derive(Default)]
 pub struct ReplyPreferences {
     pub comment_only: bool,

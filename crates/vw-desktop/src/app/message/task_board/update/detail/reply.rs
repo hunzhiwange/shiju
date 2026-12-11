@@ -1,6 +1,8 @@
 use super::next_agent_scheduler_status_generation;
 use crate::app::components::input_panel::model_settings_action;
-use crate::app::message::TaskBoardMessage;
+use crate::app::message::{
+    TaskBoardMessage, task_board::resolve_task_board_scheduler_scope_with_client,
+};
 use crate::app::views::workflow_manager::handoff_directory::{
     load_agent_directory, load_agent_profiles,
 };
@@ -191,20 +193,7 @@ async fn get_session(
     task_id: &str,
     agent: &str,
 ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskReplyTarget, String> {
-    let endpoint = client.endpoint();
-    let project = gateway_project::GatewayProjectClient::new(client.transport().clone())
-        .project_resolve(
-            endpoint.tenant_scope(),
-            &vw_api_project::ResolveProjectRequest {
-                directory: path.to_owned(),
-                create_if_missing: false,
-            },
-        )
-        .await?;
-    let scope = desktop_session::session_gateway::active_agent_scheduler_scope(
-        endpoint.clone(),
-        project.project.id,
-    )?;
+    let scope = resolve_task_board_scheduler_scope_with_client(client, path).await?;
     gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
         .agent_scheduler_reply_target(&scope, task_id, Some(agent))
         .await

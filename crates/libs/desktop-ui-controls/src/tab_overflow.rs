@@ -5,7 +5,7 @@ use iced::widget::{
     Space, button, column, container, hover, mouse_area, responsive, row, scrollable, svg, text,
     tooltip,
 };
-use iced::{Alignment, Border, Element, Length, Point, Theme};
+use iced::{Alignment, Element, Length, Point, Theme};
 
 use crate::overlays::BelowOverlay;
 use crate::right_click_area::RightClickArea;
@@ -13,6 +13,10 @@ use crate::single_line_label::SingleLineLabel;
 use crate::system_settings_common::icons::{icon_btn_style, icon_svg};
 use crate::system_settings_common::select::{menu_card_style, menu_option_style};
 use crate::tooltip::tooltip_dark_style;
+
+#[cfg(test)]
+#[path = "tab_overflow_tests.rs"]
+mod tests;
 
 pub const OVERFLOW_WIDTH: f32 = 30.0;
 
@@ -63,27 +67,31 @@ impl<'a, Message: Clone + 'a> Tab<'a, Message> {
     fn menu_item(&self) -> Element<'a, Message> {
         let mark: Element<'_, Message> =
             if self.active { glyph(Icon::Check).into() } else { Space::new().width(14).into() };
-        let select = button(
+        let label = container(
             row![mark, SingleLineLabel::new(self.title.clone(), 13.0)]
                 .spacing(6)
                 .align_y(Alignment::Center),
         )
-        .on_press(self.select.clone())
-        .style(|theme, status| menu_option_style(theme, status, false))
         .width(Length::Fill)
         .padding([5, 6]);
-        let mut item = row![select].align_y(Alignment::Center).spacing(2);
+        let mut item = row![label].align_y(Alignment::Center).spacing(2);
         if let Some(close) = &self.close {
             item = item.push(
                 button(container(glyph(Icon::X)).center(Length::Fill))
                     .on_press(close.clone())
-                    .style(icon_btn_style)
+                    .style(button::text)
                     .padding(0)
                     .width(24)
                     .height(24),
             );
         }
-        self.with_context_menu(item.into())
+        // The close button handles its own clicks while the row paints one hover background.
+        let select = button(item)
+            .on_press(self.select.clone())
+            .style(|theme, status| menu_option_style(theme, status, false))
+            .width(Length::Fill)
+            .padding(0);
+        self.with_context_menu(select.into())
     }
 }
 
@@ -137,18 +145,25 @@ fn dropdown<'a, Message: Clone + 'a>(
     hidden: &[Tab<'a, Message>],
     label: &'static str,
 ) -> Element<'a, Message> {
-    let active = hidden.iter().any(|tab| tab.active);
-    let trigger = |highlighted: bool| {
-        container(glyph(Icon::ChevronDown)).center_x(OVERFLOW_WIDTH).center_y(22).style(
-            move |theme: &Theme| container::Style {
-                background: highlighted.then(|| theme.palette().text.scale_alpha(0.12).into()),
-                border: Border::default().rounded(11),
-                ..Default::default()
+    let status = if hidden.iter().any(|tab| tab.active) {
+        button::Status::Hovered
+    } else {
+        button::Status::Active
+    };
+    let trigger = |status| {
+        container(glyph(Icon::ChevronDown)).center_x(OVERFLOW_WIDTH).center_y(27).style(
+            move |theme: &Theme| {
+                let style = icon_btn_style(theme, status);
+                container::Style {
+                    background: style.background,
+                    border: style.border,
+                    ..Default::default()
+                }
             },
         )
     };
     let trigger = tooltip(
-        hover(trigger(active), trigger(true)),
+        hover(trigger(status), trigger(button::Status::Hovered)),
         text(label).size(12),
         tooltip::Position::Bottom,
     )

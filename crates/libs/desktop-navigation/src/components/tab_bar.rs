@@ -40,26 +40,13 @@ fn is_dark_theme(theme: &Theme) -> bool {
     luma < 0.5
 }
 
-fn add_button_style(
-    theme: &Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    let palette = theme.extended_palette();
-    let hover_bg = if is_dark_theme(theme) {
-        palette.background.strong.color.scale_alpha(0.8)
-    } else {
-        palette.background.weak.color
-    };
+fn overflow_button_style(theme: &Theme, status: button::Status, highlighted: bool) -> button::Style {
+    use desktop_workspace::views::project::layout::work_resources::tab_control_style;
 
-    iced::widget::button::Style {
-        background: if status == iced::widget::button::Status::Hovered {
-            Some(hover_bg.into())
-        } else {
-            None
-        },
-        text_color: theme.palette().text,
-        border: iced::Border { radius: 999.0.into(), ..Default::default() },
-        ..Default::default()
+    if highlighted && status == button::Status::Active {
+        tab_control_style(theme, button::Status::Hovered)
+    } else {
+        tab_control_style(theme, status)
     }
 }
 

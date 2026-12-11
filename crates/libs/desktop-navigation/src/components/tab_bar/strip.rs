@@ -1,21 +1,22 @@
-use desktop_assets::assets::{self, Icon};
+use desktop_assets::assets::Icon;
+use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
-use desktop_ui_controls::tab_overflow::{self, OVERFLOW_WIDTH};
+use desktop_ui_controls::tab_overflow;
 use desktop_workspace::views::project::layout::work_resources::{
     NEW_TAB_SHORTCUT, NEW_TAB_SIZE, new_tab_button,
 };
 use iced::advanced::Renderer as _;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
-use iced::widget::{Row, Space, button, column, container, row, scrollable, svg};
+use iced::widget::{Row, Space, button, column, container, row, scrollable};
 use iced::{
     Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, keyboard, touch,
     window,
 };
 
 use super::super::top_bar::{Menu, widgets};
-use super::{Message, State, add_button_style, is_closable_main_tab, tab_btn, tab_icon_svg};
+use super::{Message, State, is_closable_main_tab, overflow_button_style, tab_btn, tab_icon_svg};
 
 const TAB_SPACING: f32 = 3.0;
 const DRAG_THRESHOLD: f32 = 5.0;
@@ -456,44 +457,17 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
     }
 }
 
-fn icon_button(
-    icon: Icon,
-    width: f32,
-    action: Message,
-    highlighted: bool,
-) -> button::Button<'static, Message> {
-    button(
-        container(
-            svg(assets::get_icon(icon))
-                .width(14)
-                .height(14)
-                .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) }),
-        )
-        .center(Length::Fill),
-    )
-    .on_press(action)
-    .style(move |theme, status| {
-        let mut style = add_button_style(theme, status);
-        if highlighted && style.background.is_none() {
-            style.background = Some(theme.palette().text.scale_alpha(0.12).into());
-        }
-        style
-    })
-    .padding(0)
-    .width(width)
-    .height(22)
-}
-
 fn overflow_button<'a>(
     hidden: impl Iterator<Item = &'a Tab> + Clone,
     open: bool,
 ) -> Element<'static, Message> {
-    let trigger = icon_button(
-        Icon::ChevronDown,
-        OVERFLOW_WIDTH,
-        Message::ToggleMenu(Some(Menu::TabOverflow)),
-        open || hidden.clone().any(|tab| tab.active),
-    );
+    let highlighted = open || hidden.clone().any(|tab| tab.active);
+    let trigger = button(container(icon_svg(Icon::ChevronDown, 14.0)).center(Length::Fill))
+        .on_press(Message::ToggleMenu(Some(Menu::TabOverflow)))
+        .width(NEW_TAB_SIZE)
+        .height(NEW_TAB_SIZE)
+        .padding(0)
+        .style(move |theme, status| overflow_button_style(theme, status, highlighted));
     if !open {
         return trigger.into();
     }
@@ -524,25 +498,31 @@ fn overflow_item(tab: &Tab) -> Element<'static, Message> {
     } else {
         Space::new().width(14).into()
     };
-    let select = button(
+    let label = container(
         row![mark, tab.icon.map(tab_icon_svg), SingleLineLabel::new(tab.title.clone(), 13.0)]
             .spacing(6)
             .align_y(iced::Alignment::Center),
     )
-    .on_press(Message::MenuAction(Box::new(Message::TabSelected(tab.id.clone()))))
-    .style(|theme, status| widgets::menu_item_button_style(theme, status, true))
     .width(Length::Fill)
     .padding([5, 6]);
-    let mut item = row![select].spacing(2).align_y(iced::Alignment::Center);
+    let mut item = row![label].spacing(2).align_y(iced::Alignment::Center);
     if tab.id != "home" {
-        item = item.push(icon_button(
-            Icon::X,
-            22.0,
-            Message::MenuAction(Box::new(Message::TabClosed(tab.id.clone()))),
-            false,
-        ));
+        item = item.push(
+            button(container(icon_svg(Icon::X, 14.0)).center(Length::Fill))
+                .on_press(Message::MenuAction(Box::new(Message::TabClosed(tab.id.clone()))))
+                .style(button::text)
+                .padding(0)
+                .width(22)
+                .height(22),
+        );
     }
-    with_context_menu(&tab.id, item.into())
+    // The transparent close button captures clicks before the full-row selection button.
+    let select = button(item)
+        .on_press(Message::MenuAction(Box::new(Message::TabSelected(tab.id.clone()))))
+        .style(|theme, status| widgets::menu_item_button_style(theme, status, true))
+        .width(Length::Fill)
+        .padding(0);
+    with_context_menu(&tab.id, select.into())
 }
 
 fn with_context_menu(id: &str, content: Element<'static, Message>) -> Element<'static, Message> {

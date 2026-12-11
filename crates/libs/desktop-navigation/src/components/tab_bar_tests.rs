@@ -157,6 +157,7 @@ async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
     let narrow = row_bounds(&app, &renderer, bounds.width);
     assert_eq!(narrow.len(), 3); // Home, add, overflow
     assert_eq!(narrow[1].width, 28.0);
+    assert_eq!(narrow[2].size(), narrow[1].size());
     assert!(narrow[2].x > narrow[1].x + narrow[1].width);
     assert!(narrow[2].x + narrow[2].width <= bounds.width);
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 4);
@@ -472,22 +473,17 @@ fn dark_theme_detection_matches_builtin_themes() {
 }
 
 #[test]
-fn add_button_style_only_highlights_hovered_status() {
-    let dark_active = add_button_style(&Theme::Dark, button::Status::Active);
-    let dark_hovered = add_button_style(&Theme::Dark, button::Status::Hovered);
-    let light_hovered = add_button_style(&Theme::Light, button::Status::Hovered);
+fn overflow_button_matches_new_tab_hover_in_both_themes() {
+    use desktop_workspace::views::project::layout::work_resources::{NEW_TAB_SIZE, tab_control_style};
 
-    assert!(dark_active.background.is_none());
-    assert_eq!(dark_active.text_color, Theme::Dark.palette().text);
-    assert_eq!(dark_active.border.radius.top_left, 999.0);
-    assert_eq!(
-        background_color(dark_hovered.background),
-        Theme::Dark.extended_palette().background.strong.color.scale_alpha(0.8)
-    );
-    assert_eq!(
-        background_color(light_hovered.background),
-        Theme::Light.extended_palette().background.weak.color
-    );
+    for theme in [Theme::Dark, Theme::Light] {
+        let expected = tab_control_style(&theme, button::Status::Hovered);
+        let hovered = overflow_button_style(&theme, button::Status::Hovered, false);
+        let open = overflow_button_style(&theme, button::Status::Active, true);
+        assert_eq!(hovered.border.radius.top_left, NEW_TAB_SIZE / 2.0);
+        assert_eq!(hovered.background, expected.background);
+        assert_eq!(open.background, expected.background);
+    }
 }
 
 #[test]

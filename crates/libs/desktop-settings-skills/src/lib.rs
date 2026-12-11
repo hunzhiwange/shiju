@@ -65,10 +65,13 @@ pub fn plugin_dependency_summary(
                 | "missing_package"
                 | "unverified"
                 | "scope_excluded"
+                | "unsupported_platform"
                 | "invalid"
         )
     }) {
         "未知检查结果，需重新审计"
+    } else if checks.iter().any(|c| c.status == "unsupported_platform") {
+        "当前网关平台不支持"
     } else if checks.iter().any(|c| matches!(c.status.as_str(), "missing_host" | "missing_package"))
     {
         "缺少运行依赖"

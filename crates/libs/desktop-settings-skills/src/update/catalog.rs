@@ -202,6 +202,13 @@ pub fn update(app: &mut State, current_project: &Option<String>, message: Event)
             Effect::None
         }
         Event::PluginsDeleteRequested(plugin_id) => {
+            if app
+                .plugin_catalog
+                .iter()
+                .any(|plugin| plugin.id == plugin_id && plugin.origin.is_builtin())
+            {
+                return Effect::None;
+            }
             app.plugin_loading = true;
             plugin_delete_task(plugin_id)
         }

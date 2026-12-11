@@ -2051,6 +2051,8 @@
   "缺少运行依赖": "Missing runtime dependencies",
   "依赖声明无效": "Invalid dependency declaration",
   "运行依赖待验证": "Runtime dependencies unverified",
+  "当前网关平台不支持": "Unavailable on this gateway platform",
+  "原生电脑操控需要 macOS 网关。": "Native computer control requires a macOS gateway.",
   "未声明依赖，运行待验证": "No dependencies declared; runtime unverified",
   "含范围外托管能力": "Includes managed capabilities outside scope",
   "依赖文件已检测，运行待验证": "Dependency files detected; runtime unverified",

@@ -11,11 +11,12 @@ use desktop_ui_controls::system_settings_common::{
     settings_text_input_style, settings_value_badge,
 };
 use desktop_i18n::{I18n, settings_extensions::text as tr};
+use gateway_desktop_settings::{DEMO_PLUGIN_ICON_SVG, DEMO_PLUGIN_LOGO_SVG};
 use crate::types::PluginCatalogItem;
 use crate::Event as Message;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, column, container, responsive, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, responsive, row, scrollable, svg, text, text_input};
 use iced::{Alignment, Element, Length};
 use config_ui::DesktopLocale;
 
@@ -75,13 +76,22 @@ fn plugin_initials(plugin: &PluginCatalogItem) -> String {
     }
 }
 
+fn artwork_svg(data: &'static str, width: f32, height: f32) -> iced::widget::Svg<'static> {
+    svg(svg::Handle::from_memory(data.as_bytes())).width(width).height(height)
+}
+
 /// 构建插件目录卡片，并突出当前选中项和启用状态。
 pub fn plugin_catalog_item(
     locale: DesktopLocale,
     plugin: PluginCatalogItem,
     is_selected: bool,
 ) -> Element<'static, Message> {
-    let initials = plugin_initials(&plugin);
+    let icon: Element<'static, Message> =
+        if plugin.artwork.as_ref().is_some_and(|asset| asset.demo_icon) {
+            artwork_svg(DEMO_PLUGIN_ICON_SVG, 32.0, 32.0).into()
+        } else {
+            text(plugin_initials(&plugin)).size(16).into()
+        };
     let plugin_id = plugin.id.clone();
     let display_name = plugin.display_name.clone();
     let version = plugin.version.clone();
@@ -116,6 +126,7 @@ pub fn plugin_catalog_item(
             text(format!("v{version}")).size(12).style(settings_muted_text_style),
             text(component_text).size(12).style(settings_muted_text_style),
         ]
+        .extend(plugin.origin.is_builtin().then(|| settings_value_badge(tr(locale, "内置"))))
         .spacing(6)
         .align_y(Alignment::Center)
         .wrap(),
@@ -125,7 +136,7 @@ pub fn plugin_catalog_item(
 
     let content = container(
         row![
-            container(text(initials).size(16))
+            container(icon)
                 .width(44)
                 .height(44)
                 .align_x(Horizontal::Center)
@@ -205,17 +216,25 @@ pub fn plugin_detail_panel(
             DetailActionStyle::Secondary,
             (!busy).then_some(plugin_set_enabled_message(&plugin_id, !enabled)),
         ),
+    ]
+    .extend((!plugin.origin.is_builtin()).then(|| {
         detail_action_button(
             locale,
             tr(locale, "删除"),
             Icon::Trash,
             DetailActionStyle::Danger,
             (!busy).then_some(plugin_delete_message(&plugin_id)),
-        ),
-    ]
+        )
+    }))
     .spacing(8)
     .align_y(Alignment::Center)
     .wrap();
+
+    let logo = if plugin.artwork.as_ref().is_some_and(|asset| asset.demo_logo) {
+        artwork_svg(DEMO_PLUGIN_LOGO_SVG, 112.0, 42.0)
+    } else {
+        icon_svg(Icon::Box, 18.0)
+    };
 
     container(
         column![
@@ -232,7 +251,7 @@ pub fn plugin_detail_panel(
                 ]
                 .spacing(4)
                 .width(Length::Fill),
-                icon_svg(Icon::Box, 18.0),
+                logo,
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -407,6 +426,7 @@ fn source_label(locale: DesktopLocale, plugin: &PluginCatalogItem) -> String {
         "git" => "Git",
         "npm" => "npm",
         "local" => tr(locale, "本地安装"),
+        "builtin" => tr(locale, "内置"),
         "directory" => tr(locale, "目录发现"),
         _ => tr(locale, "来源待确认"),
     };
@@ -440,15 +460,21 @@ fn dependency_panel(
             "missing_package" => tr(locale, "包内资源缺失"),
             "unverified" => tr(locale, "待验证"),
             "scope_excluded" => tr(locale, "范围外托管能力"),
+            "unsupported_platform" => tr(locale, "当前网关平台不支持"),
             "invalid" => tr(locale, "声明无效"),
             _ => tr(locale, "未知状态"),
+        };
+        let detail = if check.status == "unsupported_platform" {
+            tr(locale, "原生电脑操控需要 macOS 网关。")
+        } else {
+            &check.detail
         };
         column.push(
             column![
                 text(format!("{} · {}：{label}", check.component, check.dependency))
                     .size(12)
                     .wrapping(iced::widget::text::Wrapping::Glyph),
-                text(check.detail.clone()).size(11).wrapping(iced::widget::text::Wrapping::Glyph)
+                text(detail.to_owned()).size(11).wrapping(iced::widget::text::Wrapping::Glyph)
             ]
             .spacing(3),
         )

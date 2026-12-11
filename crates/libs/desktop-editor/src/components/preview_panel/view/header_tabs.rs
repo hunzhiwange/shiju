@@ -157,6 +157,7 @@ struct OverflowTab<Key, M> {
     key: Key,
     label: String,
     select: M,
+    close: M,
 }
 
 impl<Key: PartialEq, M> PartialEq for OverflowTab<Key, M> {
@@ -293,7 +294,12 @@ where
             } else {
                 tab.title.to_owned()
             };
-            let option = OverflowTab { key: tab.key.clone(), label, select: tab.select.clone() };
+            let option = OverflowTab {
+                key: tab.key.clone(),
+                label,
+                select: tab.select.clone(),
+                close: tab.close.clone(),
+            };
             if tab.selected {
                 selected = Some(option.clone());
             }
@@ -302,6 +308,7 @@ where
         .collect::<Vec<_>>();
 
     settings_select(options, selected, |tab| tab.select)
+        .on_option_close(|tab| tab.close.clone())
         .menu_icon(Icon::ChevronDown, 260.0)
         .width(Length::Fixed(CONTROL_WIDTH))
         .height(TAB_HEIGHT)

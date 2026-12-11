@@ -34,6 +34,53 @@ fn a_single_long_tab_uses_the_remaining_width() {
     assert_eq!(visible_tab_widths(&[], None, 10.0, true), (vec![], true));
 }
 
+#[tokio::test]
+async fn overflow_closes_the_target_file_without_selecting_it() {
+    use iced::advanced::{clipboard, renderer::Headless};
+    use iced::{Event, Font, Pixels, Renderer, Size, mouse};
+    use iced_runtime::UserInterface;
+
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let paths = ["a/shared-document.rs", "b/shared-document.rs", "c/shared-document.rs"];
+    // Only the active file fits. The two hidden files have the same display name.
+    for (x, expected) in [(90.0, ("select", 1)), (263.0, ("close", 1))] {
+        let tabs = paths
+            .iter()
+            .enumerate()
+            .map(|(key, &path)| FileTab {
+                key,
+                title: "shared-document.rs",
+                path,
+                selected: key == 2,
+                select: ("select", key),
+                close: ("close", key),
+            })
+            .collect();
+        let strip = file_tab_strip(tabs, Some(("open", 0)), |_, tab| tab);
+        let mut ui = UserInterface::build(
+            strip,
+            Size::new(300.0, 240.0),
+            Default::default(),
+            &mut renderer,
+        );
+        let mut messages = Vec::new();
+        for point in [Point::new(286.0, 15.0), Point::new(x, 106.0)] {
+            ui.update(
+                &[
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ],
+                mouse::Cursor::Available(point),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+        }
+        assert_eq!(messages, [expected]);
+    }
+}
+
 #[test]
 fn tab_selection_matches_only_the_active_path() {
     assert!(tab_is_selected(Some("/tmp/a.rs"), "/tmp/a.rs"));

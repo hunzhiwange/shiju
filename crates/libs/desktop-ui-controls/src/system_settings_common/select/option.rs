@@ -5,12 +5,12 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer, 
 use iced::widget::button;
 use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
 
-pub(super) struct MenuOption {
-    pub button: Element<'static, usize>,
+pub(super) struct MenuOption<'a, Message> {
+    pub button: Element<'a, Message>,
     pub keyboard_highlight: Option<bool>,
 }
 
-impl Widget<usize, Theme, Renderer> for MenuOption {
+impl<Message> Widget<Message, Theme, Renderer> for MenuOption<'_, Message> {
     fn tag(&self) -> widget::tree::Tag {
         self.button.as_widget().tag()
     }
@@ -51,7 +51,7 @@ impl Widget<usize, Theme, Renderer> for MenuOption {
         cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, usize>,
+        shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
         self.button

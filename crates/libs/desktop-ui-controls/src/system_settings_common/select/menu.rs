@@ -13,33 +13,44 @@ const GAP: f32 = 6.0;
 const EDGE: f32 = 8.0;
 const SCROLL_ID: &str = "settings-select-menu";
 
-pub(super) fn content(
+pub(super) fn content<'a, Message: Clone + 'a>(
     labels: &[String],
     selected: Option<usize>,
     keyboard: Option<usize>,
     row_height: f32,
     option_tooltips: Option<&[String]>,
-) -> Element<'static, usize> {
+    on_selected: &'a dyn Fn(usize) -> Message,
+    on_close: Option<&'a dyn Fn(usize) -> Message>,
+) -> Element<'a, Message> {
     let items = labels.iter().enumerate().map(|(index, label)| {
-        let mark: Element<'static, usize> = if selected == Some(index) {
-            icon_svg(Icon::Check, 16.0).style(styles::icon).into()
-        } else {
-            Space::new().width(16).height(16).into()
-        };
-        let button = button(
-            row![Label::new(label.clone()), mark]
-                .spacing(12)
-                .height(Length::Fill)
-                .align_y(Alignment::Center),
-        )
-        .on_press(index)
-        .width(Length::Fill)
-        .height(row_height)
-        .padding([6, 10])
-        .style(|theme: &Theme, _| button::Style {
-            text_color: theme.palette().text,
-            ..Default::default()
-        });
+        let mut line = row![Label::new(label.clone())]
+            .spacing(12)
+            .height(Length::Fill)
+            .align_y(Alignment::Center);
+        if selected == Some(index) {
+            line = line.push(icon_svg(Icon::Check, 16.0).style(styles::icon));
+        } else if on_close.is_none() {
+            line = line.push(Space::new().width(16).height(16));
+        }
+        if let Some(close) = on_close {
+            line = line.push(
+                button(container(icon_svg(Icon::X, 14.0).style(styles::icon)).center(Length::Fill))
+                    .on_press_with(move || close(index))
+                    .style(button::text)
+                    .padding(0)
+                    .width(24)
+                    .height(24),
+            );
+        }
+        let button = button(line)
+            .on_press_with(move || on_selected(index))
+            .width(Length::Fill)
+            .height(row_height)
+            .padding([6, 10])
+            .style(|theme: &Theme, _| button::Style {
+                text_color: theme.palette().text,
+                ..Default::default()
+            });
         let option = Element::new(MenuOption {
             button: button.into(),
             keyboard_highlight: keyboard.map(|focused| focused == index),
@@ -72,7 +83,7 @@ pub(super) fn content(
 }
 
 pub(super) struct SelectMenu<'a, Message> {
-    pub content: Element<'static, usize>,
+    pub content: Element<'a, Message>,
     pub tree: &'a mut widget::Tree,
     pub state: &'a mut MenuState,
     pub focused: &'a mut bool,
@@ -242,8 +253,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
             &layout.bounds(),
         );
         forward_shell(&local, shell);
-        if let Some(index) = messages.first() {
-            shell.publish((self.on_selected)(*index));
+        if let Some(message) = messages.into_iter().next() {
+            shell.publish(message);
             self.close(shell);
         }
         if matches!(event, Event::Mouse(_) | Event::Touch(_)) {
@@ -293,10 +304,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
         layout: Layout<'a>,
         renderer: &Renderer,
     ) -> Option<overlay::Element<'a, Message, Theme, Renderer>> {
-        let on_selected = self.on_selected;
         self.content
             .as_widget_mut()
             .overlay(self.tree, layout, renderer, &layout.bounds(), Vector::ZERO)
-            .map(|overlay| overlay.map(on_selected))
     }
 }

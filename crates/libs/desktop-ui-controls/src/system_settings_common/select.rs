@@ -63,6 +63,7 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
         selected_value: selected,
         enabled,
         on_selected: Box::new(move |index| on_selected(values[index].clone())),
+        on_option_close: None,
         on_open: None,
         width: Length::Fixed(280.0),
         toolbar_icon: None,
@@ -92,6 +93,7 @@ pub struct SettingsSelect<'a, T, Message> {
     selected_value: Option<T>,
     enabled: bool,
     on_selected: Box<dyn Fn(usize) -> Message + 'a>,
+    on_option_close: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     on_open: Option<(String, Message)>,
     width: Length,
     toolbar_icon: Option<Icon>,
@@ -104,7 +106,17 @@ pub struct SettingsSelect<'a, T, Message> {
     option_tooltips: OptionTooltips,
 }
 
-impl<T, Message> SettingsSelect<'_, T, Message> {
+impl<'a, T, Message> SettingsSelect<'a, T, Message> {
+    /// Add a close button to each option without selecting it first.
+    pub fn on_option_close(mut self, close: impl Fn(&T) -> Message + 'a) -> Self
+    where
+        T: 'a,
+    {
+        let options = Rc::clone(&self.options);
+        self.on_option_close = Some(Box::new(move |index| close(&options[index])));
+        self
+    }
+
     /// Format visible options without changing their stable values or selection events.
     pub fn format_labels(mut self, label: impl Fn(&T) -> String) -> Self {
         self.labels = self.options.iter().map(&label).collect();
@@ -532,6 +544,8 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             state.menu.keyboard_option,
             row_height,
             option_tooltips,
+            self.on_selected.as_ref(),
+            self.on_option_close.as_deref(),
         );
         tree.children[1].diff(content.as_widget());
         Some(overlay::Element::new(Box::new(menu::SelectMenu {

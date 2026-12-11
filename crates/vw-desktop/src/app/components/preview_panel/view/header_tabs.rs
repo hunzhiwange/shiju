@@ -21,9 +21,8 @@ pub(super) fn tab_select_message(path: &str) -> Message {
     Message::Preview(message::PreviewMessage::Select(path.to_string()))
 }
 
-#[cfg(test)]
 pub(super) fn open_file_message() -> Message {
-    Message::Project(message::ProjectMessage::OpenFilePressed)
+    Message::Search(message::SearchMessage::OpenFiles(desktop_search::FileTarget::Preview))
 }
 
 #[cfg(test)]
@@ -57,7 +56,7 @@ fn map_message(action: desktop_editor::components::preview_panel::view::HeaderMe
     match action {
         Action::DragStart(path) => Message::Project(message::ProjectMessage::FileTreeDragStart(path, None)),
         Action::DragEnd => Message::Project(message::ProjectMessage::FileTreeDragEnd),
-        Action::OpenFile => Message::Project(message::ProjectMessage::OpenFilePressed),
+        Action::OpenFile => open_file_message(),
         Action::Close(path) => Message::Preview(message::PreviewMessage::Close(path)),
         Action::Select(path) => Message::Preview(message::PreviewMessage::Select(path)),
         Action::RightClick(path, x, y) => Message::Preview(message::PreviewMessage::TabRightClicked(path, x, y)),

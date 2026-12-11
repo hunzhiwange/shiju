@@ -6,8 +6,9 @@ use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
-use desktop_ui_controls::system_settings_common::settings_select;
-use iced::widget::{Space, button, container, hover, responsive, row};
+use desktop_ui_controls::system_settings_common::{icons::icon_btn_style, settings_select};
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::{Space, button, container, hover, responsive, row, text, tooltip};
 use iced::{Background, Color, Element, Length, Point, alignment};
 
 use super::super::styles::{
@@ -224,6 +225,7 @@ pub(super) fn visible_tab_widths(
 pub fn file_tab_strip<'a, Key, M>(
     tabs: Vec<FileTab<'a, Key, M>>,
     open_file: Option<M>,
+    i18n: desktop_i18n::I18n,
     decorate: impl Fn(&Key, Element<'a, M>) -> Element<'a, M> + 'a,
 ) -> Element<'a, M>
 where
@@ -246,16 +248,28 @@ where
         .align_y(iced::Alignment::Center)
         .width(Length::Fill);
         let open_button = open_file.as_ref().filter(|_| show_open_file).map(|action| {
-            button(container(small_icon_svg(Icon::Plus)).center(Length::Fill))
+            let control = button(container(small_icon_svg(Icon::Plus)).center(Length::Fill))
                 .width(CONTROL_WIDTH)
                 .height(TAB_HEIGHT)
                 .on_press(action.clone())
                 .padding(0)
-                .style(close_button_style)
+                .style(icon_btn_style);
+            tooltip(
+                control,
+                row![text(i18n.__("打开文件")).size(12), text("CTRL+P").size(11)]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                tooltip::Position::Bottom,
+            )
+            .gap(6)
+            .padding(7)
+            .style(tooltip_dark_style)
         });
 
-        let dropdown =
-            visible.iter().any(Option::is_none).then(|| overflow_dropdown(&tabs, &visible));
+        let dropdown = visible
+            .iter()
+            .any(Option::is_none)
+            .then(|| overflow_dropdown(&tabs, &visible, i18n.__("更多标签页")));
         if open_button.is_some() || dropdown.is_some() {
             let actions =
                 row![open_button, dropdown].spacing(TAB_SPACING).align_y(iced::Alignment::Center);
@@ -272,6 +286,7 @@ where
 fn overflow_dropdown<'a, Key, M>(
     tabs: &[FileTab<'a, Key, M>],
     visible: &[Option<f32>],
+    hint: &'a str,
 ) -> Element<'a, M>
 where
     Key: Clone + PartialEq + 'static,
@@ -312,6 +327,7 @@ where
     settings_select(options, selected, |tab| tab.select)
         .on_option_close(|tab| tab.close.clone())
         .menu_icon(Icon::ChevronDown, 260.0)
+        .trigger_tooltip(hint, tooltip::Position::Bottom)
         .width(Length::Fixed(CONTROL_WIDTH))
         .height(TAB_HEIGHT)
         .roomy_menu(true)
@@ -341,7 +357,7 @@ pub fn build_header_tabs<'a>(
         })
         .collect();
 
-    file_tab_strip(tabs, Some(open_file_message()), move |path, tab| {
+    file_tab_strip(tabs, Some(open_file_message()), i18n, move |path, tab| {
         let draggable = Element::new(DraggableArea::new(
             tab,
             tab_drag_start_message(path),

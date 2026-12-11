@@ -191,7 +191,7 @@ pub(crate) fn clear_for_gateway_change(app: &mut App) -> bool {
             app.resource_tabs.tabs.push(tab);
             continue;
         }
-        if app.search.file_tab_target == Some(tab.id) {
+        if app.search.file_target == Some(desktop_search::FileTarget::NewTab(tab.id)) {
             app.search.dismiss();
         }
         #[cfg(not(target_arch = "wasm32"))]

@@ -333,7 +333,8 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
     });
     let tabs = header_tabs::file_tab_strip(
         tabs.collect(),
-        Some(state.file_message(files::Event::PickFile)),
+        state.file_picker_message(),
+        i18n,
         move |&id, tab| {
             let tab = RightClickArea::new(
                 tab,

@@ -8,7 +8,14 @@ use iced::Element;
 pub(crate) fn data(app: &App) -> ViewData<'_> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let query = &app.search.search_text;
-    let files_only = app.search.file_tab_target.is_some();
+    let files_only = app.search.file_target.is_some();
+    let files = match app.search.file_target {
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(desktop_search::FileTarget::Checkout(epoch)) => {
+            app.git_workbench.checkout_results(epoch)
+        }
+        _ => app.cached_search_panel_file_results(),
+    };
     let (projects, sessions) = if files_only {
         (Vec::new(), Vec::new())
     } else {
@@ -24,7 +31,7 @@ pub(crate) fn data(app: &App) -> ViewData<'_> {
     };
     ViewData {
         search_text: query,
-        files: app.cached_search_panel_file_results(),
+        files,
         projects,
         sessions,
         selected_result: app.search.selected_result,

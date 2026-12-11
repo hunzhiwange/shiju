@@ -57,7 +57,8 @@ async fn overflow_closes_the_target_file_without_selecting_it() {
                 close: ("close", key),
             })
             .collect();
-        let strip = file_tab_strip(tabs, Some(("open", 0)), |_, tab| tab);
+        let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+        let strip = file_tab_strip(tabs, Some(("open", 0)), i18n, |_, tab| tab);
         let mut ui = UserInterface::build(
             strip,
             Size::new(300.0, 240.0),

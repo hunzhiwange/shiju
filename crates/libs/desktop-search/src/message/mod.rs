@@ -1,3 +1,11 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileTarget {
+    NewTab(u64),
+    Preview,
+    #[cfg(not(target_arch = "wasm32"))]
+    Checkout(u64),
+}
+
 #[derive(Debug, Clone)]
 pub enum SearchMessage {
     /// 消费模态卡片点击。
@@ -6,8 +14,8 @@ pub enum SearchMessage {
     ///
     /// 会清空上一次查询，让 Command+P 或顶部搜索按钮始终从空输入开始。
     Open,
-    /// 打开新建标签页的文件选择弹窗。
-    OpenFileTab(u64),
+    /// 仅搜索文件，选中后在发起搜索的标签栏打开。
+    OpenFiles(FileTarget),
 
     /// 搜索输入框内容变更
     ///
@@ -49,14 +57,14 @@ pub struct State {
     pub search_text: String,
     pub show_search_overlay: bool,
     pub selected_result: Option<usize>,
-    pub file_tab_target: Option<u64>,
+    pub file_target: Option<FileTarget>,
 }
 
 impl State {
     pub fn dismiss(&mut self) {
         self.show_search_overlay = false;
         self.selected_result = None;
-        self.file_tab_target = None;
+        self.file_target = None;
     }
 
     pub fn navigate(&mut self, down: bool, count: usize) -> Option<usize> {
@@ -78,19 +86,19 @@ pub enum Effect {
     Navigate { down: bool },
     SelectCurrent,
     OpenProject(String),
-    OpenFile { path: String, new_tab: Option<u64> },
+    OpenFile { path: String, target: Option<FileTarget> },
     OpenSession(String),
 }
 
 pub fn update(state: &mut State, message: SearchMessage) -> Effect {
     match message {
         SearchMessage::Ignore => Effect::None,
-        SearchMessage::Open | SearchMessage::OpenFileTab(_) => {
+        SearchMessage::Open | SearchMessage::OpenFiles(_) => {
             state.search_text.clear();
             state.show_search_overlay = true;
             state.selected_result = None;
-            state.file_tab_target = match message {
-                SearchMessage::OpenFileTab(id) => Some(id),
+            state.file_target = match message {
+                SearchMessage::OpenFiles(target) => Some(target),
                 _ => None,
             };
             Effect::RefreshFiles { focus: true }
@@ -113,7 +121,7 @@ pub fn update(state: &mut State, message: SearchMessage) -> Effect {
             Effect::None
         }
         SearchMessage::SelectProject(_) | SearchMessage::SelectSession(_)
-            if state.file_tab_target.is_some() =>
+            if state.file_target.is_some() =>
         {
             Effect::None
         }
@@ -122,9 +130,9 @@ pub fn update(state: &mut State, message: SearchMessage) -> Effect {
             Effect::OpenProject(path)
         }
         SearchMessage::SelectFile(path) => {
-            let new_tab = state.file_tab_target;
+            let target = state.file_target;
             state.dismiss();
-            Effect::OpenFile { path, new_tab }
+            Effect::OpenFile { path, target }
         }
         SearchMessage::SelectSession(id) => {
             state.dismiss();

@@ -1434,6 +1434,27 @@ fn handle_global_key(
         return Task::done(message);
     }
 
+    if modifiers == iced::keyboard::Modifiers::CTRL
+        && matches!(&key, iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("p"))
+    {
+        use crate::app::Screen;
+        #[cfg(not(target_arch = "wasm32"))]
+        if app.navigation_tabs.screen == Screen::GitWorkbench
+            && let Some(message) = app.git_workbench.file_picker_message()
+        {
+            return Task::done(message);
+        }
+        if app.navigation_tabs.screen == Screen::Preview
+            || (app.navigation_tabs.screen == Screen::Project
+                && crate::app::views::project::work_resources::preview_visible(app))
+        {
+            return crate::app::message::search::update(
+                app,
+                crate::app::message::SearchMessage::OpenFiles(desktop_search::FileTarget::Preview),
+            );
+        }
+    }
+
     if let Some(message) = global_command_message(&key, modifiers) {
         if matches!(message, Message::Search(crate::app::message::SearchMessage::Open)) {
             if crate::app::views::workflow_manager::active_drawer_path(app).is_some()

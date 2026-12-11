@@ -62,9 +62,9 @@ fn main_launcher_reuses_project_actions_without_mutating_the_panel() {
     let _ = update(&mut app, Event::NewMain);
     let file = active_promoted(&app).unwrap();
     let _ = update(&mut app, Event::OpenFile(file));
-    assert_eq!(app.search.file_tab_target, Some(file));
+    assert_eq!(app.search.file_target, Some(desktop_search::FileTarget::NewTab(file)));
     let _ = tabs::update(&mut app, ViewMessage::TabClosed(tabs::work_resource_tab_id(file)));
-    assert!(app.search.file_tab_target.is_none());
+    assert!(app.search.file_target.is_none());
     assert_eq!(super::panel_tabs(&app).map(|tab| tab.id).collect::<Vec<_>>(), [panel]);
     assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Dynamic(panel));
 }

@@ -87,6 +87,11 @@ fn tab_messages_preserve_paths_and_pointer_position() {
 }
 
 #[test]
-fn open_file_entry_reuses_existing_project_open_file_message() {
-    assert!(matches!(open_file_message(), Message::Project(ProjectMessage::OpenFilePressed)));
+fn open_file_entry_searches_files_in_the_preview() {
+    assert!(matches!(
+        open_file_message(),
+        Message::Search(crate::app::message::SearchMessage::OpenFiles(
+            desktop_search::FileTarget::Preview
+        ))
+    ));
 }

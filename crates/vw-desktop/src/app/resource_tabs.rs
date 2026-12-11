@@ -404,7 +404,7 @@ pub(crate) fn remove(app: &mut App, id: u64) -> Task<Message> {
     let Some(index) = app.resource_tabs.tabs.iter().position(|tab| tab.id == id) else { return Task::none() };
     mark_changed(app, id);
     let removed = app.resource_tabs.tabs.remove(index);
-    if app.search.file_tab_target == Some(id) {
+    if app.search.file_target == Some(desktop_search::FileTarget::NewTab(id)) {
         app.search.dismiss();
     }
     let replacement = app.resource_tabs.tabs[index..]
@@ -739,7 +739,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     path.map_or(Message::None, |path| message(Event::FilePicked(id, path)))
                 });
             }
-            crate::app::message::search::update(app, SearchMessage::OpenFileTab(id))
+            crate::app::message::search::update(
+                app,
+                SearchMessage::OpenFiles(desktop_search::FileTarget::NewTab(id)),
+            )
         }
         #[cfg(not(target_arch = "wasm32"))]
         Event::FilePicked(id, path)

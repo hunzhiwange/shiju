@@ -38,8 +38,8 @@ pub(crate) enum Event {
     Editor(u64, iced_code_editor::Message),
     EditorTool(u64, EditorTool),
     PickFile,
-    #[cfg(not(target_arch = "wasm32"))]
-    FilePicked(String),
+    FindFiles(String),
+    FilesFound(String, Result<Vec<String>, String>),
     SelectPreview(u64),
     ShowPreviewMenu(u64, Point),
     DismissPreviewMenu,
@@ -80,6 +80,7 @@ pub(super) struct State {
     pub(super) diff_refresh_pending: bool,
     pub(super) show_all_files: bool,
     pub(super) file_filter: String,
+    picker_results: Vec<String>,
     loaded: HashSet<String>,
     loading: HashSet<String>,
     listing_generation: u64,
@@ -309,6 +310,41 @@ impl Workbench {
         Some(open_file(self, path, location))
     }
 
+    pub(crate) fn file_picker_message(&self) -> Option<Message> {
+        (self.show_editor && !self.switching_branch && self.checkout_directory().is_some())
+            .then(|| self.file_message(Event::PickFile))
+    }
+
+    fn matches_picker(&self, search: &desktop_search::State, query: &str) -> bool {
+        search.file_target == Some(desktop_search::FileTarget::Checkout(self.epoch))
+            && search.search_text.trim() == query
+            && self.show_editor
+            && !self.switching_branch
+    }
+
+    pub(crate) fn search_checkout_files(&mut self, query: &str) -> Task<Message> {
+        self.files.picker_results.clear();
+        let query = query.trim();
+        if query.is_empty() {
+            return Task::none();
+        }
+        crate::app::message::after(
+            Duration::from_millis(150),
+            self.file_message(Event::FindFiles(query.to_owned())),
+        )
+    }
+
+    pub(crate) fn checkout_results(&self, epoch: u64) -> &[String] {
+        if self.epoch == epoch { &self.files.picker_results } else { &[] }
+    }
+
+    pub(crate) fn open_checkout_result(&mut self, epoch: u64, path: String) -> Task<Message> {
+        if !self.show_editor || !self.checkout_results(epoch).contains(&path) {
+            return Task::none();
+        }
+        open_file(self, path, None)
+    }
+
     pub(super) fn file_message(&self, event: Event) -> Message {
         message(super::Event::Files(self.epoch, event))
     }
@@ -456,41 +492,51 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::PickFile if state.show_editor && !state.switching_branch => {
             state.files.preview_menu = None;
             state.files.editor_popover = None;
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(directory) =
-                state.checkout_directory().filter(|_| state.local()).map(str::to_owned)
-            {
-                let epoch = state.epoch;
-                return Task::perform(
-                    async move {
-                        rfd::AsyncFileDialog::new().set_directory(directory).pick_file().await
-                    },
-                    move |file| {
-                        file.map_or(Message::None, |file| {
-                            message(super::Event::Files(
-                                epoch,
-                                Event::FilePicked(file.path().to_string_lossy().into_owned()),
-                            ))
-                        })
-                    },
-                );
-            }
-            return select_tree_mode(state, true);
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        Event::FilePicked(path) if state.show_editor && !state.switching_branch => {
-            if let Some(path) = state
-                .checkout_directory()
-                .and_then(|directory| relative_path(directory, &path))
-                .filter(|path| !path.is_empty())
-            {
-                return open_file(state, path, None);
-            }
-            return app.show_localized_toast(
-                crate::app::state::ToastKind::Error,
-                "请选择当前检出目录内的文件",
-                vec![],
+            let target = desktop_search::FileTarget::Checkout(state.epoch);
+            return crate::app::message::search::update(
+                app,
+                crate::app::message::SearchMessage::OpenFiles(target),
             );
+        }
+        Event::FindFiles(query) => {
+            if !state.matches_picker(&app.search, &query) {
+                return Task::none();
+            }
+            let Some(root) = state.checkout_directory().map(str::to_owned) else {
+                return Task::none();
+            };
+            let client = state.client();
+            let epoch = state.epoch;
+            return Task::perform(
+                async move {
+                    let result = async {
+                        let files =
+                            gateway_files::GatewayFilesClient::new(client?.transport().clone())
+                                .file_find_in_directory(
+                                    Some(&root),
+                                    &query,
+                                    Some(false),
+                                    Some("file"),
+                                    Some(8),
+                                )
+                                .await?;
+                        serde_json::from_value(files).map_err(|error| error.to_string())
+                    }
+                    .await;
+                    (query, result)
+                },
+                move |(query, result)| {
+                    message(super::Event::Files(epoch, Event::FilesFound(query, result)))
+                },
+            );
+        }
+        Event::FilesFound(query, result) => {
+            if state.matches_picker(&app.search, &query) {
+                match result {
+                    Ok(paths) => state.files.picker_results = paths,
+                    Err(error) => return app.show_error_toast(error),
+                }
+            }
         }
         Event::SelectPreview(id) => {
             state.files.preview_menu = None;
@@ -575,8 +621,6 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::SearchReady(completion) => super::find::complete(state, *completion),
-        #[cfg(not(target_arch = "wasm32"))]
-        Event::FilePicked(_) => {}
         Event::FolderReady(..) | Event::PickFile | Event::ShowPreviewMenu(..) => {}
     }
     Task::none()

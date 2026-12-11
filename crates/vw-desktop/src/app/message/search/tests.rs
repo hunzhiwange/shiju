@@ -107,6 +107,39 @@ async fn open_clears_previous_query_shows_overlay_and_focuses_input() {
 }
 
 #[test]
+fn ctrl_p_in_the_editor_opens_the_file_picker() {
+    use crate::app::message::{ViewMessage, view};
+    use iced::keyboard::{Key, Modifiers};
+
+    let mut app = app();
+    app.navigation_tabs.screen = crate::app::Screen::Preview;
+    app.navigation_tabs.project_path = Some("/workspace".into());
+    view::update(
+        &mut app,
+        ViewMessage::GlobalKeyPressed(Key::Character("p".into()), Modifiers::CTRL),
+    );
+    assert!(app.search.show_search_overlay);
+    assert_eq!(app.search.file_target, Some(FileTarget::Preview));
+}
+
+#[test]
+fn editor_file_search_excludes_projects_and_opens_in_the_preview() {
+    let mut app = app();
+    app.navigation_tabs.screen = crate::app::Screen::Project;
+    app.navigation_tabs.project_path = Some("/workspace".into());
+    app.set_file_index("/workspace", vec!["/workspace/src/main.rs".into()]);
+    app.workspace_state.recent_projects.push("/workspace/main".into());
+    update(&mut app, SearchMessage::OpenFiles(FileTarget::Preview));
+    update(&mut app, SearchMessage::InputChanged("main".into()));
+    assert_eq!(search_panel::data(&app).result_count(), 1);
+    update(&mut app, SearchMessage::Navigate { down: true });
+    update(&mut app, SearchMessage::SelectCurrent);
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/workspace/src/main.rs"));
+    assert!(!app.search.show_search_overlay);
+    assert!(app.search.file_target.is_none());
+}
+
+#[test]
 fn select_file_opens_a_resource_tab_and_hides_overlay() {
     let mut app = app();
     app.search.show_search_overlay = true;

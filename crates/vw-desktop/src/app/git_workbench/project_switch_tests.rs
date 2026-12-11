@@ -44,6 +44,28 @@ fn open_loaded_file(app: &mut App, path: &str) -> u64 {
     id
 }
 
+#[tokio::test]
+async fn checkout_picker_ignores_stale_queries_and_opens_the_matching_preview() {
+    use crate::app::message::SearchMessage;
+
+    let mut app = workbench_app();
+    open_loaded_file(&mut app, "a.rs");
+    file_event(&mut app, files::Event::PickFile);
+    let epoch = app.git_workbench.epoch;
+    assert_eq!(app.search.file_target, Some(desktop_search::FileTarget::Checkout(epoch)));
+    let _ =
+        crate::app::message::search::update(&mut app, SearchMessage::InputChanged("lib".into()));
+    file_event(&mut app, files::Event::FilesFound("a".into(), Ok(vec!["a.rs".into()])));
+    assert!(app.git_workbench.checkout_results(epoch).is_empty());
+    file_event(&mut app, files::Event::FilesFound("lib".into(), Ok(vec!["src/lib.rs".into()])));
+    let _ = crate::app::message::search::update(
+        &mut app,
+        SearchMessage::SelectFile("src/lib.rs".into()),
+    );
+    assert_eq!(app.git_workbench.files.active_preview().unwrap().path(), Some("src/lib.rs"));
+    assert!(!app.search.show_search_overlay);
+}
+
 fn edit_file(app: &mut App, edit: &str) -> (u64, String) {
     let id = open_loaded_file(app, "a.rs");
     file_event(app, files::Event::Editor(id, EditorMessage::Paste(edit.into())));

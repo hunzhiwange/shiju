@@ -4,7 +4,7 @@ pub mod components {
     mod search_panel_tests;
 }
 pub mod message;
-pub use message::{State, SearchMessage, Effect, update};
+pub use message::{Effect, FileTarget, SearchMessage, State, update};
 
 #[cfg(test)]
 mod desktop_split_09_tests;

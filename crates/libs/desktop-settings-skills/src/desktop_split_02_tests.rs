@@ -98,6 +98,7 @@ fn skills_catalog_models_preserve_metadata_and_support_every_kind() {
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     };
     assert_eq!(plugin.id, "plugin-id");
     assert_eq!(plugin.display_name, "Plugin");

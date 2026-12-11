@@ -65,6 +65,7 @@ fn plugin(id: &str) -> DesktopPluginCatalogEntryDto {
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     }
 }
 

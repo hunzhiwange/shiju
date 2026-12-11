@@ -127,6 +127,7 @@ fn plugin_tab_content_includes_toggle_and_management_actions() {
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     });
 
     let rows = plugin_tab_content(&app.state());

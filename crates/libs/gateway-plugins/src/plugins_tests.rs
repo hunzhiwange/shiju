@@ -69,6 +69,60 @@ fn plugins_handler_lists_installed_plugins() {
 }
 
 #[test]
+fn builtin_plugin_catalog_exposes_shipped_artwork_and_disables_delete() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("workspace");
+    let config = temp.path().join("config");
+    let id = "vibewindow-demo-plugin";
+    let root = config.join("plugins").join(id);
+    write_plugin(&root, id);
+    let manifest_path = root.join(".vibewindow-plugin/plugin.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["interface"]["composerIcon"] = json!("./assets/icon.svg");
+    manifest["interface"]["logo"] = json!("./assets/logo.svg");
+    fs::write(manifest_path, manifest.to_string()).unwrap();
+    fs::create_dir(root.join("assets")).unwrap();
+    let icon = include_str!("../../../../plugins/shiju-demo-plugin/assets/icon.svg");
+    let logo = include_str!("../../../../plugins/shiju-demo-plugin/assets/logo.svg");
+    fs::write(root.join("assets/icon.svg"), icon).unwrap();
+    fs::write(root.join("assets/logo.svg"), logo).unwrap();
+
+    let catalog = || {
+        super::collect_plugin_catalog(&workspace, &config, PluginsConfig::default()).unwrap()
+    };
+    let item = catalog().remove(0);
+    assert!(item.origin.is_builtin());
+    let artwork = item.artwork.unwrap();
+    assert!(artwork.demo_icon);
+    assert!(artwork.demo_logo);
+
+    let detail =
+        super::resolve_plugin_detail(&workspace, &config, PluginsConfig::default(), id).unwrap();
+    assert!(detail.can_toggle);
+    assert!(!detail.can_delete);
+
+    fs::write(
+        root.join("assets/logo.svg"),
+        r#"<svg><image href="file:///external.png"/></svg>"#,
+    )
+    .unwrap();
+    let artwork = catalog().remove(0).artwork.unwrap();
+    assert!(artwork.demo_icon);
+    assert!(!artwork.demo_logo);
+}
+
+#[tokio::test]
+async fn plugin_delete_rejects_both_builtin_ids_before_loading_config() {
+    for id in ["shiju-computer-control", "vibewindow-demo-plugin"] {
+        let error = super::delete_post(Json(super::PluginMutationRequest { plugin_id: id.into() }))
+            .await
+            .unwrap_err();
+        assert_eq!(error.status, StatusCode::FORBIDDEN);
+    }
+}
+
+#[test]
 fn plugin_detail_rejects_blank_and_missing_ids() {
     let blank =
         super::resolve_plugin_detail("/workspace", "/config", PluginsConfig::default(), " \t ")

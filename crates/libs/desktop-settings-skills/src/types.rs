@@ -63,6 +63,7 @@ pub struct PluginCatalogItem {
     pub dependency_checks: Vec<gateway_desktop_settings::DesktopPluginDependencyDto>,
     pub origin: gateway_desktop_settings::DesktopPluginSourceDto,
     pub hook_review: String,
+    pub artwork: Option<gateway_desktop_settings::DesktopPluginArtworkDto>,
 }
 
 /// `SkillsLoaded` 的加载结果类型。

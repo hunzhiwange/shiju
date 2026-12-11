@@ -39,6 +39,7 @@ pub(super) fn map_plugin_catalog_items(items: Vec<DesktopPluginCatalogEntryDto>)
             dependency_checks: item.dependency_checks,
             origin: item.origin,
             hook_review: item.hook_review,
+            artwork: item.artwork,
         })
         .collect()
 }

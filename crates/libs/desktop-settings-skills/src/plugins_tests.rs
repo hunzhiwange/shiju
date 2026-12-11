@@ -22,6 +22,7 @@ fn plugin(
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     }
 }
 
@@ -38,6 +39,7 @@ fn desktop_plugins_tab_renders_catalog_items() {
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     };
 
     assert!(super::plugin_matches_query(
@@ -100,6 +102,7 @@ fn plugin_initials_use_name_words_then_fall_back_to_uppercase_id() {
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     };
 
     assert_eq!(super::plugin_initials(&plugin), "RS");
@@ -121,6 +124,7 @@ fn plugin_query_trims_whitespace_and_matches_empty_query() {
         dependency_checks: Vec::new(),
         origin: Default::default(),
         hook_review: String::new(),
+        artwork: None,
     };
 
     assert!(super::plugin_matches_query(

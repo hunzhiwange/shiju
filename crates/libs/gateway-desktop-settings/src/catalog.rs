@@ -67,7 +67,21 @@ pub struct DesktopPluginCatalogEntryDto {
     pub origin: DesktopPluginSourceDto,
     #[serde(default)]
     pub hook_review: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<DesktopPluginArtworkDto>,
 }
+
+/// Identifies the shipped artwork found in the installed Demo package.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DesktopPluginArtworkDto {
+    pub demo_icon: bool,
+    pub demo_logo: bool,
+}
+
+pub const DEMO_PLUGIN_ICON_SVG: &str =
+    include_str!("../../../../plugins/shiju-demo-plugin/assets/icon.svg");
+pub const DEMO_PLUGIN_LOGO_SVG: &str =
+    include_str!("../../../../plugins/shiju-demo-plugin/assets/logo.svg");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DesktopPluginCapabilitiesDto {
@@ -111,6 +125,12 @@ pub struct DesktopPluginSourceDto {
     pub sha256: Option<String>,
     #[serde(default)]
     pub marketplace: Option<String>,
+}
+
+impl DesktopPluginSourceDto {
+    pub fn is_builtin(&self) -> bool {
+        self.kind == "builtin"
+    }
 }
 
 /// Audited package preview awaiting explicit, single-use activation.

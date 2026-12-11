@@ -159,6 +159,7 @@ fn fixture() -> Fixture {
         dependency_checks: vec![dependency()],
         origin: Default::default(),
         hook_review: "pending".into(),
+        artwork: None,
     }];
     app
 }

@@ -15,8 +15,9 @@ use agent_config::runtime::Config;
 mod host;
 pub use host::PluginHost;
 use agent_plugins::{
-    DiscoveredPlugin, PluginDiscoveryOptions, PluginManifest, discover_plugins,
+    DiscoveredPlugin, PluginDiscoveryOptions, PluginManifest, discover_plugins, is_builtin_plugin,
 };
+mod artwork;
 
 /// 构建前端中立的插件 API 路由表。
 pub fn router<S, H: PluginHost>() -> Router<S>
@@ -111,6 +112,12 @@ pub async fn delete_post<H: PluginHost>(
 ) -> Result<Json<DesktopPluginPathDto>, ApiError> {
     let plugin_id = normalize_plugin_id(&body.plugin_id)
         .map_err(|err| ApiError::bad_request(err.to_string()))?;
+    if is_builtin_plugin(&plugin_id) {
+        return Err(ApiError {
+            status: axum::http::StatusCode::FORBIDDEN,
+            message: format!("Built-in plugin cannot be deleted: {plugin_id}"),
+        });
+    }
     let config = agent_config::runtime::get().await;
 
     let path = tokio::task::spawn_blocking(move || {
@@ -194,10 +201,11 @@ fn catalog_entry<H: PluginHost>(
         description: plugin_description(manifest),
         enabled: plugin.disabled_marker.is_none(),
         component_count: component_count(manifest),
-        dependency_checks: dependency_checks::<H>(manifest),
-        origin: source_origin(plugin.install_metadata.as_ref(), manifest.version.clone()),
+        dependency_checks: catalog_dependency_checks::<H>(plugin),
+        origin: plugin_origin(plugin),
         hook_review: hook_review(manifest, install_dir.parent().unwrap_or(install_dir), workspace),
         source_path: Some(path_string(&manifest.root)),
+        artwork: artwork::plugin_artwork(plugin),
     }
 }
 
@@ -208,8 +216,10 @@ fn detail_entry<H: PluginHost>(
 ) -> DesktopPluginDetailDto {
     let manifest = &plugin.manifest;
     let manageable = plugin.source_dir == install_dir;
+    let id = plugin.identity.as_key();
+    let can_delete = manageable && !is_builtin_plugin(&id);
     DesktopPluginDetailDto {
-        id: plugin.identity.as_key(),
+        id,
         display_name: plugin_display_name(manifest),
         version: manifest.version.clone().unwrap_or_default(),
         description: plugin_description(manifest),
@@ -217,11 +227,11 @@ fn detail_entry<H: PluginHost>(
         source_path: Some(path_string(&manifest.root)),
         manifest_path: path_string(&manifest.manifest_path),
         capabilities: plugin_capabilities(manifest),
-        dependency_checks: dependency_checks::<H>(manifest),
-        origin: source_origin(plugin.install_metadata.as_ref(), manifest.version.clone()),
+        dependency_checks: catalog_dependency_checks::<H>(plugin),
+        origin: plugin_origin(plugin),
         hook_review: hook_review(manifest, install_dir.parent().unwrap_or(install_dir), workspace),
         can_toggle: manageable,
-        can_delete: manageable,
+        can_delete,
     }
 }
 
@@ -275,6 +285,21 @@ pub fn stateful_router<H: PluginHost>() -> Router<H::State> {
     operations::router::<H>()
 }
 
+fn catalog_dependency_checks<H: PluginHost>(
+    plugin: &DiscoveredPlugin,
+) -> Vec<gateway_desktop_settings::DesktopPluginDependencyDto> {
+    let mut checks = dependency_checks::<H>(&plugin.manifest);
+    if !agent_plugins::is_plugin_supported_on_platform(&plugin.identity) {
+        checks.push(gateway_desktop_settings::DesktopPluginDependencyDto {
+            component: "computer_control".into(),
+            dependency: "macOS".into(),
+            status: "unsupported_platform".into(),
+            detail: "Native computer control requires a macOS gateway.".into(),
+        });
+    }
+    checks
+}
+
 fn dependency_checks<H: PluginHost>(
     manifest: &PluginManifest,
 ) -> Vec<gateway_desktop_settings::DesktopPluginDependencyDto> {
@@ -301,6 +326,14 @@ fn dependency_status(checks: &[gateway_desktop_settings::DesktopPluginDependency
         "checked_presence"
     }
     .into()
+}
+
+fn plugin_origin(plugin: &DiscoveredPlugin) -> gateway_desktop_settings::DesktopPluginSourceDto {
+    let mut origin = source_origin(plugin.install_metadata.as_ref(), plugin.manifest.version.clone());
+    if is_builtin_plugin(&plugin.identity.as_key()) {
+        origin.kind = "builtin".into();
+    }
+    origin
 }
 
 fn source_origin(

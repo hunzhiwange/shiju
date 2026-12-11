@@ -374,16 +374,15 @@ pub async fn do_stream_request_aisdk_with_model<
     if let Some(messages) = wire_messages {
         request_body.insert("messages".into(), messages);
     }
-    if request_url.ends_with("/chat/completions")
-        && let Some(include_usage) = merged_options.pointer("/stream_options/include_usage")
+    let chat_completions = request_url.ends_with("/chat/completions");
+    if chat_completions {
+        let include_usage = merged_options
+            .pointer("/stream_options/include_usage")
             .and_then(Value::as_bool)
-            .or_else(|| (alibaba_chat || provider_id.eq_ignore_ascii_case("token-plan")).then_some(true))
-    {
+            .unwrap_or(true);
         request_body.insert(
-            "stream_options".to_string(),
-            serde_json::json!({
-                "include_usage": include_usage
-            }),
+            "stream_options".into(),
+            serde_json::json!({ "include_usage": include_usage }),
         );
     }
 
@@ -447,7 +446,7 @@ pub async fn do_stream_request_aisdk_with_model<
 
     // 克隆请求选项（不包含模型实例）
     let mut options = std::ops::Deref::deref(&req).clone();
-    let raw_chat_tokens = if native_usage.is_some() && request_url.ends_with("/chat/completions") {
+    let raw_chat_tokens = if native_usage.is_some() && chat_completions {
         let latest = std::sync::Arc::new(parking_lot::Mutex::new(None));
         let observation = latest.clone();
         options.observe_chat_usage(move |usage| {

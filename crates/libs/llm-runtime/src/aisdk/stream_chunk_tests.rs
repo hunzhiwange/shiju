@@ -70,6 +70,7 @@ async fn do_stream_request_aisdk_with_model<
 
 fn spawn_openai_stream_server(
     request_count: usize,
+    separate_usage: bool,
 ) -> (String, Arc<Mutex<Vec<Value>>>, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("stream server should bind");
     let address = listener.local_addr().expect("stream server address");
@@ -112,18 +113,23 @@ fn spawn_openai_stream_server(
                     == Some(true);
             server_requests.lock().expect("request capture lock").push(request_body);
 
-            let usage = if includes_usage {
-                concat!(
-                    ",\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":22,\"total_tokens\":33,",
-                    "\"prompt_tokens_details\":{\"cached_tokens\":3},",
-                    "\"completion_tokens_details\":{\"reasoning_tokens\":4}}"
-                )
-            } else {
-                ""
-            };
-            let body = format!(
-                "data: {{\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]{usage}}}\n\ndata: [DONE]\n\n"
-            );
+            let mut finish =
+                json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]});
+            let mut tail = String::new();
+            if includes_usage {
+                let usage = json!({
+                    "prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33,
+                    "prompt_tokens_details": {"cached_tokens": 3},
+                    "completion_tokens_details": {"reasoning_tokens": 4}
+                });
+                if separate_usage {
+                    let chunk = json!({"choices": [], "usage": usage});
+                    tail = format!("data: {chunk}\n\n");
+                } else {
+                    finish["usage"] = usage;
+                }
+            }
+            let body = format!("data: {finish}\n\n{tail}data: [DONE]\n\n");
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
@@ -138,6 +144,7 @@ fn spawn_openai_stream_server(
 async fn run_openai_compatible_stream(
     provider_id: &str,
     base_url: &str,
+    options: &Value,
 ) -> (Result<(), Error>, Vec<StreamEvent>) {
     let model = OpenAICompatible::<DynamicModel>::builder()
         .provider_name(provider_id)
@@ -159,7 +166,7 @@ async fn run_openai_compatible_stream(
         None,
         None,
         None,
-        &Value::Null,
+        options,
         0,
         None,
         &mut |event| events.push(event),
@@ -169,35 +176,50 @@ async fn run_openai_compatible_stream(
 }
 
 #[tokio::test]
-async fn token_plan_stream_requests_and_emits_usage() {
-    let (base_url, requests, server) = spawn_openai_stream_server(2);
+async fn chat_completions_requests_usage_by_default_and_respects_opt_out() {
+    let opt_out = json!({"stream_options": {"include_usage": false}});
+    for (provider, separate_usage) in [("token-plan", false), ("custom-local", true)] {
+        let (base_url, requests, server) = spawn_openai_stream_server(2, separate_usage);
+        let (result, events) =
+            run_openai_compatible_stream(provider, &base_url, &Value::Null).await;
+        let (disabled, disabled_events) =
+            run_openai_compatible_stream(provider, &base_url, &opt_out).await;
+        server.join().expect("stream server should finish");
 
-    let (token_plan_result, token_plan_events) =
-        run_openai_compatible_stream("token-plan", &base_url).await;
-    let (other_result, other_events) = run_openai_compatible_stream("openai", &base_url).await;
-    server.join().expect("stream server should finish");
+        result.expect("stream with default options");
+        disabled.expect("stream with usage disabled");
+        let requests = requests.lock().expect("request capture lock");
+        assert_eq!(requests[0]["stream_options"]["include_usage"], true);
+        assert_eq!(requests[1]["stream_options"]["include_usage"], false);
+        assert!(matches!(
+            events.as_slice(),
+            [StreamEvent::Done { usage, .. }]
+                if usage.input_tokens == 11
+                    && usage.output_tokens == 22
+                    && usage.cached_tokens == 3
+                    && usage.reasoning_tokens == 4
+        ));
+        assert!(matches!(
+            disabled_events.as_slice(),
+            [StreamEvent::Done { usage, .. }]
+                if usage.input_tokens == 0
+                    && usage.output_tokens == 0
+                    && usage.cached_tokens == 0
+                    && usage.reasoning_tokens == 0
+        ));
+    }
+}
 
-    assert!(token_plan_result.is_ok());
-    assert!(other_result.is_ok());
-    let requests = requests.lock().expect("request capture lock");
-    assert_eq!(requests[0].pointer("/stream_options/include_usage"), Some(&json!(true)));
-    assert_eq!(requests[1].get("stream_options"), None);
-    assert!(matches!(
-        token_plan_events.as_slice(),
-        [StreamEvent::Done { usage, .. }]
-            if usage.input_tokens == 11
-                && usage.output_tokens == 22
-                && usage.cached_tokens == 3
-                && usage.reasoning_tokens == 4
-    ));
-    assert!(matches!(
-        other_events.as_slice(),
-        [StreamEvent::Done { usage, .. }]
-            if usage.input_tokens == 0
-                && usage.output_tokens == 0
-                && usage.cached_tokens == 0
-                && usage.reasoning_tokens == 0
-    ));
+#[tokio::test]
+async fn responses_and_messages_omit_chat_stream_options() {
+    let options = json!({"stream_options": {"include_usage": true}});
+    for url in ["https://example.com/v1/responses", "https://example.com/v1/messages"] {
+        let (model, captured) = FakeModel::with_items(vec![]);
+        let (result, _) = run_fake_stream("custom", url, model, &options, None).await;
+        result.expect("non-chat stream");
+        let captured = captured.lock().unwrap().take().expect("captured options");
+        assert!(captured.body.as_ref().and_then(|body| body.get("stream_options")).is_none());
+    }
 }
 
 #[test]
@@ -355,7 +377,10 @@ async fn stream_sends_deltas_tool_calls_usage_and_clamped_request_options() {
     assert_eq!(captured.top_k, Some(u32::MAX));
     assert_eq!(captured.stop_sequences, Some(vec!["END".to_string()]));
     assert!(matches!(captured.reasoning_effort, Some(ReasoningEffort::High)));
-    assert!(captured.body.is_none());
+    assert_eq!(
+        captured.body.as_ref(),
+        json!({"stream_options": {"include_usage": true}}).as_object()
+    );
     assert_eq!(captured.messages().len(), 1);
     assert!(format!("{captured:?}").contains("lookup"));
 }

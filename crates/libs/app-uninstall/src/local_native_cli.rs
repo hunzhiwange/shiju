@@ -586,7 +586,8 @@ fn probe_expected(
         .ok_or("native CLI package or entry did not match the requested release")?;
     let search_path =
         std::env::join_paths(tool_paths(prefix, write)).map_err(|_| "invalid probe PATH")?;
-    let run = version::probe_host_version(&entry, Duration::from_secs(5), prefix, &search_path)
+    let timeout = read::copilot_probe_timeout(app).unwrap_or(Duration::from_secs(5));
+    let run = version::probe_host_version(&entry, timeout, prefix, &search_path)
         .map_err(|_| "native CLI version probe failed")?;
     if run.runtime_status != AppInstallationRuntimeStatus::Runnable
         || run.version.as_deref() != Some(expected)

@@ -66,34 +66,9 @@ fn assert_npm_lifecycle(app: AppId, package: &str, cli: &str) {
     assert_eq!(fixture.assert_version(app, "1.1.0"), id);
 }
 
-fn assert_read_only(app: AppId, cli: &str, first: &str, second: &str) {
-    let fixture = Fixture::new();
-    assert!(!fixture.status(app).can_install);
-    let entry = fixture.write.prefix.join("bin").join(cli);
-    let contents = format!("#!/bin/sh\necho {first}\n");
-    executable(&entry, &contents);
-    let status = fixture.status(app);
-    assert_eq!(status.entry.cli_command.as_deref(), Some(cli));
-    assert_eq!(status.version_mode, NativeCliVersionMode::Unavailable);
-    assert_eq!(status.installations[0].version.as_deref(), Some(first));
-    assert!(!status.can_update);
-    assert!(status.managed_installation.is_none());
-    assert!(fixture.apply(Fixture::request(app, first, None)).is_err());
-    assert!(
-        fixture
-            .apply(Fixture::request(app, second, Some(status.installations[0].id.clone())))
-            .is_err()
-    );
-    assert_eq!(fs::read_to_string(entry).unwrap(), contents);
-}
-
 #[test]
 fn native_cli_copilot_cursor_copilot() {
-    if cfg!(target_arch = "x86_64") {
-        assert_read_only(AppId::Copilot, "copilot", "1.0.123", "1.0.124");
-    } else {
-        assert_npm_lifecycle(AppId::Copilot, "@github/copilot", "copilot");
-    }
+    assert_npm_lifecycle(AppId::Copilot, "@github/copilot", "copilot");
 }
 
 #[test]
@@ -115,16 +90,11 @@ fn native_cli_copilot_cursor_cursor() {
 
 #[test]
 fn native_cli_copilot_cursor_kiro() {
-    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        assert_read_only(AppId::Kiro, "kiro-cli", "3.10.0", "3.10.1");
-    } else {
-        let fixture = Fixture::new();
-        assert_install_slot(&fixture, AppId::Kiro, "kiro-cli", "3.10.0");
-        assert_eq!(fixture.status(AppId::Kiro).version_mode, NativeCliVersionMode::FixedRelease);
-    }
+    let fixture = Fixture::new();
+    assert_install_slot(&fixture, AppId::Kiro, "kiro-cli", "3.10.0");
+    assert_eq!(fixture.status(AppId::Kiro).version_mode, NativeCliVersionMode::FixedRelease);
 }
 
-#[cfg(target_arch = "aarch64")]
 #[test]
 #[ignore = "downloads official packages and executes them in a temporary prefix"]
 fn official_native_cli_copilot_cursor_copilot() {
@@ -181,7 +151,6 @@ fn official_native_cli_copilot_cursor_cursor() {
 
 #[test]
 #[ignore = "downloads official archives and executes them in a temporary prefix"]
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 fn official_native_cli_copilot_cursor_kiro() {
     official_archive(AppId::Kiro, "kiro-cli", "3.10.0", "3.10.1");
 }

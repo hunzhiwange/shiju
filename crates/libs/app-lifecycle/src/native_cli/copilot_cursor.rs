@@ -314,18 +314,11 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Copilot,
         executable: "copilot",
-        platforms: &[HostPlatform::MacosArm64, HostPlatform::LinuxArm64],
+        platforms: UNIX,
         channel: Channel::Npm {
             source: NpmReleaseSource { package: "@github/copilot", minimum_major: 1 },
             allowed_scripts: None,
         },
-    },
-    Recipe {
-        // x64 acceptance could not consistently read the official CLI version.
-        app: AppId::Copilot,
-        executable: "copilot",
-        platforms: &[HostPlatform::MacosX64, HostPlatform::LinuxX64],
-        channel: Channel::Archive(&[]),
     },
     Recipe {
         app: AppId::Droid,
@@ -341,15 +334,8 @@ pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
         app: AppId::Kiro,
         executable: "kiro-cli",
-        platforms: &[HostPlatform::MacosArm64],
+        platforms: &[HostPlatform::MacosArm64, HostPlatform::MacosX64],
         channel: Channel::Archive(KIRO_MACOS),
-    },
-    Recipe {
-        // The Intel macOS executable exceeded the Rosetta status probe deadline.
-        app: AppId::Kiro,
-        executable: "kiro-cli",
-        platforms: &[HostPlatform::MacosX64],
-        channel: Channel::Archive(&[]),
     },
     Recipe {
         app: AppId::Kiro,

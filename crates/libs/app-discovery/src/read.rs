@@ -160,6 +160,19 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Harn's first Intel launch can spend over 20 seconds in Rosetta translation.
 pub const HARN_INTEL_PROBE_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// Copilot starts a native dependency through its npm launcher. Cold starts
+/// can exceed the default discovery and install deadlines on x64 hosts.
+pub fn copilot_probe_timeout(app: AppId) -> Option<Duration> {
+    if app != AppId::Copilot || !cfg!(target_arch = "x86_64") {
+        return None;
+    }
+    match std::env::consts::OS {
+        "macos" => Some(Duration::from_secs(30)),
+        "linux" => Some(Duration::from_secs(10)),
+        _ => None,
+    }
+}
+
 /// Allow Cursor's bundled runtime to start on Intel Rosetta and Linux x64 guests.
 pub const fn cursor_probe_timeout() -> Option<Duration> {
     if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
@@ -212,6 +225,8 @@ pub fn read_native_cli_where(
     read_cli(entry.id, command, env, include_applications, accepts, |path| {
         if entry.id == AppId::Junie {
             version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
+        } else if let Some(timeout) = copilot_probe_timeout(entry.id) {
+            version::probe_host_version(path, timeout, &env.home, &paths)
         } else if entry.id == AppId::Cursor
             && let Some(timeout) = cursor_probe_timeout()
         {
@@ -221,6 +236,7 @@ pub fn read_native_cli_where(
             let timeout = match entry.id {
                 AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
                 AppId::Goose
+                | AppId::Kiro
                 | AppId::VtCode
                 | AppId::Stakpak
                 | AppId::Poolside

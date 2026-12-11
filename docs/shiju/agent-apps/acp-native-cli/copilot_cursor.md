@@ -1,6 +1,13 @@
 # Copilot、Cursor、Droid、Kiro 原生 CLI 验收
 
-2026-12-11 在 Darwin arm64 上使用 Node 24.22.3 验证。受管前缀与子进程 HOME 均在临时目录。原生入口仅以 `--version` 探测，使用网关复用的本机状态、预览和执行入口。ACP 启动追加参数来自现有注册。
+2026-12-11 完成四款产品在 macOS 和 Linux 的 ARM64、x64 宿主上的官方发行验收。受管前缀与子进程 HOME 均在临时目录。原生入口仅以 `--version` 探测，使用网关复用的本机状态、预览和执行入口。ACP 启动追加参数来自现有注册。
+
+| 产品 | 首装 → 升级回读 | macOS ARM64 | macOS x64 | Linux ARM64 | Linux x64 |
+| --- | --- | --- | --- | --- | --- |
+| Copilot | `1.0.123 → 1.0.124` | 原生通过 | Rosetta 通过 | 原生容器通过 | Ubuntu 用户态容器通过 |
+| Cursor | `2026.12.10-878bda3 → 2026.12.10-bbb5732` | 原生通过 | Rosetta 通过 | 原生容器通过 | Ubuntu 系统客机通过 |
+| Droid | `1.30.0 → 1.31.0` | 原生通过 | Rosetta 通过 | 原生容器通过 | Ubuntu 用户态容器通过 |
+| Kiro | `3.10.0 → 3.10.1` | 原生通过 | Rosetta 通过 | 原生容器通过 | Ubuntu 系统客机通过 |
 
 ## Copilot · `copilot`
 
@@ -37,7 +44,7 @@
 | Droid | macOS、Linux、Windows 的 npm 包含 arm64/x64 依赖及 x64 baseline | Darwin arm64 |
 | Kiro | macOS universal、Linux arm64/x64、Windows x64 从官方索引确认 | Darwin arm64 |
 
-本轮使用 Darwin ARM64。后续 Unix 结果见下文，Windows 执行矩阵由任务 14 验收。
+本轮使用 Darwin ARM64 和 Node.js 24.22.3。后续 Unix 结果见下文，Windows 执行矩阵由任务 14 验收。
 
 ## 本地定向验证
 
@@ -77,7 +84,7 @@ Darwin x64 使用首轮已校验的 universal 归档。GNU/Linux 按宿主架构
 | x64 | 3.10.0 | `ab6a9c4deeff63c4f1c6a22ae57adc14fdceb6de0b36d5f868c7a31279354116` | `bdda7a9eedaf02bd618fdfc7d4c7a55d57224e46475a299f51adfac4b7b02528` |
 | x64 | 3.10.1 | `697d949ddb516efdcfe16113f5b6d02a706d8ebb1141d4274c7b5676b979fc9b` | `a6ec9d859e035fab6b4fc52b663290519ffffc0e16fda676d903f352c4949fd5` |
 
-## macOS x64 补验
+## macOS x64 首轮补验
 
 macOS 27.0 Apple Silicon 宿主使用 Rosetta 执行 Mach-O x86_64 测试程序。Node.js 24.22.3 x64 归档通过供应商 SHA-256 校验，npm 11.19.1，`process.arch` 报告 `x64`。下列两个过滤条件复用槽位 1，`CARGO_TARGET_DIR` 和 `CARGO_BUILD_BUILD_DIR` 均为 `/Users/xiangmin/worker/code/shiju/target/rust-slot-1`。
 
@@ -88,8 +95,8 @@ cargo test -j 1 -p app-uninstall --lib --target x86_64-apple-darwin official_nat
 
 - 本地首轮退出 0，4 项通过。官方首轮退出 101，Droid 1 项通过，Copilot 和 Kiro 共 2 项失败。
 - Droid 通过共用生命周期读取官方发行、首装 `1.30.0`、升级并读回 `1.31.0`。拒绝同版本、外部安装 ID 和无写授权请求。[x64 旧版原生依赖](https://registry.npmjs.org/@factory%2fcli-darwin-x64/1.30.0) · [x64 新版原生依赖](https://registry.npmjs.org/@factory%2fcli-darwin-x64/1.31.0)
-- Copilot 在安装后验返回 `requested native CLI version was not installed`。另在临时目录使用相同的官方 `@github/copilot@1.0.123` 实装，确认 Mach-O x86_64，直接首轮版本回读耗时 17.56 秒，第二次为 0.32 秒。共用 npm 后验时限是 5 秒，macOS x64 暂开放只读发现。[x64 原生依赖](https://registry.npmjs.org/@github%2fcopilot-darwin-x64/1.0.123)
-- Kiro 完成 `3.10.0` 写入后，共用状态探测未读到版本。单独执行已校验的 universal 制品 x64 切片，`3.10.0` 和 `3.10.1` 分别耗时 12.83 秒和 12.45 秒，均回读正确，超过该产品的 2 秒状态探测时限。macOS x64 暂开放只读发现。
+- Copilot 在安装后验返回 `requested native CLI version was not installed`。另在临时目录使用相同的官方 `@github/copilot@1.0.123` 实装，确认 Mach-O x86_64，直接首轮版本回读耗时 17.56 秒，第二次为 0.32 秒。首轮共用 npm 后验时限为 5 秒。[x64 原生依赖](https://registry.npmjs.org/@github%2fcopilot-darwin-x64/1.0.123)
+- Kiro 完成 `3.10.0` 写入后，共用状态探测未读到版本。单独执行已校验的 universal 制品 x64 切片，`3.10.0` 和 `3.10.1` 分别耗时 12.83 秒和 12.45 秒，均回读正确，超过首轮 2 秒状态探测时限。
 
 切换到只读配方后复用槽位 1 重跑本地组，退出 0，4 项通过。两个只读用例确认实际发现入口，拒绝以官方版本发起安装或升级，并保留既有文件。
 
@@ -105,7 +112,7 @@ cargo test -j 1 -p app-uninstall --lib --locked --target aarch64-unknown-linux-g
 
 构建退出 0，测试程序 SHA-256 为 `44c6204a98b2fe7dde873a2d82833e98d17ee74d1bd7f33a5ae033395ac19cda`。本地组 4 项通过，官方组 3 项通过，两组退出码均为 0。官方组用时 71.54 秒。Copilot `1.0.123 → 1.0.124`，Droid `1.30.0 → 1.31.0`，Kiro `3.10.0 → 3.10.1` 均完成隔离首装、升级、同一安装 ID 回读和拒绝同版更新。该轮跳过 Cursor 正式用例，整包复验见文末。[Copilot ARM64 发行](https://registry.npmjs.org/@github%2fcopilot-linux-arm64/1.0.124) · [Droid ARM64 发行](https://registry.npmjs.org/@factory%2fcli-linux-arm64/1.31.0)
 
-## Linux x64 补验
+## Linux x64 首轮补验
 
 在 Ubuntu 22.04 x64 编译容器中使用 Rust 1.100.0 和共享槽位 1。两个 Cargo 缓存变量均为 `/Users/xiangmin/worker/code/shiju/target/rust-slot-1`。以普通用户在独立 Ubuntu 22.04 QEMU 系统客机执行，内核为 `5.15.0-203-generic`，glibc 2.35，Node.js 24.22.3 x64 与 npm 11.19.1。客机最初在 4 GiB 配置下被 Docker OOM 回收。结束编译后用原隔离磁盘和 1536 MiB 内存复起，客机成功跑完两组用例。[Linux 双架构验收环境](../../../dev/acp/linux-acceptance-environment.md)
 
@@ -125,7 +132,7 @@ cargo test -j 1 -p app-uninstall --lib --locked --target x86_64-unknown-linux-gn
 ```
 
 - 两项用户态复验退出 101，1 项通过、1 项失败。Droid 完成 `1.30.0 → 1.31.0`，同版和外部 ID 请求均被拒绝。该 x64 受管证据来自用户态容器，系统客机的首装后验仍未通过。[x64 发行](https://registry.npmjs.org/@factory%2fcli-linux-x64/1.31.0)
-- Copilot 在用户态容器首装 `1.0.123` 后已读回受管入口的版本，但外部符号链接入口的状态回读版本为空。单项复验再次失败，退出 101，0 项通过、1 项失败。独立诊断使用同版官方包，首次直接入口耗时 2.45 秒，随后两个外部入口探测耗时 0.97 秒和 0.98 秒，均退出 0。共用状态探测时限为 2 秒。Linux x64 暂开放只读发现，正式升级验收未完成。[x64 发行](https://registry.npmjs.org/@github%2fcopilot-linux-x64/1.0.123)
+- Copilot 在用户态容器首装 `1.0.123` 后已读回受管入口的版本，但外部符号链接入口的状态回读版本为空。单项复验再次失败，退出 101，0 项通过、1 项失败。独立诊断使用同版官方包，首次直接入口耗时 2.45 秒，随后两个外部入口探测耗时 0.97 秒和 0.98 秒，均退出 0。首轮状态探测时限为 2 秒。调整后的正式验收见文末。[x64 发行](https://registry.npmjs.org/@github%2fcopilot-linux-x64/1.0.123)
 
 启用只读配方后，复用槽位 1 重新构建并在同一 x64 用户态容器运行本地组。新 ELF 的 SHA-256 为 `fa3fee400b78d6a25d82b9921b0148039a45126e0a0bdd0a697887739c20485e`。构建和本地组均退出 0，4 项通过。Copilot 用例验证发现、拒绝安装与升级以及保留既有入口。Droid 与 Kiro 的成功正式验收沿用上面的结果。
 
@@ -186,3 +193,32 @@ cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-unknown-linux-gn
 ```
 
 复验构建退出 0，主机与客机的 ELF SHA-256 均为 `1f36960f7628dc6a1ba7ec94fdebe4e2c951ae851df9ca2ac084924dd0897f2b`。定向 6 项和官方 1 项均通过，退出码均为 0。官方用例用时 228.06 秒，首装回读 `2026.12.10-878bda3`，同一安装 ID 升级后回读 `2026.12.10-bbb5732`，拒绝同版和跨宿主、跨产品的请求，保留外部入口。无写授权时安装及更新均不可用。
+
+## Copilot 和 Kiro 的 x64 复验
+
+两项 macOS x64 定向用例先在只读配方上复现 `can_install` 为假，0 项通过、2 项失败，退出 101。恢复 Copilot 官方 npm 配方和 Kiro 官方 universal 归档配方后，使用同一筛选，2 项通过，退出 0。Copilot 的状态探测、暂存后验和激活后验共用 x64 时限，macOS 为 30 秒，Linux 为 10 秒。Kiro 的 macOS x64 状态探测采用与安装后验一致的 20 秒上限。首次启动耗时见上文各平台首轮补验。
+
+复核了 `@github/copilot` 的两版 x64 原生依赖。四份 npm 元数据均匹配目标 OS、CPU 和版本，`dist.integrity` 均为 SHA-512。安装使用官方 registry，启用可选依赖、关闭安装脚本。Kiro 使用上文记录的两版 macOS 归档及可执行成员摘要。[macOS 1.0.123](https://registry.npmjs.org/@github%2fcopilot-darwin-x64/1.0.123) · [macOS 1.0.124](https://registry.npmjs.org/@github%2fcopilot-darwin-x64/1.0.124) · [Linux 1.0.123](https://registry.npmjs.org/@github%2fcopilot-linux-x64/1.0.123) · [Linux 1.0.124](https://registry.npmjs.org/@github%2fcopilot-linux-x64/1.0.124)
+
+### macOS x64
+
+macOS 27.0 上通过 Rosetta 运行 x86_64 测试程序，Node.js 24.22.3 报告 `x64`。槽位 3 的 `CARGO_TARGET_DIR` 和 `CARGO_BUILD_BUILD_DIR` 均指向 `/Users/xiangmin/worker/code/shiju/target/rust-slot-3`。
+
+```sh
+cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-apple-darwin -- native_cli_copilot_cursor_copilot native_cli_copilot_cursor_kiro --skip official_native_cli_ --test-threads=1
+cargo test --locked -j 1 -p app-uninstall --lib --target x86_64-apple-darwin -- official_native_cli_copilot_cursor_copilot official_native_cli_copilot_cursor_kiro --ignored --nocapture --test-threads=1
+```
+
+官方组 2 项通过，退出 0，用时 201.84 秒。Copilot 从 `1.0.123` 升级至 `1.0.124`，外部符号链接读回旧版，外部安装 ID 被拒绝。Kiro 从 `3.10.0` 升级至 `3.10.1`，外部入口保持原样，其他宿主或产品的安装 ID 被拒绝。两款均完成首次安装与同一安装 ID 的升级回读，同版预览被拒绝，撤去写授权后更新不可用。
+
+### Linux x64
+
+复用 Ubuntu 22.04 x64 编译与运行容器，LinuxKit 7.0.14、glibc 2.35、Node.js 24.22.3 x64。以普通用户执行，使用只读 ELF、隔离 HOME 与临时前缀。槽位 1 的两个缓存变量均指向 `/Users/xiangmin/worker/code/shiju/target/rust-slot-1`。构建退出 0，ELF SHA-256 为 `627d515e2c868f32f4547791d804ee6cdbe7e3dca1d52ee9989da00ca1ed8506`。Copilot 定向 1 项通过，退出 0。
+
+```sh
+cargo test -j 1 -p app-uninstall --lib --locked --target x86_64-unknown-linux-gnu --no-run --message-format=json-render-diagnostics
+/app_uninstall native_cli_copilot_cursor_copilot --skip official_native_cli_ --test-threads=1
+/app_uninstall official_native_cli_copilot_cursor_copilot --ignored --nocapture --test-threads=1
+```
+
+官方用例用时 48.22 秒，1 项通过，退出 0。首装回读 `1.0.123`，外部符号链接也读到该版本。外部 ID 与受管 ID 不同，外部 ID 无权覆盖受管入口。使用原受管 ID 升级后读回 `1.0.124`。同版预览被拒绝，撤去写授权后更新不可用。此次通过的环境为 Ubuntu x64 用户态容器，系统客机沿用首轮失败记录。

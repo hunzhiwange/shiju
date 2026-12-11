@@ -106,6 +106,7 @@ fn desktop_gettext_workbench_visible_copy() {
             message: "用户提交 %s/%n：修复项目".into(),
             files: vec![vw_api_git::GitHistoryFileDto {
                 path: "用户项目/功能.rs".into(),
+                old_path: None,
                 status: vw_api_git::GitFileStatus::Modified,
                 old_content: Some("旧内容 %n".into()),
                 new_content: Some("新内容 %s".into()),

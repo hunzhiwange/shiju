@@ -65,6 +65,7 @@ use std::collections::HashSet;
 pub struct DiffRenderCtx<'a> {
     pub read_only: bool,
     pub history_file: Option<(usize, String)>,
+    pub history_old_path: Option<String>,
     pub history_notice: Option<String>,
     pub selected_new_lines: HashSet<(&'a str, usize)>,
     pub selected_old_lines: HashSet<(&'a str, usize)>,
@@ -77,6 +78,7 @@ impl<'a> DiffRenderCtx<'a> {
         Self {
             read_only: true,
             history_file: Some((index, key)),
+            history_old_path: None,
             history_notice: None,
             selected_new_lines: HashSet::new(),
             selected_old_lines: HashSet::new(),

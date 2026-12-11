@@ -37,6 +37,7 @@ fn gateway_history_reads_commit_objects_and_file_statuses() {
     assert_eq!(first.files[0].status, GitFileStatus::Added);
     let detail = history::detail(path, &second.to_string()).unwrap();
     assert_eq!(detail.files[0].status, GitFileStatus::Modified);
+    assert_eq!(detail.files[0].old_path, None);
     assert_eq!(detail.files[0].new_content.as_deref(), Some("已提交内容\n"));
     assert_eq!(detail.files[0].old_content.as_deref(), Some("初始内容\n"));
     std::fs::remove_file(temp.path().join("中文.txt")).unwrap();
@@ -212,5 +213,7 @@ fn gateway_history_recognizes_renamed_files() {
     let detail = history::detail(temp.path().to_str().unwrap(), &sha.to_string()).unwrap();
     assert_eq!(detail.files.len(), 1);
     assert_eq!(detail.files[0].status, GitFileStatus::Renamed);
+    assert_eq!(detail.files[0].old_path.as_deref(), Some("old.txt"));
     assert_eq!(detail.files[0].path, "new.txt");
+    assert_eq!((detail.files[0].insertions, detail.files[0].deletions), (0, 0));
 }

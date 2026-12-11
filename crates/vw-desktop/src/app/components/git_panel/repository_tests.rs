@@ -46,6 +46,7 @@ async fn repository_snapshot_preview_renders_chinese_in_both_themes() {
             files: vec![
                 HistoryFile {
                     path: "crates/中文模块.rs".into(),
+                    old_path: None,
                     status: vw_api_git::GitFileStatus::Modified,
                     old_content: Some("fn main() {\n    // 旧内容\n}\n".into()),
                     new_content: Some("fn main() {\n    // 新的中文内容\n}\n".into()),
@@ -55,6 +56,7 @@ async fn repository_snapshot_preview_renders_chinese_in_both_themes() {
                 },
                 HistoryFile {
                     path: "crates/很长的新增文件路径/新增.rs".into(),
+                    old_path: None,
                     status: vw_api_git::GitFileStatus::Added,
                     old_content: Some(String::new()),
                     new_content: Some("新文件".into()),
@@ -64,6 +66,7 @@ async fn repository_snapshot_preview_renders_chinese_in_both_themes() {
                 },
                 HistoryFile {
                     path: "删除文件.txt".into(),
+                    old_path: None,
                     status: vw_api_git::GitFileStatus::Deleted,
                     old_content: Some("已删除".into()),
                     new_content: Some(String::new()),

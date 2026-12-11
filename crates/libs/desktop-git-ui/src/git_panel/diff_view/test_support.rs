@@ -20,7 +20,7 @@ pub(crate) struct GitDiffSelectedLine { pub file: String, pub line: usize, pub i
 impl Fixture {
     pub(crate) fn render_ctx(&self) -> DiffRenderCtx<'_> {
         DiffRenderCtx {
-            read_only: false, history_file: None, history_notice: None,
+            read_only: false, history_file: None, history_old_path: None, history_notice: None,
             selected_new_lines: self.staged_lines_selected.iter().map(|(file,line)| (file.as_str(), *line)).collect(),
             selected_old_lines: self.staged_old_lines_selected.iter().map(|(file,line)| (file.as_str(), *line)).collect(),
             selected_diff_lines: self.git_diff_selected_lines.iter().map(|line| (line.file.as_str(), line.line, line.is_old)).collect(),

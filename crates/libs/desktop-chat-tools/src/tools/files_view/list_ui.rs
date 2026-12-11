@@ -354,17 +354,11 @@ pub(super) fn tool_file_left<'a, Host: Clone + 'static>(
     read_range: Option<String>,
 ) -> Element<'a, Message<Host>> {
     let verb_text = text(verb).size(14).style(move |theme: &Theme| {
-        let is_dark = theme.palette().background.r
-            + theme.palette().background.g
-            + theme.palette().background.b
-            < 1.5;
         iced::widget::text::Style {
-            color: Some(if light {
-                if is_dark {
-                    theme.palette().text.scale_alpha(0.76)
-                } else {
-                    theme.extended_palette().secondary.base.text.scale_alpha(0.65)
-                }
+            color: Some(if crate::card_style::is_dark_theme(theme) {
+                theme.palette().text.scale_alpha(0.76)
+            } else if light {
+                theme.extended_palette().secondary.base.text.scale_alpha(0.65)
             } else {
                 theme.extended_palette().secondary.base.text
             }),

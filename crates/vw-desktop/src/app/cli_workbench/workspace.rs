@@ -113,7 +113,7 @@ impl Store {
         self.dirty |= self.saved.dismissed_agents.entry(project).or_default().insert(session);
     }
 
-    // A native session belongs to a project terminal layout only after it has a local tab.
+    // Only agents opened in a project terminal belong to its layout.
     pub(super) fn tracks_session(&self, project_id: &str, project: &Project, session: &str) -> bool {
         project.tabs.contains_key(session)
             || self.saved.projects.get(project_id).is_some_and(|layout| layout.tabs.contains_key(session))

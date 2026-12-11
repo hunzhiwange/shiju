@@ -1,5 +1,5 @@
 use super::{Event, Page};
-use crate::app::{App, Message};
+use crate::app::{App, Message, cli_workbench::Surface};
 use desktop_session::session::agent::{EMPLOYEE_CHAT_PROFILE, EmployeeKind, EmployeeTarget};
 use gateway_endpoint::GatewayEndpoint;
 use gateway_shiju_account::{
@@ -19,7 +19,7 @@ pub(crate) struct Selection {
 pub(crate) enum ChatIntent {
     Open(Selection),
     Bind(Selection),
-    Workbench(u64, Selection),
+    Workbench(Surface, u64, Selection),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -253,10 +253,10 @@ pub(super) fn scope_checked(
         }
     }
     let selection = match selection {
-        Some(ChatIntent::Workbench(epoch, selection)) => {
+        Some(ChatIntent::Workbench(surface, epoch, selection)) => {
             app.digital_employees.chat_picker = None;
             if let Some(credential) = credential(app, &crate::app::config::gateway_client_endpoint()) {
-                app.cli_workbench.select_employee(epoch, selection, credential);
+                surface.state_mut(app).select_employee(epoch, selection, credential);
             }
             return Task::none();
         }
@@ -336,6 +336,7 @@ pub(crate) fn invalidate_chats(
 ) -> Task<Message> {
     use crate::app::message::chat::stream::stop_agent_stream;
     app.cli_workbench.invalidate_employees();
+    app.terminal_ssh.invalidate_employees();
     app.digital_employees.chat_picker = None;
     let ids: Vec<_> = app
         .session_state

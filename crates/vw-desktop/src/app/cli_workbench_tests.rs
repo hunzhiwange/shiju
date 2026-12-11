@@ -860,28 +860,45 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
 }
 
-pub(in crate::app) fn open_employee_launch(app: &mut App) -> window::Id {
+fn setup_agent_launch(app: &mut App, surface: Surface) -> window::Id {
     let main = window::Id::unique();
     app.register_window_ids(main, None);
-    app.navigation_tabs.screen = crate::app::Screen::CliWorkbench;
-    let state = &mut app.cli_workbench;
+    match surface {
+        Surface::Workbench => app.navigation_tabs.screen = crate::app::Screen::CliWorkbench,
+        Surface::Terminal => {
+            app.navigation_tabs.screen = crate::app::Screen::Project;
+            app.navigation_tabs.project_path = Some("/projects/a".into());
+            app.terminal.set_visible(true);
+        }
+    }
+    let state = surface.state_mut(app);
     update::bind_scope(state);
+    state.workspace = workspace::Store::default();
+    if surface == Surface::Terminal {
+        state.terminal_directory = Some("/projects/a".into());
+    }
     state.selected = Some("a".into());
-    let project = project("a", vec![]);
+    state.projects.insert("a".into(), project("a", vec![]));
+    main
+}
+
+pub(in crate::app) fn open_employee_launch(app: &mut App, surface: Surface) -> window::Id {
+    let main = setup_agent_launch(app, surface);
+    let state = surface.state_mut(app);
+    let project = &state.projects["a"];
     let pane = project.panes.focused;
     let layout = project.active_layout;
-    state.projects.insert("a".into(), project);
     state.agents = serde_json::from_value(serde_json::json!([{
         "key": "acp-employee-acp", "runtime": {"kind": "acp", "backend": "employee-acp"}
     }])).unwrap();
-    let event = move |action| Surface::Workbench.message(Event::Window(main, action));
+    let event = move |action| surface.message(Event::Window(main, action));
     let target = CliWorkbenchTarget::Acp { agent: "acp-employee-acp".into() };
     let _ = app.update(event(Action::Start("a".into(), layout, target, pane)));
-    let Some(Dialog::LaunchAgent(dialog)) = &app.cli_workbench.dialog else {
+    let Some(Dialog::LaunchAgent(dialog)) = &surface.state(app).dialog else {
         panic!("expected employee launch");
     };
     assert!(!dialog.auto_resume);
-    assert!(update::agent_launch_options(&app.cli_workbench, dialog).is_none());
+    assert!(update::agent_launch_options(surface.state(app), dialog).is_none());
     assert_eq!(app.update(event(Action::Confirm)).units(), 0);
     main
 }
@@ -1546,6 +1563,17 @@ fn workbench_recovery_desktop_restores_acp_and_managed_codex_in_workbench() {
         terminal.projects.insert("a".into(), project("a", vec![]));
         recovery::apply_snapshot(&mut terminal, "a", &reopened);
         assert!(!terminal.projects["a"].tabs.contains_key(&live.id));
+        if matches!(&live.target, CliWorkbenchTarget::Acp { .. }) {
+            let project = terminal.projects.get_mut("a").unwrap();
+            project.place_started(live.clone(), project.active_layout, project.panes.focused, None);
+            let view = project.tabs[&live.id].view_id;
+            project.merge_sessions(vec![]);
+            recovery::apply_snapshot(&mut terminal, "a", &reopened);
+            let restored = terminal.projects["a"].active_tab().unwrap();
+            assert_eq!(restored.view_id, view);
+            assert_eq!(restored.session, live);
+            assert!(!restored.missing);
+        }
     }
 }
 
@@ -1832,9 +1860,104 @@ fn workbench_recovery_desktop_late_live_snapshot_does_not_undo_stop() {
     assert!(!update::can_change_recovery(project, tab, false));
 }
 
+async fn apply_launch_outputs(app: &mut App, task: Task<Message>) {
+    use iced::futures::StreamExt;
+
+    let mut actions = iced_runtime::task::into_stream(task).expect("launch request");
+    while let Some(action) = actions.next().await {
+        if let iced_runtime::Action::Output(message) = action {
+            let _ = app.update(message);
+        }
+    }
+}
+
+#[tokio::test]
+async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_drafts() {
+    use crate::app::resource_tabs::{self, Event as Resource};
+    use crate::app::state::{LayoutPreference, WorkResourceMode, WorkspaceMode};
+    use desktop_chat_input::input_panel::slice_message::Message as Input;
+    use serde_json::json;
+    use vw_api_acp_model::acp_model_source::{AcpModelSource as Source, AcpModelSourceCapability};
+    use vw_api_types::cli_workbench::StartCliWorkbenchSession;
+
+    let (_lock, home, _guard) = crate::app::config::desktop_test_gateway::temp_home();
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Terminal);
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.mobile_layout.select(LayoutPreference::Desktop);
+    let directory = home.path().to_string_lossy().into_owned();
+    app.navigation_tabs.project_path = Some(directory.clone());
+    app.terminal_ssh.terminal_directory = Some(directory.clone());
+    app.terminal_ssh.projects.get_mut("a").unwrap().directory = directory.clone();
+    let dock = app.terminal.active_group();
+    let _ = app.update(resource_tabs::message(Resource::New));
+    let WorkResourceMode::Dynamic(id) = app.navigation_workspace.work_resource_mode else {
+        panic!("expected a new resource tab");
+    };
+    let _ = app.update(resource_tabs::message(Resource::OpenTerminal(id)));
+    let resource = app.terminal.resource_group().unwrap();
+    assert_ne!(dock, resource);
+
+    let state = &mut app.terminal_ssh;
+    state.terminal_available = true;
+    state.native_apps.push(CliWorkbenchNativeApp {
+        id: CODEX_APP_ID.into(), name: "Codex".into(), supports_initial_prompt: true,
+    });
+    state.agents = serde_json::from_value(json!([{
+        "key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}
+    }])).unwrap();
+    state.agents[0].sources = [Source::CliLocal, Source::SessionModel]
+        .map(|source| AcpModelSourceCapability::Supported { source }).into();
+    let choices = view::launch_choices(state, crate::app::i18n::I18n::new(Default::default()));
+    assert_eq!(choices.len(), 2);
+    let target = choices[1].target.clone();
+    assert_eq!(target, CliWorkbenchTarget::Acp { agent: "acp-codex".into() });
+    assert_eq!(update::agent_launch_modes(state, &target, false), WorkbenchTaskMode::ALL);
+    let generation = state.scope_generation;
+    let event = |action| Surface::Terminal.message(Event::Window(main, action));
+    let response = |action| Surface::Terminal.message(Event::Response(main, generation, action));
+    let model = "provider/model";
+    for (group, session_id, source, letter) in [
+        (dock, "dock", Source::CliLocal, 'd'),
+        (resource, "resource", Source::SessionModel, 'r'),
+    ] {
+        let mut live = session("a", session_id, Process::Ready);
+        live.directory.clone_from(&directory);
+        live.acp_model_source = Some(source);
+        let (client, server) = workbench_recovery_desktop_gateway(vec![("200 OK", json!(live))]);
+        app.terminal_ssh.client = Some(client);
+        let pane = app.terminal_ssh.projects["a"].layout_panes(group).unwrap().focused;
+        let in_group = |action| Message::TerminalGroup(group, Box::new(event(action)));
+        let _ = app.update(in_group(Action::Start("a".into(), group, target.clone(), pane)));
+        let epoch = app.terminal_ssh.agent_launch_epoch;
+        let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
+        let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::Acp(source))));
+        if source == Source::SessionModel {
+            let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(vec![model.into()]))));
+            assert_eq!(app.update(event(Action::Confirm)).units(), 0);
+            let _ = app.update(event(Action::LaunchModel(model.into())));
+        }
+        let start = app.update(event(Action::Confirm));
+        apply_launch_outputs(&mut app, start).await;
+        let requests = server.join().unwrap();
+        let request: StartCliWorkbenchSession = serde_json::from_str(&requests[0].1).unwrap();
+        assert_eq!(request.target, target);
+        let options = request.acp.unwrap();
+        assert_eq!(options.model_source, source);
+        assert_eq!(options.model.as_deref(), (source == Source::SessionModel).then_some(model));
+        assert!(terminal_gateway_view(&app, group, group == resource).is_some());
+        let edit = text_editor::Action::Edit(text_editor::Edit::Insert(letter));
+        let input = composer_context::Action::Input(Input::InputEditorAction(edit));
+        let _ = app.update(in_group(Action::ReplyInput(key("a", session_id), input)));
+    }
+    let project = &app.terminal_ssh.projects["a"];
+    assert_eq!(project.layout_active_tab(dock).unwrap().reply.text(), "d");
+    assert_eq!(project.layout_active_tab(resource).unwrap().reply.text(), "r");
+    assert!(!Surface::Terminal.has_visible_terminal(&app));
+}
+
 #[tokio::test]
 async fn workbench_recovery_project_terminal_launches_from_local_shell() {
-    use iced::futures::StreamExt;
     use serde_json::json;
     use vw_api_types::cli_workbench::StartCliWorkbenchSession;
 
@@ -1848,24 +1971,16 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     let (client, server) = workbench_recovery_desktop_gateway(vec![
         ("200 OK", json!({"supported_targets": [&codex], "sessions": []})),
         ("200 OK", json!(native_recovery_session())),
+        ("200 OK", json!({"supported_targets": [&codex], "sessions": []})),
         ("200 OK", json!(claude_session)),
     ]);
 
     let mut app = App::new().0;
-    let main = window::Id::unique();
-    app.register_window_ids(main, None);
-    app.navigation_tabs.screen = crate::app::Screen::Project;
-    app.navigation_tabs.project_path = Some("/projects/a".into());
-    app.terminal.set_visible(true);
+    let main = setup_agent_launch(&mut app, Surface::Terminal);
     let state = &mut app.terminal_ssh;
-    update::bind_scope(state);
     state.client = Some(client);
-    state.terminal_directory = Some("/projects/a".into());
-    state.selected = Some("a".into());
     state.terminal_available = true;
-    let mut project = Project::new("A".into(), "/projects/a".into());
-    project.layout_loaded = true;
-    state.projects.insert("a".into(), project);
+    state.projects.get_mut("a").unwrap().layout_loaded = true;
     assert!(app.terminal.new_group());
     let group = app.terminal.active_group();
     app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
@@ -1892,13 +2007,7 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     };
     let launch = app.update(select(&codex));
     assert_eq!(app.update(event(Action::Confirm)).units(), 0);
-    let mut capability =
-        iced_runtime::task::into_stream(launch).expect("recovery capability request");
-    while let Some(action) = capability.next().await {
-        if let iced_runtime::Action::Output(message) = action {
-            let _ = app.update(message);
-        }
-    }
+    apply_launch_outputs(&mut app, launch).await;
     assert!(matches!(
         &app.terminal_ssh.dialog,
         Some(Dialog::LaunchAgent(dialog))
@@ -1909,12 +2018,7 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
 
     assert!(app.terminal.select_group(1));
     app.terminal_ssh.sync_terminal_group(Some("/projects/a"), &app.terminal, None);
-    let mut start = iced_runtime::task::into_stream(start).expect("authorized start request");
-    while let Some(action) = start.next().await {
-        if let iced_runtime::Action::Output(message) = action {
-            let _ = app.update(message);
-        }
-    }
+    apply_launch_outputs(&mut app, start).await;
     assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_none());
 
     assert!(app.terminal.select_group(group));
@@ -1925,16 +2029,16 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     assert!(terminal_gateway_view(&app, app.terminal.active_group(), false).is_none());
     assert!(terminal_gateway_tabs(&app, app.terminal.active_group()).is_some());
 
-    let start = app.update(select(&claude));
-    let mut start = iced_runtime::task::into_stream(start).expect("Claude start request");
-    while let Some(action) = start.next().await {
-        if let iced_runtime::Action::Output(message) = action {
-            let _ = app.update(message);
-        }
-    }
+    let launch = app.update(select(&claude));
+    apply_launch_outputs(&mut app, launch).await;
+    assert!(matches!(&app.terminal_ssh.dialog, Some(Dialog::LaunchAgent(dialog))
+        if dialog.target == claude && dialog.mode == WorkbenchTaskMode::Tui));
+    let start = app.update(event(Action::Confirm));
+    apply_launch_outputs(&mut app, start).await;
     let requests = server.join().unwrap();
     assert_eq!(requests[0].0, "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n");
-    for (request, target, auto_resume) in [(&requests[1], codex, true), (&requests[2], claude, false)] {
+    assert_eq!(requests[2].0, requests[0].0);
+    for (request, target, auto_resume) in [(&requests[1], codex, true), (&requests[3], claude, false)] {
         assert_eq!(request.0, "POST /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
         let body: StartCliWorkbenchSession = serde_json::from_str(&request.1).unwrap();
         assert_eq!(body.target, target);

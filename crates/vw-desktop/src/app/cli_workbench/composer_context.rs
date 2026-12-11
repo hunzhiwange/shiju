@@ -27,12 +27,12 @@ use iced::{
 use vw_api_types::cli_workbench::CliWorkbenchTarget;
 
 use super::{
-    App, Message, SessionKey, Tab,
+    App, Message, SessionKey, Surface, Tab, Workbench,
     update::{self, Action as WorkbenchAction},
     view::View,
 };
 use crate::app::components::input_panel;
-use crate::app::{Screen, i18n::I18n, state::ToastKind};
+use crate::app::{i18n::I18n, state::ToastKind};
 
 #[derive(Clone)]
 pub(crate) enum Action {
@@ -229,7 +229,7 @@ pub(super) fn parts<'a>(
             false,
             emit(Action::ReferenceFile),
         )];
-        let menu = if can_attach(app) {
+        let menu = if can_attach(ui.surface.state(app)) {
             menu.push(attachment::menu_row(
                 i18n,
                 ComposerIcon::Upload,
@@ -360,19 +360,38 @@ fn slash_sections(app: &App, state: &State) -> Vec<SlashPaletteSection> {
     )
 }
 
-fn can_attach(app: &App) -> bool {
+fn can_attach(state: &Workbench) -> bool {
     cfg!(not(target_arch = "wasm32"))
-        && update::client(&app.cli_workbench).is_some_and(|client| client.endpoint().is_loopback())
+        && update::client(state).is_some_and(|client| client.endpoint().is_loopback())
+}
+
+pub(super) fn editable_tab<'a>(
+    app: &'a App,
+    surface: Surface,
+    session: &str,
+) -> Option<(&'a str, &'a Tab)> {
+    let state = surface.state(app);
+    if !surface.reply_visible(app) || state.dialog.is_some() {
+        return None;
+    }
+    let (id, project) = state.selected_project()?;
+    let tab = project.tabs.get(session)?;
+    (!project.disconnected
+        && project.panes.is_visible_tab(tab.view_id)
+        && matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
+        && tab.can_edit_reply())
+        .then_some((id, tab))
 }
 
 pub(super) fn update(
     app: &mut App,
+    surface: Surface,
     id: window::Id,
     key: SessionKey,
     action: Action,
 ) -> Task<Message> {
     if let Action::FileIndexLoaded(draft_id, result) = action {
-        let Some(tab) = app.cli_workbench.tab_mut(&key) else { return Task::none() };
+        let Some(tab) = surface.state_mut(app).tab_mut(&key) else { return Task::none() };
         let state = &mut tab.reply_context;
         if state.draft_id != draft_id {
             return Task::none();
@@ -387,27 +406,17 @@ pub(super) fn update(
         return Task::none();
     }
 
-    if app.navigation_tabs.screen != Screen::CliWorkbench
-        || app.navigation_panels.show_system_settings
-        || app.cli_workbench.dialog.is_some()
-        || app.cli_workbench.selected.as_ref() != Some(&key.project)
-    {
+    if editable_tab(app, surface, &key.session).is_none_or(|(id, _)| id != key.project) {
         return Task::none();
     }
 
-    let local = can_attach(app);
-    let generation = app.cli_workbench.scope_generation;
-    let Some(project) = app.cli_workbench.projects.get_mut(&key.project) else {
-        return Task::none();
-    };
-    let Some(tab) = project.tabs.get_mut(&key.session) else { return Task::none() };
-    if project.disconnected
-        || !project.panes.is_visible_tab(tab.view_id)
-        || !matches!(&tab.session.target, CliWorkbenchTarget::Acp { .. })
-        || !tab.can_edit_reply()
-    {
-        return Task::none();
-    }
+    let needs_skills = app.skills_settings.catalog.is_empty() && !app.skills_settings.loading;
+    let max_images = app.multimodal_settings.max_images as usize;
+    let max_image_size_mb = app.multimodal_settings.max_image_size_mb as usize;
+    let workbench = surface.state_mut(app);
+    let local = can_attach(workbench);
+    let generation = workbench.scope_generation;
+    let Some(tab) = workbench.tab_mut(&key) else { return Task::none() };
     let editor = &mut tab.reply;
     let state = &mut tab.reply_context;
     let directory = &tab.session.directory;
@@ -427,10 +436,7 @@ pub(super) fn update(
             state.selector.set_query(String::new());
             state.suggestions.clear_files();
             state.suggestions.clear_slash();
-            if state.menu == Some(Menu::Skills)
-                && app.skills_settings.catalog.is_empty()
-                && !app.skills_settings.loading
-            {
+            if state.menu == Some(Menu::Skills) && needs_skills {
                 return refresh_skills();
             }
         }
@@ -449,8 +455,8 @@ pub(super) fn update(
                 desktop_workspace::project_message::attachments::collect_local_attachments(
                     &state.files,
                     Some(directory),
-                    app.multimodal_settings.max_images as usize,
-                    app.multimodal_settings.max_image_size_mb as usize,
+                    max_images,
+                    max_image_size_mb,
                     files,
                 );
             state.files.extend(files);
@@ -475,7 +481,7 @@ pub(super) fn update(
                 prefix.to_owned(),
             )));
             return Task::batch([
-                update_input(app, id, key, Input::InputEditorAction(edit)),
+                update_input(app, surface, id, key, Input::InputEditorAction(edit)),
                 operation::focus(editor_id),
             ]);
         }
@@ -503,10 +509,10 @@ pub(super) fn update(
             ClipboardPastePayload::Text(text) => {
                 let edit =
                     text_editor::Action::Edit(text_editor::Edit::Paste(std::sync::Arc::new(text)));
-                return update_input(app, id, key, Input::InputEditorAction(edit));
+                return update_input(app, surface, id, key, Input::InputEditorAction(edit));
             }
             ClipboardPastePayload::AttachmentPath(path) if local => {
-                return update(app, id, key, Action::FilesPicked(draft_id, vec![path]));
+                return update(app, surface, id, key, Action::FilesPicked(draft_id, vec![path]));
             }
             ClipboardPastePayload::Error(label) => {
                 return app.show_localized_toast(
@@ -521,12 +527,11 @@ pub(super) fn update(
             _ => {}
         },
         Action::Input(Input::SendPressed) => {
-            return Task::done(
-                super::Surface::Workbench
-                    .message(super::Event::Window(id, WorkbenchAction::SendReply(key))),
-            );
+            return Task::done(Message::CliWorkbench(super::Event::Window(
+                id, WorkbenchAction::SendReply(key),
+            )));
         }
-        Action::Input(input) => return update_input(app, id, key, input),
+        Action::Input(input) => return update_input(app, surface, id, key, input),
         _ => {}
     }
     Task::none()
@@ -536,8 +541,14 @@ fn refresh_skills() -> Task<Message> {
     Task::done(Message::Settings(crate::app::message::SettingsMessage::SkillsRefresh))
 }
 
-fn update_input(app: &mut App, id: window::Id, key: SessionKey, input: Input) -> Task<Message> {
-    let state = &app.cli_workbench;
+fn update_input(
+    app: &mut App,
+    surface: Surface,
+    id: window::Id,
+    key: SessionKey,
+    input: Input,
+) -> Task<Message> {
+    let state = surface.state(app);
     let Some(project) = state.projects.get(&key.project) else { return Task::none() };
     let Some(tab) = project.tabs.get(&key.session) else { return Task::none() };
     let sections = if matches!(
@@ -553,8 +564,10 @@ fn update_input(app: &mut App, id: window::Id, key: SessionKey, input: Input) ->
     let client = update::client(state);
     let project_directory = project.directory.clone();
     let generation = state.scope_generation;
-    let local = can_attach(app);
-    let Some(tab) = app.cli_workbench.tab_mut(&key) else { return Task::none() };
+    let local = can_attach(state);
+    let skills_empty = app.skills_settings.catalog.is_empty();
+    let skills_loading = app.skills_settings.loading;
+    let Some(tab) = surface.state_mut(app).tab_mut(&key) else { return Task::none() };
     let editor = &mut tab.reply;
     let state = &mut tab.reply_context;
     let directory = &tab.session.directory;
@@ -564,12 +577,7 @@ fn update_input(app: &mut App, id: window::Id, key: SessionKey, input: Input) ->
     };
     match input {
         Input::InputEditorAction(action) => {
-            let effects = state.suggestions.editor_action(
-                editor,
-                action,
-                app.skills_settings.catalog.is_empty(),
-                app.skills_settings.loading,
-            );
+            let effects = state.suggestions.editor_action(editor, action, skills_empty, skills_loading);
             if effects.refresh_files {
                 if state.file_index.is_some() {
                     refresh_file_matches(state, directory);
@@ -649,6 +657,7 @@ fn update_input(app: &mut App, id: window::Id, key: SessionKey, input: Input) ->
             {
                 return update(
                     app,
+                    surface,
                     id,
                     key,
                     Action::Slash(slash_palette::Message::Select {

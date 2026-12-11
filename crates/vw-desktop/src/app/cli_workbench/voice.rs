@@ -1,66 +1,43 @@
 use desktop_chat_input::input_panel::voice_controls::{self, Event, Input};
 use desktop_i18n::I18n;
 use iced::{Element, Task, widget::text_editor};
-use vw_api_types::cli_workbench::CliWorkbenchTarget;
 
 use crate::app::message::{
     voice::{self, Event as Voice},
     voice_draft::{Composer, Phase},
 };
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 
-use super::{Project, SessionKey, Tab, update::Action, view::View};
+use super::{SessionKey, Surface, Tab, composer_context::editable_tab, update::Action, view::View};
 
 fn target(tab: &Tab) -> Composer {
     Composer::Panel { session: tab.session.id.clone(), view: tab.reply_context.draft_id() }
 }
 
-fn visible_project(app: &App) -> Option<(&str, &Project)> {
-    let state = &app.cli_workbench;
-    if app.navigation_tabs.screen != Screen::CliWorkbench
-        || app.navigation_panels.show_system_settings
-        || state.dialog.is_some()
-        || !super::update::current_scope(state)
-    {
-        return None;
-    }
-    state.selected_project().filter(|(_, project)| !project.disconnected)
-}
-
-fn editable_tab<'a>(project: &'a Project, session: &str) -> Option<&'a Tab> {
-    project.tabs.get(session).filter(|tab| {
-        matches!(&tab.session.target, CliWorkbenchTarget::Acp { .. })
-            && project.panes.is_visible_tab(tab.view_id)
-            && tab.can_edit_reply()
-    })
-}
-
-fn resolve<'a>(app: &'a App, composer: &Composer) -> Option<(&'a str, &'a Tab)> {
+fn resolve<'a>(app: &'a App, composer: &Composer) -> Option<(Surface, &'a str, &'a Tab)> {
     let Composer::Panel { session, view } = composer else { return None };
-    let (project_id, project) = visible_project(app)?;
-    let tab = editable_tab(project, session)?;
-    (tab.reply_context.draft_id() == *view).then_some((project_id, tab))
+    [Surface::Workbench, Surface::Terminal].into_iter().find_map(|surface| {
+        let (project_id, tab) = editable_tab(app, surface, session)?;
+        (tab.reply_context.draft_id() == *view && super::update::current_scope(surface.state(app)))
+            .then_some((surface, project_id, tab))
+    })
 }
 
 pub(in crate::app) fn editor<'a>(
     app: &'a App,
     composer: &Composer,
 ) -> Option<(&'a text_editor::Content, &'a str)> {
-    let (_, tab) = resolve(app, composer)?;
+    let (_, _, tab) = resolve(app, composer)?;
     Some((&tab.reply, tab.session.directory.as_str()))
 }
 
-pub(in crate::app) fn paste(
-    app: &mut App,
+pub(in crate::app) fn editor_mut<'a>(
+    app: &'a mut App,
     composer: &Composer,
-    cursor: Option<text_editor::Cursor>,
-    text: String,
-) {
-    let Some((project_id, tab)) = resolve(app, composer) else { return };
+) -> Option<&'a mut text_editor::Content> {
+    let (surface, project_id, tab) = resolve(app, composer)?;
     let key = SessionKey { project: project_id.to_owned(), session: tab.session.id.clone() };
-    if let Some(tab) = app.cli_workbench.tab_mut(&key) {
-        desktop_voice_ui::message::voice::paste(&mut tab.reply, cursor, text);
-    }
+    Some(&mut surface.state_mut(app).tab_mut(&key)?.reply)
 }
 
 fn owns(app: &App, tab: &Tab) -> bool {
@@ -76,10 +53,8 @@ fn busy(app: &App) -> bool {
         || matches!(app.voice.draft.phase, Phase::Recording | Phase::Transcribing)
 }
 
-pub(super) fn recording(app: &App, key: &SessionKey, tab: &Tab) -> bool {
-    app.cli_workbench.selected.as_ref() == Some(&key.project)
-        && owns(app, tab)
-        && matches!(app.voice.draft.phase, Phase::Recording | Phase::Transcribing)
+pub(super) fn recording(app: &App, tab: &Tab) -> bool {
+    owns(app, tab) && matches!(app.voice.draft.phase, Phase::Recording | Phase::Transcribing)
 }
 
 pub(super) fn controls<'a>(
@@ -96,7 +71,7 @@ pub(super) fn controls<'a>(
         pending: own && app.voice.draft.pending.is_some(),
         ready: own && app.voice.ready(),
     };
-    let is_recording = recording(app, key, tab);
+    let is_recording = recording(app, tab);
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let key = key.clone();
     let emit = move |event| ui.msg(Action::ReplyVoice(key.clone(), event));
@@ -109,9 +84,8 @@ pub(super) fn controls<'a>(
     (input, microphone)
 }
 
-pub(super) fn update(app: &mut App, key: &SessionKey, event: Event) -> Task<Message> {
-    let Some((project_id, project)) = visible_project(app) else { return Task::none() };
-    let Some(tab) = editable_tab(project, &key.session).filter(|_| key.project == project_id)
+pub(super) fn update(app: &mut App, surface: Surface, key: &SessionKey, event: Event) -> Task<Message> {
+    let Some((_, tab)) = editable_tab(app, surface, &key.session).filter(|(id, _)| key.project == *id)
     else {
         return Task::none();
     };

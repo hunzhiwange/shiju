@@ -2,7 +2,7 @@
 use super::voice_draft::{Composer, Scope};
 #[cfg(test)]
 use super::voice_draft::Phase;
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message};
 #[cfg(test)]
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
@@ -42,13 +42,12 @@ fn panel_editor<'a>(
     app: &'a App,
     target: &Composer,
 ) -> Option<(&'a text_editor::Content, Option<&'a str>)> {
-    if app.navigation_tabs.screen == Screen::CliWorkbench {
-        crate::app::cli_workbench::voice::editor(app, target)
-            .map(|(editor, directory)| (editor, Some(directory)))
-    } else {
-        crate::app::subagents::dictation_editor(app, target)
-            .map(|editor| (editor, app.navigation_tabs.project_path.as_deref()))
-    }
+    crate::app::cli_workbench::voice::editor(app, target)
+        .map(|(editor, directory)| (editor, Some(directory)))
+        .or_else(|| {
+            crate::app::subagents::dictation_editor(app, target)
+                .map(|editor| (editor, app.navigation_tabs.project_path.as_deref()))
+        })
 }
 
 fn dictation_scope(app: &App) -> Option<Scope> {
@@ -197,8 +196,8 @@ fn paste_dictation(app: &mut App, scope: Option<&Scope>, text: String, restore_c
     match scope.map(|scope| &scope.composer) {
         Some(target @ Composer::Panel { .. }) => {
             let cursor = if restore_cursor { app.voice.cursor } else { None };
-            if app.navigation_tabs.screen == Screen::CliWorkbench {
-                crate::app::cli_workbench::voice::paste(app, target, cursor, text);
+            if let Some(editor) = crate::app::cli_workbench::voice::editor_mut(app, target) {
+                desktop_voice_ui::message::voice::paste(editor, cursor, text);
             } else {
                 crate::app::subagents::paste_dictation(app, target, cursor, text);
             }

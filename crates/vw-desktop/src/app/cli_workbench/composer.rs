@@ -38,7 +38,7 @@ pub(super) fn view<'a>(
     #[cfg(target_arch = "wasm32")]
     let (editor, microphone) = (parts.editor, None::<Element<'_, Message>>);
     #[cfg(not(target_arch = "wasm32"))]
-    let recording = super::voice::recording(app, key, tab);
+    let recording = super::voice::recording(app, tab);
     #[cfg(target_arch = "wasm32")]
     let recording = false;
 

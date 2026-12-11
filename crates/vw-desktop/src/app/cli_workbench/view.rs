@@ -45,7 +45,7 @@ pub(super) struct View {
     window: window::Id,
     i18n: I18n,
     locale: config_ui::DesktopLocale,
-    surface: Surface,
+    pub(super) surface: Surface,
     status_animation_frame: usize,
 }
 
@@ -86,12 +86,12 @@ pub(crate) fn terminal_launch_menu(
         .terminal_ssh_project(app.terminal_project_path(), group)
         .filter(|(_, project)| !project.disconnected && !state.starting);
     let Some((window, (id, project))) = app.main_window_id.zip(gateway) else {
-        return launch_menu(i18n, [LaunchChoice::shell(i18n)], false, 0.0, move |_| new_shell());
+        return launch_menu(i18n, [LaunchChoice::shell(i18n)], false, move |_| new_shell());
     };
     let ui = View::new(app, window, Surface::Terminal);
     let project_id = id.to_owned();
     let gateway_pane = project.layout_panes(group).map_or(project.panes.focused, |panes| panes.focused);
-    launch_menu(i18n, launch_choices(state, i18n), false, 0.0, move |choice| match choice.target {
+    launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
         CliWorkbenchTarget::Shell => new_shell(),
         target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
     })
@@ -117,7 +117,10 @@ pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
     let tabs: Vec<_> = panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter())
         .filter_map(|&id| project.tab_for_view(id))
-        .map(|tab| (tab.view_id, tab_label(state, tab), move || tab_indicator(ui, project, tab)))
+        .map(|tab| {
+            let title = workbench_tab_title(ui.i18n, state, tab);
+            (tab.view_id, title, move || tab_indicator(ui, project, tab))
+        })
         .collect();
     if tabs.is_empty() {
         return None;
@@ -161,8 +164,8 @@ fn local_terminal_tab(ui: View, selected: bool) -> Element<'static, Message> {
 
 pub(crate) fn terminal_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let state = &app.terminal_ssh;
-    if super::terminal_panel_visible(app)
-        && state.terminal_directory.as_deref() == app.terminal_project_path()
+    if Surface::Terminal.dialog_visible(app)
+        && !crate::app::digital_employees::chat_picker::is_open(app)
         && let Some(id) = app.main_window_id
     {
         return overlay(View::new(app, id, Surface::Terminal), state, base);
@@ -785,14 +788,7 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
         });
         choices.extend(apps.into_iter()
             .filter(|(target, _)| agent_launch_profile(state, target).is_none())
-            .map(|(target, name)| LaunchChoice {
-                target,
-                label: if state.surface == Surface::Workbench {
-                    name.into()
-                } else {
-                    format!("{name} · {}", i18n.__("终端"))
-                },
-            }));
+            .map(|(target, name)| LaunchChoice { target, label: name.into() }));
     }
     if let Some(catalog) = &state.ssh.catalog {
         choices.extend(catalog.saved.iter().map(|connection| LaunchChoice {
@@ -800,12 +796,10 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
             label: format!("SSH · {}", connection.fields.name),
         }));
     }
-    if state.surface == Surface::Workbench {
-        choices.extend(state.agents.iter().map(|agent| LaunchChoice {
-                target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-                label: agent.label().into(),
-        }));
-    }
+    choices.extend(state.agents.iter().map(|agent| LaunchChoice {
+        target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
+        label: agent.label().into(),
+    }));
     choices
 }
 
@@ -813,13 +807,12 @@ fn launch_menu<'a>(
     i18n: I18n,
     choices: impl IntoIterator<Item = LaunchChoice>,
     disabled: bool,
-    background_inset: f32,
     on_selected: impl Fn(LaunchChoice) -> Message + 'a,
 ) -> Element<'a, Message> {
     let launch = settings_select(choices, None, on_selected)
         .menu_icon(Icon::Plus, 220.0)
-        .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * background_inset)
-        .height(TAB_HEIGHT - 2.0 * background_inset)
+        .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * TOOLBAR_BUTTON_INSET)
+        .height(TAB_HEIGHT - 2.0 * TOOLBAR_BUTTON_INSET)
         .disabled(disabled);
     let launch = container(launch).center_x(TAB_TOOLBAR_BUTTON_WIDTH).center_y(TAB_HEIGHT);
     toolbar_tooltip(launch.into(), i18n.__("新建会话"))
@@ -863,7 +856,6 @@ fn workspace<'a>(
                 ui.i18n,
                 choices.iter().cloned(),
                 ui.surface != Surface::Terminal && !can_start,
-                TOOLBAR_BUTTON_INSET,
                 move |choice| match choice.target {
                     CliWorkbenchTarget::Shell if ui.surface == Surface::Terminal => {
                         ui.msg(Action::NewLocalShell)
@@ -932,11 +924,7 @@ fn workspace<'a>(
             let header = terminal_panel::pane_header(
                 pane_state.tabs.iter().filter_map(|&id| {
                     let tab = project.tab_for_view(id)?;
-                    let title = if state.surface == Surface::Workbench {
-                        workbench_tab_title(ui.i18n, state, tab)
-                    } else {
-                        tab_label(state, tab)
-                    };
+                    let title = workbench_tab_title(ui.i18n, state, tab);
                     Some((id, title, move || tab_indicator(ui, project, tab)))
                 }),
                 pane_state.active_id,
@@ -1258,8 +1246,7 @@ fn session_content<'a>(
     .align_y(Alignment::Center)
     .spacing(10);
     let header = conversation_reading_column(container(header).padding([10, 0]), CONVERSATION_GUTTER);
-    let transcript_padding = if ui.surface == Surface::Workbench { 8 } else { 0 };
-    let mut content = column![].spacing(8).padding([transcript_padding, 0]);
+    let mut content = column![].spacing(8).padding([8, 0]);
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
     }
@@ -1388,11 +1375,7 @@ fn agent_launch_dialog<'a>(
     dialog: &'a AgentLaunch,
 ) -> Element<'a, Message> {
     let agent = super::update::agent_launch_profile(state, &dialog.target);
-    let title = if ui.surface == Surface::Terminal {
-        ui.label("新建 Codex").to_owned()
-    } else {
-        ui.label("新建会话").to_owned()
-    };
+    let title = ui.label("新建会话");
     let mut fields = column![].spacing(8);
     if dialog.is_employee() {
         let selected = dialog.employee.as_ref().map(|selection| {
@@ -1406,7 +1389,7 @@ fn agent_launch_dialog<'a>(
             control(selected.unwrap_or_else(|| ui.label("选择数字员工").into()),
                 Some(ui.msg(Action::PickEmployee)), false).width(Length::Fill),
         );
-    } else if ui.surface == Surface::Workbench {
+    } else {
         let name = agent.map(|agent| agent.label()).or_else(|| match &dialog.target {
             CliWorkbenchTarget::NativeCli { app_id } => Some(state.native_apps.iter()
                 .find(|app| &app.id == app_id)

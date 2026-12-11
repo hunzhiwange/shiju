@@ -62,6 +62,61 @@ impl Surface {
         }
     }
 
+    pub(super) fn state_mut(self, app: &mut App) -> &mut Workbench {
+        match self {
+            Self::Workbench => &mut app.cli_workbench,
+            Self::Terminal => &mut app.terminal_ssh,
+        }
+    }
+
+    fn visible(self, app: &App) -> bool {
+        match self {
+            Self::Workbench => app.navigation_tabs.screen == super::Screen::CliWorkbench,
+            Self::Terminal => terminal_panel_visible(app),
+        }
+    }
+
+    pub(super) fn dialog_visible(self, app: &App) -> bool {
+        self.visible(app) && match self {
+            Self::Workbench => !app.navigation_panels.show_system_settings && !app.terminal.is_fullscreen,
+            Self::Terminal => !app.terminal_ssh.terminal_project_changed(app.terminal_project_path()),
+        }
+    }
+
+    fn reply_visible(self, app: &App) -> bool {
+        self.dialog_visible(app) && (self == Self::Workbench
+            || self.visible_groups(app).any(|group| group == app.terminal.active_group()))
+    }
+
+    fn visible_groups(self, app: &App) -> impl Iterator<Item = u64> + '_ {
+        let (primary, resource) = match self {
+            Self::Workbench => (app.cli_workbench.selected_project().map(|(_, project)| project.active_layout), None),
+            Self::Terminal => (
+                terminal_dock_visible(app).then(|| super::terminal::dock_group(app)),
+                app.terminal.resource_group().filter(|_| !app.terminal.is_fullscreen),
+            ),
+        };
+        primary.into_iter().chain(resource).filter(move |&group| {
+            self == Self::Workbench || app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), group)
+        })
+    }
+
+    pub(super) fn has_visible_terminal(self, app: &App) -> bool {
+        let state = self.state(app);
+        let Some((_, project)) = state.selected_project() else { return false };
+        self.visible_groups(app).any(|group| {
+            project.layout_panes(group).is_some_and(|panes| {
+                panes.grid.iter().any(|(_, pane)| {
+                    pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
+                        !tab.missing && tab.session.capabilities.terminal
+                            && state.pty_available(&tab.session.target)
+                            && panes.is_visible_tab(tab.view_id)
+                    })
+                })
+            })
+        })
+    }
+
     pub(crate) fn message(self, event: Event) -> Message {
         Message::CliWorkbench(self.event(event))
     }
@@ -118,8 +173,8 @@ impl Surface {
             CliWorkbenchTarget::Ssh { .. } => {
                 session.ssh_surface == Some(self.ssh_surface())
             }
-            CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::ManagedCodex { .. } => self == Self::Workbench,
-            CliWorkbenchTarget::NativeCli { .. } => true,
+            CliWorkbenchTarget::ManagedCodex { .. } => self == Self::Workbench,
+            CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. } => true,
             CliWorkbenchTarget::Shell => self != Self::Terminal,
         }
     }
@@ -138,14 +193,6 @@ pub(crate) fn terminal_dock_visible(app: &App) -> bool {
             || app.navigation_mode.workspace_mode == super::state::WorkspaceMode::Work
             || super::resource_tabs::active_promoted(app).is_some()
             || !(app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen))
-}
-
-pub(crate) fn visible_ssh_groups(app: &App) -> impl Iterator<Item = u64> + '_ {
-    let dock = terminal_dock_visible(app).then(|| super::terminal::dock_group(app));
-    let resource = app.terminal.resource_group().filter(|_| !app.terminal.is_fullscreen);
-    dock.into_iter().chain(resource).filter(move |&group| {
-        app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), group)
-    })
 }
 
 #[derive(Default)]
@@ -324,6 +371,13 @@ struct AgentLaunch {
 }
 
 impl AgentLaunch {
+    fn is_current(&self, state: &Workbench) -> bool {
+        !state.starting && state.selected_project().is_some_and(|(id, project)| {
+            id == self.project && !project.disconnected && project.active_layout == self.layout
+                && project.panes.grid.get(self.pane).is_some()
+        })
+    }
+
     fn is_employee(&self) -> bool {
         update::employee_target(&self.target)
     }
@@ -740,8 +794,7 @@ impl Project {
 impl Workbench {
     pub(super) fn employee_launch(&self) -> Option<(u64, Option<&desktop_session::session::agent::EmployeeTarget>)> {
         let Dialog::LaunchAgent(dialog) = self.dialog.as_ref()? else { return None };
-        (dialog.is_employee() && self.selected.as_ref() == Some(&dialog.project)
-            && update::current_scope(self) && !self.starting)
+        (dialog.is_employee() && dialog.is_current(self) && update::current_scope(self))
             .then(|| (dialog.epoch, dialog.employee.as_ref().map(|selection| &selection.target)))
     }
 
@@ -817,9 +870,13 @@ impl Workbench {
             .then_some((id, project))
     }
 
+    pub(super) fn terminal_project_changed(&self, directory: Option<&str>) -> bool {
+        self.terminal_directory.as_deref() != directory
+    }
+
     pub(crate) fn terminal_needs_refresh(&self, directory: Option<&str>) -> bool {
         directory.is_some()
-            && (self.terminal_directory.as_deref() != directory
+            && (self.terminal_project_changed(directory)
                 || matches!(
                     self.error,
                     Some("无法读取工作台项目" | "工作台与网关断开连接"),
@@ -867,6 +924,12 @@ impl Workbench {
                 project.select_layout(group);
             }
         }
+        // Both menus can be opened before the user has focused either terminal.
+        for id in [terminal.dock_group, terminal.resource_group()].into_iter().flatten() {
+            if id != group && terminal.group_panes(id).is_some() {
+                project.parked_layouts.entry(id).or_default();
+            }
+        }
         let mut changed = false;
         for id in closed {
             changed |= project.close_layout(id);
@@ -901,21 +964,6 @@ impl Workbench {
         {
             self.sidebar_layout.set_collapsed(collapsed);
         }
-    }
-
-    pub(super) fn has_visible_terminal(&self) -> bool {
-        self.selected
-            .as_ref()
-            .and_then(|id| self.projects.get(id))
-            .is_some_and(|project| {
-                project.panes.grid.iter().any(|(_, pane)| {
-                    pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
-                        !tab.missing && tab.session.capabilities.terminal
-                            && self.pty_available(&tab.session.target)
-                            && project.panes.is_visible_tab(tab.view_id)
-                    })
-                })
-            })
     }
 
     fn pty_available(&self, target: &CliWorkbenchTarget) -> bool {
@@ -1038,10 +1086,17 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
 }
 
 pub(super) fn refresh_projects(app: &mut App) -> Task<Message> {
-    let (Some(surface), Some(id)) = (Surface::from_screen(app.navigation_tabs.screen), app.main_window_id) else {
-        return Task::none();
-    };
-    update(app, surface.event(Event::Window(id, Action::Refresh)))
+    let Some(id) = app.main_window_id else { return Task::none() };
+    if !terminal_panel_visible(app) {
+        app.terminal_ssh.terminal_directory = None;
+    }
+    let mut tasks = Vec::new();
+    for surface in [Surface::Workbench, Surface::Terminal] {
+        if surface.visible(app) {
+            tasks.push(update(app, surface.event(Event::Window(id, Action::Refresh))));
+        }
+    }
+    Task::batch(tasks)
 }
 
 pub(super) fn remove_project(app: &mut App, directory: &str) {

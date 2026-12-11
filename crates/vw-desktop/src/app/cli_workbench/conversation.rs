@@ -65,7 +65,7 @@ pub(crate) enum Action {
     CloseTool,
 }
 
-pub(super) fn refresh_visible(state: &mut Workbench, id: window::Id) -> Task<Message> {
+pub(super) fn refresh_visible(state: &mut Workbench, id: window::Id, groups: &[u64]) -> Task<Message> {
     let Some(client) = update::client(state) else { return Task::none() };
     let Some(project_id) = state.selected.clone() else { return Task::none() };
     let Some(project) = state.projects.get_mut(&project_id) else { return Task::none() };
@@ -73,10 +73,12 @@ pub(super) fn refresh_visible(state: &mut Workbench, id: window::Id) -> Task<Mes
     let client = GatewaySessionClient::new(client.transport().clone());
     let now = Instant::now();
     let mut tasks = Vec::new();
-    for (session_id, tab) in &mut project.tabs {
-        if !matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
-            || !project.panes.is_visible_tab(tab.view_id)
-        {
+    for (view_id, _, _) in project.visible_tabs(groups) {
+        let Some((session_id, tab)) = project.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id)
+        else {
+            continue;
+        };
+        if !matches!(tab.session.target, CliWorkbenchTarget::Acp { .. }) {
             continue;
         }
         tasks.push(project_transcript(tab, false));

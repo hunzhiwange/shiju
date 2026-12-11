@@ -111,7 +111,7 @@ pub(super) fn agent_launch_profile<'a>(
 ) -> Option<&'a Agent> {
     match target {
         CliWorkbenchTarget::Acp { agent } => state.agents.iter().find(|profile| &profile.key == agent),
-        CliWorkbenchTarget::NativeCli { app_id } if state.surface == Surface::Workbench => {
+        CliWorkbenchTarget::NativeCli { app_id } => {
             state.agents.iter()
                 .filter(|agent| agent_native_app_id(agent) == Some(app_id.as_str()))
                 .min_by(|left, right| {
@@ -228,54 +228,50 @@ pub(super) fn response(id: window::Id, scope_generation: u64, action: Action) ->
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Recovery(event) => super::recovery::update(app, event),
-        Event::Window(id, Action::ReplyInput(key, action)) => {
-            if reply_input_current(app, id) {
-                return composer_context::update(app, id, key, action);
-            }
-            Task::none()
-        }
-        Event::Response(id, generation, Action::ReplyInput(key, action)) => {
-            if app.main_window_id == Some(id)
-                && generation == app.cli_workbench.scope_generation
-                && current_scope(&app.cli_workbench)
-            {
-                return composer_context::update(app, id, key, action);
-            }
-            Task::none()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        Event::Window(id, Action::ReplyVoice(key, action)) => {
-            if reply_input_current(app, id) {
-                return super::voice::update(app, &key, action);
-            }
-            Task::none()
-        }
         Event::Terminal(event) => update_surface(app, Surface::Terminal, *event)
             .map(|message| Surface::Terminal.route_message(message)),
         event => update_surface(app, Surface::Workbench, event),
     }
 }
 
-fn reply_input_current(app: &App, id: window::Id) -> bool {
-    app.main_window_id == Some(id)
-        && app.navigation_tabs.screen == crate::app::Screen::CliWorkbench
-        && !app.navigation_panels.show_system_settings
-        && current_scope(&app.cli_workbench)
-}
-
 fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Message> {
     use crate::app::Screen;
     use crate::app::workbench_projects;
+
+    match event {
+        Event::Window(id, Action::ReplyInput(..) | Action::ReplyVoice(..) | Action::SendReply(_))
+            if app.main_window_id != Some(id)
+                || !surface.reply_visible(app)
+                || !current_scope(surface.state(app)) =>
+        {
+            return Task::none();
+        }
+        Event::Window(id, Action::ReplyInput(key, action)) => {
+            return composer_context::update(app, surface, id, key, action);
+        }
+        Event::Response(id, generation, Action::ReplyInput(key, action)) => {
+            let state = surface.state(app);
+            if app.main_window_id == Some(id)
+                && generation == state.scope_generation
+                && current_scope(state)
+            {
+                return composer_context::update(app, surface, id, key, action);
+            }
+            return Task::none();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::Window(_, Action::ReplyVoice(key, action)) => {
+            return super::voice::update(app, surface, &key, action);
+        }
+        _ => {}
+    }
 
     let navigation_target = match surface {
         Surface::Workbench => Some((Screen::CliWorkbench, TAB_ID, "我的工作台")),
         Surface::Terminal => None,
     };
     let embedded = surface == Surface::Terminal;
-    let visible = navigation_target.map_or_else(
-        || super::terminal_panel_visible(app),
-        |(screen, _, _)| app.navigation_tabs.screen == screen,
-    );
+    let visible = surface.visible(app);
     let id = match (app.main_window_id, &event) {
         (Some(id), _) => id,
         (None, Event::Response(id, ..)) => *id,
@@ -311,11 +307,10 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     };
     let terminal_directory = terminal_directory.as_deref();
     let terminal_group = app.terminal.active_group();
-    let ssh_groups: Vec<_> = if embedded { super::visible_ssh_groups(app).collect() } else { Vec::new() };
+    let visible_groups: Vec<_> = surface.visible_groups(app).collect();
     let terminal_tick = matches!(&event, Event::TerminalTick);
-    let terminal_visible = visible
-        && (!embedded || ssh_groups.contains(&terminal_group));
-    let theme = (terminal_tick && visible && (!embedded || !ssh_groups.is_empty())).then(|| app.theme());
+    let terminal_visible = visible && (!embedded || visible_groups.contains(&terminal_group));
+    let theme = (terminal_tick && visible && !visible_groups.is_empty()).then(|| app.theme());
     if let Event::Response(_, _,
         Action::ProjectsLoaded(_, _, Ok((snapshot, _))) | Action::SessionsLoaded(_, _, Ok(snapshot)),
     ) = &mut event
@@ -323,7 +318,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     {
         snapshot.projects.retain(|project| !removed.contains(&project.directory));
     }
-    if !embedded && matches!(&event, Event::Window(_, Action::Confirm | Action::Dismiss | Action::PickEmployee))
+    if matches!(&event, Event::Window(_, Action::Confirm | Action::Dismiss | Action::PickEmployee))
         && crate::app::digital_employees::chat_picker::is_open(app)
     {
         return Task::none();
@@ -335,7 +330,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     if embedded {
         if visible && matches!(&event, Event::Tick | Event::OpenSsh) {
             let scope_changed = bind_scope(state);
-            let project_changed = state.terminal_directory.as_deref() != terminal_directory;
+            let project_changed = state.terminal_project_changed(terminal_directory);
             if project_changed {
                 state.terminal_directory = terminal_directory.map(str::to_owned);
                 state.selected = None;
@@ -349,8 +344,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             }
         }
         if matches!(&event, Event::Open { .. } | Event::OpenProject(_) | Event::OpenSsh)
-            || (matches!(&event, Event::Window(..))
-                && state.terminal_directory.as_deref() != terminal_directory)
+            || (matches!(&event, Event::Window(..)) && state.terminal_project_changed(terminal_directory))
         {
             return Task::none();
         }
@@ -397,12 +391,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     }
 
     if terminal_tick {
-        return theme.map_or_else(Task::none, |theme| {
-            if !embedded && let Some((_, project)) = state.selected_project() {
-                return super::terminal::tick(state, id, &theme, &[project.active_layout]);
-            }
-            super::terminal::tick(state, id, &theme, &ssh_groups)
-        });
+        return theme.map_or_else(Task::none, |theme| super::terminal::tick(state, id, &theme, &visible_groups));
     }
 
     // Request receipts belong to the session even when the workbench tab is hidden.
@@ -452,13 +441,13 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             Task::batch([
                 refresh_sessions(state, id, false),
                 start_default_shell(state, id, visible),
-                conversation::refresh_visible(state, id),
+                conversation::refresh_visible(state, id, &visible_groups),
             ])
         }
         Event::Window(_, _) if !visible => Task::none(),
         Event::Window(source, _) if source != id => Task::none(),
-        Event::Window(_, Action::PickEmployee) if surface == Surface::Workbench => {
-            crate::app::digital_employees::chat_picker::open_workbench(app)
+        Event::Window(_, Action::PickEmployee) => {
+            crate::app::digital_employees::chat_picker::open_workbench(app, surface)
         }
         Event::Window(_, Action::ToggleProjectsSidebar) if surface == Surface::Workbench => {
             let collapsed = !state.sidebar_layout.collapsed();
@@ -492,7 +481,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 Action::TerminalOutput(key, ..) | Action::TerminalWritten(key, ..) | Action::TerminalClipboard(key, ..) if embedded => {
                     visible && state.selected_project().is_some_and(|(id, project)| {
                         key.project == id && project.tabs.get(&key.session).is_some_and(|tab| {
-                            ssh_groups.iter().any(|&group| project.layout_panes(group)
+                            visible_groups.iter().any(|&group| project.layout_panes(group)
                                 .is_some_and(|panes| panes.is_visible_tab(tab.view_id)))
                         })
                     })
@@ -557,8 +546,8 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             let launch_epoch = state.agent_launch_epoch;
             let task = update_window(state, id, action, visible);
             state.close_stale_agent_menu();
-            if !embedded && state.agent_launch_epoch != launch_epoch && state.employee_launch().is_some() {
-                return Task::batch([task, crate::app::digital_employees::chat_picker::open_workbench(app)]);
+            if state.agent_launch_epoch != launch_epoch && state.employee_launch().is_some() {
+                return Task::batch([task, crate::app::digital_employees::chat_picker::open_workbench(app, surface)]);
             }
             if sync_group {
                 state.sync_terminal_group(terminal_directory, &app.terminal, None);
@@ -754,9 +743,6 @@ async fn legacy_projects(
 }
 
 fn load_agents(state: &mut Workbench, id: window::Id) -> Task<Message> {
-    if state.surface != Surface::Workbench {
-        return Task::none();
-    }
     state.agents_epoch += 1;
     let epoch = state.agents_epoch;
     let generation = state.scope_generation;
@@ -1220,7 +1206,8 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     state.checkpoint_layout();
                 }
                 state.default_shell_pending = false;
-                let transcript = conversation::refresh_visible(state, id);
+                let layout = state.projects[&key.project].active_layout;
+                let transcript = conversation::refresh_visible(state, id, &[layout]);
                 if changed {
                     state.dialog = None;
                     return Task::batch([transcript, load_agents(state, id), super::terminal::focus(state)]);
@@ -1274,11 +1261,10 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if state.selected.as_ref() == Some(&project)
                 && state.projects.get(&project).is_some_and(|project| project.active_layout == layout) =>
         {
-            if state.surface == Surface::Terminal && !launch_target_available(state, &target) {
+            if !launch_target_available(state, &target) {
                 return Task::none();
             }
-            let agent = matches!(&target, CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. });
-            if agent && (state.surface == Surface::Workbench || target == native_codex_target()) {
+            if matches!(&target, CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. }) {
                 return open_agent_launch(state, id, project, layout, pane, None, target);
             }
             return start(state, id, target, pane, None, None, false);
@@ -1823,14 +1809,13 @@ pub(super) fn launch_target_available(state: &Workbench, target: &CliWorkbenchTa
         CliWorkbenchTarget::Shell => state.surface != Surface::Terminal && state.terminal_available,
         CliWorkbenchTarget::Ssh { connection_id } => state.ssh.connection(connection_id).is_some(),
         CliWorkbenchTarget::NativeCli { app_id } => {
-            // Keep the workbench's older gateway fallback. The gateway authorizes the launch.
-            let legacy_codex = state.surface == Surface::Workbench && state.legacy_native_catalog
-                && app_id == super::CODEX_APP_ID;
+            // Older gateways authorize Codex at launch without a native app catalog.
+            let legacy_codex = state.legacy_native_catalog && app_id == super::CODEX_APP_ID;
             state.terminal_available
                 && (legacy_codex || state.native_apps.iter().any(|app| &app.id == app_id))
         }
         CliWorkbenchTarget::Acp { agent } => {
-            state.surface == Surface::Workbench && state.agents.iter().any(|profile| &profile.key == agent)
+            state.agents.iter().any(|profile| &profile.key == agent)
         }
         CliWorkbenchTarget::ManagedCodex { .. } => managed_codex_available(state),
     }
@@ -1950,8 +1935,7 @@ pub(super) fn agent_launch_modes(
 ) -> Vec<WorkbenchTaskMode> {
     WorkbenchTaskMode::ALL.into_iter().filter(|mode| match mode.model_source() {
         Some(source) => {
-            state.surface == Surface::Workbench
-                && (!fixed_target || matches!(target, CliWorkbenchTarget::Acp { .. }))
+            (!fixed_target || matches!(target, CliWorkbenchTarget::Acp { .. }))
                 && agent_launch_profile(state, target).is_some_and(|agent| agent.supports_workbench(source))
         }
         None => (!fixed_target || matches!(target, CliWorkbenchTarget::NativeCli { .. }))
@@ -1999,8 +1983,7 @@ fn open_agent_launch(
         CliWorkbenchTarget::NativeCli { .. } => WorkbenchTaskMode::Tui,
         _ => *modes.first().unwrap_or(&WorkbenchTaskMode::NATIVE_ACP),
     };
-    let load_models = modes.contains(&WorkbenchTaskMode::CLIENT_ACP)
-        || (state.surface == Surface::Workbench && state.agents_loading);
+    let load_models = modes.contains(&WorkbenchTaskMode::CLIENT_ACP) || state.agents_loading;
     let recovery = {
         let client = client.clone();
         let project = project.clone();
@@ -2039,14 +2022,7 @@ pub(super) fn agent_launch_options(
     state: &Workbench,
     dialog: &AgentLaunch,
 ) -> Option<(CliWorkbenchTarget, Option<CliWorkbenchAcpOptions>)> {
-    if state.starting
-        || dialog.recovery_targets.is_none()
-        || state.selected.as_ref() != Some(&dialog.project)
-        || !state.projects.get(&dialog.project).is_some_and(|project| {
-            !project.disconnected && project.active_layout == dialog.layout
-                && project.panes.grid.get(dialog.pane).is_some()
-        })
-    {
+    if dialog.recovery_targets.is_none() || !dialog.is_current(state) {
         return None;
     }
     if !agent_launch_modes(state, &dialog.target, dialog.replace_session.is_some()).contains(&dialog.mode) {

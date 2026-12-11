@@ -356,9 +356,11 @@ async fn cli_workbench_employee_picker_preserves_chat_and_sends_only_the_selecte
     use crate::app::cli_workbench::{Action as WorkbenchAction, Event as WorkbenchEvent, tests::open_employee_launch};
 
     let (_lock, _home, _guard) = crate::app::config::desktop_test_gateway::temp_home();
-    for (kind, id, scope) in [
-        (EmployeeKind::Private, "private-1", "private"),
-        (EmployeeKind::Shared, "shared-1", "shared"),
+    for (surface, kind, id, scope) in [
+        (Surface::Workbench, EmployeeKind::Private, "private-1", "private"),
+        (Surface::Workbench, EmployeeKind::Shared, "shared-1", "shared"),
+        (Surface::Terminal, EmployeeKind::Private, "private-1", "private"),
+        (Surface::Terminal, EmployeeKind::Shared, "shared-1", "shared"),
     ] {
         let server = TestServer::start_matching(
             2,
@@ -378,8 +380,8 @@ async fn cli_workbench_employee_picker_preserves_chat_and_sends_only_the_selecte
         let runtime = app.current_session_runtime_mut();
         runtime.request_lifecycle.request_started_ms = 1;
         runtime.input_editor = iced::widget::text_editor::Content::with_text("保留草稿");
-        let main = open_employee_launch(&mut app);
-        let event = |action| Message::CliWorkbench(WorkbenchEvent::Window(main, action));
+        let main = open_employee_launch(&mut app, surface);
+        let event = |action| surface.message(WorkbenchEvent::Window(main, action));
         let picker = |event| Message::DigitalEmployees(Event::ChatPicker(event));
         assert!(chat_picker::is_open(&app));
         if kind == EmployeeKind::Shared {
@@ -389,7 +391,7 @@ async fn cli_workbench_employee_picker_preserves_chat_and_sends_only_the_selecte
         let checked = output(app.update(picker(chat_picker::Event::Select(target.clone())))).await;
         let _ = app.update(checked);
         assert!(!chat_picker::is_open(&app));
-        assert_eq!(app.cli_workbench.employee_launch().unwrap().1, Some(&target));
+        assert_eq!(surface.state(&app).employee_launch().unwrap().1, Some(&target));
         assert!(app.current_session_runtime().employee_target.is_none());
         assert_eq!(app.current_session_runtime().input_editor.text(), "保留草稿");
         let started = output(app.update(event(WorkbenchAction::Confirm))).await;
@@ -401,6 +403,12 @@ async fn cli_workbench_employee_picker_preserves_chat_and_sends_only_the_selecte
         }));
         assert!(!start["auto_resume"].as_bool().unwrap_or(false));
         assert!(!requests[1].body.contains("fixture-login"));
+        if surface == Surface::Terminal {
+            let group = app.terminal.active_group();
+            assert!(app.terminal_ssh.terminal_ssh_visible(Some("/projects/a"), group));
+            let _ = invalidate_chats(&mut app, None);
+            assert!(!app.terminal_ssh.terminal_ssh_visible(Some("/projects/a"), group));
+        }
     }
 }
 

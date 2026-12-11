@@ -7,7 +7,7 @@ use vw_api_types::cli_workbench::{
 };
 
 use super::{
-    Message, SessionKey, Workbench,
+    Message, Project, SessionKey, Workbench,
     update::{Action, client, current_scope, response},
 };
 
@@ -108,6 +108,21 @@ pub(super) fn focus(state: &Workbench) -> Task<Message> {
     iced_term::TerminalView::focus(view.widget_id())
 }
 
+impl Project {
+    pub(super) fn visible_tabs(&self, groups: &[u64]) -> Vec<(u64, u64, bool)> {
+        let mut tabs = Vec::new();
+        for &group in groups {
+            let Some(panes) = self.layout_panes(group) else { continue };
+            for (pane, state) in panes.grid.iter() {
+                if let Some(id) = state.active_id.filter(|&id| panes.is_visible_tab(id)) {
+                    tabs.push((id, group, *pane == panes.focused));
+                }
+            }
+        }
+        tabs
+    }
+}
+
 pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups: &[u64]) -> Task<Message> {
     let Some(project) = state.selected.clone() else {
         return Task::none();
@@ -120,15 +135,7 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups:
 
     let mut tasks = Vec::new();
     let generation = state.scope_generation;
-    let visible_tabs: Vec<_> = groups.iter().filter_map(|&group| {
-        Some((group, current.layout_panes(group)?))
-    }).flat_map(|(group, panes)| {
-        panes.grid.iter().filter_map(move |(pane, state)| {
-            let id = state.active_id.filter(|&id| panes.is_visible_tab(id))?;
-            Some((id, group, *pane == panes.focused))
-        })
-    }).collect();
-    for (view_id, group, focused_pane) in visible_tabs {
+    for (view_id, group, focused_pane) in current.visible_tabs(groups) {
         let Some((session, tab)) = current.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id) else { continue };
         if let Some(view) = &mut tab.terminal.view {
             view.set_theme(theme);

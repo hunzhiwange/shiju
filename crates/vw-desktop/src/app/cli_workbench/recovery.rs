@@ -465,15 +465,20 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
     let Some(project) = state.projects.get_mut(project_id) else { return false };
     project.recovery_pending = false;
     let Some(recovery) = &snapshot.recovery else { return false };
-    if recovery.sessions.is_empty() {
-        return false;
-    }
-    if state.surface == Surface::Terminal
-        && !recovery.sessions.iter().any(|record| {
-            record.target == super::update::native_codex_target()
-                && state.workspace.tracks_session(project_id, project, &record.id)
-        })
-    {
+    let records: Vec<_> = recovery.sessions.iter().filter(|record| {
+        if record.project_id != project_id || super::update::employee_target(&record.target) {
+            return false;
+        }
+        match &record.target {
+            CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. } => {
+                state.surface == Surface::Workbench
+                    || state.workspace.tracks_session(project_id, project, &record.id)
+            }
+            CliWorkbenchTarget::ManagedCodex { .. } => state.surface == Surface::Workbench,
+            CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => false,
+        }
+    }).collect();
+    if records.is_empty() {
         return false;
     }
     state.workspace.restore_project(project_id, project);
@@ -481,20 +486,8 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
         project.disconnected = false;
     }
     let mut starting = false;
-    for record in recovery.sessions.iter().filter(|record| record.project_id == project_id) {
-        let visible = match (&record.target, state.surface) {
-            (CliWorkbenchTarget::NativeCli { app_id }, Surface::Terminal) => {
-                app_id == super::CODEX_APP_ID
-                    && state.workspace.tracks_session(project_id, project, &record.id)
-            }
-            (CliWorkbenchTarget::NativeCli { .. }, _) => true,
-            (
-                CliWorkbenchTarget::ManagedCodex { .. } | CliWorkbenchTarget::Acp { .. },
-                Surface::Workbench,
-            ) => true,
-            _ => false,
-        };
-        if !visible || state.workspace.is_dismissed(project_id, &record.id)
+    for record in records {
+        if state.workspace.is_dismissed(project_id, &record.id)
             || (record.status == Status::Stopped && !project.tabs.contains_key(&record.id))
         {
             continue;

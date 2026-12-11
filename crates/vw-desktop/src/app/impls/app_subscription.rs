@@ -310,17 +310,24 @@ impl App {
             let page = Surface::from_screen(self.navigation_tabs.screen);
             let terminal_visible = terminal_panel_visible(self);
             let project = self.terminal_project_path();
-            let refresh_ssh = terminal_visible && self.terminal_ssh.terminal_needs_refresh(project);
-            let tick_ssh = crate::app::cli_workbench::visible_ssh_groups(self).next().is_some();
+            let refresh_terminal = terminal_visible && self.terminal_ssh.terminal_needs_refresh(project);
 
-            let refresh = page.into_iter().chain(refresh_ssh.then_some(Surface::Terminal));
+            let refresh = page.into_iter().chain(refresh_terminal.then_some(Surface::Terminal));
             let terminals = page
-                .filter(|_| !self.terminal.is_fullscreen && !self.navigation_panels.show_system_settings)
+                .filter(|surface| surface.dialog_visible(self))
                 .into_iter()
-                .filter(|surface| surface.state(self).has_visible_terminal())
-                .chain(tick_ssh.then_some(Surface::Terminal));
+                .chain(terminal_visible.then_some(Surface::Terminal))
+                .filter(|surface| surface.has_visible_terminal(self));
             Subscription::batch(refresh.map(|surface| {
-                let seconds = if surface == Surface::Workbench && self.cli_workbench.has_visible_agent() {
+                // Populate the launch menu on first display instead of waiting for the polling interval.
+                if surface == Surface::Terminal && self.main_window_id.is_some()
+                    && self.terminal_ssh.terminal_project_changed(project)
+                {
+                    return Subscription::run(|| iced::futures::stream::once(async {
+                        Surface::Terminal.message(Event::Tick)
+                    }));
+                }
+                let seconds = if surface.state(self).has_visible_agent() {
                     1
                 } else {
                     3

@@ -16,8 +16,8 @@ def main() -> int:
     phase = sys.argv[1] if len(sys.argv) > 1 else "unknown"
     raw = sys.stdin.read()
     payload = json.loads(raw) if raw.strip() else {}
-    event = payload.get("event") or os.environ.get("VIBEWINDOW_PLUGIN_HOOK_EVENT", "unknown")
-    plugin = payload.get("plugin") or os.environ.get("VIBEWINDOW_PLUGIN_NAME", "unknown")
+    event = payload.get("event") or os.environ.get("SHIJU_PLUGIN_HOOK_EVENT", "unknown")
+    plugin = payload.get("plugin") or os.environ.get("SHIJU_PLUGIN_NAME", "unknown")
     tool = payload.get("tool", {}).get("name", "n/a")
     print(f"demo hook phase={phase} event={event} plugin={plugin} tool={tool}", file=sys.stderr)
     return 0

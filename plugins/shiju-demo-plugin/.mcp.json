@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "vibewindow-demo": {
+    "shiju-demo": {
       "type": "stdio",
       "command": "python3",
       "cwd": ".",
@@ -8,7 +8,7 @@
         "./scripts/demo_mcp_server.py"
       ],
       "env": {
-        "VIBEWINDOW_DEMO_MCP": "1"
+        "SHIJU_DEMO_MCP": "1"
       },
       "tool_timeout_sec": 5,
       "enabled_tools": [

@@ -12,7 +12,7 @@ import sys
 from typing import Any
 
 
-SERVER_INFO = {"name": "vibewindow-demo-plugin", "version": "0.1.0"}
+SERVER_INFO = {"name": "shiju-demo-plugin", "version": "0.1.0"}
 
 
 def write_message(message: dict[str, Any]) -> None:
@@ -37,7 +37,7 @@ def initialize_result() -> dict[str, Any]:
             "prompts": {}
         },
         "serverInfo": SERVER_INFO,
-        "instructions": "Demo MCP server packaged by vibewindow-demo-plugin."
+        "instructions": "Demo MCP server packaged by shiju-demo-plugin."
     }
 
 
@@ -129,7 +129,7 @@ def read_resource(params: dict[str, Any]) -> dict[str, Any]:
             {
                 "uri": uri,
                 "mimeType": "text/plain",
-                "text": "vibewindow-demo-plugin exposes skills, MCP, hooks, and interface metadata."
+                "text": "shiju-demo-plugin exposes skills, MCP, hooks, and interface metadata."
             }
         ]
     }
@@ -157,7 +157,7 @@ def get_prompt(params: dict[str, Any]) -> dict[str, Any]:
                 "role": "user",
                 "content": {
                     "type": "text",
-                    "text": "Describe how the VibeWindow demo plugin wires skills, MCP, hooks, and interface metadata."
+                    "text": "Describe how the Shiju demo plugin wires skills, MCP, hooks, and interface metadata."
                 }
             }
         ]

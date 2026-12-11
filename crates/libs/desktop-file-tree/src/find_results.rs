@@ -803,11 +803,14 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         Message::Project(ProjectMessage::FileTreeFindReplace(active_id.clone(), action))
     };
     let can_replace = tab.can_replace() && !app.file_tree_operation_in_progress;
-    let secondary = |label: &'static str, action: Option<Message>| {
-        button(text(label).size(14))
-            .on_press_maybe(action)
+    let action_button = |label: &'static str| {
+        button(text(label).size(14).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
             .padding([10, 8])
             .width(Length::Fill)
+    };
+    let secondary = |label: &'static str, action: Option<Message>| {
+        action_button(label)
+            .on_press_maybe(action)
             .style(|theme, status| {
                 let mut style = rounded_action_btn_style(theme, status);
                 style.border.radius = 999.0.into();
@@ -823,10 +826,8 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         row![secondary(i18n.__("替换中…"), None)]
     } else if tab.replace_state == ReplaceState::Confirming {
         row![
-            button(text(i18n.__("确认")).size(14))
+            action_button(i18n.__("确认"))
                 .on_press_maybe(can_replace.then(|| replace(ReplaceAction::Confirm)))
-                .padding([10, 8])
-                .width(Length::Fill)
                 .style(|theme, status| {
                     let mut style = primary_action_btn_style(theme, status);
                     style.border.radius = 999.0.into();
@@ -836,10 +837,8 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         ]
     } else {
         row![
-            button(text(i18n.__("搜索")).size(14))
+            action_button(i18n.__("搜索"))
                 .on_press(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone())))
-                .padding([10, 8])
-                .width(Length::Fill)
                 .style(find_run_button_style),
             secondary(i18n.__("全部替换"), can_replace.then(|| replace(ReplaceAction::Request))),
         ]

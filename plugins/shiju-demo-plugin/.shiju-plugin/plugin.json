@@ -1,14 +1,14 @@
 {
-  "name": "vibewindow-demo-plugin",
+  "name": "shiju-demo-plugin",
   "version": "0.1.0",
-  "description": "A complete local demo plugin showing VibeWindow plugin skills, MCP, hooks, and interface metadata.",
+  "description": "A complete local demo plugin showing Shiju plugin skills, MCP, hooks, and interface metadata.",
   "author": {
-    "name": "VibeWindow Team",
+    "name": "Shiju Team",
     "email": "dev@example.com",
-    "url": "https://example.com/vibewindow"
+    "url": "https://example.com/shiju"
   },
-  "homepage": "https://example.com/vibewindow/plugins/demo",
-  "repository": "https://example.com/vibewindow",
+  "homepage": "https://example.com/shiju/plugins/demo",
+  "repository": "https://example.com/shiju",
   "license": "MIT",
   "keywords": [
     "demo",
@@ -21,10 +21,10 @@
   "mcpServers": "./.mcp.json",
   "hooks": "./hooks/hooks.json",
   "interface": {
-    "displayName": "VibeWindow Demo Plugin",
+    "displayName": "Shiju Demo Plugin",
     "shortDescription": "Demo plugin covering supported local plugin modules.",
-    "longDescription": "This sample plugin demonstrates the currently supported VibeWindow plugin surfaces: skill discovery, local stdio MCP servers, trusted lifecycle hooks, and interface metadata with local assets.",
-    "developerName": "VibeWindow Team",
+    "longDescription": "This sample plugin demonstrates the currently supported Shiju plugin surfaces: skill discovery, local stdio MCP servers, trusted lifecycle hooks, and interface metadata with local assets.",
+    "developerName": "Shiju Team",
     "category": "Development",
     "capabilities": [
       "Skills",
@@ -32,13 +32,13 @@
       "Hooks",
       "Interface"
     ],
-    "websiteURL": "https://example.com/vibewindow",
+    "websiteURL": "https://example.com/shiju",
     "privacyPolicyURL": "https://example.com/privacy",
     "termsOfServiceURL": "https://example.com/terms",
     "defaultPrompt": [
       "Use the demo plugin to inspect available plugin surfaces.",
       "Call the demo MCP echo tool with a short message.",
-      "Explain how this plugin is wired into VibeWindow."
+      "Explain how this plugin is wired into Shiju."
     ],
     "brandColor": "#2563EB",
     "composerIcon": "./assets/icon.svg",

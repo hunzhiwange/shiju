@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="VibeWindow demo plugin screenshot">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="Shiju demo plugin screenshot">
   <rect width="960" height="540" fill="#0b1120"/>
   <rect x="40" y="40" width="880" height="460" rx="18" fill="#111827" stroke="#334155" stroke-width="2"/>
-  <text x="72" y="92" fill="#f8fafc" font-family="Arial, sans-serif" font-size="30" font-weight="700">VibeWindow Demo Plugin</text>
+  <text x="72" y="92" fill="#f8fafc" font-family="Arial, sans-serif" font-size="30" font-weight="700">Shiju Demo Plugin</text>
   <text x="72" y="130" fill="#93c5fd" font-family="Arial, sans-serif" font-size="18">skills + MCP + hooks + interface</text>
   <rect x="72" y="174" width="220" height="160" rx="12" fill="#1e293b"/>
   <rect x="322" y="174" width="220" height="160" rx="12" fill="#1e293b"/>

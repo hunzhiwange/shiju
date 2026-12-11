@@ -232,6 +232,7 @@ fn render_assistant_body_builds_api_error_card_for_special_text_block() {
 #[test]
 fn streaming_body_keeps_text_above_explore_as_thinking_resumes() {
     let mut app = RenderFixture::new().0;
+    app.dialogue_flow_show_reasoning_summary = true;
     let text = "我先看一下项目结构和技术栈。";
     let markdown = parse_markdown_blocks(text);
     app.chat_markdown_blocks.insert(0, markdown.clone());
@@ -262,6 +263,59 @@ fn streaming_body_keeps_text_above_explore_as_thinking_resumes() {
 
         assert_eq!(tree.children.len(), expected_blocks, "{status} {tail}");
         assert_eq!(tree.children[0].tag, text_tag, "{status} {tail}");
+    }
+}
+
+#[test]
+fn hidden_reasoning_keeps_streaming_commands_and_status_at_fixed_positions() {
+    use iced::advanced::{layout, renderer::Headless};
+    use iced::{Font, Renderer, Size};
+
+    let mut app = RenderFixture::new().0;
+    app.dialogue_flow_show_reasoning_summary = false;
+    let renderer = iced::futures::executor::block_on(Renderer::new(
+        Font::DEFAULT,
+        15.0.into(),
+        Some("tiny-skia"),
+    ))
+    .expect("headless renderer");
+    let limits = layout::Limits::new(Size::ZERO, Size::new(480.0, 600.0));
+    let mut baseline = None;
+    for (open, running_timer, streaming) in [
+        (None, false, true),
+        (Some(true), false, true),
+        (Some(false), false, true),
+        (Some(false), true, true),
+        (Some(false), false, false),
+    ] {
+        let mut blocks = vec![command_block("bash", "call-1", "first")];
+        if let Some(open) = open {
+            blocks.push(ParsedChatBlock::Think { content: "分析结果".into(), open });
+        }
+        blocks.push(command_block("shell", "call-2", "second"));
+        let timing = [ThinkTiming { start_ms: 1, end_ms: None, last_update_ms: 2 }];
+        let body = render_assistant_body(
+            &app,
+            0,
+            if running_timer { &timing } else { &[] },
+            Vec::new(),
+            "",
+            blocks,
+            Vec::new(),
+            true,
+            streaming,
+            "",
+        );
+        let mut element: Element<'_, Message> = body.into();
+        let mut tree = Tree::new(element.as_widget());
+        let node = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        assert_eq!(node.children().len(), if streaming { 2 } else { 1 });
+        if streaming {
+            let slot = &node.children()[1];
+            assert_eq!(!slot.children().is_empty(), open == Some(true) || running_timer);
+            let bounds = (node.size(), node.children()[0].bounds(), slot.bounds());
+            assert_eq!(*baseline.get_or_insert(bounds), bounds);
+        }
     }
 }
 

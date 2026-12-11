@@ -1,7 +1,7 @@
 //! 思考块视图组件。
 
 use iced::widget::svg::{self};
-use iced::widget::{column, container, mouse_area, row, text, text_editor};
+use iced::widget::{Space, column, container, mouse_area, row, stack, text, text_editor};
 use iced::{Alignment, Border, Color, Element, Length, Theme};
 use std::collections::HashSet;
 
@@ -44,6 +44,12 @@ use super::styles::{
 };
 use super::text_normalize::normalize_display_text;
 use super::text::{should_segment_text_block, think_text_body};
+
+const THINK_HEAD_PADDING: f32 = 1.0;
+
+pub(super) fn thinking_placeholder() -> Space {
+    Space::new().width(Length::Fill).height(COMPACT_ACTIVITY_SLOT_SIZE + 2.0 * THINK_HEAD_PADDING)
+}
 
 pub fn think_block_view_with_streaming<'a>(
     state: ThinkBlockState<'a>,
@@ -134,9 +140,10 @@ pub fn think_block_view_with_streaming<'a>(
 
     head_row = head_row.push(container(toggle_icon).padding([1, 2]));
 
-    let head = mouse_area(container(head_row).width(Length::Fill).padding([1, 0]))
-        .on_enter(Message::ThinkHover(msg_idx, think_idx))
-        .on_exit(Message::ThinkHoverLeave);
+    let head =
+        mouse_area(container(head_row).width(Length::Fill).padding([THINK_HEAD_PADDING, 0.0]))
+            .on_enter(Message::ThinkHover(msg_idx, think_idx))
+            .on_exit(Message::ThinkHoverLeave);
 
     let head = head.on_press(Message::ToggleThink(
         msg_idx,
@@ -144,6 +151,12 @@ pub fn think_block_view_with_streaming<'a>(
         default_expanded,
     ));
 
+    // 浮层只覆盖预留行，手动展开的正文仍按实际高度布局。
+    let head: Element<'_, Message> = if is_streaming_msg && !state.show_reasoning_summary {
+        stack![thinking_placeholder(), head].into()
+    } else {
+        head.into()
+    };
     let mut think_col = column![head].spacing(THINK_BLOCK_CONTENT_SPACING);
 
     if expanded {

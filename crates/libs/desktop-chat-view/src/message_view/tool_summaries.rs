@@ -754,7 +754,7 @@ pub fn explore_summary_text_blocks(
                 group_idx = group_idx.saturating_add(1);
             }
             RenderBlock::Think { open, .. } => {
-                if open || show_reasoning_summary {
+                if show_reasoning_summary {
                     if open {
                         explore_group_force_running = true;
                     }

@@ -48,6 +48,20 @@ fn assistant_render_blocks_uses_cache_when_fresh() {
 }
 
 #[test]
+fn hidden_running_think_preserves_height_and_explore_group() {
+    let prefix = "answer\ntool read\n{\"status\":\"completed\",\"input\":\"src/lib.rs\"}\n";
+    let build =
+        |raw: &str| build_render_cache_entry(raw, "answer", hash_chat_content("answer"), false);
+    let before = build(prefix);
+    let running = build(&format!("{prefix}<think>{}", "reasoning\n".repeat(20)));
+
+    assert!(matches!(running.blocks.last(), Some(ParsedChatBlock::Think { open: true, .. })));
+    assert_eq!(before.explore_summary_text_blocks.len(), 1);
+    assert_eq!(running.explore_summary_text_blocks[0].0, before.explore_summary_text_blocks[0].0);
+    assert_eq!(running.estimated_expanded_height, before.estimated_expanded_height);
+}
+
+#[test]
 fn build_render_cache_entry_merges_explore_across_hidden_think() {
     let raw = concat!(
         "tool read\n",

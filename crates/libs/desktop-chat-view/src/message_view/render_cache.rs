@@ -98,7 +98,8 @@ pub fn build_render_cache_entry_from_blocks(
     for (block_idx, block) in borrowed_blocks(&blocks).enumerate() {
         match block {
             RenderBlock::Think { content, open } => {
-                if open || show_reasoning_summary {
+                // 隐藏摘要时，浮动提示不参与正文高度估算和探索分组。
+                if show_reasoning_summary {
                     if open {
                         explore_group_force_running = true;
                     }

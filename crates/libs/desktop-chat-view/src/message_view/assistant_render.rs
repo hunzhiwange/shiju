@@ -21,7 +21,7 @@ use super::render_support::{
 };
 use super::styles::{ASSISTANT_BLOCK_SPACING, MESSAGE_TEXT_SIZE};
 use super::text::should_segment_text_block;
-use super::think_block::{should_render_think_block, think_block_is_running};
+use super::think_block::{should_render_think_block, thinking_placeholder};
 use super::tool_summaries::{
     normalized_visible_text, should_hide_explore_link_box, should_hide_post_explore_tool_block,
 };
@@ -173,6 +173,19 @@ where
     let blocks = blocks.as_ref();
     let tool_block_metadata = tool_block_metadata.as_ref();
     let mut body = column![].spacing(ASSISTANT_BLOCK_SPACING);
+    let reserve_thinking = is_streaming_assistant && !app.dialogue_flow_show_reasoning_summary;
+    let mut floating_think = None;
+    let render_think = |think_idx: usize, content: &str, open: bool| {
+        think_block_view_with_streaming(
+            app,
+            idx,
+            think_idx,
+            content.to_owned(),
+            open,
+            think_timing.get(think_idx),
+            is_streaming_assistant,
+        )
+    };
     let use_editor = !is_streaming_assistant
         && selectable_text_policy(visible_for_copy, should_segment_text_block(visible_for_copy))
             != SelectableTextPolicy::PreviewWithCopyFallback
@@ -204,15 +217,18 @@ where
             .map(|block| {
                 let mut facts = BlockPresentation::default();
                 match block {
-                    ParsedChatBlock::Think { open, .. } => {
-                        let timing = think_timing.get(think_idx);
-                        facts.think_running = think_block_is_running(*open, timing);
-                        facts.show_think = should_render_think_block(
+                    ParsedChatBlock::Think { content, open } => {
+                        let visible = should_render_think_block(
                             app.dialogue_flow_show_reasoning_summary,
                             total_think_blocks,
                             *open,
-                            timing,
+                            think_timing.get(think_idx),
                         );
+                        facts.show_think = visible && app.dialogue_flow_show_reasoning_summary;
+                        if visible && reserve_thinking {
+                            // 只浮显最后一个运行中的提示，不打断命令和探索分组。
+                            floating_think = Some((think_idx, content, *open));
+                        }
                         think_idx += 1;
                     }
                     ParsedChatBlock::Tool { raw } => {
@@ -268,15 +284,7 @@ where
                     let ParsedChatBlock::Think { content, open } = &blocks[block_idx] else {
                         unreachable!()
                     };
-                    body = body.push(think_block_view_with_streaming(
-                        app,
-                        idx,
-                        think_idx,
-                        content.clone(),
-                        *open,
-                        think_timing.get(think_idx),
-                        is_streaming_assistant,
-                    ));
+                    body = body.push(render_think(think_idx, content, *open));
                 }
                 BodyPart::Text { block_idx, text_idx } => {
                     body = push_special_text_block(
@@ -378,7 +386,6 @@ where
                 }
             }
         }
-        body
     } else {
         let text = display_text;
         let markdown_key = (idx as u64) << 32;
@@ -396,6 +403,13 @@ where
         } else if !text.is_empty() {
             body = body.push(message_text_body(app, text.to_owned(), false));
         }
-        body
     }
+
+    // 整轮流式回复共用一个固定位置，包括还没收到思考块的纯文本阶段。
+    if let Some((think_idx, content, open)) = floating_think {
+        body = body.push(render_think(think_idx, content, open));
+    } else if reserve_thinking {
+        body = body.push(thinking_placeholder());
+    }
+    body
 }

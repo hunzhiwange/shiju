@@ -66,7 +66,8 @@ async fn overflow_closes_the_target_file_without_selecting_it() {
             &mut renderer,
         );
         let mut messages = Vec::new();
-        for point in [Point::new(286.0, 15.0), Point::new(x, 106.0)] {
+        // This y-coordinate checks that the second row is reachable at the compact spacing.
+        for point in [Point::new(286.0, 15.0), Point::new(x, 78.0)] {
             ui.update(
                 &[
                     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),

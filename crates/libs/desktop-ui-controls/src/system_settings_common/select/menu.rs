@@ -6,22 +6,39 @@ use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer,
 use iced::widget::{Space, button, column, container, hover, row, scrollable, text, tooltip};
 use iced::{Alignment, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-pub(super) const ROW_HEIGHT: f32 = 36.0;
 const ROW_SPACING: f32 = 2.0;
-const MENU_PADDING: f32 = 6.0;
+const CLOSE_SIZE: f32 = 24.0;
 const GAP: f32 = 6.0;
 const EDGE: f32 = 8.0;
 const SCROLL_ID: &str = "settings-select-menu";
+
+#[derive(Clone, Copy)]
+pub(super) struct MenuLayout {
+    row_height: f32,
+    padding: f32,
+    max_height: f32,
+    pub within_window: bool,
+}
+
+impl MenuLayout {
+    pub const STANDARD: Self =
+        Self { row_height: 36.0, padding: 6.0, max_height: 320.0, within_window: false };
+    pub const ROOMY: Self =
+        Self { row_height: 42.0, max_height: 400.0, within_window: true, ..Self::STANDARD };
+    pub const COMPACT_TAB: Self =
+        Self { row_height: 26.0, padding: 4.0, within_window: true, ..Self::STANDARD };
+}
 
 pub(super) fn content<'a, Message: Clone + 'a>(
     labels: &[String],
     selected: Option<usize>,
     keyboard: Option<usize>,
-    row_height: f32,
+    menu_layout: MenuLayout,
     option_tooltips: Option<&[String]>,
     on_selected: &'a dyn Fn(usize) -> Message,
     on_close: Option<&'a dyn Fn(usize) -> Message>,
 ) -> Element<'a, Message> {
+    let close_row_padding = ((menu_layout.row_height - CLOSE_SIZE) / 2.0).min(6.0);
     let items = labels.iter().enumerate().map(|(index, label)| {
         let mut line = row![Label::new(label.clone())]
             .spacing(12)
@@ -38,11 +55,14 @@ pub(super) fn content<'a, Message: Clone + 'a>(
                     .on_press_with(move || close(index))
                     .style(button::text)
                     .padding(0)
-                    .width(24)
-                    .height(24);
-            let label = container(line.push(Space::new().width(24))).padding([6, 10]);
-            let close =
-                container(close).padding([6, 10]).align_right(Length::Fill).center_y(Length::Fill);
+                    .width(CLOSE_SIZE)
+                    .height(CLOSE_SIZE);
+            let label = container(line.push(Space::new().width(CLOSE_SIZE)))
+                .padding([close_row_padding, 10.0]);
+            let close = container(close)
+                .padding([close_row_padding, 10.0])
+                .align_right(Length::Fill)
+                .center_y(Length::Fill);
             button(hover(label, close)).padding(0)
         } else {
             button(line).padding([6, 10])
@@ -50,7 +70,7 @@ pub(super) fn content<'a, Message: Clone + 'a>(
         let button = button
             .on_press_with(move || on_selected(index))
             .width(Length::Fill)
-            .height(row_height)
+            .height(menu_layout.row_height)
             .style(|theme: &Theme, _| button::Style {
                 text_color: theme.palette().text,
                 ..Default::default()
@@ -81,7 +101,7 @@ pub(super) fn content<'a, Message: Clone + 'a>(
             ))
             .height(Length::Shrink),
     )
-    .padding([MENU_PADDING, 0.0])
+    .padding([menu_layout.padding, 0.0])
     .style(styles::card)
     .into()
 }
@@ -96,8 +116,7 @@ pub(super) struct SelectMenu<'a, Message> {
     pub viewport: Rectangle,
     pub on_selected: &'a dyn Fn(usize) -> Message,
     pub option_count: usize,
-    pub row_height: f32,
-    pub roomy: bool,
+    pub menu_layout: MenuLayout,
     pub align_right: bool,
 }
 
@@ -112,7 +131,7 @@ impl<Message> SelectMenu<'_, Message> {
 impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Message> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
         let window = Rectangle::with_size(bounds);
-        let viewport = if self.roomy {
+        let viewport = if self.menu_layout.within_window {
             window
         } else {
             self.viewport.intersection(&window).unwrap_or_default()
@@ -121,9 +140,10 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
             (viewport.y + viewport.height - EDGE - self.anchor.y - self.anchor.height - GAP)
                 .max(0.0);
         let above = (self.anchor.y - GAP - viewport.y - EDGE).max(0.0);
-        let wanted = (self.option_count as f32 * (self.row_height + ROW_SPACING) - ROW_SPACING
-            + MENU_PADDING * 2.0)
-            .min(if self.roomy { 400.0 } else { 320.0 });
+        let row_height = self.menu_layout.row_height;
+        let wanted = (self.option_count as f32 * (row_height + ROW_SPACING) - ROW_SPACING
+            + self.menu_layout.padding * 2.0)
+            .min(self.menu_layout.max_height);
         let upwards = below < wanted && above > below;
         let height = wanted.min(if upwards { above } else { below });
         let width =
@@ -151,9 +171,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
         if self.state.scroll_to_option {
             self.state.scroll_to_option = false;
             let index = self.state.keyboard_option.unwrap_or(0);
-            let offset = (index as f32 * (self.row_height + ROW_SPACING)
-                - (height - self.row_height) / 2.0)
-                .max(0.0);
+            let offset =
+                (index as f32 * (row_height + ROW_SPACING) - (height - row_height) / 2.0).max(0.0);
             let mut operation = widget::operation::scrollable::scroll_to::<()>(
                 widget::Id::from(SCROLL_ID),
                 widget::operation::scrollable::AbsoluteOffset { x: None, y: Some(offset) },
@@ -273,7 +292,7 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
         layout: Layout<'_>,
         cursor: mouse::Cursor,
     ) {
-        let viewport = if self.roomy { layout.bounds() } else { self.viewport };
+        let viewport = if self.menu_layout.within_window { layout.bounds() } else { self.viewport };
         self.content
             .as_widget()
             .draw(self.tree, renderer, theme, defaults, layout, cursor, &viewport);
@@ -285,7 +304,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
         renderer: &Renderer,
     ) -> mouse::Interaction {
         if cursor.is_over(layout.bounds()) {
-            let viewport = if self.roomy { layout.bounds() } else { self.viewport };
+            let viewport =
+                if self.menu_layout.within_window { layout.bounds() } else { self.viewport };
             self.content
                 .as_widget()
                 .mouse_interaction(self.tree, layout, cursor, &viewport, renderer)

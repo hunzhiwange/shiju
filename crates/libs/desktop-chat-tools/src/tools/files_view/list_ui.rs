@@ -47,7 +47,7 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
             let file_name = file_row_label(app, view_ctx, display, abs);
             let light = matches!(view_ctx.verb, "读取" | "编辑");
             tool_file_left(
-                view_ctx.verb,
+                app.i18n.__(view_ctx.verb),
                 file_name_link(&file_name, abs),
                 light,
                 view_ctx.read_range.clone(),

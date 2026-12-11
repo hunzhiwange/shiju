@@ -368,6 +368,28 @@ async fn task_creation_draft_bundled_skill_preserves_grandchildren_order_and_pha
 }
 
 #[tokio::test]
+async fn task_creation_draft_accepts_json_fences() {
+    let draft = json!({
+        "title":"创作短篇小说", "description":"## 要求\n写一篇短篇小说。", "children":[]
+    });
+    for output in [
+        format!("```\n{draft}\n```"),
+        format!("```json\n{draft}\n```"),
+        format!("```JSON\r\n{draft}\r\n```\r\n"),
+    ] {
+        let fixture = Fixture::new(Model::new(output)).await;
+        let response = fixture
+            .submit(json!({
+                "text":"帮我写一个小说", "agent_id":"main", "model":"shiju/deepseek-v4.1-flash"
+            }))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body(response).await, draft);
+        fixture.assert_empty_pool();
+    }
+}
+
+#[tokio::test]
 async fn task_creation_draft_rejects_invalid_output_without_writes() {
     let leaf = json!({"title":"Task","description":"Body"});
     let deep = (0..5).fold(
@@ -376,6 +398,9 @@ async fn task_creation_draft_rejects_invalid_output_without_writes() {
     );
     for (output, plan) in [
         ("not JSON".to_owned(), true),
+        (format!("```json\n{leaf}"), true),
+        (format!("```json\n{leaf}\n{leaf}\n```"), true),
+        (format!("```json\n[{leaf}]\n```"), true),
         ("x".repeat(crate::MAX_TASK_CREATION_DRAFT_OUTPUT_BYTES + 1), true),
         (json!({"title":" ", "description":"Body"}).to_string(), true),
         (json!({"title":"Task","description":""}).to_string(), true),

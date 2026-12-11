@@ -185,8 +185,22 @@ fn parse_output(
     if output.len() > MAX_TASK_CREATION_DRAFT_OUTPUT_BYTES {
         return Err(invalid_output());
     }
+    // Some models wrap their JSON answer in a Markdown code block.
+    let output = output.trim();
+    let object = match output.split_once('\n') {
+        Some((fence, body))
+            if fence.trim_end().eq_ignore_ascii_case("```json") || fence.trim_end() == "```" =>
+        {
+            let (object, closing_fence) = body.rsplit_once('\n').ok_or_else(invalid_output)?;
+            if closing_fence.trim() != "```" {
+                return Err(invalid_output());
+            }
+            object
+        }
+        _ => output,
+    };
     let mut draft: AgentSchedulerTaskCreationDraft =
-        serde_json::from_str(output).map_err(|_| invalid_output())?;
+        serde_json::from_str(object).map_err(|_| invalid_output())?;
     if !allow_children && !draft.children.is_empty() {
         return Err(invalid_output());
     }

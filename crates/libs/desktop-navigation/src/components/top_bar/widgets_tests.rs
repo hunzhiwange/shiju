@@ -63,7 +63,7 @@ fn icon_svg_style_distinguishes_enabled_and_disabled() {
 
 #[test]
 fn icon_button_builds_tooltip_wrapped_button() {
-    let element = icon_button(Icon::Gear, "Settings", TooltipPosition::Bottom, Message::OpenApps);
+    let element = icon_button(Icon::Gear, "Settings", TooltipPosition::Bottom, Message::NewTab);
 
     assert_size(&element, Length::Shrink, Length::Fixed(24.0));
     assert_eq!(element.as_widget().children().len(), 2);
@@ -76,7 +76,7 @@ fn icon_toggle_button_builds_active_tooltip_wrapped_button() {
         "Toggle sidebar",
         TooltipPosition::Bottom,
         true,
-        Message::OpenApps,
+        Message::NewTab,
     );
 
     assert_size(&element, Length::Shrink, Length::Fixed(24.0));

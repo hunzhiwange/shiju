@@ -18,7 +18,7 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
  Local::WindowDragPressed => Message::View(View::WindowDragPressed),
  Local::OpenProjectInExternalPreferred => Message::View(View::OpenProjectInExternalPreferred),
  Local::CopyProjectPath => Message::View(View::CopyProjectPath),
- Local::OpenApps => Message::View(View::OpenApps),
+ Local::NewTab => crate::app::resource_tabs::message(crate::app::resource_tabs::Event::NewMain),
  Local::TabSelected(value) => Message::View(View::TabSelected(value)),
  Local::TabClosed(value) => Message::View(View::TabClosed(value)),
  Local::CloseTabs(id, scope) => Message::View(View::CloseTabs(id, scope)),

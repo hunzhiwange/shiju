@@ -21,6 +21,7 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
             || app.workspace_state.session_menu_id.is_some());
     crate::app::digital_employees::is_fullscreen(app)
         || crate::app::resource_tabs::menu_open(app)
+        || crate::app::views::apps::bookmark_modal_open(app)
         || app.chat_image_preview.is_open()
         || app.navigation_panels.show_system_settings
         || app.navigation_panels.show_about_modal

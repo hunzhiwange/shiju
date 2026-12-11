@@ -3,7 +3,7 @@ use crate::app::{App, Message};
 use crate::app::message::{ProjectMessage, ViewMessage};
 use desktop_apps_ui::apps_tiles::{self as domain, Event};
 use iced::Element;
-fn map(event: Event) -> Message {
+pub(crate) fn map(event: Event) -> Message {
     match event {
         Event::None => Message::None,
         Event::OpenMostRecent => Message::View(ViewMessage::AppsOpenMostRecent),
@@ -28,12 +28,29 @@ fn map(event: Event) -> Message {
         Event::AppsSearchChanged(query) => Message::View(ViewMessage::AppsSearchChanged(query)),
     }
 }
+fn bookmarks(app: &App) -> impl Iterator<Item = domain::Bookmark<'_>> {
+    app.web_navigation.web_bookmarks.iter().map(|bookmark| domain::Bookmark {
+        title: &bookmark.title,
+        url: &bookmark.url,
+        width: bookmark.width,
+        height: bookmark.height,
+    })
+}
+
+pub(crate) fn launcher_tiles(app: &App, query: &str) -> Vec<domain::Tile> {
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    domain::tiles(query, i18n, bookmarks(app))
+}
+
 pub(super) fn render_tiles_grid(app: &App, blocked: bool) -> Element<'_, Message> {
-    domain::render_tiles_grid(app.window_size.0, &app.navigation_tabs.apps_search_query,
+    domain::render_tiles_grid(
+        app.window_size.0,
+        &app.navigation_tabs.apps_search_query,
         crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        app.web_navigation.web_bookmarks.iter().map(|bookmark| domain::Bookmark {
-            title: &bookmark.title, url: &bookmark.url, width: bookmark.width, height: bookmark.height,
-        }), blocked).map(map)
+        bookmarks(app),
+        blocked,
+    )
+    .map(map)
 }
 pub(super) fn render_header(app: &App, blocked: bool) -> Element<'static, Message> {
     domain::render_header(&app.navigation_tabs.apps_search_query, crate::app::i18n::I18n::new(app.general_settings.desktop_locale), blocked).map(map)

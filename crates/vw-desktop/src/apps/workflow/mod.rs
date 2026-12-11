@@ -24,8 +24,8 @@ pub(crate) const WORKFLOW_TOOL_TAB_ID: &str = "workflow_tool";
 pub(crate) fn sync_top_tab(app: &mut App) {
     let title = app.workflow_state.display_title(crate::app::i18n::I18n::new(app.general_settings.desktop_locale));
 
-    if let Some(pos) = app.navigation_tabs.open_tabs.iter().position(|t| t.id == "apps") {
-        app.navigation_tabs.open_tabs.remove(pos);
+    if app.navigation_tabs.active_tab_id.as_deref() == Some("apps") {
+        app.navigation_tabs.open_tabs.retain(|tab| tab.id != "apps");
     }
 
     if let Some(tab) = app.navigation_tabs.open_tabs.iter_mut().find(|t| t.id == WORKFLOW_TOOL_TAB_ID) {

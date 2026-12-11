@@ -19,7 +19,7 @@ fn test_app() -> State<'static> {
     static ACTIVE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     State {
         open_tabs: TABS.get_or_init(|| vec![tab("home", "首页", Screen::Home)]),
-        file_icons: &[],
+        tab_icons: &[],
         active_tab_id: ACTIVE.get_or_init(|| Some("home".to_string())),
         hovered_tab_id: &None,
         screen: Screen::Home,
@@ -72,7 +72,7 @@ fn row_bounds(app: &State<'_>, renderer: &Renderer, width: f32) -> Vec<Rectangle
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn view_filters_internal_tabs_and_omits_add_button_when_apps_is_open() {
+async fn view_filters_internal_tabs_and_keeps_add_button_when_apps_is_open() {
     let renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
         .await
         .unwrap();
@@ -88,21 +88,53 @@ async fn view_filters_internal_tabs_and_omits_add_button_when_apps_is_open() {
     tabs.retain(|tab| tab.id != "project");
     tabs.push(tab("apps", "Apps", Screen::Apps));
     let app = State { open_tabs: &tabs, ..test_app() };
-    assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 2);
+    assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 3);
 }
 
 #[test]
 fn overflow_uses_the_longest_fitting_prefix_and_reserves_controls() {
     let tabs = [56.0, 160.0, 60.0];
-    assert_eq!(visible_tab_count(tabs, 307.0, true), 3);
-    assert_eq!(visible_tab_count(tabs, 306.0, true), 2);
-    assert_eq!(visible_tab_count(tabs, 277.0, true), 2);
-    assert_eq!(visible_tab_count(tabs, 276.0, true), 1);
-    assert_eq!(visible_tab_count(tabs, 113.0, true), 0);
-    assert_eq!(visible_tab_count(tabs, 114.0, true), 1);
-    assert_eq!(visible_tab_count(tabs, 252.0, false), 2);
-    assert_eq!(visible_tab_count(tabs, 20.0, false), 0);
-    assert_eq!(visible_tab_count([], 20.0, true), 0);
+    assert_eq!(visible_tab_count(tabs, 313.0), 3);
+    assert_eq!(visible_tab_count(tabs, 312.0), 2);
+    assert_eq!(visible_tab_count(tabs, 283.0), 2);
+    assert_eq!(visible_tab_count(tabs, 282.0), 1);
+    assert_eq!(visible_tab_count(tabs, 119.0), 0);
+    assert_eq!(visible_tab_count(tabs, 120.0), 1);
+    assert_eq!(visible_tab_count(tabs, 20.0), 0);
+    assert_eq!(visible_tab_count([], 20.0), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn overflow_keeps_the_last_selected_tab_clickable_beside_home() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let tabs = [
+        tab("home", "Home", Screen::Home),
+        tab("a", "New tab", Screen::Project),
+        tab("b", "New tab", Screen::Project),
+        tab("c", "New tab", Screen::Project),
+    ];
+    let active = Some("c".to_owned());
+    let app = State { open_tabs: &tabs, active_tab_id: &active, ..test_app() };
+    let wide = row_bounds(&app, &renderer, 800.0);
+    // Include the bar padding, three gaps and both controls.
+    let width = wide[0].width + wide[3].width + 8.0 + 9.0 + 28.0 + 30.0;
+    let narrow = row_bounds(&app, &renderer, width);
+    assert_eq!(narrow.len(), 4); // Home, selected, add, overflow
+    let mut ui =
+        UserInterface::build(view(&app), Size::new(width, 400.0), Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    ui.update(
+        &[
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        mouse::Cursor::Available(narrow[1].center()),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(messages.as_slice(), [Message::TabSelected(id)] if id == "c"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -121,7 +153,7 @@ async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
     let bounds = Size::new(170.0, 400.0);
     let narrow = row_bounds(&app, &renderer, bounds.width);
     assert_eq!(narrow.len(), 3); // Home, add, overflow
-    assert_eq!(narrow[1].width, 22.0);
+    assert_eq!(narrow[1].width, 28.0);
     assert!(narrow[2].x > narrow[1].x + narrow[1].width);
     assert!(narrow[2].x + narrow[2].width <= bounds.width);
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 4);
@@ -141,6 +173,8 @@ async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
         );
         messages
     };
+    let messages = click(app, &mut renderer, narrow[1].center());
+    assert!(matches!(messages.as_slice(), [Message::NewTab]));
     let messages = click(app, &mut renderer, narrow[2].center());
     assert!(matches!(
         messages.as_slice(),

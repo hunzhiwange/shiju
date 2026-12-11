@@ -11,13 +11,20 @@ use std::borrow::Cow;
 use std::path::Path;
 
 mod ui;
-pub(crate) use ui::strip;
+pub(crate) use ui::{strip, tab_icon};
 #[cfg(test)]
 mod tests;
 
 #[derive(Debug, Clone)]
 pub enum Event {
     New,
+    NewMain,
+    AppMenu(u64, usize, Point),
+    Launch(u64, desktop_apps_ui::apps_tiles::Event),
+    #[cfg(not(target_arch = "wasm32"))]
+    FilePicked(u64, String),
+    #[cfg(not(target_arch = "wasm32"))]
+    TerminalFolderPicked(u64, Result<Option<String>, String>),
     Select(u64),
     Close(u64),
     CloseTabs(u64, TabCloseScope),
@@ -60,6 +67,7 @@ enum Kind {
 #[derive(Clone, Copy)]
 enum Menu {
     Tab(u64, Point),
+    App(u64, usize, Point),
     More,
 }
 
@@ -108,16 +116,20 @@ pub(crate) fn shortcut(
     use iced::keyboard::{Key, Modifiers};
 
     let Key::Character(key) = key else { return None };
-    if !panel_available(app) || active_promoted(app).is_some() {
+    if app.mobile_layout.mode() != LayoutMode::Desktop || app.navigation_panels.show_system_settings
+    {
         return None;
     }
+    let panel = panel_available(app) && active_promoted(app).is_none();
     let command = modifiers == Modifiers::COMMAND;
     let command_shift = modifiers == (Modifiers::COMMAND | Modifiers::SHIFT);
     let action = if command && key.eq_ignore_ascii_case("t") {
-        message(Event::New)
-    } else if command_shift && key.eq_ignore_ascii_case("b") {
+        message(if panel { Event::New } else { Event::NewMain })
+    } else if panel && command_shift && key.eq_ignore_ascii_case("b") {
         Message::View(ViewMessage::ToggleWorkspacePanel)
-    } else if command_shift && key.eq_ignore_ascii_case("f")
+    } else if panel
+        && command_shift
+        && key.eq_ignore_ascii_case("f")
         && work_resources::panel_visible(app, app.navigation_mode.workspace_mode)
     {
         Message::View(ViewMessage::WorkResourceFullscreenToggled)
@@ -262,10 +274,11 @@ pub(crate) fn browser_ids(app: &App) -> impl Iterator<Item = u64> + '_ {
 }
 
 pub(crate) fn menu_open(app: &App) -> bool {
-    (panel_available(app)
-        && active_promoted(app).is_none()
-        && work_resources::panel_visible(app, app.navigation_mode.workspace_mode)
-        && app.resource_tabs.menu.is_some())
+    matches!(app.resource_tabs.menu, Some(Menu::App(id, ..)) if active_promoted(app) == Some(id))
+        || (panel_available(app)
+            && active_promoted(app).is_none()
+            && work_resources::panel_visible(app, app.navigation_mode.workspace_mode)
+            && matches!(app.resource_tabs.menu, Some(Menu::Tab(..) | Menu::More)))
         || app.navigation_panels.tab_context_menu.is_some()
         || app.navigation_panels.active_menu
             == Some(crate::app::message::view::MenuType::TabOverflow)
@@ -302,16 +315,24 @@ pub(crate) fn view(app: &App, id: u64) -> Element<'_, Message> {
     }
 }
 
+impl State {
+    fn push(&mut self, project: Option<String>, kind: Kind) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.tabs.push(Tab { id, project, promoted: false, kind });
+        id
+    }
+}
+
 fn insert(app: &mut App, kind: Kind) -> u64 {
-    app.resource_tabs.next_id += 1;
-    let id = app.resource_tabs.next_id;
-    app.resource_tabs.tabs.push(Tab {
-        id,
-        project: app.navigation_tabs.project_path.clone(),
-        promoted: false,
-        kind,
-    });
+    let id = app.resource_tabs.push(app.navigation_tabs.project_path.clone(), kind);
     id
+}
+
+fn replace_launcher(app: &mut App, id: u64, replacement: Kind) {
+    if let Some(Tab { kind: kind @ Kind::New(_), .. }) = find_mut(app, id) {
+        *kind = replacement;
+    }
 }
 
 fn select_panel(app: &mut App, id: u64) -> Task<Message> {
@@ -338,10 +359,14 @@ fn select(app: &mut App, id: u64) -> Task<Message> {
 }
 
 fn promote(app: &mut App, id: u64) -> Task<Message> {
-    let title = title(app, id);
     if let Some(browser) = dynamic_browser_mut(app, id) {
         browser.state.code_viewport = None;
     }
+    show_main_tab(app, id)
+}
+
+fn show_main_tab(app: &mut App, id: u64) -> Task<Message> {
+    let title = title(app, id);
     let Some(tab) = find_mut(app, id) else { return Task::none() };
     tab.promoted = true;
     let project = tab.project.clone();
@@ -438,9 +463,7 @@ fn open_usage_in_new(app: &mut App, id: u64) -> Task<Message> {
             Task::batch([remove(app, id), select(app, existing)])
         }
         None => {
-            if let Some(tab) = find_mut(app, id) {
-                tab.kind = Kind::Usage;
-            }
+            replace_launcher(app, id, Kind::Usage);
             Task::none()
         }
     }
@@ -502,9 +525,7 @@ pub(crate) fn open_file(app: &mut App, path: String, new_tab: Option<u64>) -> Ta
 
     let kind = Kind::File(path.clone());
     if let Some(id) = new_tab {
-        if let Some(tab) = find_mut(app, id) {
-            tab.kind = kind;
-        }
+        replace_launcher(app, id, kind);
         return preview::tab::open_resource(app, path, project);
     }
 
@@ -521,9 +542,59 @@ fn new_tab_active(app: &App, id: u64) -> bool {
     active(app) == Some(id) && find(app, id).is_some_and(|tab| matches!(tab.kind, Kind::New(_)))
 }
 
+pub(crate) fn main_launcher_active(app: &App) -> bool {
+    active_promoted(app).is_some_and(|id| new_tab_active(app, id))
+}
+
+fn launch(app: &mut App, id: u64, action: desktop_apps_ui::apps_tiles::Event) -> Task<Message> {
+    let message = match action {
+        desktop_apps_ui::apps_tiles::Event::OpenMostRecent => {
+            let Some(path) = app.workspace_state.recent_projects.first() else {
+                return Task::none();
+            };
+            Message::Project(crate::app::message::ProjectMessage::OpenRecentPressed(path.clone()))
+        }
+        action => crate::app::views::apps::tile_message(action),
+    };
+    let launcher = tabs::work_resource_tab_id(id);
+    let count = app.navigation_tabs.open_tabs.len();
+    let task = app.dispatch(message);
+    let nav = &mut app.navigation_tabs;
+    // Bookmark dialogs, external windows and cancelled pickers leave the launcher intact.
+    let Some(target) = nav.active_tab_id.as_ref().filter(|target| *target != &launcher) else {
+        return task;
+    };
+    // A newly created page takes this slot. An existing page keeps its own position.
+    if nav.open_tabs.len() == count + 1
+        && nav.open_tabs.last().is_some_and(|tab| &tab.id == target)
+        && let Some(slot) = nav.open_tabs.iter().position(|tab| tab.id == launcher)
+    {
+        nav.open_tabs.swap(slot, count);
+    }
+    Task::batch([task, tabs::update(app, ViewMessage::TabClosed(launcher))])
+}
+
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     let previous_menu = app.resource_tabs.menu.take();
     match event {
+        Event::NewMain => {
+            app.navigation_panels.close_menu();
+            let project = app.navigation_tabs.project_path.clone();
+            let id = app.resource_tabs.push(project, Kind::New(String::new()));
+            // Create directly on the main bar. No project panel changed.
+            Task::batch([show_main_tab(app, id), ui::focus_address(id)])
+        }
+        Event::AppMenu(id, index, point)
+            if active_promoted(app) == Some(id) && new_tab_active(app, id) =>
+        {
+            app.resource_tabs.menu = Some(Menu::App(id, index, point));
+            Task::none()
+        }
+        Event::Launch(id, action)
+            if active_promoted(app) == Some(id) && new_tab_active(app, id) =>
+        {
+            launch(app, id, action)
+        }
         Event::New
             if cfg!(not(target_arch = "wasm32"))
                 && panel_available(app)
@@ -572,24 +643,92 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     Vec::new(),
                 );
             };
-            if let Some(tab) = find_mut(app, id) {
-                tab.kind = Kind::Browser(Box::default());
-            }
+            replace_launcher(app, id, Kind::Browser(Box::default()));
             work_browser::open_dynamic(app, id, url)
         }
-        Event::OpenTerminal(id)
-            if cfg!(not(target_arch = "wasm32"))
-                && active(app) == Some(id)
-                && app.navigation_tabs.project_path.is_some() =>
-        {
-            if let Some(Tab { kind: kind @ Kind::New(_), .. }) = find_mut(app, id) {
-                *kind = Kind::Terminal(None);
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::OpenTerminal(id) if new_tab_active(app, id) => {
+            if app.navigation_tabs.project_path.is_none() {
+                if active_promoted(app) != Some(id) {
+                    return Task::none();
+                }
+                if !crate::app::config::gateway_client_endpoint().is_loopback() {
+                    return app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "远端终端只能通过网关 PTY 打开",
+                        vec![],
+                    );
+                }
+                return Task::perform(
+                    crate::app::workbench_projects::select_project_folder(),
+                    move |result| message(Event::TerminalFolderPicked(id, result)),
+                );
             }
+            replace_launcher(app, id, Kind::Terminal(None));
             Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::TerminalFolderPicked(id, result)
+            if active_promoted(app) == Some(id)
+                && new_tab_active(app, id)
+                && app.navigation_tabs.project_path.is_none()
+                && crate::app::config::gateway_client_endpoint().is_loopback() =>
+        {
+            let path = match result {
+                Ok(None) => return Task::none(),
+                Ok(Some(path))
+                    if crate::app::project_switcher::terminal_directory_available(app, &path) =>
+                {
+                    path
+                }
+                _ => {
+                    return app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "项目目录不存在或不可访问",
+                        vec![],
+                    );
+                }
+            };
+            if let Some(rejected) =
+                crate::app::workbench_projects::project_switch_rejection(app, &path)
+            {
+                return rejected;
+            }
+            let key = tabs::work_resource_tab_id(id);
+            let Some(tab) = app.navigation_tabs.open_tabs.iter_mut().find(|tab| tab.id == key)
+            else {
+                return Task::none();
+            };
+            tab.project_path = Some(path.clone());
+            if let Some(tab) = find_mut(app, id) {
+                tab.project = Some(path);
+            }
+            replace_launcher(app, id, Kind::Terminal(None));
+            select(app, id)
         }
         Event::OpenUsage(id) if active(app) == Some(id) => open_usage_in_new(app, id),
         Event::OpenFile(id) if new_tab_active(app, id) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.navigation_tabs.project_path.is_none() {
+                if !crate::app::config::gateway_client_endpoint().is_loopback() {
+                    return app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "请先打开项目",
+                        vec![],
+                    );
+                }
+                return Task::perform(desktop_workspace::basic::pick_file(), move |path| {
+                    path.map_or(Message::None, |path| message(Event::FilePicked(id, path)))
+                });
+            }
             crate::app::message::search::update(app, SearchMessage::OpenFileTab(id))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Event::FilePicked(id, path)
+            if app.navigation_tabs.project_path.is_none()
+                && crate::app::config::gateway_client_endpoint().is_loopback() =>
+        {
+            open_file(app, path, Some(id))
         }
         Event::OpenEditorPath(path) if active_file(app).is_some() => open_file(app, path, None),
         _ => Task::none(),

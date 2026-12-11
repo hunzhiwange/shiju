@@ -353,7 +353,7 @@ fn open_project_creates_a_tab_and_waits_for_the_gateway_project_list() {
     let (mut app, _task) = crate::app::App::new();
     app.navigation_tabs.open_tabs.clear();
     app.navigation_tabs.project_path = None;
-    app.navigation_tabs.active_tab_id = None;
+    app.navigation_tabs.active_tab_id = Some("apps".into());
     app.workspace_state.recent_projects.clear();
     app.workspace_state.recent_projects_edits.clear();
     app.navigation_tabs.open_tabs.push(crate::app::AppTab {

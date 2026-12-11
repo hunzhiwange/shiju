@@ -11,22 +11,22 @@ use crate::app::{App, Message, resource_tabs};
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     let mut open_tabs = Cow::Borrowed(app.navigation_tabs.open_tabs.as_slice());
-    let mut file_icons = Vec::new();
+    let mut tab_icons = Vec::new();
     for (index, tab) in app.navigation_tabs.open_tabs.iter().enumerate() {
         if let Some(id) = parse_work_resource_tab_id(&tab.id) {
             open_tabs.to_mut()[index].title = resource_tabs::title(app, id);
-            if let Some(path) = resource_tabs::file_path(app, id) {
-                file_icons.push((tab.id.as_str(), file_icon_for(path)));
-            }
+            tab_icons.push((tab.id.as_str(), resource_tabs::tab_icon(app, id)));
         } else if tab.id == EDITOR_TAB_ID {
-            let icon = app.navigation_tabs.standalone_preview_document()
+            let icon = app
+                .navigation_tabs
+                .standalone_preview_document()
                 .map_or(Icon::Document, |document| file_icon_for(&document.title));
-            file_icons.push((tab.id.as_str(), icon));
+            tab_icons.push((tab.id.as_str(), icon));
         }
     }
     desktop_navigation::components::tab_bar::view(&desktop_navigation::components::tab_bar::State {
         open_tabs: &open_tabs,
-        file_icons: &file_icons,
+        tab_icons: &tab_icons,
         active_tab_id: &app.navigation_tabs.active_tab_id,
         hovered_tab_id: &app.navigation_tabs.hovered_tab_id,
         screen: app.navigation_tabs.screen,

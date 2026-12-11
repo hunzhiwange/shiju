@@ -134,6 +134,7 @@ fn resource_header_icons(fullscreen: bool) -> [Icon; 3] {
 }
 
 pub const NEW_TAB_SHORTCUT: &str = if cfg!(target_os = "macos") { "⌘T" } else { "Ctrl+T" };
+pub const NEW_TAB_SIZE: f32 = 28.0;
 const FULLSCREEN_SHORTCUT: &str =
     if cfg!(target_os = "macos") { "⇧⌘F" } else { "Ctrl+Shift+F" };
 const TOGGLE_PANEL_SHORTCUT: &str =
@@ -159,6 +160,34 @@ pub fn resource_tooltip<'a, Message: Clone + 'a>(
     )
     .gap(5)
     .into()
+}
+
+pub fn new_tab_button<Message: Clone + 'static>(
+    label: &'static str,
+    shortcut: Option<&'static str>,
+    message: Message,
+) -> Element<'static, Message> {
+    let plus = desktop_ui_controls::icons::icon_svg(Icon::Plus, 13.0);
+    let control = button(container(plus).center(Length::Fill))
+        .on_press(message)
+        .width(NEW_TAB_SIZE)
+        .height(NEW_TAB_SIZE)
+        .padding(0)
+        .style(|theme: &Theme, status| {
+            let mut style = desktop_ui_controls::system_settings_common::rounded_action_btn_style(
+                theme, status,
+            );
+            let alpha = match status {
+                button::Status::Pressed => 0.70,
+                button::Status::Hovered => 0.53,
+                _ => 0.32,
+            };
+            let color = theme.extended_palette().background.strong.color;
+            style.background = Some(color.scale_alpha(alpha).into());
+            style.border = Border { radius: (NEW_TAB_SIZE / 2.0).into(), ..Border::default() };
+            style
+        });
+    resource_tooltip(control, label, shortcut)
 }
 
 fn resource_header_icon(icon: Icon) -> svg::Svg<'static> {

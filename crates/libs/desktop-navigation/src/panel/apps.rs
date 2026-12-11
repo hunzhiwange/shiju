@@ -26,6 +26,15 @@ pub fn update(
     recent_project: Option<&str>,
     message: Message,
 ) -> Option<Effect> {
+    // Only consume the app center when it was the source of the navigation.
+    if app.active_tab_id.as_deref() == Some("apps")
+        && matches!(
+            message,
+            Message::OpenKnowledge | Message::OpenWorkflowTool | Message::OpenThirdPartyAgents
+        )
+    {
+        app.open_tabs.retain(|tab| tab.id != "apps");
+    }
     match message {
         Message::OpenApps => {
             let id = "apps".to_string();
@@ -43,9 +52,6 @@ pub fn update(
         }
         Message::OpenKnowledge => {
             let id = "knowledge".to_string();
-            if let Some(pos) = (*app.open_tabs).iter().position(|t| t.id == "apps") {
-                (*app.open_tabs).remove(pos);
-            }
             if !(*app.open_tabs).iter().any(|t| t.id == id) {
                 (*app.open_tabs).push(AppTab {
                     id: id.clone(),
@@ -60,9 +66,6 @@ pub fn update(
         }
         Message::OpenWorkflowTool => {
             let id = workflow_tab_id.to_string();
-            if let Some(pos) = (*app.open_tabs).iter().position(|t| t.id == "apps") {
-                (*app.open_tabs).remove(pos);
-            }
             if !(*app.open_tabs).iter().any(|t| t.id == id) {
                 (*app.open_tabs).push(AppTab {
                     id: id.clone(),
@@ -77,7 +80,6 @@ pub fn update(
         }
         Message::OpenThirdPartyAgents => {
             let id = "third_party_agents".to_string();
-            app.open_tabs.retain(|tab| tab.id != "apps");
             if !app.open_tabs.iter().any(|tab| tab.id == id) {
                 app.open_tabs.push(AppTab { id: id.clone(), title: "第三方智能体".into(),
                     screen: Screen::ThirdPartyAgents, project_path: None });

@@ -239,7 +239,7 @@ impl App {
         task
     }
 
-    fn dispatch(&mut self, message: Message) -> Task<Message> {
+    pub(in crate::app) fn dispatch(&mut self, message: Message) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(task) = crate::app::chat_image_preview::intercept(self, &message) {
             return task;

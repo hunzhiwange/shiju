@@ -14,6 +14,76 @@ fn project() -> App {
 }
 
 #[test]
+fn new_main_tabs_keep_independent_drafts_and_only_replace_the_source() {
+    use crate::app::Message;
+    use desktop_apps_ui::apps_tiles::Event as Action;
+
+    let mut app = App::new().0;
+    let _ = app.update(Message::View(ViewMessage::OpenApps));
+    let _ = app.update(super::message(Event::NewMain));
+    let first = active_promoted(&app).unwrap();
+    let _ = app.update(super::message(Event::AddressChanged(first, "knowledge".into())));
+    let _ = app.update(super::message(Event::NewMain));
+    let second = active_promoted(&app).unwrap();
+    assert_ne!(first, second);
+    assert!(matches!(&find(&app, second).unwrap().kind, Kind::New(value) if value.is_empty()));
+    assert!(!super::has_panel_tabs(&app));
+    let _ = app.update(super::message(Event::Launch(first, Action::OpenKnowledge)));
+    assert_eq!(active_promoted(&app), Some(second));
+    let _ = app.update(Message::View(ViewMessage::TabSelected(tabs::work_resource_tab_id(first))));
+    assert!(matches!(&find(&app, first).unwrap().kind, Kind::New(value) if value == "knowledge"));
+    let _ = app.update(super::message(Event::Launch(first, Action::OpenKnowledge)));
+    assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
+    assert!(find(&app, first).is_none());
+    let ids: Vec<_> = app.navigation_tabs.open_tabs.iter().map(|tab| tab.id.as_str()).collect();
+    assert_eq!(ids, ["home", "apps", "knowledge", tabs::work_resource_tab_id(second).as_str()]);
+    let _ = app.update(Message::View(ViewMessage::TabSelected(tabs::work_resource_tab_id(second))));
+    let _ = app.update(super::message(Event::Launch(second, Action::OpenKnowledge)));
+    assert_eq!(app.navigation_tabs.open_tabs.len(), 3);
+    assert!(app.resource_tabs.tabs.is_empty());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn main_launcher_reuses_project_actions_without_mutating_the_panel() {
+    let mut app = project();
+    let _ = update(&mut app, Event::New);
+    let panel = active(&app).unwrap();
+    let _ = update(&mut app, Event::NewMain);
+    let terminal = active_promoted(&app).unwrap();
+    let _ = update(&mut app, Event::OpenTerminal(terminal));
+    assert!(matches!(find(&app, terminal).unwrap().kind, Kind::Terminal(_)));
+    let _ = update(&mut app, Event::NewMain);
+    let usage = active_promoted(&app).unwrap();
+    let _ = update(&mut app, Event::OpenUsage(usage));
+    assert!(matches!(find(&app, usage).unwrap().kind, Kind::Usage));
+    let _ = update(&mut app, Event::NewMain);
+    let file = active_promoted(&app).unwrap();
+    let _ = update(&mut app, Event::OpenFile(file));
+    assert_eq!(app.search.file_tab_target, Some(file));
+    let _ = tabs::update(&mut app, ViewMessage::TabClosed(tabs::work_resource_tab_id(file)));
+    assert!(app.search.file_tab_target.is_none());
+    assert_eq!(super::panel_tabs(&app).map(|tab| tab.id).collect::<Vec<_>>(), [panel]);
+    assert_eq!(app.navigation_workspace.work_resource_mode, WorkResourceMode::Dynamic(panel));
+}
+
+#[test]
+fn launcher_bookmark_actions_close_the_menu_without_consuming_the_tab() {
+    use desktop_apps_ui::apps_tiles::Event as Action;
+
+    let mut app = App::new().0;
+    let _ = update(&mut app, Event::NewMain);
+    let id = active_promoted(&app).unwrap();
+    let _ = update(&mut app, Event::AppMenu(id, 0, iced::Point::ORIGIN));
+    assert!(super::menu_open(&app));
+    let _ = update(&mut app, Event::DismissMenu);
+    assert!(!super::menu_open(&app));
+    let _ = update(&mut app, Event::Launch(id, Action::ToggleWebLinksMenu));
+    assert!(app.web_navigation.show_web_links_menu);
+    assert_eq!(active_promoted(&app), Some(id));
+}
+
+#[test]
 fn usage_reuses_one_closable_tab_and_restores_the_fixed_selection() {
     let mut app = project();
     app.navigation_workspace.work_resource_mode = WorkResourceMode::Browser;

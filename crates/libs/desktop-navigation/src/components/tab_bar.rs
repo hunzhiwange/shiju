@@ -16,7 +16,7 @@ mod strip;
 #[derive(Clone, Copy)]
 pub struct State<'a> {
     pub open_tabs: &'a [AppTab],
-    pub file_icons: &'a [(&'a str, Icon)],
+    pub tab_icons: &'a [(&'a str, Icon)],
     pub active_tab_id: &'a Option<String>,
     pub hovered_tab_id: &'a Option<String>,
     pub screen: Screen,
@@ -139,7 +139,7 @@ fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::
 /// 按可用宽度显示标签、新增按钮和溢出菜单。
 ///
 /// - 过滤掉以 `"find:"` 开头的标签（这些是搜索功能的内部标签，不显示在标签栏中）
-/// - 如果不存在 `"apps"` 标签，则在标签栏末尾显示一个"+"按钮
+/// - 始终为新增标签页按钮预留位置
 /// - 在项目页和带会话侧栏的页面隐藏标签栏边框，避免与下方的面板描边重叠
 pub fn view(app: &State<'_>) -> Element<'static, Message> {
     let screen = app.screen;
@@ -259,6 +259,15 @@ impl Program<Message> for CloseCornerTriangle {
     }
 }
 
+fn tab_icon_svg(icon: Icon) -> Svg<'static> {
+    match icon {
+        Icon::Plus | Icon::Terminal | Icon::Globe | Icon::BarChartFill => {
+            desktop_ui_controls::icons::icon_svg(icon, 14.0)
+        }
+        _ => file_tab_icon_svg(icon),
+    }
+}
+
 /// 创建标签按钮；首页不可关闭，其他标签悬停时显示关闭角标。
 ///
 /// - 首页标签（id == "home"）显示为房子图标，不可关闭
@@ -268,7 +277,7 @@ impl Program<Message> for CloseCornerTriangle {
 fn tab_btn<'a>(
     id: String,
     label: String,
-    file_icon: Option<Icon>,
+    icon: Option<Icon>,
     active: bool,
     hovered: bool,
     msg: Message,
@@ -340,8 +349,8 @@ fn tab_btn<'a>(
             .size(13)
             .align_y(iced::alignment::Vertical::Center)
             .align_x(iced::alignment::Horizontal::Center);
-        if let Some(icon) = file_icon {
-            iced::widget::row![file_tab_icon_svg(icon), label]
+        if let Some(icon) = icon {
+            iced::widget::row![tab_icon_svg(icon), label]
                 .spacing(6)
                 .align_y(iced::Alignment::Center)
                 .into()

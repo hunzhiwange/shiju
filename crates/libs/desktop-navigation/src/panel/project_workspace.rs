@@ -57,9 +57,8 @@ impl State {
     /// Returns the previous path and whether a project tab was added.
     pub fn begin_project(&mut self, path: &str) -> (Option<String>, bool) {
         let path = path.to_string();
-        // 如果 Apps 中间页标签存在，则移除
-        if let Some(pos) = self.open_tabs.iter().position(|t| t.id == "apps") {
-            self.open_tabs.remove(pos);
+        if self.active_tab_id.as_deref() == Some("apps") {
+            self.open_tabs.retain(|tab| tab.id != "apps");
         }
         // 创建或切换到项目标签页
         let (tab_id, added) = self.ensure_project_tab(&path);

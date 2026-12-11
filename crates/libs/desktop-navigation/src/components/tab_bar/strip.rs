@@ -3,28 +3,32 @@ use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::tab_overflow::{self, OVERFLOW_WIDTH};
+use desktop_workspace::views::project::layout::work_resources::{
+    NEW_TAB_SHORTCUT, NEW_TAB_SIZE, new_tab_button,
+};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::{Row, Space, button, column, container, row, scrollable, svg};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
+use iced::{
+    Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window,
+};
 
 use super::super::top_bar::{Menu, widgets};
-use super::{Message, State, add_button_style, file_tab_icon_svg, is_closable_main_tab, tab_btn};
+use super::{Message, State, add_button_style, is_closable_main_tab, tab_btn, tab_icon_svg};
 
 const TAB_SPACING: f32 = 3.0;
-const ADD_WIDTH: f32 = 22.0;
-
 struct Tab {
     id: String,
     title: String,
-    file_icon: Option<Icon>,
+    icon: Option<Icon>,
     active: bool,
 }
 
 pub(super) struct TabStrip {
     tabs: Vec<Tab>,
-    visible_tabs: usize,
+    visible: Vec<usize>,
     hovered_tab_id: Option<String>,
-    show_add: bool,
+    add_label: &'static str,
+    add_shortcut: Option<&'static str>,
     overflow_open: bool,
     content: Element<'static, Message>,
 }
@@ -32,35 +36,52 @@ pub(super) struct TabStrip {
 impl TabStrip {
     pub(super) fn new(app: &State<'_>) -> Self {
         let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-        let tabs = app
-            .open_tabs
-            .iter()
-            .filter(|tab| !tab.id.starts_with("find:"))
-            .map(|tab| Tab {
-                title: desktop_i18n::other::tab_label(i18n, &tab.id, &tab.title),
-                file_icon: app.file_icons.iter()
-                    .find_map(|&(id, icon)| (id == tab.id.as_str()).then_some(icon)),
-                active: app.active_tab_id.as_deref() == Some(tab.id.as_str()),
-                id: tab.id.clone(),
-            })
-            .collect();
+        let tabs =
+            app.open_tabs
+                .iter()
+                .filter(|tab| !tab.id.starts_with("find:"))
+                .map(|tab| Tab {
+                    title: desktop_i18n::other::tab_label(i18n, &tab.id, &tab.title),
+                    icon: app
+                        .tab_icons
+                        .iter()
+                        .find_map(|&(id, icon)| (id == tab.id.as_str()).then_some(icon)),
+                    active: app.active_tab_id.as_deref() == Some(tab.id.as_str()),
+                    id: tab.id.clone(),
+                })
+                .collect();
         Self {
             tabs,
-            visible_tabs: 0,
+            visible: Vec::new(),
             hovered_tab_id: app.hovered_tab_id.clone(),
-            show_add: !app.open_tabs.iter().any(|tab| tab.id == "apps"),
+            add_label: i18n.__("新增标签页"),
+            // In a project the workspace panel owns the same shortcut.
+            add_shortcut: (cfg!(not(target_arch = "wasm32"))
+                && (app.screen != super::Screen::Project
+                    || app
+                        .active_tab_id
+                        .as_deref()
+                        .and_then(super::parse_work_resource_tab_id)
+                        .is_some()))
+            .then_some(NEW_TAB_SHORTCUT),
             overflow_open: app.overflow_open,
             content: Space::new().into(),
         }
     }
+
+    fn tab_at(&self, layout: Layout<'_>, point: Point) -> Option<&str> {
+        self.visible
+            .iter()
+            .zip(layout.children())
+            .find(|(_, child)| child.bounds().contains(point))
+            .map(|(&index, _)| self.tabs[index].id.as_str())
+    }
+
+
 }
 
-pub(super) fn visible_tab_count(
-    widths: impl IntoIterator<Item = f32>,
-    available: f32,
-    show_add: bool,
-) -> usize {
-    tab_overflow::visible_tab_count(widths, available, TAB_SPACING, show_add.then_some(ADD_WIDTH))
+pub(super) fn visible_tab_count(widths: impl IntoIterator<Item = f32>, available: f32) -> usize {
+    tab_overflow::visible_tab_count(widths, available, TAB_SPACING, Some(NEW_TAB_SIZE))
 }
 
 impl Widget<Message, Theme, Renderer> for TabStrip {
@@ -81,12 +102,11 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         let available = limits.max();
         let measurement_limits =
             layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, available.height));
-        let mut buttons = Vec::new();
-        let widths = self.tabs.iter().map(|tab| {
+        let measure = |tab: &Tab| {
             let mut button = tab_btn(
                 tab.id.clone(),
                 tab.title.clone(),
-                tab.file_icon,
+                tab.icon,
                 tab.active,
                 self.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
                 Message::TabSelected(tab.id.clone()),
@@ -98,18 +118,42 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 .layout(&mut state, renderer, &measurement_limits)
                 .size()
                 .width;
-            buttons.push(with_context_menu(&tab.id, button));
+            (width, with_context_menu(&tab.id, button))
+        };
+        let mut buttons = Vec::new();
+        let mut measured = Vec::new();
+        let widths = self.tabs.iter().map(|tab| {
+            let (width, button) = measure(tab);
+            measured.push(width);
+            buttons.push(button);
             width
         });
-        self.visible_tabs = visible_tab_count(widths, available.width, self.show_add);
-        buttons.truncate(self.visible_tabs);
-        let hidden = &self.tabs[self.visible_tabs..];
-        if self.show_add
-            && (hidden.is_empty() || available.width >= ADD_WIDTH + TAB_SPACING + OVERFLOW_WIDTH)
+        let mut prefix = visible_tab_count(widths, available.width);
+        buttons.truncate(prefix);
+        self.visible.clear();
+        self.visible.extend(0..prefix);
+        // Keep Home and the selected tab visible without changing the saved or drag order.
+        if let Some(selected) = self.tabs.iter().position(|tab| tab.active).filter(|&i| i >= prefix)
         {
-            buttons.push(icon_button(Icon::Plus, ADD_WIDTH, Message::OpenApps, false).into());
+            let (width, button) = measure(&self.tabs[selected]);
+            let keep = visible_tab_count(measured, available.width - width - TAB_SPACING);
+            if keep > 0 {
+                prefix = keep;
+                buttons.truncate(keep);
+                buttons.push(button);
+                self.visible.truncate(keep);
+                self.visible.push(selected);
+            }
         }
-        if !hidden.is_empty() {
+        buttons.push(new_tab_button(self.add_label, self.add_shortcut, Message::NewTab));
+        if self.visible.len() < self.tabs.len() {
+            let pinned = self.visible.get(prefix).copied();
+            let hidden = self
+                .tabs
+                .iter()
+                .enumerate()
+                .skip(prefix)
+                .filter_map(|(i, tab)| (Some(i) != pinned).then_some(tab));
             buttons.push(overflow_button(hidden, self.overflow_open));
         }
         self.content = Row::with_children(buttons)
@@ -172,13 +216,8 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
             _ => None,
         };
         if let Some(cursor) = hover_cursor {
-            let hovered_tab_id = cursor.position_over(*viewport).and_then(|position| {
-                self.tabs[..self.visible_tabs]
-                    .iter()
-                    .zip(layout.children())
-                    .find(|(_, tab_layout)| tab_layout.bounds().contains(position))
-                    .map(|(tab, _)| tab.id.as_str())
-            });
+            let hovered_tab_id =
+                cursor.position_over(*viewport).and_then(|p| self.tab_at(layout, p));
             if hovered_tab_id != self.hovered_tab_id.as_deref() {
                 self.hovered_tab_id = hovered_tab_id.map(str::to_owned);
                 shell.publish(Message::TabHovered(self.hovered_tab_id.clone()));
@@ -267,17 +306,20 @@ fn icon_button(
     .height(22)
 }
 
-fn overflow_button(hidden: &[Tab], open: bool) -> Element<'static, Message> {
+fn overflow_button<'a>(
+    hidden: impl Iterator<Item = &'a Tab> + Clone,
+    open: bool,
+) -> Element<'static, Message> {
     let trigger = icon_button(
         Icon::ChevronDown,
         OVERFLOW_WIDTH,
         Message::ToggleMenu(Some(Menu::TabOverflow)),
-        open || hidden.iter().any(|tab| tab.active),
+        open || hidden.clone().any(|tab| tab.active),
     );
     if !open {
         return trigger.into();
     }
-    let items = column(hidden.iter().map(overflow_item)).spacing(2);
+    let items = column(hidden.map(overflow_item)).spacing(2);
     let menu = container(
         scrollable(container(items).padding([0, 7]))
             .direction(scrollable::Direction::Vertical(
@@ -305,7 +347,7 @@ fn overflow_item(tab: &Tab) -> Element<'static, Message> {
         Space::new().width(14).into()
     };
     let select = button(
-        row![mark, tab.file_icon.map(file_tab_icon_svg), SingleLineLabel::new(tab.title.clone(), 13.0)]
+        row![mark, tab.icon.map(tab_icon_svg), SingleLineLabel::new(tab.title.clone(), 13.0)]
             .spacing(6)
             .align_y(iced::Alignment::Center),
     )

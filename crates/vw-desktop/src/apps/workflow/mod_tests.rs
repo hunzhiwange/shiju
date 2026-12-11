@@ -13,6 +13,7 @@ fn test_module_is_wired() {
 #[test]
 fn sync_top_tab_replaces_apps_tab_and_updates_existing_workflow_tab() {
     let mut app = App::new().0;
+    app.navigation_tabs.active_tab_id = Some("apps".into());
     app.workflow_state.source_name = "当前工作流".to_string();
     app.workflow_state.active_app_id = Some("app".to_string());
     app.navigation_tabs.open_tabs = vec![

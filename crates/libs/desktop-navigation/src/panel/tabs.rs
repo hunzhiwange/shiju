@@ -209,7 +209,11 @@ impl State {
         if let Some(tab) = self.open_tabs.iter().find(|tab| tab.id == id) {
             let screen = tab.screen;
             let project = tab.project_path.clone();
-            if project.is_some() || id == EDITOR_TAB_ID || id == "home" {
+            if project.is_some()
+                || parse_work_resource_tab_id(&id).is_some()
+                || id == EDITOR_TAB_ID
+                || id == "home"
+            {
                 self.switch_preview_project(project);
             }
             self.screen = screen;

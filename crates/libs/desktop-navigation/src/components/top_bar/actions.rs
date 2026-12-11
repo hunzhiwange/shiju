@@ -1,7 +1,7 @@
 use super::types;
 #[derive(Debug, Clone)]
 pub enum Message {
- TabSelected(String), TabClosed(String), TabHovered(Option<String>), OpenApps,
+ TabSelected(String), TabClosed(String), TabHovered(Option<String>), NewTab,
  CloseTabs(String, crate::panel::tabs::TabCloseScope),
  MoveResourceTabToPanel(u64),
  TabContextMenu(Option<(String, iced::Point)>),

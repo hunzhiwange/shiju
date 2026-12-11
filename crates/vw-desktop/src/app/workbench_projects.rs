@@ -840,7 +840,7 @@ fn pick_folder(app: &mut App, destination: AddDestination) -> Task<Message> {
     }
 }
 
-async fn select_project_folder() -> Result<Option<String>, String> {
+pub(super) async fn select_project_folder() -> Result<Option<String>, String> {
     let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
         return Ok(None);
     };

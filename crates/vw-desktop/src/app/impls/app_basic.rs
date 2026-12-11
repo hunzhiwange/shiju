@@ -64,6 +64,10 @@ impl App {
     }
 
     pub fn title(&self) -> String {
+        if crate::app::resource_tabs::main_launcher_active(self) {
+            let i18n = desktop_i18n::I18n::new(self.general_settings.desktop_locale);
+            return format!("{} - {}", i18n.__("识矩"), i18n.__("新建标签页"));
+        }
         desktop_navigation::window_lifecycle::title(self.navigation_tabs.screen, self.general_settings.desktop_locale)
     }
 

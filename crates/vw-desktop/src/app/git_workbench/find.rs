@@ -10,6 +10,13 @@ use desktop_workspace::project_message::{
 use iced::Task;
 
 pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Message> {
+    if matches!(
+        &event,
+        ProjectMessage::FileTreeFindReplace(_, desktop_file_tree::state::ReplaceAction::Confirm)
+    ) && state.busy()
+    {
+        return Task::none();
+    }
     let event = desktop_file_tree::Message::Project(event);
     let Message::Project(event) = crate::app::components::file_tree::map_message(event) else {
         return Task::none();
@@ -23,6 +30,34 @@ pub(super) fn update(state: &mut Workbench, event: ProjectMessage) -> Task<Messa
         FindEffect::Preview { path, line, column } => {
             let relative = files::relative_path(root.as_deref()?, &path)?;
             Some(files::open_file(state, relative, Some((line, column))))
+        }
+        FindEffect::Replace { tab_id, root, matches, replacement } => {
+            state.files.interaction.file_tree_operation_in_progress = true;
+            let previews = state.files.previews.iter().filter(|tab| {
+                tab.path().is_some_and(|path| {
+                    let absolute = files::absolute_path(&root, path);
+                    matches.iter().any(|item| item.path == absolute)
+                })
+            });
+            let unsaved = previews.clone().any(|tab| tab.has_unsaved());
+            let reload: Vec<_> = previews.filter(|_| !unsaved).map(|tab| tab.id).collect();
+            let epoch = state.epoch;
+            Some(Task::perform(
+                desktop_workspace::project_message::tasks::replace_matches(
+                    state.client(),
+                    root,
+                    matches,
+                    replacement,
+                    unsaved,
+                ),
+                move |action| {
+                    let event = ProjectMessage::FileTreeFindReplace(tab_id.clone(), action);
+                    message(super::Event::Files(
+                        epoch,
+                        files::Event::ReplaceFinished(event, reload.clone()),
+                    ))
+                },
+            ))
         }
         FindEffect::Search {
             request_id,

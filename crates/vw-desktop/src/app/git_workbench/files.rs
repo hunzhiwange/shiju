@@ -49,6 +49,7 @@ pub(crate) enum Event {
     ConfirmClosePreview(bool),
     RefreshTick,
     SearchReady(Box<desktop_workspace::project_message::tasks::SearchCompletion>),
+    ReplaceFinished(ProjectMessage, Vec<u64>),
 }
 
 #[derive(Clone)]
@@ -189,7 +190,7 @@ impl Preview {
         }
     }
 
-    fn has_unsaved(&self) -> bool {
+    pub(super) fn has_unsaved(&self) -> bool {
         self.editor().is_some_and(|document| document.saving.is_some() || document.dirty)
     }
 }
@@ -335,6 +336,14 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     let mode = app.preview_state.preview_auto_save_mode;
     let state = &mut app.git_workbench;
     match event {
+        Event::ReplaceFinished(event, reload) => {
+            state.files.interaction.file_tree_operation_in_progress = false;
+            return Task::batch([
+                super::find::update(state, event),
+                refresh_changes_after_edit(state),
+                reload_after_replace(state, &reload),
+            ]);
+        }
         Event::Tree(event) => return tree_event(app, event),
         Event::MutationReady(mutation, result) => {
             let task = actions::complete(app, mutation, result);
@@ -949,6 +958,39 @@ pub(super) fn open_file(
     } else {
         files.previews.push(preview);
     }
+    read_preview(state, request, directory, path, location)
+}
+
+fn reload_after_replace(state: &mut Workbench, ids: &[u64]) -> Task<Message> {
+    let Some(root) = state.files.root.clone() else {
+        return Task::none();
+    };
+    let mut tasks = Vec::new();
+    for id in ids {
+        let Some(tab) = state.files.previews.iter_mut().find(|tab| tab.id == *id) else {
+            continue;
+        };
+        if tab.has_unsaved() {
+            continue;
+        }
+        let Some(path) = tab.path().map(str::to_owned) else {
+            continue;
+        };
+        state.preview_request = state.preview_request.wrapping_add(1);
+        tab.request = state.preview_request;
+        tab.content = None;
+        tasks.push(read_preview(state, state.preview_request, root.clone(), path, None));
+    }
+    Task::batch(tasks)
+}
+
+fn read_preview(
+    state: &Workbench,
+    request: u64,
+    directory: String,
+    path: String,
+    location: Option<(usize, usize)>,
+) -> Task<Message> {
     let client = state.client();
     let epoch = state.epoch;
     Task::perform(

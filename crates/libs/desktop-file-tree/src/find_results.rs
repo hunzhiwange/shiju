@@ -24,9 +24,9 @@ use crate::icons::{file_name_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
 use crate::widgets::RightClickArea;
 use desktop_ui_controls::overlays::PointBelowOverlay;
-use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
+use desktop_ui_controls::system_settings_common::{primary_action_btn_style, rounded_action_btn_style};
 use crate::ProjectMessage;
-use crate::state::{FindInFolderMatch, find_results_page_bounds};
+use crate::state::{FindInFolderMatch, ReplaceAction, ReplaceState, find_results_page_bounds};
 use crate::{FileTreeView, Message};
 
 /// 搜索匹配高亮样式枚举
@@ -617,7 +617,7 @@ pub fn find_option_button<Message: Clone + 'static>(
 /// │ [搜索输入框]                            │
 /// │ [替换输入框（可选）]                     │
 /// │ [Aa] [wd] [.*]                          │
-/// │ [                  搜索                  ] │
+/// │ [       搜索       ] [      全部替换     ] │
 /// │ [错误信息（如有）]                       │
 /// │ 搜索选项摘要                            │
 /// ├────────────────────────────────────────┤
@@ -799,20 +799,52 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     .style(find_scope_input_style);
 
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-    let run_btn = if tab.running {
-        button(text(i18n.__("取消搜索")).size(14))
-            .on_press(Message::Project(ProjectMessage::FileTreeFindCancel(active_id.clone())))
+    let replace = |action| {
+        Message::Project(ProjectMessage::FileTreeFindReplace(active_id.clone(), action))
+    };
+    let can_replace = tab.can_replace() && !app.file_tree_operation_in_progress;
+    let secondary = |label: &'static str, action: Option<Message>| {
+        button(text(label).size(14))
+            .on_press_maybe(action)
+            .padding([10, 8])
+            .width(Length::Fill)
             .style(|theme, status| {
                 let mut style = rounded_action_btn_style(theme, status);
                 style.border.radius = 999.0.into();
                 style
             })
+    };
+    let actions = if tab.running {
+        row![secondary(
+            i18n.__("取消搜索"),
+            Some(Message::Project(ProjectMessage::FileTreeFindCancel(active_id.clone()))),
+        )]
+    } else if tab.replace_state == ReplaceState::Running {
+        row![secondary(i18n.__("替换中…"), None)]
+    } else if tab.replace_state == ReplaceState::Confirming {
+        row![
+            button(text(i18n.__("确认")).size(14))
+                .on_press_maybe(can_replace.then(|| replace(ReplaceAction::Confirm)))
+                .padding([10, 8])
+                .width(Length::Fill)
+                .style(|theme, status| {
+                    let mut style = primary_action_btn_style(theme, status);
+                    style.border.radius = 999.0.into();
+                    style
+                }),
+            secondary(i18n.__("取消"), Some(replace(ReplaceAction::Cancel))),
+        ]
     } else {
-        button(text(i18n.__("搜索")).size(14))
-            .on_press(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone())))
-            .style(find_run_button_style)
+        row![
+            button(text(i18n.__("搜索")).size(14))
+                .on_press(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone())))
+                .padding([10, 8])
+                .width(Length::Fill)
+                .style(find_run_button_style),
+            secondary(i18n.__("全部替换"), can_replace.then(|| replace(ReplaceAction::Request))),
+        ]
     }
-    .padding([10, 16])
+    .spacing(6)
     .width(Length::Fill);
 
     // 显示错误信息（如果存在）
@@ -825,12 +857,25 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         .size(12)
         .color(Color::from_rgb(0.82, 0.2, 0.2))
         .into()
+    } else if tab.replace_state == ReplaceState::Confirming {
+        let prompt = if tab.replace_input.is_empty() {
+            "替换内容为空，将删除全部 %u 处匹配。"
+        } else {
+            "将替换全部 %u 处匹配并保存文件。"
+        };
+        text(i18n.format(prompt, &[tab.matches.len().into()]).expect("valid replace prompt"))
+            .size(12)
+            .into()
+    } else if let ReplaceState::Completed(count) = tab.replace_state {
+        text(i18n.format("已替换 %u 处。", &[count.into()]).expect("valid replace count"))
+            .size(12)
+            .into()
     } else {
         Space::new().height(Length::Fixed(2.0)).into()
     };
 
     // 组合所有控件到控制面板
-    let controls = column![query_input, replace_input, options, scope_input, run_btn, error_line]
+    let controls = column![query_input, replace_input, options, scope_input, actions, error_line]
         .spacing(6)
         .width(Length::Fill);
 
@@ -906,7 +951,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     // 构建搜索结果列表
     let mut results = column![].spacing(4).width(Length::Fill);
 
-    if tab.matches.is_empty() && !tab.running {
+    if tab.matches.is_empty() && !tab.running && tab.replace_state != ReplaceState::Running {
         // 无匹配结果
         results = results
             .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("没有匹配项")).size(13));

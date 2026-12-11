@@ -66,6 +66,7 @@ pub(crate) fn map(message: desktop_file_tree::Message) -> Message {
         Local::FileTreeFindRegexToggled(v0, v1) => ProjectMessage::FileTreeFindRegexToggled(v0, v1),
         Local::FileTreeFindResultsPageChanged(v0, v1) => ProjectMessage::FileTreeFindResultsPageChanged(v0, v1),
         Local::FileTreeFindRun(v0) => ProjectMessage::FileTreeFindRun(v0),
+        Local::FileTreeFindReplace(id, action) => ProjectMessage::FileTreeFindReplace(id, action),
         Local::FileTreeFindCancel(v0) => ProjectMessage::FileTreeFindCancel(v0),
         Local::FileTreeFindInProject => ProjectMessage::FileTreeFindInProject,
         Local::FileTreeFindMatchSelected { path, line, column } => ProjectMessage::FileTreeFindMatchSelected { path, line, column },

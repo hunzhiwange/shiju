@@ -1,11 +1,24 @@
 use super::{ProjectMessage, helpers::run_find_task};
 use crate::app::{App, AppTab, Message, Screen};
+use desktop_file_tree::state::ReplaceAction;
 use desktop_workspace::project_message::find::{FindEffect, FindMessage};
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     let message = FindMessage::try_from(message).ok()?;
+    match &message {
+        FindMessage::FileTreeFindReplace(_, ReplaceAction::Confirm)
+            if app.file_tree_interaction.file_tree_operation_in_progress =>
+        {
+            return Some(iced::Task::none());
+        }
+        FindMessage::FileTreeFindReplace(_, ReplaceAction::Finished(_)) => {
+            app.file_tree_interaction.file_tree_operation_in_progress = false;
+        }
+        _ => {}
+    }
     let files = if matches!(
         &message,
         FindMessage::FileTreeFindRun(_) | FindMessage::FileTreeFindRefreshActive
+            | FindMessage::FileTreeFindReplace(_, ReplaceAction::Finished(Ok(_)))
     ) {
         app.current_file_index().to_vec()
     } else {
@@ -28,6 +41,29 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     app.navigation_workspace.code_resource_mode =
                         crate::app::state::WorkResourceMode::WorkspaceFiles;
                 }
+            }
+            FindEffect::Replace { tab_id, root, matches, replacement } => {
+                app.file_tree_interaction.file_tree_operation_in_progress = true;
+                let previews = app.navigation_tabs.preview_tabs.iter().filter(|tab| {
+                    !tab.read_only && matches.iter().any(|item| item.path == tab.path)
+                });
+                let unsaved = previews.clone().any(|tab| tab.is_dirty);
+                let reload = if unsaved {
+                    iced::Task::none()
+                } else {
+                    iced::Task::batch(previews.map(|tab| {
+                        crate::app::message::preview::tab::reload_after_replace(&root, tab)
+                    }))
+                };
+                let replace = iced::Task::perform(
+                    desktop_workspace::project_message::tasks::replace_matches(
+                        crate::app::gateway_client(), root, matches, replacement, unsaved,
+                    ),
+                    move |action| {
+                        Message::Project(ProjectMessage::FileTreeFindReplace(tab_id.clone(), action))
+                    },
+                );
+                tasks.push(replace.chain(reload));
             }
             FindEffect::Search {
                 request_id,

@@ -9,6 +9,7 @@ fn find_tab(id: &str) -> desktop_file_tree::state::FindInFolderTab {
         replace_editor: iced::widget::text_editor::Content::new(),
         query: String::new(),
         replace_text: String::new(),
+        replace_state: Default::default(),
         case_sensitive: false,
         whole_word: false,
         use_regex: false,
@@ -402,4 +403,80 @@ fn find_match(preview: &str) -> desktop_file_tree::state::FindInFolderMatch {
         preview: preview.to_string(),
         match_len: preview.len(),
     }
+}
+
+#[test]
+fn replace_requires_confirmation_uses_all_pages_and_refreshes() {
+    use super::{FindEffect, FindMessage, FindState, ReplaceAction, ReplaceState, handle};
+    let mut state = FindState::default();
+    state.open_scope("/tmp/project".into(), "a".into());
+    let tab = &mut state.find_results_tabs[0];
+    tab.query = "old".into();
+    tab.query_input = "old".into();
+    tab.replace_input = "new".into();
+    tab.replace_state = ReplaceState::Ready;
+    tab.matches = (1..=31)
+        .map(|line| desktop_file_tree::state::FindInFolderMatch {
+            line,
+            column: 1,
+            ..find_match("old")
+        })
+        .collect();
+    tab.results_page = 1;
+    let mut send = |action| {
+        handle(
+            &mut state,
+            Some("/tmp/project"),
+            Vec::new(),
+            FindMessage::FileTreeFindReplace("a".into(), action),
+        )
+    };
+    assert!(matches!(send(ReplaceAction::Confirm).as_slice(), [FindEffect::None]));
+    assert!(matches!(send(ReplaceAction::Request).as_slice(), [FindEffect::None]));
+    let _ = send(ReplaceAction::Cancel);
+    assert!(matches!(send(ReplaceAction::Confirm).as_slice(), [FindEffect::None]));
+    let _ = send(ReplaceAction::Request);
+    let effects = send(ReplaceAction::Confirm);
+    let [FindEffect::Replace { matches, replacement, .. }] = effects.as_slice() else {
+        panic!("expected one replacement");
+    };
+    assert_eq!(matches.len(), 31);
+    assert_eq!(replacement, "new");
+    assert!(matches!(send(ReplaceAction::Confirm).as_slice(), [FindEffect::None]));
+    assert!(matches!(
+        send(ReplaceAction::Finished(Ok(31))).as_slice(),
+        [FindEffect::Search { query, .. }] if query == "old"
+    ));
+    assert_eq!(state.find_results_tabs[0].replace_state, ReplaceState::Completed(31));
+}
+
+#[test]
+fn incomplete_or_changed_search_cannot_be_replaced() {
+    use super::{FindMessage, FindState, ReplaceAction, ReplaceState, handle};
+    let mut state = FindState::default();
+    state.open_scope("/tmp/project".into(), "a".into());
+    let tab = &mut state.find_results_tabs[0];
+    tab.query = "old".into();
+    tab.query_input = "old".into();
+    tab.matches.push(find_match("old"));
+    tab.replace_state = ReplaceState::Ready;
+    tab.limit_reached = true;
+    assert!(!tab.can_replace());
+    tab.limit_reached = false;
+    assert!(tab.can_replace());
+    let _ = handle(
+        &mut state,
+        Some("/tmp/project"),
+        vec![],
+        FindMessage::FileTreeFindReplace("a".into(), ReplaceAction::Request),
+    );
+    assert_eq!(state.find_results_tabs[0].replace_state, ReplaceState::Confirming);
+    let _ = handle(
+        &mut state,
+        Some("/tmp/project"),
+        vec![],
+        FindMessage::FileTreeFindWholeWordShortcut,
+    );
+    assert!(!state.find_results_tabs[0].can_replace());
+    assert!(state.find_results_tabs[0].matches.is_empty());
 }

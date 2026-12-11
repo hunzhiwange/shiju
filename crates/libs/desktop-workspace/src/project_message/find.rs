@@ -1,4 +1,6 @@
-use desktop_file_tree::state::{FindInFolderMatch, FindInFolderTab, find_results_page_bounds};
+use desktop_file_tree::state::{
+    FindInFolderMatch, FindInFolderTab, ReplaceAction, ReplaceState, find_results_page_bounds,
+};
 use iced::widget::text_editor;
 use iced::{Task, task};
 use std::collections::HashMap;
@@ -17,6 +19,7 @@ pub enum FindMessage {
     FileTreeFindResultsPageChanged(String, usize),
     FileTreeFindRun(String),
     FileTreeFindCancel(String),
+    FileTreeFindReplace(String, ReplaceAction),
     FileTreeFindRefreshActive,
     FileTreeFindInProject,
     FileTreeReplaceInProject,
@@ -76,6 +79,12 @@ pub enum FindEffect {
      use_regex: bool,
      files: Vec<String>,
  },
+ Replace {
+     tab_id: String,
+     root: String,
+     matches: Vec<FindInFolderMatch>,
+     replacement: String,
+ },
  ShowFileManager,
 }
 use runtime_time::now_ms;
@@ -87,6 +96,9 @@ fn dismiss_find_tab_menu(app: &mut FindState) {
 }
 
 fn close_find_results_tab(app: &mut FindState, id: &str) {
+    if app.find_results_tabs.iter().any(|t| t.id == id && t.replace_state == ReplaceState::Running) {
+        return;
+    }
     app.searches.remove(id);
     let closing_active_find = app.active_find_results_tab_id.as_deref() == Some(id);
     app.find_results_tabs.retain(|tab| tab.id != id);
@@ -130,6 +142,18 @@ pub fn resolve_find_scope_path(project_root: &str, input: &str) -> Result<String
     Ok(Path::new(project_root).join(relative).to_string_lossy().into_owned())
 }
 
+// 搜索条件改变后，旧结果不能再用于写入。取消尚未完成的请求，防止旧条件回填。
+fn invalidate_results(tab: &mut FindInFolderTab, searches: &mut HashMap<String, (u64, task::Handle)>) {
+    searches.remove(&tab.id);
+    tab.running = false;
+    tab.matches.clear();
+    tab.limit_reached = false;
+    tab.results_page = 0;
+    if tab.replace_state != ReplaceState::Running {
+        tab.replace_state = ReplaceState::Unavailable;
+    }
+}
+
 /// 更新查找状态，返回由桌面壳执行的跨域效果。
 fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, message: FindMessage) -> Option<FindEffect> {
     match message {
@@ -139,6 +163,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             };
             let resolved = resolve_find_scope_path(&project_root, &value);
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                invalidate_results(tab, &mut app.searches);
                 match resolved {
                     Ok(scope_path) => {
                         tab.scope_path = scope_path;
@@ -162,7 +187,11 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 // 执行编辑器动作（如光标移动、文本编辑等）
                 tab.query_editor.perform(action);
                 // 同步编辑器内容到查询输入字符串
-                tab.query_input = tab.query_editor.text().to_string();
+                let value = tab.query_editor.text();
+                if tab.query_input != value {
+                    invalidate_results(tab, &mut app.searches);
+                    tab.query_input = value;
+                }
                 // 清除之前的错误信息
                 tab.error = None;
                 tab.localized_error = None;
@@ -177,7 +206,11 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 // 执行编辑器动作
                 tab.replace_editor.perform(action);
                 // 同步编辑器内容到替换输入字符串
-                tab.replace_input = tab.replace_editor.text().to_string();
+                let value = tab.replace_editor.text();
+                if tab.replace_input != value && tab.replace_state == ReplaceState::Confirming {
+                    tab.replace_state = ReplaceState::Ready;
+                }
+                tab.replace_input = value;
             }
             Some(FindEffect::None)
         }
@@ -186,6 +219,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
         FindMessage::FileTreeFindCaseSensitiveToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
                 // 设置大小写敏感标志
+                invalidate_results(tab, &mut app.searches);
                 tab.case_sensitive = v;
             }
             Some(FindEffect::None)
@@ -195,6 +229,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
         FindMessage::FileTreeFindWholeWordToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
                 // 设置全词匹配标志
+                invalidate_results(tab, &mut app.searches);
                 tab.whole_word = v;
             }
             Some(FindEffect::None)
@@ -204,6 +239,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
         FindMessage::FileTreeFindRegexToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
                 // 设置正则表达式模式标志
+                invalidate_results(tab, &mut app.searches);
                 tab.use_regex = v;
             }
             Some(FindEffect::None)
@@ -213,6 +249,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             if let Some(tab_id) = app.active_find_results_tab_id.as_deref()
                 && let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id)
             {
+                invalidate_results(tab, &mut app.searches);
                 tab.case_sensitive = !tab.case_sensitive;
             }
             Some(FindEffect::None)
@@ -222,6 +259,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             if let Some(tab_id) = app.active_find_results_tab_id.as_deref()
                 && let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id)
             {
+                invalidate_results(tab, &mut app.searches);
                 tab.whole_word = !tab.whole_word;
             }
             Some(FindEffect::None)
@@ -231,6 +269,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             if let Some(tab_id) = app.active_find_results_tab_id.as_deref()
                 && let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id)
             {
+                invalidate_results(tab, &mut app.searches);
                 tab.use_regex = !tab.use_regex;
             }
             Some(FindEffect::None)
@@ -248,9 +287,10 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             let Some(tab) = app.find_results_tabs.iter_mut().find(|tab| tab.id == tab_id) else {
                 return Some(FindEffect::None);
             };
-            if tab.running {
+            if tab.running || tab.replace_state == ReplaceState::Running {
                 return Some(FindEffect::None);
             }
+            tab.replace_state = ReplaceState::Unavailable;
             let query = tab.query_input.trim().to_string();
             if query.is_empty() {
                 tab.error = Some("请输入查找关键字".to_string());
@@ -278,10 +318,63 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             })
         }
 
+        FindMessage::FileTreeFindReplace(tab_id, action) => {
+            let Some(tab) = app.find_results_tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+                return Some(FindEffect::None);
+            };
+            match action {
+                ReplaceAction::Request if tab.can_replace() => {
+                    tab.replace_state = ReplaceState::Confirming;
+                }
+                ReplaceAction::Cancel if tab.replace_state == ReplaceState::Confirming => {
+                    tab.replace_state = ReplaceState::Ready;
+                }
+                ReplaceAction::Confirm
+                    if tab.replace_state == ReplaceState::Confirming
+                        && tab.can_replace()
+                        && app.active_find_results_tab_id.as_deref() == Some(&tab_id) =>
+                {
+                    let Some(root) = project_path.filter(|root| !root.is_empty()) else {
+                        return Some(FindEffect::None);
+                    };
+                    tab.replace_state = ReplaceState::Running;
+                    return Some(FindEffect::Replace {
+                        tab_id,
+                        root: root.to_owned(),
+                        matches: std::mem::take(&mut tab.matches),
+                        replacement: tab.replace_input.clone(),
+                    });
+                }
+                ReplaceAction::Finished(result) if tab.replace_state == ReplaceState::Running => {
+                    tab.replace_state = ReplaceState::Unavailable;
+                    match result {
+                        Ok(count) => {
+                            let effect = update(
+                                app, project_path, files, FindMessage::FileTreeFindRun(tab_id.clone()),
+                            );
+                            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
+                                tab.replace_state = ReplaceState::Completed(count);
+                            }
+                            return effect;
+                        }
+                        Err(error) => {
+                            tab.error = Some(error.fallback.clone());
+                            tab.localized_error = Some(error);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            Some(FindEffect::None)
+        }
+
         FindMessage::FileTreeFindCancel(tab_id) => {
             app.searches.remove(&tab_id);
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|tab| tab.id == tab_id) {
                 tab.running = false;
+                if tab.replace_state != ReplaceState::Running {
+                    tab.replace_state = ReplaceState::Unavailable;
+                }
             }
             Some(FindEffect::None)
         }
@@ -338,6 +431,14 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
 
             // 尝试更新现有标签页
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
+                if tab.replace_state == ReplaceState::Running {
+                    return Some(FindEffect::None);
+                }
+                if error.is_some() {
+                    tab.replace_state = ReplaceState::Unavailable;
+                } else if !matches!(tab.replace_state, ReplaceState::Completed(_)) {
+                    tab.replace_state = ReplaceState::Ready;
+                }
                 // 更新标签页的所有属性
                 tab.title = title;
                 tab.scope_path = scope_path;
@@ -369,6 +470,7 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                     replace_editor: text_editor::Content::with_text(&replace_text),
                     query,
                     replace_text,
+                    replace_state: ReplaceState::Ready,
                     case_sensitive,
                     whole_word,
                     use_regex,
@@ -517,6 +619,7 @@ impl FindState {
                 query_editor: text_editor::Content::new(),   // 查询编辑器内容
                 replace_editor: text_editor::Content::new(), // 替换编辑器内容
                 query: String::new(),                        // 当前查询字符串
+                replace_state: ReplaceState::Unavailable,
                 replace_text: String::new(),                 // 当前替换文本
                 case_sensitive: false,                       // 默认不区分大小写
                 whole_word: false,                           // 默认不匹配全词
@@ -566,6 +669,9 @@ impl<P, H, U> TryFrom<super::message::ProjectMessage<P, H, U>> for FindMessage {
             FindMessage::FileTreeFindResultsPageChanged(v0, v1)
         }
         super::message::ProjectMessage::FileTreeFindRun(v0) => FindMessage::FileTreeFindRun(v0),
+        super::message::ProjectMessage::FileTreeFindReplace(id, action) => {
+            FindMessage::FileTreeFindReplace(id, action)
+        }
         super::message::ProjectMessage::FileTreeFindCancel(v0) => FindMessage::FileTreeFindCancel(v0),
         super::message::ProjectMessage::FileTreeFindRefreshActive => FindMessage::FileTreeFindRefreshActive,
         super::message::ProjectMessage::FileTreeFindInProject => FindMessage::FileTreeFindInProject,

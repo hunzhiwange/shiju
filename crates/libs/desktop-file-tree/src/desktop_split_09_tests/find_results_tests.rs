@@ -26,6 +26,7 @@ fn find_tab(id: &str) -> FindInFolderTab {
         replace_editor: iced::widget::text_editor::Content::new(),
         query: "main".to_string(),
         replace_text: String::new(),
+        replace_state: Default::default(),
         case_sensitive: false,
         whole_word: false,
         use_regex: false,
@@ -127,6 +128,9 @@ fn find_results_list_builds_non_running_empty_match_state() {
     app.find_results_tabs.push(tab);
 
     assert_eq!(child_count(build_find_results_list(app.inputs())), 3);
+    let element = build_find_results_list(app.inputs());
+    let tree = Tree::new(element.as_widget());
+    assert_eq!(tree.children[0].children[4].children.len(), 2, "search and replace all");
 }
 
 #[tokio::test(flavor = "multi_thread")]

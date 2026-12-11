@@ -153,6 +153,7 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     FileTreeFindResultsPageChanged(String, usize),
     FileTreeFindRun(String),
     FileTreeFindCancel(String),
+    FileTreeFindReplace(String, desktop_file_tree::state::ReplaceAction),
     FileTreeFindRefreshActive,
     FileTreeFindInProject,
     FileTreeReplaceInProject,

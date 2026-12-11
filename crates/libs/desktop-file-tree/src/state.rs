@@ -31,6 +31,24 @@ pub fn find_results_page_bounds(
     (start..end, page, page_count)
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReplaceState {
+    #[default]
+    Unavailable,
+    Ready,
+    Confirming,
+    Running,
+    Completed(usize),
+}
+
+#[derive(Debug, Clone)]
+pub enum ReplaceAction {
+    Request,
+    Confirm,
+    Cancel,
+    Finished(Result<usize, desktop_i18n::input::Feedback>),
+}
+
 /// 文件夹内查找标签页状态
 ///
 /// 管理单个"在文件夹中查找"标签页的完整状态，
@@ -55,6 +73,7 @@ pub struct FindInFolderTab {
     pub query: String,
     /// 替换文本
     pub replace_text: String,
+    pub replace_state: ReplaceState,
     /// 是否区分大小写
     pub case_sensitive: bool,
     /// 是否全词匹配
@@ -73,6 +92,21 @@ pub struct FindInFolderTab {
     pub matches: Vec<FindInFolderMatch>,
     /// 当前显示的结果页，从 0 开始
     pub results_page: usize,
+}
+
+impl FindInFolderTab {
+    pub fn can_replace(&self) -> bool {
+        !self.running
+            && self.error.is_none()
+            && !self.limit_reached
+            && !self.matches.is_empty()
+            && !self.query.is_empty()
+            && self.query == self.query_input.trim()
+            && matches!(
+                self.replace_state,
+                ReplaceState::Ready | ReplaceState::Confirming | ReplaceState::Completed(_)
+            )
+    }
 }
 
 pub fn toggle_file_tree_dir_expanded(ordered: &mut Vec<String>, membership: &mut std::collections::HashSet<String>, path: String) {

@@ -11,6 +11,7 @@ fn find_tab(id: &str) -> desktop_file_tree::state::FindInFolderTab {
         replace_editor: iced::widget::text_editor::Content::new(),
         query: String::new(),
         replace_text: String::new(),
+        replace_state: Default::default(),
         case_sensitive: false,
         whole_word: false,
         use_regex: false,

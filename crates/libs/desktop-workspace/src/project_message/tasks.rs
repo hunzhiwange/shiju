@@ -1,5 +1,6 @@
 //! Project background work; completion remains scoped to its originating request.
-use desktop_file_tree::state::FindInFolderMatch;
+use desktop_file_tree::state::{FindInFolderMatch, ReplaceAction};
+use desktop_i18n::input::Feedback;
 use iced::Task;
 use std::sync::Arc;
 #[derive(Clone)]
@@ -32,6 +33,64 @@ where
         tokio::task::spawn_blocking(f).await.unwrap_or(None)
     }
 }
+pub async fn replace_matches(
+    client: Result<vw_gateway_client::GatewayClient, String>,
+    root: String,
+    matches: Vec<FindInFolderMatch>,
+    replacement: String,
+    unsaved: bool,
+) -> ReplaceAction {
+    if unsaved {
+        return ReplaceAction::Finished(Err(Feedback::new("请先保存匹配文件中的更改。", vec![])));
+    }
+    let client = match client {
+        Ok(client) => gateway_files::GatewayFilesClient::new(client.transport().clone()),
+        Err(error) => {
+            return ReplaceAction::Finished(Err(Feedback::new("替换失败：%s", vec![error.into()])));
+        }
+    };
+    let mut ranges = Vec::with_capacity(matches.len());
+    for item in matches {
+        let relative = std::path::Path::new(&item.path).strip_prefix(&root);
+        let Ok(path) = relative else {
+            return ReplaceAction::Finished(Err(Feedback::new(
+                "作用域必须是项目内的相对路径",
+                vec![],
+            )));
+        };
+        if path.as_os_str().is_empty()
+            || !path.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return ReplaceAction::Finished(Err(Feedback::new(
+                "作用域必须是项目内的相对路径",
+                vec![],
+            )));
+        }
+        let start = item.column.saturating_sub(1);
+        ranges.push(gateway_files::DirectoryTextMatch {
+            path: path.to_string_lossy().into_owned(),
+            line_number: item.line,
+            line: item.preview,
+            start,
+            end: start.saturating_add(item.match_len),
+        });
+    }
+    ReplaceAction::Finished(
+        client.replace_directory_matches(&root, ranges, &replacement).await.map_err(|failure| {
+            match failure.gateway_error {
+                Some(error) => Feedback::new(
+                    "已替换 %u 处，处理 %s 时停止：%s",
+                    vec![failure.completed.into(), failure.path.into(), error.into()],
+                ),
+                None => Feedback::new(
+                    "已替换 %u 处，%s 内容已变化，请重新搜索。",
+                    vec![failure.completed.into(), failure.path.into()],
+                ),
+            }
+        }),
+    )
+}
+
 pub fn run_find_task(
     request_id: u64,
     tab_id: String,

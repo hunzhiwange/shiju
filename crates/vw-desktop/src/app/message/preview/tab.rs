@@ -116,6 +116,13 @@ fn state_for_project<'a>(app: &'a mut App, project_path: Option<&str>) -> Option
     })
 }
 
+pub(crate) fn reload_after_replace(root: &str, tab: &PreviewTab) -> Task<Message> {
+    run_effects(
+        Task::done(Effect::Load { path: tab.path.clone(), tab_id: tab.scroll_id.clone() }),
+        Some(root.to_owned()),
+    )
+}
+
 pub(crate) fn finish_io(
     app: &mut App,
     project_path: Option<&str>,
@@ -124,7 +131,7 @@ pub(crate) fn finish_io(
 ) -> Task<Message> {
     if let Some(id) = load_tab_id
         && !state_for_project(app, project_path).is_some_and(|state| {
-            state.preview_tabs.iter().any(|tab| &tab.scroll_id == id)
+            state.preview_tabs.iter().any(|tab| &tab.scroll_id == id && !tab.is_dirty)
         })
     {
         return Task::none();

@@ -70,6 +70,7 @@ FileTreeFindRegexToggled(String, bool),
 FileTreeFindResultsPageChanged(String, usize),
 FileTreeFindRun(String),
 FileTreeFindCancel(String),
+FileTreeFindReplace(String, crate::state::ReplaceAction),
 FileTreeFindInProject,
 FileTreeFindMatchSelected {
         path: String,

@@ -437,14 +437,13 @@ stage_computer_use_app() {
     --destination "$CONTROL_APP" --version "$CONTROL_VERSION" --gateway-cdhash "$gateway_cdhash"
 }
 
-# Ship the native-app skill in the existing resource location.
-CONTROL_RESOURCES="$APP_BUNDLE/Contents/Resources/computer-control"
-CONTROL_PLUGIN_SOURCE="$(dirname "$0")/../plugins/shiju-computer-control"
-rm -rf "$CONTROL_RESOURCES"
-mkdir -p "$CONTROL_RESOURCES/plugin/.codex-plugin" "$CONTROL_RESOURCES/plugin/skills/computer-control"
-install -m 0644 "$CONTROL_PLUGIN_SOURCE/.codex-plugin/plugin.json" "$CONTROL_RESOURCES/plugin/.codex-plugin/"
-install -m 0644 "$CONTROL_PLUGIN_SOURCE/README.md" "$CONTROL_RESOURCES/plugin/"
-install -m 0644 "$CONTROL_PLUGIN_SOURCE/skills/computer-control/SKILL.md" "$CONTROL_RESOURCES/plugin/skills/computer-control/"
+# Ship the original plugin packages so gateway bootstrap can install them through the plugin manager.
+PLUGIN_RESOURCES="$APP_BUNDLE/Contents/Resources/plugins"
+PLUGIN_SOURCES="$(dirname "$0")/../plugins"
+rm -rf "$PLUGIN_RESOURCES"
+mkdir -p "$PLUGIN_RESOURCES"
+/usr/bin/ditto --norsrc "$PLUGIN_SOURCES/shiju-computer-control" "$PLUGIN_RESOURCES/shiju-computer-control"
+/usr/bin/ditto --norsrc "$PLUGIN_SOURCES/shiju-demo-plugin" "$PLUGIN_RESOURCES/shiju-demo-plugin"
 
 ensure_app_icon
 

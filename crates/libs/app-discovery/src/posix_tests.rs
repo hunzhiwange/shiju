@@ -113,3 +113,45 @@ fn cc_apps_posix_discovery_paths_bun_go_and_real_shell() {
     let path = login_shell_path(Path::new("/bin/sh"), Duration::from_secs(2)).unwrap();
     assert!(!path.is_empty());
 }
+
+#[test]
+fn cc_apps_native_cli_paths_follow_zsh_startup_and_custom_prefixes() {
+    if !Path::new("/bin/zsh").is_file() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    for relative in ["xdg-zsh", "profile tools", "nvm tools", "login tools", "custom-n/bin"] {
+        fs::create_dir_all(root.path().join(relative)).unwrap();
+    }
+    let config = root.path().join("xdg-zsh");
+    for (file, body) in [
+        (".zshenv", "export N_PREFIX=\"$HOME/custom-n\"\n"),
+        (".zprofile", "export PATH=\"$HOME/profile tools:$PATH\"\n"),
+        (".zshrc", "echo 'startup message'\nexport PATH=\"$HOME/nvm tools:relative:$PATH\"\n"),
+        (".zlogin", "export PATH=\"$HOME/login tools:$PATH\"\n"),
+    ] {
+        fs::write(config.join(file), body).unwrap();
+    }
+    let shell = root.path().join("zsh");
+    fs::write(&shell, "#!/bin/sh\nexport ZDOTDIR=\"$HOME/xdg-zsh\"\nexec /bin/zsh \"$@\"\n")
+        .unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut env = PosixEnvironment {
+        home: root.path().into(),
+        path: "/usr/bin:/bin".into(),
+        login_path: None,
+        variables: BTreeMap::new(),
+    };
+    login_shell_environment(&shell, "cli-user".as_ref(), &mut env, Duration::from_secs(2));
+    let captured = std::env::split_paths(env.login_path.as_ref().unwrap()).collect::<Vec<_>>();
+    assert_eq!(
+        &captured[..3],
+        &[
+            root.path().join("login tools"),
+            root.path().join("nvm tools"),
+            root.path().join("profile tools"),
+        ]
+    );
+    assert!(captured.iter().all(|p| p.is_absolute()));
+    assert!(build_tool_search_paths("opencode", &env).contains(&root.path().join("custom-n/bin")));
+}

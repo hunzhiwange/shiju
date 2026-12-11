@@ -47,23 +47,30 @@ pub fn build_tool_search_paths(tool: &str, env: &PosixEnvironment) -> Vec<PathBu
         _ => {}
     }
     for relative in [
+        "bin",
         ".local/bin",
+        ".cargo/bin",
         ".npm-global/bin",
         "n/bin",
         ".volta/bin",
+        ".asdf/shims",
+        ".pyenv/shims",
         ".local/share/mise/shims",
         "Library/pnpm",
         ".local/share/pnpm",
     ] {
         push(home.join(relative));
     }
-    for key in ["PNPM_HOME", "NPM_CONFIG_PREFIX"] {
+    for key in ["PNPM_HOME", "NPM_CONFIG_PREFIX", "N_PREFIX", "HOMEBREW_PREFIX", "XDG_BIN_DIR"] {
         if let Some(path) = variable(key) {
-            push(if key == "NPM_CONFIG_PREFIX" { path.join("bin") } else { path });
+            push(match key {
+                "NPM_CONFIG_PREFIX" | "N_PREFIX" | "HOMEBREW_PREFIX" => path.join("bin"),
+                _ => path,
+            });
         }
     }
     for path in
-        ["/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin", "/usr/local/bin", "/usr/bin"]
+        ["/opt/homebrew/bin", "/opt/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/usr/local/bin", "/usr/bin"]
     {
         push(PathBuf::from(path));
     }
@@ -74,16 +81,22 @@ pub fn build_tool_search_paths(tool: &str, env: &PosixEnvironment) -> Vec<PathBu
             push(entry.join("bin"));
         }
     }
+    if let Some(path) = variable("NVM_DIR").filter(|path| path.is_absolute()) {
+        for entry in child_directories(&path.join("versions/node")) {
+            push(entry.join("bin"));
+        }
+    }
+    if let Some(path) = variable("FNM_MULTISHELL_PATH") {
+        push(path.join("bin"));
+    }
     if tool == "hermes" {
         for entry in child_directories(&home.join("Library/Python")) {
             push(entry.join("bin"));
         }
     }
     if tool == "opencode" {
-        for key in ["OPENCODE_INSTALL_DIR", "XDG_BIN_DIR"] {
-            if let Some(path) = variable(key) {
-                push(path);
-            }
+        if let Some(path) = variable("OPENCODE_INSTALL_DIR") {
+            push(path);
         }
         for relative in ["bin", ".opencode/bin", ".bun/bin", "go/bin"] {
             push(home.join(relative));
@@ -139,9 +152,21 @@ pub fn login_shell_path(shell: &Path, timeout: Duration) -> io::Result<OsString>
         Some("fish") => "-lc",
         _ => "-lic",
     };
+    let mut command = Command::new(shell);
+    command.args([flag, "/usr/bin/printenv PATH"]);
+    let bytes = capture_shell_output(command, timeout)?;
+    let path = bytes
+        .split(|b| *b == b'\n')
+        .rev()
+        .find(|line| line.starts_with(b"/"))
+        .ok_or_else(|| io::Error::other("login shell returned no absolute PATH"))?;
+    Ok(OsString::from_vec(path.to_vec()))
+}
+
+fn capture_shell_output(mut command: Command, timeout: Duration) -> io::Result<Vec<u8>> {
+    const LIMIT: u64 = 65536;
     let mut output = tempfile::tempfile()?;
-    let mut child = Command::new(shell)
-        .args([flag, "/usr/bin/printenv PATH"])
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
         .stderr(Stdio::null())
@@ -149,6 +174,13 @@ pub fn login_shell_path(shell: &Path, timeout: Duration) -> io::Result<OsString>
         .spawn()?;
     let started = Instant::now();
     let result = loop {
+        match output.metadata() {
+            Ok(metadata) if metadata.len() > LIMIT => {
+                break Err(io::Error::other("login shell output too large"));
+            }
+            Err(error) => break Err(error),
+            _ => {}
+        }
         match child.try_wait() {
             Ok(Some(status)) => {
                 break if status.success() {
@@ -172,14 +204,12 @@ pub fn login_shell_path(shell: &Path, timeout: Duration) -> io::Result<OsString>
     result?;
     output.rewind()?;
     let mut bytes = Vec::new();
-    output.take(65537).read_to_end(&mut bytes)?;
-    if bytes.len() > 65536 {
-        return Err(io::Error::other("login PATH output too large"));
+    output.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(io::Error::other("login shell output too large"));
     }
-    let path = bytes
-        .split(|b| *b == b'\n')
-        .rev()
-        .find(|line| line.starts_with(b"/"))
-        .ok_or_else(|| io::Error::other("login shell returned no absolute PATH"))?;
-    Ok(OsString::from_vec(path.to_vec()))
+    Ok(bytes)
 }
+
+mod shell_environment;
+pub use shell_environment::{NATIVE_CLI_ENV_KEYS, login_shell_environment};

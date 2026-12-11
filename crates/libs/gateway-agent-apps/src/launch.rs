@@ -128,8 +128,9 @@ async fn launch(
         }
         #[cfg(unix)]
         {
+            let search_paths = host.native_cli_search_paths(request.launch.app_id);
             let observed = discover_installations(
-                request.launch.app_id, &host.id, &host.home, &host.search_paths, host.applications,
+                request.launch.app_id, &host.id, &host.home, &search_paths, host.applications,
             )?;
             let db = match database {
                 Some(Extension(db)) => db,
@@ -202,7 +203,7 @@ async fn launch(
                 }
             } else {
                 let material = validate_launch_request(&request.launch, &host.id, &observed.installations, std::slice::from_ref(&root), false).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-                let mut command = vw_agent_apps::apps::launch::host::command(material, &root, &host.search_paths).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+                let mut command = vw_agent_apps::apps::launch::host::command(material, &root, &search_paths).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
                 let terminal = context.terminal;
                 let preferred = preferences.preferred_terminal;
                 let scope = super::launch_sessions::Scope { tenant, host: host.id, principal };
@@ -339,7 +340,7 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
             return None;
         }
         let observed = discover_installations(
-            entry.id, &host.id, &host.home, &host.search_paths, host.applications.clone(),
+            entry.id, &host.id, &host.home, &host.native_cli_search_paths(entry.id), host.applications.clone(),
         ).ok()?;
         workbench_installation(&observed)?;
         let serde_json::Value::String(id) = serde_json::to_value(entry.id).ok()? else { return None };
@@ -395,6 +396,7 @@ fn workbench_command_inner(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    let mut search_paths = std::borrow::Cow::Borrowed(host.search_paths.as_slice());
     let (material, environment): (_, &[(&str, &str)]) = match target {
         CliWorkbenchTarget::ManagedCodex { .. } => {
             authorize_native_login(&authorization, AppId::Codex)?;
@@ -432,8 +434,9 @@ fn workbench_command_inner(
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
             authorize_native_login(&authorization, app_id)?;
+            search_paths = std::borrow::Cow::Owned(host.native_cli_search_paths(app_id));
             let observed = discover_installations(
-                app_id, &host.id, &host.home, &host.search_paths, host.applications.clone(),
+                app_id, &host.id, &host.home, &search_paths, host.applications.clone(),
             )?;
             let installation = workbench_installation(&observed).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
             let request = LaunchRequest {
@@ -466,7 +469,7 @@ fn workbench_command_inner(
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
     };
-    let mut command = vw_agent_apps::apps::launch::host::command(material, &root, &host.search_paths)
+    let mut command = vw_agent_apps::apps::launch::host::command(material, &root, &search_paths)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     command.envs(environment.iter().copied());
     if !["LANG", "LC_ALL", "LC_CTYPE"].into_iter()

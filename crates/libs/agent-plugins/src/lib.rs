@@ -62,6 +62,10 @@ pub use upgrade::{prepare_plugin_upgrade, prepare_plugin_marketplace_upgrade};
 mod upgrade_tests;
 
 pub mod cli;
+mod bundled;
+pub use bundled::{is_builtin_plugin, is_plugin_supported_on_platform};
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub use bundled::seed_bundled_plugins;
 pub mod onboarding;
 pub mod session_snapshot;
 pub use agent_cli_types::PluginCommands;

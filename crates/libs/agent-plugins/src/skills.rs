@@ -92,6 +92,8 @@ pub fn catalog_skills(
     let discovery = super::discover_plugins(&options)?;
     let mut result = Vec::new();
     for plugin in discovery.installed {
+        let enabled = plugin.disabled_marker.is_none()
+            && super::is_plugin_supported_on_platform(&plugin.identity);
         let format = package_format(&plugin.manifest);
         let roots = plugin_install::skill_roots::skill_roots(&plugin.manifest, &resolve_component_path)?;
         let mut inventory = PluginSkillInventory::default();
@@ -109,7 +111,7 @@ pub fn catalog_skills(
                     &plugin, directory, format, config, SkillLoadMode::MetadataOnly, &mut inventory,
                 )?
                     && names.insert(skill.name.clone()) {
-                        result.push((skill, plugin.disabled_marker.is_none()));
+                        result.push((skill, enabled));
                     }
             }
         }

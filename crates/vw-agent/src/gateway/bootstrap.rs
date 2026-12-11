@@ -154,6 +154,20 @@ async fn serve_gateway(
     .context("gateway settings database unavailable")?;
     let config_state = Arc::new(Mutex::new(config.clone()));
 
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        let plugins_dir = agent_plugins::cli::install_dir_from_config(&config);
+        let result = tokio::task::spawn_blocking(move || {
+            agent_plugins::seed_bundled_plugins(&plugins_dir)
+        })
+        .await
+        .context("built-in plugin provisioning task failed")
+        .and_then(|result| result);
+        if let Err(error) = result {
+            tracing::warn!(%error, "failed to provision built-in plugins");
+        }
+    }
+
     let hook_runtime = crate::app::agent::hooks::build_hook_runtime(&config)
         .context("failed to build gateway hook runtime")?;
 

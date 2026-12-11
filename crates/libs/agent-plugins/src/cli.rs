@@ -161,7 +161,13 @@ fn list_plugins(config: &agent_config::runtime::Config, plugins_dir: &Path) -> R
 
     println!("Installed plugins ({}):", discovery.installed.len());
     for plugin in discovery.installed {
-        let status = if plugin.disabled_marker.is_some() { "disabled" } else { "enabled" };
+        let status = if plugin.disabled_marker.is_some() {
+            "disabled"
+        } else if !super::is_plugin_supported_on_platform(&plugin.identity) {
+            "unsupported platform"
+        } else {
+            "enabled"
+        };
         let components = component_summary(&plugin.manifest);
         let location = if plugin.source_dir == plugins_dir {
             "global"

@@ -90,6 +90,7 @@ pub fn discover_plugins(options: &PluginDiscoveryOptions) -> Result<PluginDiscov
     let enabled_names = enabled_name_filter(&options.config);
     let enabled = installed
         .iter()
+        .filter(|plugin| super::is_plugin_supported_on_platform(&plugin.identity))
         .filter(|plugin| plugin.disabled_marker.is_none())
         .filter(|plugin| {
             enabled_names

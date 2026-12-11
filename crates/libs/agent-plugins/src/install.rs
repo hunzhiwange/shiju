@@ -204,6 +204,9 @@ pub fn set_plugin_enabled(plugins_dir: &Path, name: &str, enabled: bool, close_p
 /// Remove an installed plugin and its disabled marker.
 /// 删除经过名称与目录归属校验的已安装插件。
 pub fn remove_installed_plugin(plugins_dir: &Path, name: &str, close_plugin: &dyn Fn(&Path)) -> Result<()> {
+    if crate::is_builtin_plugin(name) {
+        bail!("Built-in plugin cannot be deleted: {name}");
+    }
     let _guard = plugin_install::installed_state::lock(plugins_dir, crate::load_plugin_manifest)?;
     let plugin_dir = plugin_dir_for_name(plugins_dir, name)?;
     ensure_installed_plugin_dir(&plugin_dir, name)?;
@@ -289,7 +292,7 @@ fn validate_plugin_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn ensure_installed_plugin_dir(plugin_dir: &Path, name: &str) -> Result<()> {
+pub(super) fn ensure_installed_plugin_dir(plugin_dir: &Path, name: &str) -> Result<()> {
     let metadata =
         fs::symlink_metadata(plugin_dir).with_context(|| format!("Plugin not found: {name}"))?;
     if metadata.file_type().is_symlink() {

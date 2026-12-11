@@ -106,11 +106,13 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
             )
         })
         .collect();
+    let new_group = Message::Terminal(TerminalMessage::NewGroup);
     let groups = group_strip(
         &app.terminal.panes.instance,
         &group_ids,
         groups,
         i18n.__("更多分屏组"),
+        new_group.clone(),
         |source, target| Message::Terminal(TerminalMessage::MoveGroup(source, target)),
     );
     let controls =
@@ -127,11 +129,7 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
     let strip = container(
         controls
             .push(groups)
-            .push(icon_button(
-                Icon::Plus,
-                i18n.__("新建分屏组"),
-                Message::Terminal(TerminalMessage::NewGroup),
-            ))
+            .push(icon_button(Icon::Plus, i18n.__("新建分屏组"), new_group))
             .align_y(Alignment::Center)
             .spacing(4),
     )

@@ -1,4 +1,5 @@
 use desktop_ui_controls::tab_overflow::{Tab, strip_row};
+use iced::advanced::mouse::{Click, click};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, overlay, renderer};
 use iced::widget::{Id, Row, responsive};
@@ -15,20 +16,19 @@ pub(crate) fn group_strip(
     ids: &[u64],
     tabs: Vec<Tab<'static, Message>>,
     more_label: &'static str,
+    on_new: Message,
     on_move: impl Fn(u64, u64) -> Message + Clone + 'static,
 ) -> Element<'static, Message> {
     let instance = instance.clone();
     let ids = ids.to_vec();
     responsive(move |size| {
         let (row, count) = strip_row(&tabs, size.width, GROUP_TAB_HEIGHT, SPACING, more_label);
-        if count < 2 {
-            return row.into();
-        }
         Element::new(GroupStrip {
             row,
             instance: instance.clone(),
             ids: ids[..count].to_vec(),
             close: tabs[..count].iter().position(|tab| tab.active && tab.close.is_some()),
+            on_new: on_new.clone(),
             on_move: on_move.clone(),
         })
     })
@@ -41,7 +41,45 @@ struct GroupStrip<F> {
     instance: Id,
     ids: Vec<u64>,
     close: Option<usize>,
+    on_new: Message,
     on_move: F,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    Title(usize, u64),
+    Close(usize, u64),
+    Blank,
+}
+
+#[derive(Default)]
+struct State {
+    drag: Option<Drag>,
+    pressed: Option<Target>,
+    previous: Option<(Target, Click)>,
+}
+
+impl State {
+    fn is_double_click(&mut self, layout: Layout<'_>, target: Target, point: Point) -> bool {
+        let last = self.previous.take().and_then(|(old, click)| {
+            // Selecting a group can shift its new close button under the first click.
+            if let Target::Close(index, id) = target
+                && old == Target::Title(index, id)
+                && close_bounds(layout.child(index)).contains(click.position())
+            {
+                return Some(click);
+            }
+            (old == target).then_some(click)
+        });
+        let click = Click::new(point, mouse::Button::Left, last);
+        if click.kind() == click::Kind::Double {
+            return true;
+        }
+        if !matches!(target, Target::Close(..)) {
+            self.previous = Some((target, click));
+        }
+        false
+    }
 }
 
 struct Drag {
@@ -52,14 +90,34 @@ struct Drag {
     moving: bool,
 }
 
-fn title_at(layout: Layout<'_>, count: usize, close: Option<usize>, point: Point) -> Option<usize> {
-    layout.children().take(count).enumerate().find_map(|(index, child)| {
-        let mut title = child.bounds().shrink(GROUP_TAB_PADDING);
-        if close == Some(index) {
-            title.width -= TAB_TOOLBAR_BUTTON_WIDTH;
+fn close_bounds(child: Layout<'_>) -> Rectangle {
+    let mut bounds = child.bounds().shrink(GROUP_TAB_PADDING);
+    bounds.x += bounds.width - TAB_TOOLBAR_BUTTON_WIDTH;
+    bounds.width = TAB_TOOLBAR_BUTTON_WIDTH;
+    bounds
+}
+
+fn target_at(
+    layout: Layout<'_>,
+    ids: &[u64],
+    close: Option<usize>,
+    point: Point,
+) -> Option<Target> {
+    for (index, child) in layout.children().enumerate() {
+        if point.x >= child.bounds().x + child.bounds().width {
+            continue;
         }
-        title.contains(point).then_some(index)
-    })
+        let &id = ids.get(index)?;
+        if !child.bounds().shrink(GROUP_TAB_PADDING).contains(point) {
+            return None;
+        }
+        return Some(if close == Some(index) && close_bounds(child).contains(point) {
+            Target::Close(index, id)
+        } else {
+            Target::Title(index, id)
+        });
+    }
+    Some(Target::Blank)
 }
 
 fn destination(
@@ -85,13 +143,13 @@ fn destination(
     )
 }
 
-impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
+impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip<F> {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<Option<Drag>>()
+        tree::Tag::of::<State>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(None::<Drag>)
+        tree::State::new(State::default())
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -99,12 +157,13 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
     }
 
     fn diff(&self, tree: &mut Tree) {
-        let drag = tree.state.downcast_mut::<Option<Drag>>();
-        if drag
+        let state = tree.state.downcast_mut::<State>();
+        if state
+            .drag
             .as_ref()
             .is_some_and(|d| d.instance != self.instance || self.ids.get(d.from) != Some(&d.id))
         {
-            *drag = None;
+            *state = State::default();
             tree.children.clear();
         }
         self.row.diff(tree);
@@ -145,23 +204,32 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
         viewport: &Rectangle,
     ) {
         use mouse::{Button, Event as Mouse};
-        let drag = tree.state.downcast_mut::<Option<Drag>>();
-        let release = Event::Mouse(Mouse::ButtonReleased(Button::Left));
+        let state = tree.state.downcast_mut::<State>();
+        let hit = |point| target_at(layout, &self.ids, self.close, point);
+        let mut create = false;
         match event {
             Event::Mouse(Mouse::ButtonPressed(Button::Left)) => {
-                *drag = cursor.position_over(layout.bounds()).and_then(|origin| {
-                    let from = title_at(layout, self.ids.len(), self.close, origin)?;
-                    Some(Drag {
-                        instance: self.instance.clone(),
-                        id: self.ids[from],
-                        from,
-                        origin,
-                        moving: false,
-                    })
-                });
+                let origin =
+                    cursor.position_over(layout.bounds()).filter(|p| viewport.contains(*p));
+                state.pressed = origin.and_then(hit);
+                state.drag = match (origin, state.pressed) {
+                    (Some(origin), Some(Target::Title(from, id))) if self.ids.len() > 1 => {
+                        Some(Drag {
+                            instance: self.instance.clone(),
+                            id,
+                            from,
+                            origin,
+                            moving: false,
+                        })
+                    }
+                    _ => None,
+                };
+                if state.pressed == Some(Target::Blank) {
+                    shell.capture_event();
+                }
             }
             Event::Mouse(Mouse::CursorMoved { position }) => {
-                if let Some(drag) = drag {
+                if let Some(drag) = &mut state.drag {
                     drag.moving |= (position.x - drag.origin.x).abs() >= DRAG_THRESHOLD;
                     if drag.moving {
                         // Keep the right-click area's window coordinates current during a drag.
@@ -172,7 +240,9 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
                 }
             }
             Event::Mouse(Mouse::ButtonReleased(Button::Left)) => {
-                if let Some(drag) = drag.take().filter(|d| d.moving) {
+                let pressed = state.pressed.take();
+                if let Some(drag) = state.drag.take().filter(|d| d.moving) {
+                    state.previous = None;
                     if let Some(to) = destination(layout, self.ids.len(), drag.from, cursor)
                         && to != drag.from
                     {
@@ -181,6 +251,17 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
                     // Release the pressed button without activating the dragged group.
                     cursor = mouse::Cursor::Unavailable;
                     shell.request_redraw();
+                } else if let Some(target) = pressed
+                    && let Some(point) = cursor.position_over(layout.bounds())
+                    && hit(point) == Some(target)
+                {
+                    create = state.is_double_click(layout, target, point);
+                    if create {
+                        // Reset the pressed button without selecting the old group again.
+                        cursor = mouse::Cursor::Unavailable;
+                    }
+                } else {
+                    state.previous = None;
                 }
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
@@ -188,26 +269,32 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
                 ..
             })
             | Event::Mouse(Mouse::CursorLeft | Mouse::ButtonPressed(Button::Right))
-            | Event::Window(window::Event::Unfocused)
-                if drag.take().is_some() =>
-            {
-                self.row.update(
-                    tree,
-                    &release,
-                    layout,
-                    mouse::Cursor::Unavailable,
-                    renderer,
-                    clipboard,
-                    shell,
-                    viewport,
-                );
-                shell.request_redraw();
-                shell.capture_event();
-                return;
+            | Event::Window(window::Event::Unfocused) => {
+                let pressed = state.pressed;
+                *state = State::default();
+                if matches!(pressed, Some(Target::Title(..) | Target::Close(..))) {
+                    self.row.update(
+                        tree,
+                        &Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+                        layout,
+                        mouse::Cursor::Unavailable,
+                        renderer,
+                        clipboard,
+                        shell,
+                        viewport,
+                    );
+                    shell.request_redraw();
+                    shell.capture_event();
+                    return;
+                }
             }
             _ => {}
         }
         self.row.update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        if create {
+            shell.publish(self.on_new.clone());
+            shell.capture_event();
+        }
     }
 
     fn draw(
@@ -221,7 +308,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
         viewport: &Rectangle,
     ) {
         let preview =
-            tree.state.downcast_ref::<Option<Drag>>().as_ref().filter(|drag| drag.moving).and_then(
+            tree.state.downcast_ref::<State>().drag.as_ref().filter(|drag| drag.moving).and_then(
                 |drag| {
                     Some((
                         drag,
@@ -297,7 +384,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if let Some(drag) = tree.state.downcast_ref::<Option<Drag>>() {
+        if let Some(drag) = &tree.state.downcast_ref::<State>().drag {
             return if drag.moving {
                 mouse::Interaction::Grabbing
             } else {
@@ -315,7 +402,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message> for GroupStrip<F> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        if tree.state.downcast_ref::<Option<Drag>>().as_ref().is_some_and(|d| d.moving) {
+        if tree.state.downcast_ref::<State>().drag.as_ref().is_some_and(|d| d.moving) {
             return None;
         }
         self.row.overlay(tree, layout, renderer, viewport, translation)

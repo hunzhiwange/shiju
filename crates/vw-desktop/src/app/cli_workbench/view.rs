@@ -1022,21 +1022,18 @@ fn layout_tabs<'a>(
         })
         .collect();
     let key = project_id.to_owned();
+    let new_group = ui.msg(Action::NewLayout(project_id.into()));
     let tabs = group_strip(
         &project.panes.instance,
         &layout_ids,
         tabs,
         ui.label("更多分屏组"),
+        new_group.clone(),
         move |source, target| ui.msg(Action::MoveLayout(key.clone(), source, target)),
     );
     let controls = row![navigation]
         .push(tabs)
-        .push(toolbar_icon(
-            Icon::Plus,
-            ui.label("新建分屏组"),
-            0.0,
-            Some(ui.msg(Action::NewLayout(project_id.into()))),
-        ))
+        .push(toolbar_icon(Icon::Plus, ui.label("新建分屏组"), 0.0, Some(new_group)))
         .spacing(8)
         .align_y(Alignment::Center);
     let strip =

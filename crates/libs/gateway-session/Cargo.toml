@@ -36,6 +36,7 @@ hex = { version = "0.4", optional = true }
 futures-util = { version = "0.3", optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 agent-storage = { path = "../agent-storage", optional = true }
+agent-util = { path = "../agent-util" }
 agent-env = { path = "../agent-env", optional = true }
 agent-config = { path = "../agent-config", optional = true }
 model-types = { path = "../model-types", optional = true }

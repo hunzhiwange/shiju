@@ -1898,9 +1898,18 @@ async fn start_chat_producer<H: StreamHost>(
         session_engine::child_agent::coordinator::record_followup_user_message(&stream_session_id, &ids.user_id);
     }
     let subagent_delivery = SUBAGENT_CHAT_TURN.try_with(|turn| *turn).ok().zip(stream_message_ids.as_ref()).and_then(|(turn, ids)| {
-        let producer = global_stream_store().open_subagent_chat(
+        global_stream_store().open_subagent_chat(
             tenant.clone(), stream_session_id.clone(), turn, ids.assistant_id.clone(),
-        ).ok()?.producer?;
+        ).ok()?.producer
+    });
+    let scheduler_session = scheduler_followup || H::scheduler_owns_session(&stream_session_id);
+    let scheduler_delivery = stream_message_ids.as_ref().filter(|_| scheduler_session).and_then(|ids| {
+        global_stream_store().open_scheduler_chat(
+            tenant.clone(), app_session_scope.clone()?, stream_session_id.clone(), ids.assistant_id.clone(),
+        )
+    });
+    let mut send = send;
+    if let Some(ids) = stream_message_ids.as_ref().filter(|_| scheduler_session || subagent_delivery.is_some()) {
         let started = serde_json::json!({
             "type": "chat.started",
             "message_id": ids.assistant_id,
@@ -1910,13 +1919,29 @@ async fn start_chat_producer<H: StreamHost>(
             "model": model,
             "started_ms": H::now_ms(),
         });
-        producer.publish(started.to_string(), false);
-        Some(producer)
-    });
-    let mut send = send;
+        if let Some(delivery) = &subagent_delivery {
+            delivery.publish(started.to_string(), false);
+        }
+        if let Some(delivery) = &scheduler_delivery {
+            delivery.publish(started.to_string(), false);
+        }
+        if scheduler_session {
+            send(started, false);
+        }
+    }
     let send = move |payload: Value, terminal| {
         if let Some(delivery) = &subagent_delivery {
             delivery.publish(payload.to_string(), terminal);
+        }
+        if let Some(delivery) = &scheduler_delivery {
+            let data = if let Some(error) = payload.get("error").and_then(Value::as_str) {
+                let mut payload = payload.clone();
+                payload["error"] = Value::String(agent_util::credentials::scrub_credentials(error));
+                payload.to_string()
+            } else {
+                payload.to_string()
+            };
+            delivery.publish(data, terminal);
         }
         send(payload, terminal)
     };

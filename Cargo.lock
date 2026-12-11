@@ -9587,6 +9587,7 @@ dependencies = [
  "agent-provider",
  "agent-snapshot",
  "agent-storage",
+ "agent-util",
  "anyhow",
  "async-trait",
  "axum",

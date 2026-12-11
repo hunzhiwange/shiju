@@ -381,7 +381,7 @@ struct FakeWorktreePool {
 }
 
 impl GatewayWorktreePoolClient for FakeWorktreePool {
-    fn release_task_slot<'a>(
+    fn release_task_desk<'a>(
         &'a self,
         project: &'a project::Info,
         task_id: &'a vw_api_transport::TaskId,
@@ -394,7 +394,7 @@ impl GatewayWorktreePoolClient for FakeWorktreePool {
         Box::pin(async move { result })
     }
 
-    fn recycle_task_slot<'a>(
+    fn recycle_task_desk<'a>(
         &'a self,
         project: &'a project::Info,
         task_id: &'a vw_api_transport::TaskId,

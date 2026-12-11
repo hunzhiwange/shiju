@@ -86,7 +86,7 @@ pub async fn handle_api_task_pool_worktree_release(
 ) -> Result<Json<TaskPoolWorktreeReleaseResponse>, ApiError> {
     let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
-        .release_task_slot(&project, &body.task_id)
+        .release_task_desk(&project, &body.task_id)
         .await
         .map_err(map_task_worktree_pool_error)?;
     Ok(Json(response))
@@ -98,7 +98,7 @@ pub async fn handle_api_task_pool_worktree_recycle(
 ) -> Result<Json<TaskPoolWorktreeRecycleResponse>, ApiError> {
     let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
-        .recycle_task_slot(&project, &body.task_id, body.taint_reason)
+        .recycle_task_desk(&project, &body.task_id, body.taint_reason)
         .await
         .map_err(map_task_worktree_pool_error)?;
     Ok(Json(response))
@@ -110,7 +110,7 @@ pub async fn handle_api_task_pool_worktree_slot_recycle(
 ) -> Result<Json<TaskPoolWorktreeSlotRecycleResponse>, ApiError> {
     let project = load_visible_project(tenant, body.project_id.as_ref()).await?;
     let response = task_worktree_pool_service()
-        .recycle_slot(&project, &body.slot_id)
+        .recycle_desk(&project, &body.slot_id)
         .await
         .map_err(map_task_worktree_pool_error)?;
     Ok(Json(response))
@@ -178,7 +178,7 @@ async fn merge_lock_holder(
 
 fn map_task_worktree_pool_error(error: anyhow::Error) -> ApiError {
     let message = error.to_string();
-    if message.contains("task worktree slot missing") {
+    if message == "task desk missing" {
         return ApiError::not_found(message);
     }
     ApiError::bad_request(message)

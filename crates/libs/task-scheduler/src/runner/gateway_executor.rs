@@ -29,13 +29,13 @@ pub type GatewayFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 
 pub type GatewayPayloadObserver<'a> = Box<dyn FnMut(&Value) + Send + 'a>;
 
 pub trait GatewayWorktreePoolClient: Send + Sync {
-    fn release_task_slot<'a>(
+    fn release_task_desk<'a>(
         &'a self,
         project: &'a project::Info,
         task_id: &'a vw_api_transport::TaskId,
     ) -> GatewayFuture<'a, TaskPoolWorktreeReleaseResponse>;
 
-    fn recycle_task_slot<'a>(
+    fn recycle_task_desk<'a>(
         &'a self,
         project: &'a project::Info,
         task_id: &'a vw_api_transport::TaskId,
@@ -45,28 +45,22 @@ pub trait GatewayWorktreePoolClient: Send + Sync {
 
 struct RealGatewayWorktreePoolClient<H>(std::marker::PhantomData<H>);
 impl<H: GatewayExecutorHost> GatewayWorktreePoolClient for RealGatewayWorktreePoolClient<H> {
-    fn release_task_slot<'a>(
+    fn release_task_desk<'a>(
         &'a self,
         project: &'a project::Info,
         task_id: &'a vw_api_transport::TaskId,
     ) -> GatewayFuture<'a, TaskPoolWorktreeReleaseResponse> {
-        Box::pin(async move {
-            H::worktree_pool()
-                .release_task_slot(project, task_id)
-                .await
-        })
+        Box::pin(async move { H::worktree_pool().release_task_desk(project, task_id).await })
     }
 
-    fn recycle_task_slot<'a>(
+    fn recycle_task_desk<'a>(
         &'a self,
         project: &'a project::Info,
         task_id: &'a vw_api_transport::TaskId,
         taint_reason: Option<String>,
     ) -> GatewayFuture<'a, TaskPoolWorktreeRecycleResponse> {
         Box::pin(async move {
-            H::worktree_pool()
-                .recycle_task_slot(project, task_id, taint_reason)
-                .await
+            H::worktree_pool().recycle_task_desk(project, task_id, taint_reason).await
         })
     }
 }
@@ -228,7 +222,7 @@ pub async fn release_gateway_local_agent_workspace_for_project(
     }
     let task_id = vw_api_transport::TaskId(request.task_id.as_str().to_string());
     let response = pool
-        .release_task_slot(project, &task_id)
+        .release_task_desk(project, &task_id)
         .await
         .context("release successful local agent worktree")?;
     if !response.released {
@@ -267,7 +261,7 @@ pub async fn recycle_gateway_local_agent_workspace_for_project(
     }
     let task_id = vw_api_transport::TaskId(request.task_id.as_str().to_string());
     let response = pool
-        .recycle_task_slot(project, &task_id, Some(request.taint_reason))
+        .recycle_task_desk(project, &task_id, Some(request.taint_reason))
         .await
         .context("recycle failed local agent worktree")?;
     if !response.recycled {

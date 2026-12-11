@@ -129,7 +129,7 @@ pub enum TaskPoolWorktreeSlotStateDto {
     Dead,
 }
 
-/// 任务池 worktree 槽位快照。
+/// 任务池工位快照。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeSlotDto {
     /// 现有智能体定义及独立运行的投射，不创建员工账户。
@@ -137,7 +137,9 @@ pub struct TaskPoolWorktreeSlotDto {
     pub agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
+    /// 项目内从 1 开始的工位编号，使用字符串以兼容旧客户端。
     pub id: String,
+    /// 旧协议字段。逻辑工位没有独立目录或分支。
     pub path: String,
     pub branch: String,
     pub state: TaskPoolWorktreeSlotStateDto,

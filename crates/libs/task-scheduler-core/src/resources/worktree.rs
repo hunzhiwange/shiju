@@ -2,13 +2,13 @@
 
 use anyhow::{Result, bail};
 use async_trait::async_trait;
-use serde_json::json;
-use vw_api_transport::id::TaskId;
+use serde_json::Value;
 use vw_api_task::TaskPoolWorktreeSlotDto;
+use vw_api_transport::id::TaskId;
 
 use crate::domain::ResourceId;
-use crate::resources::{AcquireResourceRequest, ResourceLease, ResourceProvider};
 use crate::resource_kind::ResourceKind;
+use crate::resources::{AcquireResourceRequest, ResourceLease, ResourceProvider};
 use project_types as project;
 use task_worktree_pool::TaskWorktreePoolService;
 
@@ -34,11 +34,11 @@ impl WorktreeResourceProvider {
 #[async_trait]
 impl ResourceProvider for WorktreeResourceProvider {
     async fn acquire(&self, request: AcquireResourceRequest) -> Result<Option<ResourceLease>> {
-        let slot = self
+        let desk = self
             .pool
             .bind_run(&self.project, &request.task_id, request.holder_id.as_str(), None)
             .await?;
-        Ok(Some(lease_from_slot(request, slot)?))
+        Ok(Some(lease_from_desk(request, desk)?))
     }
 
     async fn release(&self, lease: &ResourceLease) -> Result<()> {
@@ -66,34 +66,30 @@ impl ResourceProvider for WorktreeResourceProvider {
     }
 }
 
-pub(super) fn lease_from_slot(
+pub(super) fn lease_from_desk(
     request: AcquireResourceRequest,
-    slot: TaskPoolWorktreeSlotDto,
+    desk: TaskPoolWorktreeSlotDto,
 ) -> Result<ResourceLease> {
     Ok(ResourceLease {
         resource_kind: ResourceKind::WorkerSlot,
-        resource_id: ResourceId::new(slot.id.clone())?,
+        resource_id: ResourceId::new(desk.id)?,
         holder_id: request.holder_id,
-        task_id: leased_task_id(slot.leased_task_id, &request.task_id)?,
-        metadata_json: json!({
-            "slot_id": slot.id,
-            "path": slot.path,
-            "branch": slot.branch,
-        }),
+        task_id: leased_task_id(desk.leased_task_id, &request.task_id)?,
+        metadata_json: Value::Null,
     })
 }
 
-fn leased_task_id(slot_task_id: Option<TaskId>, request_task_id: &TaskId) -> Result<TaskId> {
-    match slot_task_id {
+fn leased_task_id(desk_task_id: Option<TaskId>, request_task_id: &TaskId) -> Result<TaskId> {
+    match desk_task_id {
         Some(task_id) if task_id == *request_task_id => Ok(task_id),
         Some(task_id) => {
             bail!(
-                "worktree pool leased task mismatch: requested {}, got {}",
+                "task desk leased task mismatch: requested {}, got {}",
                 request_task_id.as_ref(),
                 task_id.as_ref()
             )
         }
-        None => bail!("worktree pool returned a slot without a leased task"),
+        None => bail!("task desk pool returned a desk without a leased task"),
     }
 }
 

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::Result;
-use vw_api_transport::id::TaskId;
 use vw_api_task::{TaskPoolWorktreeSlotDto, TaskPoolWorktreeSlotStateDto};
+use vw_api_transport::id::TaskId;
 
 use super::worktree::WorktreeResourceProvider;
 use super::{AcquireResourceRequest, ResourceLease, ResourceProvider};
@@ -22,7 +22,7 @@ async fn agent_worktree_provider_maps_pool_slot_to_resource_lease() -> Result<()
     let fixture = GitPoolFixture::new();
     fixture.add_slot("slot-ready");
 
-    let pool = TaskWorktreePoolService::with_pool_root_for_tests(fixture.pool_root.clone());
+    let pool = TaskWorktreePoolService::new();
     let provider = WorktreeResourceProvider::new(pool, fixture.project());
     let request = AcquireResourceRequest {
         holder_id: HolderId::new("run-1")?,
@@ -30,14 +30,9 @@ async fn agent_worktree_provider_maps_pool_slot_to_resource_lease() -> Result<()
     };
 
     let first = provider.acquire(request.clone()).await?.expect("worktree lease");
-    let metadata = first.metadata_json.as_object().expect("metadata object");
     assert_eq!(first.resource_kind, ResourceKind::WorkerSlot);
-    assert_eq!(
-        metadata.get("slot_id").and_then(|value| value.as_str()),
-        Some(first.resource_id.as_str())
-    );
-    assert_eq!(metadata.get("branch").and_then(|value| value.as_str()), Some(""));
-    assert_eq!(metadata.get("path").and_then(|value| value.as_str()), Some(""));
+    assert_eq!(first.resource_id.as_str(), "1");
+    assert!(first.metadata_json.is_null());
 
     let second = provider.acquire(request.clone()).await?.expect("reused worktree lease");
     assert_eq!(second.resource_id, first.resource_id);
@@ -64,7 +59,7 @@ async fn agent_worktree_provider_maps_pool_slot_to_resource_lease() -> Result<()
 #[tokio::test]
 async fn agent_worktree_provider_rejects_wrong_kind_and_inactive_leases() -> Result<()> {
     let fixture = GitPoolFixture::new();
-    let pool = TaskWorktreePoolService::with_pool_root_for_tests(fixture.pool_root.clone());
+    let pool = TaskWorktreePoolService::new();
     let provider = WorktreeResourceProvider::new(pool, fixture.project());
     let task_id = TaskId("task-no-slot".to_string());
     let holder_id = HolderId::new("run-no-slot")?;
@@ -93,20 +88,18 @@ async fn agent_worktree_provider_rejects_wrong_kind_and_inactive_leases() -> Res
 #[test]
 fn agent_worktree_provider_rejects_slot_without_leased_task() -> Result<()> {
     let request = acquire_request("run-missing-task", "task-missing-task")?;
-    let error = super::worktree::lease_from_slot(request, slot("slot-missing-task", None))
-        .unwrap_err()
-        .to_string();
+    let error = super::worktree::lease_from_desk(request, slot("1", None)).unwrap_err().to_string();
 
-    assert!(error.contains("returned a slot without a leased task"));
+    assert!(error.contains("returned a desk without a leased task"));
     Ok(())
 }
 
 #[test]
 fn agent_worktree_provider_rejects_slot_leased_to_different_task() -> Result<()> {
     let request = acquire_request("run-task-mismatch", "task-requested")?;
-    let error = super::worktree::lease_from_slot(
+    let error = super::worktree::lease_from_desk(
         request,
-        slot("slot-task-mismatch", Some(TaskId("task-other".to_string()))),
+        slot("1", Some(TaskId("task-other".to_string()))),
     )
     .unwrap_err()
     .to_string();
@@ -120,7 +113,7 @@ fn agent_worktree_provider_rejects_slot_leased_to_different_task() -> Result<()>
 #[test]
 fn agent_worktree_provider_rejects_slot_with_empty_resource_id() -> Result<()> {
     let request = acquire_request("run-empty-slot", "task-empty-slot")?;
-    let error = super::worktree::lease_from_slot(
+    let error = super::worktree::lease_from_desk(
         request,
         slot("   ", Some(TaskId("task-empty-slot".to_string()))),
     )

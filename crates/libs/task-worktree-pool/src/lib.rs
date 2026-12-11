@@ -1,16 +1,10 @@
 //! 逻辑工位池：保留容量与租约管理，目录资源由显式工具绑定。
 
-use project_types as project;
 use anyhow::{Context, Result, bail};
+use project_types as project;
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use {
-    vw_api_transport::id::ProjectId,
-    vw_api_transport::id::TaskId,
-};
 use vw_api_task::{
     TaskPoolWorktreeAcquireResponse, TaskPoolWorktreeMaintenanceResponse,
     TaskPoolWorktreeMergeLockDto, TaskPoolWorktreeMergeLockResponse,
@@ -18,8 +12,7 @@ use vw_api_task::{
     TaskPoolWorktreeSlotRecycleResponse, TaskPoolWorktreeSlotStateDto,
     TaskPoolWorktreeSnapshotResponse,
 };
-
-static SLOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+use {vw_api_transport::id::ProjectId, vw_api_transport::id::TaskId};
 
 const MERGE_LOCK_STALE_AFTER_MS: u64 = 30 * 60 * 1000;
 
@@ -39,17 +32,11 @@ fn now_epoch_ms() -> u64 {
 #[derive(Clone, Default)]
 pub struct TaskWorktreePoolService {
     pools: Arc<Mutex<HashMap<String, ProjectPoolState>>>,
-    pool_root_override: Option<PathBuf>,
 }
 
 impl TaskWorktreePoolService {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn with_pool_root_for_tests(pool_root: PathBuf) -> Self {
-        Self { pool_root_override: Some(pool_root), ..Self::default() }
     }
 
     fn with_pool<T>(
@@ -68,9 +55,7 @@ impl TaskWorktreePoolService {
         let mut pools = self.pools.lock().expect("task pool lock poisoned");
         let pool = pools.entry(project.id.clone()).or_insert_with(|| ProjectPoolState {
             repo_root: root.to_string_lossy().into_owned(),
-            pool_root: self.pool_root_override.clone().unwrap_or_default(),
-            base_branch: String::new(),
-            slots: Vec::new(),
+            desks: Vec::new(),
             merge_target_locks: HashMap::new(),
         });
         if pool.repo_root != root.to_string_lossy() {
@@ -101,7 +86,7 @@ impl TaskWorktreePoolService {
             while pool.count(TaskPoolWorktreeSlotStateDto::Idle) < target
                 && pool.usable_capacity_count() < target.saturating_mul(2)
             {
-                pool.slots.push(SlotRecord::idle());
+                pool.add_desk();
             }
             Ok(TaskPoolWorktreeMaintenanceResponse {
                 idle_count: pool.count(TaskPoolWorktreeSlotStateDto::Idle),
@@ -124,31 +109,20 @@ impl TaskWorktreePoolService {
             bail!("missing run id");
         }
         self.with_pool(project, |pool| {
-            if let Some(slot) =
-                pool.slots.iter().find(|slot| slot.run_id.as_deref() == Some(run_id))
+            if let Some(desk) =
+                pool.desks.iter().find(|desk| desk.run_id.as_deref() == Some(run_id))
             {
-                if slot.leased_task_id.as_ref() != Some(task_id) || slot.agent_id != agent_id {
+                if desk.leased_task_id.as_ref() != Some(task_id) || desk.agent_id != agent_id {
                     bail!("run ownership mismatch");
                 }
-                return Ok(slot_to_dto(slot));
+                return Ok(desk_to_dto(desk));
             }
-            let index = match pool
-                .slots
-                .iter()
-                .position(|slot| slot.state == TaskPoolWorktreeSlotStateDto::Idle)
-            {
-                Some(index) => index,
-                None => {
-                    pool.slots.push(SlotRecord::idle());
-                    pool.slots.len() - 1
-                }
-            };
-            let slot = &mut pool.slots[index];
-            slot.state = TaskPoolWorktreeSlotStateDto::Busy;
-            slot.leased_task_id = Some(task_id.clone());
-            slot.run_id = Some(run_id.to_string());
-            slot.agent_id = agent_id;
-            Ok(slot_to_dto(slot))
+            let desk = pool.available_desk();
+            desk.state = TaskPoolWorktreeSlotStateDto::Busy;
+            desk.leased_task_id = Some(task_id.clone());
+            desk.run_id = Some(run_id.to_string());
+            desk.agent_id = agent_id;
+            Ok(desk_to_dto(desk))
         })
     }
 
@@ -161,15 +135,15 @@ impl TaskWorktreePoolService {
         reason: Option<String>,
     ) -> Result<bool> {
         self.with_pool(project, |pool| {
-            let Some(slot) =
-                pool.slots.iter_mut().find(|slot| slot.run_id.as_deref() == Some(run_id))
+            let Some(desk) =
+                pool.desks.iter_mut().find(|desk| desk.run_id.as_deref() == Some(run_id))
             else {
                 return Ok(false);
             };
-            if slot.leased_task_id.as_ref() != Some(task_id) {
+            if desk.leased_task_id.as_ref() != Some(task_id) {
                 bail!("run ownership mismatch");
             }
-            slot.reset(reason);
+            desk.reset(reason);
             Ok(true)
         })
     }
@@ -181,53 +155,42 @@ impl TaskWorktreePoolService {
     ) -> Result<TaskPoolWorktreeAcquireResponse> {
         validate_task_id(task_id)?;
         self.with_pool(project, |pool| {
-            if let Some(slot) =
-                pool.slots.iter().find(|slot| slot.leased_task_id.as_ref() == Some(task_id))
+            if let Some(desk) =
+                pool.desks.iter().find(|desk| desk.leased_task_id.as_ref() == Some(task_id))
             {
                 return Ok(TaskPoolWorktreeAcquireResponse {
                     leased: true,
-                    slot: Some(slot_to_dto(slot)),
+                    slot: Some(desk_to_dto(desk)),
                 });
             }
-            let index = match pool
-                .slots
-                .iter()
-                .position(|slot| slot.state == TaskPoolWorktreeSlotStateDto::Idle)
-            {
-                Some(index) => index,
-                None => {
-                    pool.slots.push(SlotRecord::idle());
-                    pool.slots.len() - 1
-                }
-            };
-            let slot = &mut pool.slots[index];
-            slot.state = TaskPoolWorktreeSlotStateDto::Busy;
-            slot.leased_task_id = Some(task_id.clone());
-            Ok(TaskPoolWorktreeAcquireResponse { leased: true, slot: Some(slot_to_dto(slot)) })
+            let desk = pool.available_desk();
+            desk.state = TaskPoolWorktreeSlotStateDto::Busy;
+            desk.leased_task_id = Some(task_id.clone());
+            Ok(TaskPoolWorktreeAcquireResponse { leased: true, slot: Some(desk_to_dto(desk)) })
         })
     }
 
-    pub async fn release_task_slot(
+    pub async fn release_task_desk(
         &self,
         project: &project::Info,
         task_id: &TaskId,
     ) -> Result<TaskPoolWorktreeReleaseResponse> {
         validate_task_id(task_id)?;
         self.with_pool(project, |pool| {
-            let Some(slot) =
-                pool.slots.iter_mut().find(|slot| slot.leased_task_id.as_ref() == Some(task_id))
+            let Some(desk) =
+                pool.desks.iter_mut().find(|desk| desk.leased_task_id.as_ref() == Some(task_id))
             else {
                 return Ok(TaskPoolWorktreeReleaseResponse { released: false });
             };
-            if slot.run_id.is_some() {
+            if desk.run_id.is_some() {
                 bail!("active run must be released by its owner");
             }
-            slot.reset(None);
+            desk.reset(None);
             Ok(TaskPoolWorktreeReleaseResponse { released: true })
         })
     }
 
-    pub async fn recycle_task_slot(
+    pub async fn recycle_task_desk(
         &self,
         project: &project::Info,
         task_id: &TaskId,
@@ -235,39 +198,41 @@ impl TaskWorktreePoolService {
     ) -> Result<TaskPoolWorktreeRecycleResponse> {
         validate_task_id(task_id)?;
         self.with_pool(project, |pool| {
-            let Some(slot) =
-                pool.slots.iter_mut().find(|slot| slot.leased_task_id.as_ref() == Some(task_id))
+            let Some(desk) =
+                pool.desks.iter_mut().find(|desk| desk.leased_task_id.as_ref() == Some(task_id))
             else {
                 return Ok(TaskPoolWorktreeRecycleResponse { recycled: false });
             };
-            if slot.run_id.is_some() {
+            if desk.run_id.is_some() {
                 bail!("active run must be recycled by its owner");
             }
-            slot.reset(reason);
+            desk.reset(reason);
             Ok(TaskPoolWorktreeRecycleResponse { recycled: true })
         })
     }
 
-    pub async fn recycle_slot(
+    pub async fn recycle_desk(
         &self,
         project: &project::Info,
-        slot_id: &str,
+        desk_id: &str,
     ) -> Result<TaskPoolWorktreeSlotRecycleResponse> {
+        let index = desk_id
+            .parse::<usize>()
+            .ok()
+            .filter(|number| number.to_string() == desk_id)
+            .and_then(|number| number.checked_sub(1))
+            .context("task desk missing")?;
         self.with_pool(project, |pool| {
-            let slot = pool
-                .slots
-                .iter_mut()
-                .find(|slot| slot.id == slot_id)
-                .context("task worktree slot missing")?;
-            if slot.leased_task_id.is_some()
+            let desk = pool.desks.get_mut(index).context("task desk missing")?;
+            if desk.leased_task_id.is_some()
                 || matches!(
-                    slot.state,
+                    desk.state,
                     TaskPoolWorktreeSlotStateDto::Busy | TaskPoolWorktreeSlotStateDto::Recycling
                 )
             {
-                bail!("cannot recycle an active task slot");
+                bail!("cannot recycle an active task desk");
             }
-            slot.reset(None);
+            desk.reset(None);
             Ok(TaskPoolWorktreeSlotRecycleResponse { recycled: true })
         })
     }
@@ -363,21 +328,32 @@ impl TaskWorktreePoolService {
 #[derive(Debug, Clone)]
 struct ProjectPoolState {
     repo_root: String,
-    pool_root: PathBuf,
-    base_branch: String,
-    slots: Vec<SlotRecord>,
+    desks: Vec<Desk>,
     merge_target_locks: HashMap<String, MergeLockEntry>,
 }
 impl ProjectPoolState {
+    fn add_desk(&mut self) -> &mut Desk {
+        let index = self.desks.len();
+        self.desks.push(Desk::idle(index + 1));
+        &mut self.desks[index]
+    }
+
+    fn available_desk(&mut self) -> &mut Desk {
+        match self.desks.iter().position(|desk| desk.state == TaskPoolWorktreeSlotStateDto::Idle) {
+            Some(index) => &mut self.desks[index],
+            None => self.add_desk(),
+        }
+    }
+
     fn count(&self, state: TaskPoolWorktreeSlotStateDto) -> u32 {
-        self.slots.iter().filter(|slot| slot.state == state).count() as u32
+        self.desks.iter().filter(|desk| desk.state == state).count() as u32
     }
     fn usable_capacity_count(&self) -> u32 {
-        self.slots
+        self.desks
             .iter()
-            .filter(|slot| {
+            .filter(|desk| {
                 matches!(
-                    slot.state,
+                    desk.state,
                     TaskPoolWorktreeSlotStateDto::Idle | TaskPoolWorktreeSlotStateDto::Busy
                 )
             })
@@ -385,24 +361,20 @@ impl ProjectPoolState {
     }
 }
 #[derive(Debug, Clone)]
-struct SlotRecord {
-    id: String,
-    path: String,
-    branch: String,
+struct Desk {
+    number: usize,
     state: TaskPoolWorktreeSlotStateDto,
     run_id: Option<String>,
     agent_id: Option<String>,
     leased_task_id: Option<TaskId>,
     taint_reason: Option<String>,
 }
-impl SlotRecord {
-    fn idle() -> Self {
+impl Desk {
+    fn idle(number: usize) -> Self {
         Self {
             run_id: None,
             agent_id: None,
-            id: next_slot_id(),
-            path: String::new(),
-            branch: String::new(),
+            number,
             state: TaskPoolWorktreeSlotStateDto::Idle,
             leased_task_id: None,
             taint_reason: None,
@@ -429,15 +401,6 @@ fn validate_task_id(task_id: &TaskId) -> Result<()> {
 fn normalize_merge_target(target: &str) -> String {
     target.trim().to_string()
 }
-fn next_slot_id() -> String {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or_default();
-    let sequence = SLOT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    format!("slot-{millis}-{sequence}")
-}
-
 fn snapshot_from_pool(
     project_id: &str,
     pool: &ProjectPoolState,
@@ -458,34 +421,31 @@ fn snapshot_from_pool(
             .then_with(|| a.task_id.as_ref().cmp(b.task_id.as_ref()))
     });
 
-    let mut slots = pool.slots.iter().map(slot_to_dto).collect::<Vec<_>>();
-    slots.sort_by(|a, b| a.id.cmp(&b.id));
-
     TaskPoolWorktreeSnapshotResponse {
         project_id: ProjectId(project_id.to_string()),
         repo_root: pool.repo_root.clone(),
-        pool_root: pool.pool_root.to_string_lossy().to_string(),
-        base_branch: pool.base_branch.clone(),
+        pool_root: String::new(),
+        base_branch: String::new(),
         idle_count: pool.count(TaskPoolWorktreeSlotStateDto::Idle),
         busy_count: pool.count(TaskPoolWorktreeSlotStateDto::Busy),
         tainted_count: pool.count(TaskPoolWorktreeSlotStateDto::Tainted),
         recycling_count: pool.count(TaskPoolWorktreeSlotStateDto::Recycling),
         dead_count: pool.count(TaskPoolWorktreeSlotStateDto::Dead),
         merge_target_locks,
-        slots,
+        slots: pool.desks.iter().map(desk_to_dto).collect(),
     }
 }
 
-fn slot_to_dto(slot: &SlotRecord) -> TaskPoolWorktreeSlotDto {
+fn desk_to_dto(desk: &Desk) -> TaskPoolWorktreeSlotDto {
     TaskPoolWorktreeSlotDto {
-        run_id: slot.run_id.clone(),
-        agent_id: slot.agent_id.clone(),
-        id: slot.id.clone(),
-        path: slot.path.clone(),
-        branch: slot.branch.clone(),
-        state: slot.state,
-        leased_task_id: slot.leased_task_id.clone(),
-        taint_reason: slot.taint_reason.clone(),
+        run_id: desk.run_id.clone(),
+        agent_id: desk.agent_id.clone(),
+        id: desk.number.to_string(),
+        path: String::new(),
+        branch: String::new(),
+        state: desk.state,
+        leased_task_id: desk.leased_task_id.clone(),
+        taint_reason: desk.taint_reason.clone(),
     }
 }
 

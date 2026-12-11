@@ -46,6 +46,7 @@ async fn task_pool_capacity_api_client_and_cli_keep_management_operations() {
     assert_eq!(acquired["slot"]["path"], "");
     assert_eq!(acquired["slot"]["branch"], "");
     let slot = acquired["slot"]["id"].as_str().unwrap();
+    assert_eq!(slot, "1");
     let (status, _) =
         post("/task-pool/worktrees/slots/recycle", json!({"project_id":id,"slot_id":slot})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -63,6 +64,10 @@ async fn task_pool_capacity_api_client_and_cli_keep_management_operations() {
         post("/task-pool/worktrees/slots/recycle", json!({"project_id":id,"slot_id":slot})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(result["recycled"], true);
+    let (status, _) =
+        post("/task-pool/worktrees/slots/recycle", json!({"project_id":id,"slot_id":"slot-123-0"}))
+            .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (_, snapshot) = post("/task-pool/worktrees/snapshot", json!({"project_id":id})).await;
     assert_eq!(snapshot["idle_count"], 5);
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);

@@ -7,10 +7,6 @@ license = "MIT"
 [lib]
 doctest = false
 
-[features]
-# Existing host scheduler tests construct pools with an isolated root.
-test-support = []
-
 [dependencies]
 anyhow = "1"
 project-types = { path = "../project-types" }

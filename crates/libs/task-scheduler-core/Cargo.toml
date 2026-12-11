@@ -22,4 +22,3 @@ task-worktree-pool = { path = "../task-worktree-pool" }
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-task-worktree-pool = { path = "../task-worktree-pool", features = ["test-support"] }

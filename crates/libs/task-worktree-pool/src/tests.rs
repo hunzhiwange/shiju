@@ -4,7 +4,7 @@ use tempfile::TempDir;
 async fn task_pool_capacity_maintain_preserves_target_without_creating_git_directories() {
     let root = TempDir::new().unwrap();
     let pool_root = root.path().join("pool");
-    let service = TaskWorktreePoolService::with_pool_root_for_tests(pool_root.clone());
+    let service = TaskWorktreePoolService::new();
     let project = project::Info {
         id: "logical-capacity".into(),
         worktree: root.path().to_string_lossy().into_owned(),
@@ -15,9 +15,12 @@ async fn task_pool_capacity_maintain_preserves_target_without_creating_git_direc
         time: project::TimeInfo { created: 0, updated: 0, initialized: None },
         sandboxes: Vec::new(),
     };
-    let result = service.maintain(&project, 7).await.unwrap();
-    assert_eq!(result.target_idle_count, 7);
-    assert_eq!(result.idle_count, 7);
+    let result = service.maintain(&project, 12).await.unwrap();
+    assert_eq!(result.target_idle_count, 12);
+    assert_eq!(result.idle_count, 12);
+    let snapshot = result.snapshot.unwrap();
+    let numbers = snapshot.slots.iter().map(|desk| desk.id.as_str()).collect::<Vec<_>>();
+    assert_eq!(numbers, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]);
     assert!(!pool_root.exists());
     assert!(!root.path().join(".git").exists());
 }
@@ -34,7 +37,7 @@ fn fixture() -> (TempDir, TaskWorktreePoolService, project::Info) {
         time: project::TimeInfo { created: 0, updated: 0, initialized: None },
         sandboxes: Vec::new(),
     };
-    let pool = TaskWorktreePoolService::with_pool_root_for_tests(root.path().join("pool"));
+    let pool = TaskWorktreePoolService::new();
     (root, pool, project)
 }
 
@@ -47,9 +50,11 @@ async fn task_pool_capacity_recycle_preserves_files_and_other_active_runs() {
     let second = TaskId("second".into());
     let a = pool.acquire_and_prepare(&project, &first).await.unwrap().slot.unwrap();
     let b = pool.acquire_and_prepare(&project, &second).await.unwrap().slot.unwrap();
-    assert_ne!(a.id, b.id);
-    assert!(pool.recycle_slot(&project, &b.id).await.is_err());
-    pool.recycle_task_slot(&project, &first, None).await.unwrap();
+    assert_eq!(a.id, "1");
+    assert_eq!(b.id, "2");
+    assert!(pool.recycle_desk(&project, &b.id).await.is_err());
+    pool.recycle_task_desk(&project, &first, None).await.unwrap();
+    assert!(pool.recycle_desk(&project, &a.id).await.unwrap().recycled);
     let snapshot = pool.snapshot(&project).await.unwrap();
     assert_eq!(snapshot.busy_count, 1);
     assert_eq!(
@@ -87,7 +92,7 @@ async fn task_pool_capacity_slots_reuse_existing_agents_and_independent_runs() {
     assert_eq!(a.agent_id, b.agent_id);
     assert!(a.path.is_empty());
     assert!(a.branch.is_empty());
-    assert!(pool.release_task_slot(&project, &task).await.is_err());
+    assert!(pool.release_task_desk(&project, &task).await.is_err());
     pool.finish_run(&project, &task, "run-a", None).await.unwrap();
     assert!(!pool.finish_run(&project, &task, "run-a", None).await.unwrap());
     let snapshot = pool.snapshot(&project).await.unwrap();
@@ -108,10 +113,10 @@ async fn task_pool_capacity_preserves_existing_git_files_and_state_partitions() 
     pool.maintain(&project, 4).await.unwrap();
     {
         let mut pools = pool.pools.lock().unwrap();
-        let slots = &mut pools.get_mut(&project.id).unwrap().slots;
-        slots[0].state = TaskPoolWorktreeSlotStateDto::Dead;
-        slots[1].state = TaskPoolWorktreeSlotStateDto::Tainted;
-        slots[2].state = TaskPoolWorktreeSlotStateDto::Recycling;
+        let desks = &mut pools.get_mut(&project.id).unwrap().desks;
+        desks[0].state = TaskPoolWorktreeSlotStateDto::Dead;
+        desks[1].state = TaskPoolWorktreeSlotStateDto::Tainted;
+        desks[2].state = TaskPoolWorktreeSlotStateDto::Recycling;
     }
     let snapshot = pool.snapshot(&project).await.unwrap();
     assert_eq!(

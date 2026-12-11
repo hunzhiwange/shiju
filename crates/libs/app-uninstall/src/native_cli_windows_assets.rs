@@ -158,7 +158,7 @@ pub(super) fn install(
         for i in 0..zip.len() {
             check_cancelled()?;
             let entry = zip.by_index(i).map_err(io_error)?;
-            let name = entry.name().replace('\\', "/");
+            let name = entry.name().map_err(io_error)?.replace('\\', "/");
             let path = member(root, &name)?;
             if entry.is_symlink() {
                 return Err("links are forbidden in Windows ZIPs".into());

@@ -21,6 +21,7 @@ const ACP_INSTALLED_PATH: &str = "/v1/global/config/acp/installed";
 const ACP_INSTALLED_TIMEOUT_SECS: u64 = 150;
 const ACP_SESSION_MODEL_SOURCE_TIMEOUT_SECS: u64 = 150;
 const ACP_INSTALL_TIMEOUT_SECS: u64 = 7 * 24 * 60 * 60;
+const TASK_DRAFT_TIMEOUT_SECS: u64 = 120;
 
 pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
@@ -34,6 +35,8 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
         Duration::from_secs(ACP_INSTALL_TIMEOUT_SECS)
     } else if req.method() == Method::POST && path == "/v1/desktop/acp-python" {
         Duration::from_secs(610)
+    } else if req.method() == Method::POST && is_task_draft_path(path) {
+        Duration::from_secs(TASK_DRAFT_TIMEOUT_SECS)
     } else {
         request_timeout_for_path(path)
     };
@@ -41,6 +44,12 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
         Ok(response) => response,
         Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
     }
+}
+
+fn is_task_draft_path(path: &str) -> bool {
+    path.strip_prefix("/v1/agent-scheduler/projects/")
+        .and_then(|rest| rest.strip_suffix("/tasks/draft"))
+        .is_some_and(|project| !project.is_empty() && !project.contains('/'))
 }
 
 fn is_acp_session_model_source_path(path: &str) -> bool {

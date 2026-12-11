@@ -50,7 +50,16 @@ impl GatewaySchedulerClient {
     ) -> Result<vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft, String> {
         self.ensure_scheduler_tenant_scope(scope)?;
         let path = format!("{}/draft", agent_scheduler_tasks_path(scope));
-        self.transport.post_json(&path, &[], request).await
+        let endpoint = self.transport.endpoint();
+        let builder = self.transport.client().post(format!("{}{path}", endpoint.base_url())).json(request);
+        // Leave time for the gateway to return its response after the 120-second draft deadline.
+        #[cfg(not(target_arch = "wasm32"))]
+        let builder = builder.timeout(std::time::Duration::from_secs(125));
+        let response = gateway_http::apply_request_context(builder, endpoint)
+            .send()
+            .await
+            .map_err(|error| gateway_http::transport_error("POST", endpoint, &path, error))?;
+        gateway_http::parse_json_response("POST", endpoint, &path, response).await
     }
 
     /// Confirm an edited tree in the authorized project.

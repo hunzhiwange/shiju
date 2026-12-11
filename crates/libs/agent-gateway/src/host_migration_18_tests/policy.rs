@@ -131,6 +131,34 @@ async fn request_timeout_middleware_returns_timeout_after_deadline() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn task_draft_post_uses_its_own_bounded_deadline() {
+    let path = "/v1/agent-scheduler/projects/demo/tasks/draft";
+    let sibling = "/v1/agent-scheduler/projects/demo/tasks/tree";
+    let slow = |request: Request<Body>| async move {
+        let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        StatusCode::OK
+    };
+    let app = Router::new()
+        .route(path, any(slow))
+        .route(sibling, any(slow))
+        .layer(from_fn(request_timeout_middleware));
+    for (method, path, wait, expected) in [
+        ("POST", path, 31, StatusCode::OK),
+        ("POST", path, 121, StatusCode::REQUEST_TIMEOUT),
+        ("GET", path, 31, StatusCode::REQUEST_TIMEOUT),
+        ("POST", sibling, 31, StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{path}?{wait}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(app.clone().oneshot(request).await.unwrap().status(), expected);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn request_timeout_middleware_preserves_workflow_response_past_default_deadline() {
     let app = Router::new()
         .route(

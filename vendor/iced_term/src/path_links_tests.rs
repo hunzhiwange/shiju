@@ -44,6 +44,11 @@ fn recognizes_packaging_and_compiler_paths() {
             "~/Documents/notes.md",
         ),
         ("choose a / b", "/", ""),
+        ("read 配置.yaml", "配置", "配置.yaml"),
+        ("open \"Data 接口.csv\"", "接口", "Data 接口.csv"),
+        ("error main.go:20:5", "main", "main.go"),
+        ("version 1.23.4", "23", ""),
+        ("email user@example.org", "user", ""),
     ] {
         let range = path_in_line(line, line.find(hit).unwrap());
         assert_eq!(range.map_or("", |range| &line[range]), expected, "{line}");

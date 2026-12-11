@@ -2,6 +2,7 @@
 use crate::components::editor::Editor;
 use iced::widget::Id;
 pub mod editor;
+pub mod links;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lsp;
 pub mod snapshot;

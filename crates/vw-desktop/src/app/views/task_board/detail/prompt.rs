@@ -5,7 +5,7 @@ use crate::app::components::system_settings_common::{
     settings_modal_card, settings_modal_header, settings_panel_style, settings_segment_button_style,
 };
 use crate::app::i18n::I18n;
-use crate::app::message::{TaskBoardMessage, ViewMessage};
+use crate::app::message::{PreviewMessage, TaskBoardMessage, ViewMessage};
 use crate::app::views::task_board::color_menu::{
     DEFAULT_COLOR, color_picker_panel, palette_button, palette_color,
 };
@@ -54,8 +54,14 @@ const HEADING_LEVELS: [(HeadingLevel, &str); 6] = [
 pub(super) fn view<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, Message> {
     let state = &app.task_board.detail;
     let theme = &app.appearance.app_theme;
-    let body =
-        render(i18n, theme, Some(state), &state.prompt_markdown.document, task.prompt.as_str());
+    let body = render(
+        i18n,
+        theme,
+        Some(state),
+        Some(&state.project),
+        &state.prompt_markdown.document,
+        task.prompt.as_str(),
+    );
     container(body).width(Length::Fill).into()
 }
 
@@ -68,6 +74,7 @@ struct EditorField<'a> {
     context_menu: TextEditorContextMenuState,
     text_color: Option<&'a str>,
     detail: Option<&'a State>,
+    project: Option<&'a str>,
     id: &'static str,
     placeholder: &'static str,
     height: Length,
@@ -132,6 +139,11 @@ fn form_editor_parts<'a>(
             context_menu: board.form_prompt.context_menu.menu,
             text_color: board.form_prompt.text_color.as_deref(),
             detail,
+            project: if edit {
+                app.navigation_tabs.project_path.as_deref()
+            } else {
+                board.create.project_path.as_deref().or(app.navigation_tabs.project_path.as_deref())
+            },
             id: FORM_PROMPT_EDITOR_ID,
             placeholder,
             height,
@@ -176,6 +188,7 @@ pub(super) fn modal<'a>(
                 context_menu: draft.context_menu.menu,
                 text_color: draft.text_color.as_deref(),
                 detail: Some(state),
+                project: Some(&state.project),
                 id: PROMPT_EDITOR_ID,
                 placeholder: i18n.__("使用 Markdown 编写任务需求"),
                 height: (height - 170.0).clamp(120.0, 370.0).into(),
@@ -252,7 +265,7 @@ fn editor_parts<'a>(
         )
     };
     let body: Element<'a, Message> = if let Some(document) = field.preview {
-        let preview = render(i18n, theme, field.detail, document, field.body.text());
+        let preview = render(i18n, theme, field.detail, field.project, document, field.body.text());
         editor_scroll(container(preview).padding([6, 7]))
             .height(field.height)
             .width(Length::Fill)
@@ -662,6 +675,7 @@ fn render<'a>(
     i18n: I18n,
     theme: &Theme,
     state: Option<&'a State>,
+    project: Option<&'a str>,
     document: &'a PreviewDocument,
     source: impl Into<std::borrow::Cow<'a, str>>,
 ) -> Element<'a, Message> {
@@ -700,7 +714,13 @@ fn render<'a>(
         move |url| match url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX) {
             Some(id) if state.is_some() => event(Event::LoadPromptImage(id.to_owned())),
             Some(_) => Message::None,
-            None => Message::View(ViewMessage::OpenUrlExternal(url)),
+            None => match project {
+                Some(root) => Message::Preview(PreviewMessage::ProjectLink {
+                    root: root.to_owned(),
+                    url,
+                }),
+                None => Message::View(ViewMessage::OpenUrlExternal(url)),
+            },
         },
     )
 }

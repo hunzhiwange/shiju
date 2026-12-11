@@ -6,6 +6,26 @@ use iced::advanced::{Layout, layout, renderer, renderer::Headless, widget::Tree}
 use iced::{Font, Pixels, Rectangle, Size, Theme, mouse};
 
 #[test]
+fn markdown_link_opens_the_target_in_the_same_checkout() {
+    use crate::app::message::preview::{self, PreviewMessage};
+
+    let mut app = App::new().0;
+    app.navigation_tabs.screen = crate::app::Screen::GitWorkbench;
+    app.git_workbench.projects = vec![Project {
+        id: "demo".into(),
+        name: "Demo".into(),
+        directory: "/repo".into(),
+    }];
+    app.git_workbench.selected = Some("demo".into());
+    let _ = files::open_file(&mut app.git_workbench, "docs/说明.md".into(), None);
+    let _ = preview::update(&mut app, PreviewMessage::DocumentLink("../src/lib.rs#L12".into()));
+    let target = app.git_workbench.files.active_preview().unwrap();
+    assert_eq!(target.path(), Some("src/lib.rs"));
+    assert_eq!(target.location, Some((12, 1)));
+    assert!(app.navigation_tabs.preview_tabs.is_empty());
+}
+
+#[test]
 fn reveal_preview_waits_for_nested_checkout_folders() {
     use desktop_editor::preview::message::TabFileAction;
     use vw_api_file::file::{FileNodeDto, FileNodeKind};

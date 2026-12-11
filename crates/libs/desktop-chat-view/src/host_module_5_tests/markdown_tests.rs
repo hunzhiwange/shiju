@@ -328,6 +328,32 @@ fn markdown_keeps_code_fragments_and_identifiers_unlinked() {
 
 #[cfg(unix)]
 #[test]
+fn plain_relative_file_names_only_link_when_indexed() {
+    let mut app = RenderFixture::new().0;
+    app.project_path = Some("/repo".into());
+    app.set_file_index(
+        "/repo",
+        vec!["配置.yaml".into(), "src/main.go".into(), "docs/Data 接口.csv".into()],
+    );
+    let links = WorkspaceLinks::new(&app);
+    let blocks = parse_markdown_blocks(concat!(
+        "查看 配置.yaml、src/main.go:12 和 \"docs/Data 接口.csv\"，",
+        "还有 ./docs/../src/main.go，忽略 missing.rs、1.23。",
+    ));
+    let spans = super::markdown_rich::inline_spans(&blocks[0].inline, &iced::Theme::Light, &links);
+    assert_eq!(
+        spans.into_iter().filter_map(|span| span.link).collect::<Vec<_>>(),
+        [
+            LinkTarget::File("/repo/配置.yaml".into()),
+            LinkTarget::File("/repo/src/main.go".into()),
+            LinkTarget::File("/repo/docs/Data 接口.csv".into()),
+            LinkTarget::File("/repo/src/main.go".into()),
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn markdown_auto_links_indexed_paths_and_keeps_explicit_links() {
     let mut app = RenderFixture::new().0;
     app.project_path = Some("/repo".into());

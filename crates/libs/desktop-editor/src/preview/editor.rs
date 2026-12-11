@@ -134,6 +134,17 @@ pub fn update(
             if let Some(path) = active_preview_path.as_deref()
                 && let Some(tab) = preview_tabs.iter_mut().find(|t| t.path == path)
             {
+                if let iced_code_editor::Message::JumpClick(point) = &evt
+                    && !tab.read_only && !*show_preview_context_menu && editor_popover.is_none()
+                {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if preview_nav_popup.is_some() {
+                        return Task::none();
+                    }
+                    if let Some(link) = super::links::editor_link_at(&tab.editor.inner, *point) {
+                        return Task::done(Effect::Preview(PreviewMessage::DocumentLink(link)));
+                    }
+                }
                 if from_actions {
                     tab.editor.inner.request_focus();
                     let _ = tab.editor.inner.update(&iced_code_editor::Message::CanvasFocusGained);

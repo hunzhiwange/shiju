@@ -117,10 +117,22 @@ fn path_in_line(line: &str, hit: usize) -> Option<Range<usize>> {
 
 fn looks_like_path(path: &str) -> bool {
     path.len() > 1
-        && path.contains('/')
+        && (path.contains('/') || looks_like_file_name(path))
         && !path.starts_with("//")
         && !path.contains("://")
         && !path.chars().any(char::is_control)
+}
+
+fn looks_like_file_name(value: &str) -> bool {
+    let name = value.split('#').next().unwrap_or_default();
+    let Some((stem, extension)) = name.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && !stem.starts_with('-')
+        && !stem.contains(['@', ':'])
+        && extension.starts_with(char::is_alphabetic)
+        && extension.chars().all(char::is_alphanumeric)
 }
 
 #[cfg(test)]

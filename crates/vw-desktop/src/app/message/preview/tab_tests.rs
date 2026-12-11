@@ -1,6 +1,7 @@
 // 验证预览标签切换、网关目标解析及相关异步任务。
 
 use super::*;
+use crate::app::message::preview;
 use crate::app::state::ToastKind;
 
 fn app() -> App {
@@ -48,6 +49,63 @@ async fn collect_task_messages(task: Task<Message>) -> Vec<Message> {
         }
     }
     Vec::new()
+}
+
+#[test]
+fn task_file_link_uses_its_own_project_and_opens_the_source_location() {
+    let mut app = app();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_tabs.project_path = Some("/other".into());
+    let _ = preview::update(
+        &mut app,
+        PreviewMessage::ProjectLink { root: "/repo".into(), url: "src/main.go:12:4".into() },
+    );
+    assert_eq!(app.navigation_tabs.screen, Screen::Preview);
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/repo/src/main.go"));
+    assert_eq!(app.preview_state.pending_preview_goto, Some(("/repo/src/main.go".into(), 11, 3)));
+    assert_eq!(active_document(&app).unwrap().standalone_project_root.as_deref(), Some("/repo"));
+}
+
+#[test]
+fn markdown_link_opens_sibling_and_resolves_encoded_path_with_line_number() {
+    let mut app = app();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/repo".into());
+    let source = "/repo/docs/2026-12-08-整体方案.md";
+    let sibling = "2026-12-08-技术细节方案.md";
+    app.navigation_tabs.preview_tabs.push(preview_tab(source, ""));
+    app.navigation_tabs.active_preview_path = Some(source.into());
+
+    let _ = preview::update(&mut app, PreviewMessage::DocumentLink(sibling.into()));
+    assert_eq!(app.navigation_tabs.active_preview_path, Some(format!("/repo/docs/{sibling}")));
+    assert_eq!(app.navigation_tabs.preview_tabs.len(), 2);
+    assert!(app.preview_state.pending_preview_goto.is_none());
+
+    let _ = preview::update(
+        &mut app,
+        PreviewMessage::DocumentLink("../实施/Data%20接口.md#L5".into()),
+    );
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/repo/实施/Data 接口.md"));
+    assert_eq!(app.preview_state.pending_preview_goto, Some(("/repo/实施/Data 接口.md".into(), 4, 0)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn markdown_link_keeps_web_urls_intact_and_blocks_encoded_traversal() {
+    let mut app = app();
+    let url = "https://example.com/docs?a=1#L10";
+    let task = preview::update(&mut app, PreviewMessage::DocumentLink(url.into()));
+    assert!(matches!(
+        collect_task_messages(task).await.as_slice(),
+        [Message::View(ViewMessage::OpenUrlExternal(target))] if target == url
+    ));
+
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/repo".into());
+    app.navigation_tabs.preview_tabs.push(preview_tab("/repo/README.md", ""));
+    app.navigation_tabs.active_preview_path = Some("/repo/README.md".into());
+    let _ = preview::update(&mut app, PreviewMessage::DocumentLink("%2E%2E/private.md".into()));
+    assert_eq!(app.navigation_tabs.preview_tabs.len(), 1);
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/repo/README.md"));
 }
 
 #[test]

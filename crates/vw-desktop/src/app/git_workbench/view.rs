@@ -4,7 +4,7 @@ use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar, project_avatar_row, project_header, project_query, sidebar_note,
     sidebar_section, with_project_menu,
 };
-use crate::app::message::{ViewMessage, git::GitMessage};
+use crate::app::message::{PreviewMessage, ViewMessage, git::GitMessage};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
 use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
@@ -407,7 +407,7 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
     {
         MarkdownContent::previewing(
             render_preview(source, document, i18n, theme, |url| {
-                Message::View(ViewMessage::OpenUrlExternal(url))
+                Message::Preview(PreviewMessage::DocumentLink(url))
             })
             .id(files::PREVIEW_SCROLL_ID)
             .into(),

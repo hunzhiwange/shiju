@@ -47,9 +47,11 @@ impl Inline {
 static BARE_LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"(?i)"#,
-        r#""(?:~/|\.\.?/|/)[^"\r\n]+"|'(?:~/|\.\.?/|/)[^'\r\n]+'|"#,
+        r#""(?:~/|\.\.?/|/|[\w.-]+/)[^"\r\n]+"|'(?:~/|\.\.?/|/|[\w.-]+/)[^'\r\n]+'|"#,
+        r#""[\w. -]+\.\p{L}[\w-]*"|'[\w. -]+\.\p{L}[\w-]*'|"#,
         r#"(?:(?-u:\b)(?:https?://|file://|www\.)|(?:~/|\.\.?/|/))"#,
-        r#"[^\s<>"`|，。；：！？、（）【】《》“”‘’]+"#,
+        r#"[^\s<>"`|，。；：！？、（）【】《》“”‘’]+|"#,
+        r#"(?:[\w.-]+/)*[\w.-]+\.[\p{L}][\w-]*(?:#L\d+(?:-L\d+)?|:\d+(?::\d+)?)?"#,
     ))
     .expect("link and path pattern")
 });
@@ -129,20 +131,24 @@ impl InlineBuilder {
             let candidate =
                 if quoted { &shown[1..shown.len() - 1] } else { trim_url_punctuation(shown) };
             let preceding = text[..matched.start()].chars().next_back();
+            let www = candidate.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("www."));
+            let url = candidate.split_once("://").is_some_and(|(scheme, _)| {
+                ["http", "https", "file"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
+            });
             if preceding == Some('@')
                 || (!quoted
-                    && candidate.starts_with(['/', '~', '.'])
+                    && !url && !www
                     && preceding.is_some_and(|ch| ch.is_alphanumeric() || "/:_.-<\\".contains(ch)))
             {
                 continue;
             }
             let target =
-                if candidate.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("www.")) {
+                if www {
                     LinkTarget::parse(&format!("https://{candidate}"))
-                } else if candidate.starts_with(['/', '~', '.']) {
-                    LinkTarget::inferred_file_path(candidate)
-                } else {
+                } else if url {
                     LinkTarget::parse(candidate)
+                } else {
+                    LinkTarget::inferred_file_path(candidate)
                 };
             if let Some(target) = target {
                 self.push(&text[offset..matched.start()], None);

@@ -7,6 +7,7 @@ use iced::Task;
 pub mod editor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lsp;
+mod links;
 pub mod search;
 mod snapshot;
 pub mod tab;
@@ -30,6 +31,8 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
         }
         PreviewMessage::OpenStandalone => tab::open_active_in_standalone(app),
         PreviewMessage::ToggleMarkdownPreview => editor::toggle_markdown_preview(app),
+        PreviewMessage::DocumentLink(url) => links::open(app, url, None),
+        PreviewMessage::ProjectLink { root, url } => links::open(app, url, Some(root)),
         PreviewMessage::TabMenuFileAction { path, action } => tab::file_action(app, &path, action),
         #[cfg(not(target_arch = "wasm32"))]
         PreviewMessage::SaveFile

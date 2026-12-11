@@ -1,4 +1,4 @@
-use crate::app::message::{PreviewMessage, ViewMessage};
+use crate::app::message::PreviewMessage;
 use crate::app::message::preview::tab as editor;
 use crate::app::{App, Message, Screen};
 use desktop_editor::components::preview_panel::view::{
@@ -34,7 +34,7 @@ pub fn build_content_base(app: &App) -> Element<'_, Message> {
                     document,
                     i18n,
                     &app.effective_editor_theme(),
-                    |url| Message::View(ViewMessage::OpenUrlExternal(url)),
+                    |url| Message::Preview(PreviewMessage::DocumentLink(url)),
                 )
                 .into()
             }),

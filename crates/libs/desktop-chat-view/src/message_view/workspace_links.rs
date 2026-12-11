@@ -60,7 +60,16 @@ fn absolute_local_path(path: &str, workspace: Option<&str>) -> Option<PathBuf> {
     } else if Path::new(path).is_absolute() {
         Some(PathBuf::from(path))
     } else {
-        workspace.map(|root| Path::new(root).join(path))
+        let mut absolute = PathBuf::from(workspace?);
+        for part in Path::new(path).components() {
+            match part {
+                Component::Normal(name) => absolute.push(name),
+                Component::CurDir => {}
+                Component::ParentDir if absolute.pop() => {}
+                _ => return None,
+            }
+        }
+        Some(absolute)
     }
     .filter(|path| path.is_absolute())
 }

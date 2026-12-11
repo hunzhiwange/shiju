@@ -299,6 +299,16 @@ impl State {
 }
 
 impl Workbench {
+    pub(crate) fn open_document_link(
+        &mut self,
+        link: &str,
+        location: Option<(usize, usize)>,
+    ) -> Option<Task<Message>> {
+        let source = self.files.active_preview()?.path()?;
+        let path = desktop_editor::preview::links::resolve_document_path(source, None, link)?;
+        Some(open_file(self, path, location))
+    }
+
     pub(super) fn file_message(&self, event: Event) -> Message {
         message(super::Event::Files(self.epoch, event))
     }
@@ -1090,6 +1100,17 @@ fn editor_update(app: &mut App, id: u64, event: iced_code_editor::Message) -> Ta
     let state = &mut app.git_workbench;
     if state.switching_branch {
         return Task::none();
+    }
+    if let iced_code_editor::Message::JumpClick(point) = &event
+        && state.files.editor_popover.is_none()
+        && state.files.preview_menu.is_none()
+        && let Some(document) =
+            state.files.active_preview().filter(|tab| tab.id == id).and_then(Preview::editor)
+        && document.editor.markdown_preview().is_none()
+        && let Some(link) =
+            desktop_editor::preview::links::editor_link_at(&document.editor.inner, *point)
+    {
+        return crate::app::message::preview::update(app, PreviewMessage::DocumentLink(link));
     }
     let Some(document) =
         state.files.previews.iter_mut().find(|tab| tab.id == id).and_then(Preview::document)

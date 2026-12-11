@@ -1,6 +1,6 @@
 use std::{io, sync::Arc};
 
-use vw_agent_apps::apps::launch::workbench_pty::{PtySize, WorkbenchPty};
+use vw_agent_apps::apps::launch::workbench_pty::{ProgramStatus, PtySize, WorkbenchPty};
 use vw_api_types::cli_workbench::{
     CLI_WORKBENCH_MAX_TERMINAL_INPUT, CliWorkbenchAgentActivity, CliWorkbenchTerminalInput,
     CliWorkbenchTerminalOutput,
@@ -50,6 +50,14 @@ impl Pty {
 
     pub(in super::super) fn agent_activity(&self, app_id: &str) -> Option<CliWorkbenchAgentActivity> {
         use CliWorkbenchAgentActivity::{Idle, NeedsInput, Working};
+
+        if app_id == "opencode" {
+            return self.process.opencode_status().map(|status| match status {
+                ProgramStatus::Idle => Idle,
+                ProgramStatus::Working => Working,
+                ProgramStatus::Blocked => NeedsInput,
+            });
+        }
 
         let title = self.process.terminal_title()?;
         let marker = title.split_whitespace().next()?;

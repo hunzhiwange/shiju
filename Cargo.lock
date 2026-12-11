@@ -2157,6 +2157,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
+ "vt100",
  "vw-api-app-identity",
  "vw-api-app-provider-base",
  "vw-api-app-provider-profiles",

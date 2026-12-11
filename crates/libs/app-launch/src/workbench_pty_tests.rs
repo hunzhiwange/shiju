@@ -192,3 +192,91 @@ fn cli_workbench_pty_tracks_latest_title_without_consuming_output() {
     read_until(&process, &mut reader, b"updated");
     assert_eq!(process.terminal_title().as_deref(), Some("idle"));
 }
+
+#[test]
+fn cli_workbench_pty_tracks_opencode_root_status_across_reads() {
+    use crate::workbench_pty::ProgramStatus::{Blocked, Idle, Working};
+
+    let root = tempfile::tempdir().unwrap();
+    let script = r#"
+        stty -echo
+        printf '\033]7501;?\033\\\033]75'
+        read -r line
+        printf '01;state=working:app=opencode:title=VGFzaw==\033'
+        read -r line
+        printf '\\'
+        read -r line
+        printf '\033]2;OC | Task\007'
+        printf '\033]7501;state=blocked:kind=question:app=opencode\007'
+        printf '\033]7501;state=working:id=ses_b:app=opencode\007'
+        printf '\033]7501;state=clear:id=ses_b\007waiting'
+        read -r line
+        printf '\033]7501;state=idle:app=opencode\033\\ready'
+        read -r line
+        printf '\033]7501;state=clear\007cleared'
+    "#;
+    let process = WorkbenchPty::spawn(shell(&root, script), root.path(), SIZE).unwrap();
+    let mut reader = process.attach(0).unwrap();
+    read_until(&process, &mut reader, b"\x1b]7501;?\x1b\\\x1b]75");
+    assert_eq!(process.opencode_status(), None);
+
+    for (marker, expected) in [
+        (b"VGFzaw==\x1b".as_slice(), None),
+        (b"\\", Some(Working)),
+        (b"waiting", Some(Blocked)),
+        (b"ready", Some(Idle)),
+        (b"cleared", None),
+    ] {
+        assert_eq!(process.write(&reader, b"\n").unwrap(), 1);
+        read_until(&process, &mut reader, marker);
+        assert_eq!(process.opencode_status(), expected);
+    }
+    assert_eq!(process.terminal_title().as_deref(), Some("OC | Task"));
+}
+
+#[test]
+fn cli_workbench_opencode_follows_the_live_footer_until_native_status_arrives() {
+    use crate::workbench_pty::ProgramStatus::{Blocked, Idle, Working};
+
+    let root = tempfile::tempdir().unwrap();
+    let script = r#"
+        stty -echo
+        printf '\033[?1049h\033[2J\033[19;1Hesc to interrupt\033[24;1H~/project'
+        read -r line
+        printf '\033[30;1H\033[2Kesc \033[34mto interrupt\033[0m'
+        read -r line
+        printf '\r\033[2K↑↓ select   enter submit   esc dismiss'
+        read -r line
+        printf '\r\033[2K■■⬝⬝'
+        read -r line
+        printf '\033[28;1H△ Permission required'
+        read -r line
+        printf '\033[28;1H\033[J\033[30;1H~/ready'
+        read -r line
+        printf '\r\033[2KOpenCode  esc again to interrupt'
+        read -r line
+        printf '\033]7501;state=idle:app=opencode\007'
+        printf '\033]7501;state=working:app=other\007'
+        read -r line
+        printf '\033]7501;state=clear\007'
+    "#;
+    let process = WorkbenchPty::spawn(shell(&root, script), root.path(), SIZE).unwrap();
+    let mut reader = process.attach(0).unwrap();
+    read_until(&process, &mut reader, b"~/project");
+    assert_eq!(process.opencode_status(), Some(Idle));
+    process.resize(&reader, PtySize { rows: 30, cols: 90 }).unwrap();
+    for (marker, expected) in [
+        ("interrupt\x1b[0m", Some(Working)),
+        ("esc dismiss", Some(Blocked)),
+        ("■■⬝⬝", Some(Working)),
+        ("Permission required", Some(Blocked)),
+        ("~/ready", Some(Idle)),
+        ("again to interrupt", Some(Working)),
+        ("app=other\x07", Some(Idle)),
+        ("state=clear\x07", None),
+    ] {
+        assert_eq!(process.write(&reader, b"\n").unwrap(), 1);
+        read_until(&process, &mut reader, marker.as_bytes());
+        assert_eq!(process.opencode_status(), expected, "after {marker}");
+    }
+}

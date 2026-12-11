@@ -17,6 +17,8 @@ use std::{
     time::Duration,
 };
 
+mod opencode;
+
 pub const REPLAY_CAPACITY: usize = 256 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
@@ -76,59 +78,104 @@ struct Shared {
 
 struct State {
     master: Option<File>,
+    size: PtySize,
     replay: VecDeque<u8>,
-    title: TerminalTitle,
+    metadata: TerminalMetadata,
     next: u64,
     stopping: bool,
     exit: Option<io::Result<ExitStatus>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramStatus {
+    Idle,
+    Working,
+    Blocked,
+}
+
 #[derive(Default)]
-struct TerminalTitle {
-    value: Option<String>,
-    sequence: TitleSequence,
+struct TerminalMetadata {
+    title: Option<String>,
+    opencode: opencode::Activity,
+    sequence: OscSequence,
     payload: Vec<u8>,
 }
 
-#[derive(Default)]
-enum TitleSequence {
+#[derive(Clone, Copy, Default)]
+enum OscSequence {
     #[default]
     Text,
     Escape,
-    OscCommand,
-    TitleSeparator,
-    Title,
-    TitleEscape,
+    Command,
+    Payload(OscCommand),
+    PayloadEscape(OscCommand),
 }
 
-impl TerminalTitle {
-    // Track OSC 0/2 across PTY reads. Other OSC payloads are ignored.
+#[derive(Clone, Copy)]
+enum OscCommand {
+    Title,
+    ProgramStatus,
+}
+
+impl TerminalMetadata {
+    // OSC commands and their BEL or ST terminators can span PTY reads.
     fn observe(&mut self, output: &[u8]) {
-        use TitleSequence::{Escape, OscCommand, Text, Title, TitleEscape, TitleSeparator};
+        use OscSequence::{Command, Escape, Payload, PayloadEscape, Text};
 
         for &byte in output {
-            self.sequence = match (&self.sequence, byte) {
-                (Title, 0x07) | (TitleEscape, b'\\') => {
-                    self.value = std::str::from_utf8(&self.payload).ok()
-                        .filter(|title| !title.trim().is_empty())
-                        .map(str::to_owned);
+            self.sequence = match (self.sequence, byte) {
+                (Payload(command), 0x07) | (PayloadEscape(command), b'\\') => {
+                    self.finish(command);
                     Text
                 }
                 (_, 0x18 | 0x1a) => Text,
-                (Title, 0x1b) => TitleEscape,
+                (Payload(command), 0x1b) => PayloadEscape(command),
                 (_, 0x1b) => Escape,
-                (Escape | TitleEscape, b']') => OscCommand,
-                (OscCommand, b'0' | b'2') => TitleSeparator,
-                (TitleSeparator, b';') => {
+                (Escape | PayloadEscape(_), b']') => {
                     self.payload.clear();
-                    Title
+                    Command
                 }
-                (Title, _) if self.payload.len() < 1024 => {
+                (Command, b'0'..=b'9') if self.payload.len() < 4 => {
                     self.payload.push(byte);
-                    Title
+                    Command
+                }
+                (Command, b';') => {
+                    let next = match self.payload.as_slice() {
+                        b"0" | b"2" => Payload(OscCommand::Title),
+                        b"7501" => Payload(OscCommand::ProgramStatus),
+                        _ => Text,
+                    };
+                    self.payload.clear();
+                    next
+                }
+                (Payload(command), _) => {
+                    let limit = match command {
+                        OscCommand::Title => 1024,
+                        OscCommand::ProgramStatus => 4096,
+                    };
+                    if self.payload.len() < limit {
+                        self.payload.push(byte);
+                        Payload(command)
+                    } else {
+                        Text
+                    }
                 }
                 _ => Text,
             };
+        }
+    }
+
+    fn finish(&mut self, command: OscCommand) {
+        let payload = std::str::from_utf8(&self.payload).ok();
+        match command {
+            OscCommand::Title => {
+                self.title = payload.filter(|title| !title.trim().is_empty()).map(str::to_owned);
+            }
+            OscCommand::ProgramStatus => {
+                if let Some(payload) = payload {
+                    self.opencode.report(payload);
+                }
+            }
         }
     }
 }
@@ -164,8 +211,9 @@ impl WorkbenchPty {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 master: Some(master),
+                size,
                 replay: VecDeque::new(),
-                title: TerminalTitle::default(),
+                metadata: TerminalMetadata::default(),
                 next: 0,
                 stopping: false,
                 exit: None,
@@ -206,7 +254,13 @@ impl WorkbenchPty {
     }
 
     pub fn terminal_title(&self) -> Option<String> {
-        self.shared.state.lock().unwrap().title.value.clone()
+        self.shared.state.lock().unwrap().metadata.title.clone()
+    }
+
+    pub fn opencode_status(&self) -> Option<ProgramStatus> {
+        let mut state = self.shared.state.lock().unwrap();
+        let State { metadata, size, replay, .. } = &mut *state;
+        metadata.opencode.status(*size, replay)
     }
 
     /// Attach at an absolute byte cursor. Use zero to request the retained tail.
@@ -251,14 +305,16 @@ impl WorkbenchPty {
     pub fn resize(&self, attachment: &PtyAttachment, size: PtySize) -> io::Result<()> {
         self.check_attachment(attachment)?;
         size.validate()?;
-        let state = self.shared.state.lock().unwrap();
+        let mut state = self.shared.state.lock().unwrap();
         let master = state.live_master()?;
-        let size =
+        let winsize =
             libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
         // SAFETY: master is live under the state lock, and size is a valid winsize.
-        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) } < 0 {
+        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &winsize) } < 0 {
             return Err(closed_terminal(io::Error::last_os_error()));
         }
+        state.size = size;
+        state.metadata.opencode.resize(size);
         Ok(())
     }
 
@@ -402,7 +458,8 @@ fn drain(master: &mut File, state: &mut State) -> io::Result<bool> {
             Err(error) => return Err(error),
         };
         let output = &bytes[..count];
-        state.title.observe(output);
+        state.metadata.observe(output);
+        state.metadata.opencode.observe(output);
         let discard = (state.replay.len() + count).saturating_sub(REPLAY_CAPACITY);
         state.replay.drain(..discard);
         state.replay.extend(output);

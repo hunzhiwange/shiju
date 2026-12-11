@@ -16,6 +16,7 @@ tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+vt100 = "0.16.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 app-providers = { path = "../app-providers" }

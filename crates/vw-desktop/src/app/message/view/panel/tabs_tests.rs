@@ -20,6 +20,41 @@ fn tab(id: &str, screen: Screen, project_path: Option<&str>) -> AppTab {
     }
 }
 
+#[test]
+fn restored_projects_are_lazy_and_closed_tabs_ignore_late_preferences() {
+    use desktop_navigation::panel::tabs::TabCloseScope;
+    use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
+    use serde_json::json;
+
+    let mut app = test_app();
+    let preferences = json!({(TABS): ["/repo/b", null, "", " ", "/repo/a", "/repo/b"]});
+    app.apply_bootstrap_app_config(preferences.clone());
+    app.apply_bootstrap_app_config(preferences.clone());
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert!(app.navigation_tabs.project_path.is_none());
+    assert!(app.workspace_state.project_sessions_loading.is_empty());
+    assert_eq!(app.navigation_tabs.open_project_paths().collect::<Vec<_>>(), ["/repo/b", "/repo/a"]);
+    assert_eq!(app.navigation_tabs.deferred_project_tabs.len(), 2);
+
+    let _ = update(&mut app, ViewMessage::TabSelected("project_/repo/a".into()));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/repo/a"));
+    assert!(app.workspace_state.project_sessions_loading.contains("/repo/a"));
+    assert!(!app.workspace_state.project_sessions_loading.contains("/repo/b"));
+    assert_eq!(app.navigation_tabs.deferred_project_tabs.len(), 1);
+
+    let _ = update(&mut app, ViewMessage::TabClosed("project_/repo/a".into()));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/repo/b"));
+    assert!(app.workspace_state.project_sessions_loading.contains("/repo/b"));
+    assert!(app.navigation_tabs.deferred_project_tabs.is_empty());
+    app.apply_bootstrap_app_config(preferences.clone());
+    assert_eq!(app.navigation_tabs.open_project_paths().collect::<Vec<_>>(), ["/repo/b"]);
+
+    let _ = update(&mut app, ViewMessage::CloseTabs("project_/repo/b".into(), TabCloseScope::All));
+    app.apply_bootstrap_app_config(preferences);
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert_eq!(app.navigation_tabs.open_project_paths().count(), 0);
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn downloads_reuses_the_tab_and_preserves_the_browser_tab() {

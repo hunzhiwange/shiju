@@ -328,6 +328,7 @@ impl App {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     if let Ok(cfg) = result {
+                        self.restore_open_project_tabs(&cfg);
                         self.restore_task_comment_preferences(&cfg);
                     }
                     Task::none()

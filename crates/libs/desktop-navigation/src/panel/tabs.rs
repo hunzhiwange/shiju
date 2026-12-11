@@ -56,6 +56,8 @@ pub struct State {
     pub home_apps_bar_scroll_x: f32,
     pub home_apps_bar_scroll_id: Id,
     pub open_tabs: Vec<AppTab>,
+    /// Project tabs restored from preferences have no runtime until selected.
+    pub deferred_project_tabs: std::collections::HashSet<String>,
     pub hovered_tab_id: Option<String>,
 }
 pub enum Effect {
@@ -183,6 +185,7 @@ impl State {
             let close = range.contains(&index) && (!main_only || is_closable_main_tab(&tab.id));
             index += 1;
             if close {
+                self.deferred_project_tabs.remove(&tab.id);
                 closed_active |= self.active_tab_id.as_ref() == Some(&tab.id);
                 if self.hovered_tab_id.as_ref() == Some(&tab.id) {
                     self.hovered_tab_id = None;

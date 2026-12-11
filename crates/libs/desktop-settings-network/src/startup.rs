@@ -12,6 +12,7 @@ use {gateway_endpoint::{GatewayEndpoint}, gateway_desktop_settings::ExternalApps
 #[derive(Default, Clone, Copy)]
 struct Loaded {
     preferences: bool,
+    saved_project_tabs: bool,
     system: bool,
     agent: bool,
     catalog: bool,
@@ -126,6 +127,14 @@ impl StartupConfiguration {
         self.loaded.agent
     }
 
+    pub fn preferences_loaded(&self) -> bool {
+        self.loaded.preferences
+    }
+
+    pub fn has_saved_project_tabs(&self) -> bool {
+        self.loaded.saved_project_tabs
+    }
+
     pub fn accept(
         &mut self,
         generation: u64,
@@ -139,7 +148,12 @@ impl StartupConfiguration {
         if !self.is_current_endpoint(current) {
             return false;
         }
-        self.loaded.preferences |= snapshot.preferences.as_ref().is_some_and(Result::is_ok);
+        if let Some(Ok(preferences)) = &snapshot.preferences {
+            self.loaded.preferences = true;
+            self.loaded.saved_project_tabs = preferences
+                .get(gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY)
+                .is_some_and(Value::is_array);
+        }
         self.loaded.system |= snapshot.system.as_ref().is_some_and(Result::is_ok);
         self.loaded.agent |= snapshot.agent.as_ref().is_some_and(Result::is_ok);
         self.loaded.catalog |= snapshot.catalog.as_ref().is_some_and(Result::is_ok);

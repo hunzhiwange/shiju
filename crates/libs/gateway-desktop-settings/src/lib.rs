@@ -19,6 +19,7 @@ pub use service::{
 };
 
 pub const ACP_INSTALL_CANCELLED: &str = "ACP 安装已取消";
+pub const OPEN_PROJECT_TABS_PREF_KEY: &str = "open_project_tabs";
 pub const TASK_DETAIL_COMMENT_ONLY_PREF_KEY: &str = "task_detail_comment_only";
 pub const TASK_DETAIL_REPLY_AGENT_PREF_KEY: &str = "task_detail_reply_agent";
 pub const TASK_DETAIL_REPLY_MODEL_PREF_KEY: &str = "task_detail_reply_model";

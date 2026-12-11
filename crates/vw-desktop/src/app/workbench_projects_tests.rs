@@ -116,6 +116,19 @@ fn project_selection_follows_the_latest_choice_from_each_surface() {
     assert_eq!(app.terminal_project_path(), Some(second));
 }
 
+fn startup_preferences(app: &mut App, preferences: serde_json::Value) {
+    let _ = app.startup_configuration.load(crate::app::config::gateway_client_endpoint());
+    let snapshot = crate::app::impls::StartupGatewaySnapshot {
+        preferences: Some(Ok(preferences)),
+        system: None,
+        agent: None,
+        catalog: None,
+        tools: None,
+        external_apps: None,
+    };
+    let _ = app.update(Message::StartupGatewaySnapshotLoaded(1, Box::new(snapshot)));
+}
+
 #[test]
 fn startup_restores_last_project_without_terminal_tabs() {
     let (_lock, home, _guard) = temp_home();
@@ -143,6 +156,7 @@ fn startup_restores_last_project_without_terminal_tabs() {
     let restart = || {
         let (mut app, _) = App::new();
         app.startup_state = NativeStartupState::Ready;
+        startup_preferences(&mut app, serde_json::json!({}));
         let _ = refresh_catalog(&mut app, false);
         let request = app.workbench_projects.catalog_request;
         let _ = update(
@@ -167,4 +181,47 @@ fn startup_restores_last_project_without_terminal_tabs() {
     assert_eq!(restart(), last_path);
     last.close().unwrap();
     assert_eq!(restart(), fallback_path);
+}
+
+#[test]
+fn catalog_before_preferences_respects_saved_order_and_closed_projects() {
+    use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
+    use serde_json::json;
+
+    let (_lock, home, _guard) = temp_home();
+    set_gateway_port(41047);
+    let first = tempfile::tempdir_in(home.path()).unwrap();
+    let last = tempfile::tempdir_in(home.path()).unwrap();
+    let a = first.path().to_str().unwrap();
+    let b = last.path().to_str().unwrap();
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    let restart = |paths: serde_json::Value| {
+        crate::app::message::terminal::workspace::remember_project(b);
+        let (mut app, _) = App::new();
+        app.startup_state = NativeStartupState::Ready;
+        let _ = refresh_catalog(&mut app, false);
+        let request = app.workbench_projects.catalog_request;
+        let projects = [b, a].map(|path| CliWorkbenchProject {
+            id: path.into(), name: path.into(), directory: path.into(), sessions: Vec::new(),
+        });
+        let _ = update(
+            &mut app,
+            Event::CatalogLoaded(request, scope_key(&endpoint), false, Ok(projects.to_vec())),
+        );
+        assert_eq!(app.navigation_tabs.screen, Screen::Home);
+        startup_preferences(&mut app, json!({(TABS): paths}));
+        app
+    };
+    let app = restart(json!([a, b]));
+    assert_eq!(app.navigation_tabs.open_project_paths().collect::<Vec<_>>(), [a, b]);
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(b));
+    assert!(!app.workspace_state.project_sessions_loading.contains(a));
+    assert!(app.workspace_state.project_sessions_loading.contains(b));
+
+    let app = restart(json!([a]));
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert_eq!(app.navigation_tabs.open_project_paths().collect::<Vec<_>>(), [a]);
+    let app = restart(json!([]));
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert_eq!(app.navigation_tabs.open_project_paths().count(), 0);
 }

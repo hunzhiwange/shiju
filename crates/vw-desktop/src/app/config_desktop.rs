@@ -116,6 +116,17 @@ impl App {
         }
     }
 
+    pub(crate) fn restore_open_project_tabs(&mut self, cfg: &Value) {
+        use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as KEY;
+        if let Some(paths) = cfg.get(KEY).and_then(Value::as_array)
+            && !self.desktop_preferences_persistence.desktop_preference_edited(
+                &preferences_scope(&gateway_client_endpoint()), KEY,
+            )
+        {
+            self.navigation_tabs.restore_project_tabs(paths);
+        }
+    }
+
     pub(crate) fn save_desktop_preferences(&mut self, fields: Map<String, Value>) -> Task<Message> {
         if fields.is_empty() {
             return Task::none();

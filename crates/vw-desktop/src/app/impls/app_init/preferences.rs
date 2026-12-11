@@ -37,6 +37,7 @@ impl App {
         if !cfg.is_object() {
             cfg = serde_json::json!({});
         }
+        self.restore_open_project_tabs(&cfg);
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cli_workbench.restore_sidebar_preference(&cfg);

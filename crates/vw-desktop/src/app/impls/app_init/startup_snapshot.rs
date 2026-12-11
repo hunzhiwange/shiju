@@ -78,11 +78,12 @@ impl App {
                 )),
             ));
         }
-        let preferences_loaded = matches!(&snapshot.preferences, Some(Ok(_)));
         if let Some(Ok(mut preferences)) = snapshot.preferences {
             self.startup_configuration
                 .prepare_preferences_agent(&mut preferences, &self.session_state.acp_agents);
             tasks.push(self.update(Message::StartupAppConfigLoaded(Ok(preferences))));
+            // The catalog and preferences may arrive in either order.
+            tasks.push(crate::app::message::terminal::workspace::reopen(self));
         } else if agents_loaded
             && let Some(agent) =
                 self.startup_configuration.take_pending_agent(&self.session_state.acp_agents)

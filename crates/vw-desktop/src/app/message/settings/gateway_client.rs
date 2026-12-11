@@ -38,6 +38,25 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     app.startup_configuration.select_endpoint(&endpoint);
     let user_changed = old_endpoint.user_id() != endpoint.user_id();
     let connection_changed = !same_connection(&old_endpoint, &endpoint);
+    let old_scope = crate::app::config::preferences_scope(&old_endpoint);
+    let leave_project = if old_scope != crate::app::config::preferences_scope(&endpoint) {
+        app.navigation_panels.tab_context_menu = None;
+        if let Some(fields) =
+            app.desktop_preferences_persistence.edited_desktop_fields.get_mut(&old_scope)
+        {
+            fields.remove(gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY);
+        }
+        if app.navigation_tabs.clear_project_tabs() {
+            crate::app::message::view::panel::tabs::update(
+                app,
+                crate::app::message::ViewMessage::GoHome,
+            )
+        } else {
+            Task::none()
+        }
+    } else {
+        Task::none()
+    };
     let preferences = if connection_changed || user_changed {
         app.session_state.session_previews.clear();
         app.subagents.clear();
@@ -120,7 +139,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     };
     #[cfg(target_arch = "wasm32")]
     let media = Task::none();
-    Task::batch([save, preferences, sessions, employee_scope, media, Task::done(Message::GatewayHealthTick)])
+    Task::batch([save, leave_project, preferences, sessions, employee_scope, media, Task::done(Message::GatewayHealthTick)])
 }
 
 #[cfg(test)]

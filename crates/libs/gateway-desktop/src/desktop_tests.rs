@@ -684,6 +684,23 @@ async fn acp_diagnostic_ignores_stale_results_gateway_cancels_and_cleans_up() {
 }
 
 #[test]
+fn open_project_tabs_keep_order_and_empty_lists_per_user() {
+    use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
+    use vw_api_transport::id::UserId;
+
+    let home = tempfile::tempdir().unwrap();
+    let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
+    let first = TenantScope::default().with_user_id(UserId::new("first").unwrap());
+    let second = TenantScope::default().with_user_id(UserId::new("second").unwrap());
+    let paths = json!(["/repo/b", "/repo/a"]);
+    let _ = preferences_patch_in_store(&store, &first, Json(json!({(TABS): paths}))).unwrap();
+    assert!(preferences_get_from_store(&store, &second).unwrap().0.get(TABS).is_none());
+    let _ = preferences_patch_in_store(&store, &second, Json(json!({(TABS): []}))).unwrap();
+    assert_eq!(preferences_get_from_store(&store, &first).unwrap().0[TABS], paths);
+    assert_eq!(preferences_get_from_store(&store, &second).unwrap().0[TABS], json!([]));
+}
+
+#[test]
 fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
     use gateway_desktop_settings::{
         TASK_DETAIL_COMMENT_ONLY_PREF_KEY as COMMENT_ONLY, TASK_DETAIL_REPLY_AGENT_PREF_KEY as AGENT,

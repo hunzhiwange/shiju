@@ -103,6 +103,7 @@ pub(crate) fn flush(app: &mut App) {
 
 pub(crate) fn reopen(app: &mut App) -> Task<Message> {
     if app.shutdown_requested
+        || !app.startup_configuration.preferences_loaded()
         || app.navigation_tabs.screen != Screen::Home
         || app.navigation_panels.show_system_settings
         || app.navigation_tabs.project_path.is_some()
@@ -123,6 +124,23 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             })
     };
     let remembered = storage.as_deref().and_then(read_project);
+    // An empty saved list means all tabs were closed. Never let a stale terminal
+    // checkpoint or the first recent project add a tab back to a saved layout.
+    if app.desktop_preference_edited(
+        &crate::app::config::preferences_scope(&endpoint),
+        gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
+    ) {
+        return Task::none();
+    }
+    if app.startup_configuration.has_saved_project_tabs() {
+        if let Some(path) = remembered
+            && app.navigation_tabs.open_project_paths().any(|open| open == path)
+            && available(&path)
+        {
+            return app.open_project_and_index(path);
+        }
+        return Task::none();
+    }
     if let Some(project) = remembered.as_ref().filter(|project| available(project)) {
         return app.open_project_and_index(project.clone());
     }

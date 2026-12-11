@@ -109,6 +109,7 @@ pub fn tabs() -> crate::panel::tabs::State {
         preview_tab_menu_pos: None,
         home_apps_bar_scroll_x: 0.0,
         home_apps_bar_scroll_id: iced::widget::Id::new("home_apps_bar"),
+        deferred_project_tabs: HashSet::new(),
         open_tabs: vec![crate::components::top_bar::types::AppTab {
             id: "home".to_string(),
             title: "首页".to_string(),

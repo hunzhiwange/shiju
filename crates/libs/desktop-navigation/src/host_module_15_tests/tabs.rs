@@ -19,6 +19,7 @@ fn test_app() -> domain::State {
         home_apps_bar_scroll_x: 0.0,
         home_apps_bar_scroll_id: iced::widget::Id::new("home_apps_bar"),
         open_tabs: vec![tab("home", Screen::Home, None)],
+        deferred_project_tabs: Default::default(),
         hovered_tab_id: None,
     }
 }

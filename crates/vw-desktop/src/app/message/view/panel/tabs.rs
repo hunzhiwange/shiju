@@ -53,7 +53,7 @@ fn move_resource_tab_to_panel(app: &mut App, resource_id: u64) -> Task<Message> 
         app.navigation_tabs.hovered_tab_id = None;
     }
     let (project_id, title) = desktop_workspace::projects::project_tab(&project);
-    if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == project_id) {
+    let save = if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == project_id) {
         app.navigation_tabs.open_tabs.insert(
             index,
             AppTab {
@@ -63,9 +63,12 @@ fn move_resource_tab_to_panel(app: &mut App, resource_id: u64) -> Task<Message> 
                 project_path: Some(project),
             },
         );
-    }
+        app.save_open_project_tabs()
+    } else {
+        Task::none()
+    };
     let select = update(app, ViewMessage::TabSelected(project_id));
-    Task::batch([select, resource_tabs::demote(app, resource_id)])
+    Task::batch([save, select, resource_tabs::demote(app, resource_id)])
 }
 
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
@@ -84,6 +87,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     };
     let closing_tabs =
         matches!(&local, domain::Message::TabClosed(_) | domain::Message::CloseTabs(..));
+    let project_count = closing_tabs.then(|| app.navigation_tabs.open_project_paths().count());
     let resource_ids: Vec<_> = if closing_tabs {
         app.navigation_tabs
             .open_tabs
@@ -108,14 +112,17 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &mut app.navigation_panels,
         local,
     );
-    let mut closed_resources = Vec::new();
+    let mut close_tasks = Vec::new();
+    if project_count.is_some_and(|count| count != app.navigation_tabs.open_project_paths().count()) {
+        close_tasks.push(app.save_open_project_tabs());
+    }
     for resource_id in resource_ids {
         if !app.navigation_tabs
             .open_tabs
             .iter()
             .any(|tab| domain::parse_work_resource_tab_id(&tab.id) == Some(resource_id))
         {
-            closed_resources.push(resource_tabs::remove(app, resource_id));
+            close_tasks.push(resource_tabs::remove(app, resource_id));
         }
     }
     let selects_tab =
@@ -133,6 +140,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if closes_task_board {
         task_board::close_tab(app);
     }
+    let task = Task::batch(std::iter::once(update.task.map(|()| Message::None)).chain(close_tasks));
     let project_changed = match &update.effect {
         Some(
             domain::Effect::GoHome { previous_project_path }
@@ -148,6 +156,16 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     .parked_project_tab_sessions
                     .insert(path.clone(), id);
                 app.stash_active_session_view();
+            }
+            if selects_tab
+                && let Some(id) = app.navigation_tabs.active_tab_id.as_ref()
+                && let Some(path) = app.navigation_tabs.project_path.clone()
+                && app.navigation_tabs.deferred_project_tabs.remove(id)
+            {
+                return Task::batch([
+                    task,
+                    app.start_restored_project(path, previous_project_path.clone()),
+                ]);
             }
             changed
         }
@@ -182,7 +200,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _ = path;
     }
-    let task = Task::batch(std::iter::once(update.task.map(|()| Message::None)).chain(closed_resources));
     let effect = match update.effect {
         Some(domain::Effect::GoHome { previous_project_path }) => {
             if project_changed {

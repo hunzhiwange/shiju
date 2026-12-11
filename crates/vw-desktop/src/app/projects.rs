@@ -342,6 +342,10 @@ impl App {
     ///   - Git 变更文件刷新任务
     pub fn open_project_and_index(&mut self, path: String) -> Task<Message> {
         let open_task = self.open_project(path.clone());
+        self.index_open_project(path, open_task)
+    }
+
+    fn index_open_project(&mut self, path: String, open_task: Task<Message>) -> Task<Message> {
         #[cfg(target_arch = "wasm32")]
         {
             let index_task = message::project::refresh_file_index(self);
@@ -454,7 +458,35 @@ impl App {
     /// - `Task<Message>` - 包含会话重载与项目信息加载的批处理任务
     pub fn open_project(&mut self, path: String) -> Task<Message> {
         self.session_state.session_view_cache.navigation_generation += 1;
-        let (previous_project_path, project_changed) = self.navigation_tabs.begin_project(&path);
+        let (previous_project_path, added) = self.navigation_tabs.begin_project(&path);
+        let open = self.start_project(path, previous_project_path);
+        if added {
+            Task::batch([open, self.save_open_project_tabs()])
+        } else {
+            open
+        }
+    }
+
+    pub(crate) fn save_open_project_tabs(&mut self) -> Task<Message> {
+        let paths = self.navigation_tabs.open_project_paths().collect::<Vec<_>>();
+        self.save_desktop_preference(
+            gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
+            serde_json::json!(paths),
+        )
+    }
+
+    // Tab selection has already switched previews and parked the previous session.
+    pub(crate) fn start_restored_project(
+        &mut self,
+        path: String,
+        previous_project_path: Option<String>,
+    ) -> Task<Message> {
+        let open = self.start_project(path.clone(), previous_project_path);
+        self.index_open_project(path, open)
+    }
+
+    fn start_project(&mut self, path: String, previous_project_path: Option<String>) -> Task<Message> {
+        let project_changed = previous_project_path.as_deref() != Some(path.as_str());
         if project_changed {
             self.file_manager.file_filter.clear();
             self.navigation_mode.work_current_project_menu = None;

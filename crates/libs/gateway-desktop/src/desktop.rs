@@ -26,6 +26,7 @@ const TOOL_CONTENT_TYPES: &[&str] = &["json", "sql", "html"];
 const DESKTOP_PREFERENCES_NAMESPACE: &str = "desktop.preferences";
 const COMPOSER_MODES_BY_USER: &str = "task_board_composer_modes_by_user";
 const USER_PREFERENCE_KEYS: &[&str] = &[
+    gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
     "task_board_create_composer_mode",
     "task_board_reply_composer_mode",
     gateway_desktop_settings::TASK_DETAIL_COMMENT_ONLY_PREF_KEY,

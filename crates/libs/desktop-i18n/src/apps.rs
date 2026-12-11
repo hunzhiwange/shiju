@@ -21,12 +21,16 @@ pub fn acp_install_availability(supported: bool, unavailable_reason: Option<&str
 pub fn matches_navigation(i18n: I18n, source: &str, query: &str) -> bool {
     let query = query.trim().to_lowercase();
     let identifier = match source {
+        "终端" => "terminal",
+        "用量" => "usage",
+        "文件" => "file",
         "项目管理" => "projects",
         "添加网址" => "add_url",
         "知识库" => "knowledge",
         "工作流" => "workflow",
         "任务编排" => "workflow_manager",
         "第三方智能体" => "third_party_agents",
+        "我的工作台" => "cli_workbench",
         "Git 工作台" => "git_workbench",
         "文件编辑器" => "file_editor",
         _ => source,

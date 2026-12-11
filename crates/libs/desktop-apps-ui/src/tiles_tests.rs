@@ -125,6 +125,32 @@ fn render_tiles_grid_matches_bookmarks_by_title_or_url() {
 }
 
 #[test]
+fn filtered_bookmark_keeps_its_window_size_and_original_edit_index() {
+    use super::{Bookmark, Event, tiles};
+    let entries = tiles(
+        "docs",
+        desktop_i18n::I18n::new(Default::default()),
+        [
+            Bookmark { title: "Other", url: "https://example.org", width: None, height: None },
+            Bookmark {
+                title: "Docs",
+                url: "https://example.org/docs",
+                width: Some(900),
+                height: Some(700),
+            },
+        ],
+    );
+    assert_eq!(entries.len(), 1);
+    let link = &entries[0];
+    assert!(matches!(&link.primary.1,
+        Event::OpenWebUrlWithTitleAndSize(url, title, Some(900), Some(700))
+        if url == "https://example.org/docs" && title == "Docs"));
+    assert!(matches!(link.more.as_slice(), [
+        (_, Event::OpenUrlExternal(url)), (_, Event::WebBookmarkEditStart(1))
+    ] if url == "https://example.org/docs"));
+}
+
+#[test]
 fn render_tiles_grid_uses_url_for_blank_bookmark_title() {
     let mut app = test_app();
     app.apps_search_query = "portal".to_string();

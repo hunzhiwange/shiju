@@ -93,177 +93,138 @@ fn builtin_tile_titles() -> Vec<&'static str> {
     ]
 }
 
-/// 渲染应用瓦片网格
-///
-/// 根据搜索条件过滤并渲染所有应用瓦片，包括内置工具和用户自定义的网址书签。
-/// 瓦片按照计算出的列数自动排列成网格布局。
-///
-/// # 参数
-///
-/// - `window_width`、`query`、`i18n` 和 `bookmarks`: 显式的布局、搜索及书签输入
-/// - `blocked`: 是否处于阻塞状态。如果为 true，所有消息将被替换为 `Message::None`
-///
-/// # 返回值
-///
-/// 返回渲染后的瓦片网格 `Element`
-///
-/// # 瓦片搜索
-///
-/// 用户输入的搜索查询会与瓦片标题进行不区分大小写的匹配，
-/// 只有匹配的瓦片才会显示在网格中。
-///
-/// # 示例
-///
-/// ```ignore
-/// let grid = render_tiles_grid(width, query, i18n, bookmarks, false);
-/// // 返回包含所有匹配搜索条件的瓦片网格
-/// ```
-pub fn render_tiles_grid<'a>(window_width: f32, query: &str, i18n: I18n, bookmarks: impl IntoIterator<Item = Bookmark<'a>>, blocked: bool) -> Element<'static, Event> {
-    // 获取搜索查询并转为小写，用于不区分大小写的匹配
+/// Shared by the app center and the compact main-tab launcher.
+pub struct Tile {
+    pub icon: Icon,
+    pub title: String,
+    accent: Color,
+    pub primary: (&'static str, Event),
+    pub more: Vec<(&'static str, Event)>,
+}
+
+pub fn tiles<'a>(
+    query: &str,
+    i18n: I18n,
+    bookmarks: impl IntoIterator<Item = Bookmark<'a>>,
+) -> Vec<Tile> {
     let q = query.trim().to_lowercase();
-
-    // 定义匹配函数：如果查询为空或字符串包含查询内容则匹配
-    let matches = |s: &str| desktop_i18n::apps::matches_navigation(i18n, s, &q);
-
-    // 如果处于阻塞状态，将所有消息替换为 None
-    let msg = |m: Message| if blocked { Message::None } else { m };
-
-    // 存储所有匹配的瓦片元素
-    let mut tiles: Vec<Element<'_, Message>> = Vec::new();
-
-    // 项目管理瓦片
-    if matches("项目管理") {
-        tiles.push(ui::tile(
-            i18n,
-            Icon::FolderOpen,
-            i18n.__("项目管理").to_string(),
-            Color::from_rgb8(0x94, 0x5B, 0xFF), // 紫色主题色
-            vec![
-                ("打开最近", msg(Message::OpenMostRecent)),
-                ("打开文件夹", msg(Message::OpenFolder)),
-                (
-                    "项目管理",
-                    msg(Message::OpenProjectsSettings),
-                ),
-            ],
-            msg(Message::OpenMostRecent),
-        ));
-    }
-
+    let mut tiles = Vec::new();
+    let builtin = |tiles: &mut Vec<Tile>, label: &'static str, icon, accent, primary, more| {
+        if desktop_i18n::apps::matches_navigation(i18n, label, &q) {
+            tiles.push(Tile { icon, title: i18n.__(label).to_owned(), accent, primary, more });
+        }
+    };
+    builtin(
+        &mut tiles,
+        "项目管理",
+        Icon::FolderOpen,
+        Color::from_rgb8(0x94, 0x5B, 0xFF),
+        ("打开最近", Event::OpenMostRecent),
+        vec![("打开文件夹", Event::OpenFolder), ("项目管理", Event::OpenProjectsSettings)],
+    );
     #[cfg(not(target_arch = "wasm32"))]
-    if matches("我的工作台") {
-        tiles.push(ui::tile(
-            i18n,
+    {
+        builtin(
+            &mut tiles,
+            "我的工作台",
             Icon::Terminal,
-            i18n.__("我的工作台").to_string(),
             Color::from_rgb8(0x15, 0x8E, 0xA5),
-            vec![("打开", msg(Message::OpenCliWorkbench))],
-            msg(Message::OpenCliWorkbench),
-        ));
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    if matches("Git 工作台") {
-        tiles.push(ui::tile(
-            i18n,
+            ("打开", Event::OpenCliWorkbench),
+            vec![],
+        );
+        builtin(
+            &mut tiles,
+            "Git 工作台",
             Icon::GitBranch,
-            i18n.__("Git 工作台").to_string(),
             Color::from_rgb8(0x2B, 0x88, 0x77),
-            vec![("打开", msg(Message::OpenGitWorkbench))],
-            msg(Message::OpenGitWorkbench),
-        ));
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    if matches("文件编辑器") {
-        tiles.push(ui::tile(
-            i18n,
+            ("打开", Event::OpenGitWorkbench),
+            vec![],
+        );
+        builtin(
+            &mut tiles,
+            "文件编辑器",
             Icon::FileText,
-            i18n.__("文件编辑器").to_string(),
             Color::from_rgb8(0x65, 0x63, 0xC9),
-            vec![("打开文件", msg(Message::OpenFileEditor))],
-            msg(Message::OpenFileEditor),
-        ));
+            ("打开文件", Event::OpenFileEditor),
+            vec![],
+        );
     }
-
-    // 添加网址瓦片
-    if matches("添加网址") {
-        tiles.push(ui::tile(
-            i18n,
-            Icon::LayoutTextWindow,
-            i18n.__("添加网址").to_string(),
-            Color::from_rgb8(0xFF, 0x72, 0xB6), // 粉色主题色
-            vec![("添加", msg(Message::ToggleWebLinksMenu))],
-            msg(Message::ToggleWebLinksMenu),
-        ));
-    }
-
-    // 用户自定义的网址书签瓦片
-    for (idx, bm) in bookmarks.into_iter().enumerate() {
-        // 如果标题为空，则使用 URL 作为显示标题
-        let title = if bm.title.trim().is_empty() { bm.url.to_string() } else { bm.title.to_string() };
-
-        // 如果标题和 URL 都不匹配搜索条件，跳过此书签
+    builtin(
+        &mut tiles,
+        "添加网址",
+        Icon::LayoutTextWindow,
+        Color::from_rgb8(0xFF, 0x72, 0xB6),
+        ("添加", Event::ToggleWebLinksMenu),
+        vec![],
+    );
+    for (index, bookmark) in bookmarks.into_iter().enumerate() {
+        let title = if bookmark.title.trim().is_empty() { bookmark.url } else { bookmark.title };
         if !q.is_empty()
             && !title.to_lowercase().contains(&q)
-            && !bm.url.to_lowercase().contains(&q)
+            && !bookmark.url.to_lowercase().contains(&q)
         {
             continue;
         }
-
-        // 主要操作：在独立窗口中打开网址
-        let primary = msg(Message::OpenWebUrlWithTitleAndSize(
-            bm.url.to_string(),
-            title.clone(),
-            bm.width,
-            bm.height,
-        ));
-
-        // 定义三个操作按钮
-        let actions = vec![
-            ("独立窗口", primary.clone()),
-            ("浏览器", msg(Message::OpenUrlExternal(bm.url.to_string()))),
-            ("编辑", msg(Message::WebBookmarkEditStart(idx))),
-        ];
-
-        tiles.push(ui::tile(
-            i18n,
-            Icon::LayoutTextWindow,
-            title.clone(),
-            Color::from_rgb8(0x0D, 0x99, 0xFF),
-            actions,
-            primary,
-        ));
+        tiles.push(Tile {
+            icon: Icon::LayoutTextWindow,
+            title: title.to_owned(),
+            accent: Color::from_rgb8(0x0D, 0x99, 0xFF),
+            primary: (
+                "独立窗口",
+                Event::OpenWebUrlWithTitleAndSize(
+                    bookmark.url.to_owned(),
+                    title.to_owned(),
+                    bookmark.width,
+                    bookmark.height,
+                ),
+            ),
+            more: vec![
+                ("浏览器", Event::OpenUrlExternal(bookmark.url.to_owned())),
+                ("编辑", Event::WebBookmarkEditStart(index)),
+            ],
+        });
     }
+    builtin(
+        &mut tiles,
+        "知识库",
+        Icon::Journals,
+        Color::from_rgb8(0x35, 0x85, 0xD6),
+        ("打开", Event::OpenKnowledge),
+        vec![],
+    );
+    builtin(
+        &mut tiles,
+        "工作流",
+        Icon::GitBranch,
+        Color::from_rgb8(0x15, 0x8E, 0xA5),
+        ("打开", Event::OpenWorkflowTool),
+        vec![],
+    );
+    builtin(
+        &mut tiles,
+        "第三方智能体",
+        Icon::Terminal,
+        Color::from_rgb8(0x75, 0x68, 0xD8),
+        ("打开", Event::OpenThirdPartyAgents),
+        vec![],
+    );
+    tiles
+}
 
-    if matches("知识库") || matches("Knowledge") {
-        tiles.push(ui::tile(
-            i18n,
-            Icon::Journals,
-            i18n.__("知识库").to_string(),
-            Color::from_rgb8(0x35, 0x85, 0xD6),
-            vec![("打开", msg(Message::OpenKnowledge))],
-            msg(Message::OpenKnowledge),
-        ));
-    }
-
-    // Dify 工作流瓦片
-    if matches("工作流") {
-        tiles.push(ui::tile(
-            i18n,
-            Icon::GitBranch,
-            i18n.__("工作流").to_string(),
-            Color::from_rgb8(0x15, 0x8E, 0xA5),
-            vec![("打开", msg(Message::OpenWorkflowTool))],
-            msg(Message::OpenWorkflowTool),
-        ));
-    }
-
-    if matches("第三方智能体") {
-        tiles.push(ui::tile(i18n, Icon::Terminal, i18n.__("第三方智能体").to_string(),
-            Color::from_rgb8(0x75, 0x68, 0xD8),
-            vec![("打开", msg(Message::OpenThirdPartyAgents))], msg(Message::OpenThirdPartyAgents)));
-    }
+pub fn render_tiles_grid<'a>(
+    window_width: f32,
+    query: &str,
+    i18n: I18n,
+    bookmarks: impl IntoIterator<Item = Bookmark<'a>>,
+    blocked: bool,
+) -> Element<'static, Event> {
+    let msg = |event| if blocked { Event::None } else { event };
+    let tiles = tiles(query, i18n, bookmarks).into_iter().map(|tile| {
+        let primary = msg(tile.primary.1);
+        let mut actions = vec![(tile.primary.0, primary.clone())];
+        actions.extend(tile.more.into_iter().map(|(label, event)| (label, msg(event))));
+        ui::tile(i18n, tile.icon, tile.title, tile.accent, actions, primary)
+    });
 
     // 瓦片网格布局参数
     let tile_width = 168.0; // 单个瓦片宽度
@@ -276,7 +237,7 @@ pub fn render_tiles_grid<'a>(window_width: f32, query: &str, i18n: I18n, bookmar
     let mut cur = 0usize; // 当前列计数器
 
     // 将瓦片按列数分组排列
-    for t in tiles.drain(..) {
+    for t in tiles {
         row_acc = row_acc.push(t);
         cur += 1;
 

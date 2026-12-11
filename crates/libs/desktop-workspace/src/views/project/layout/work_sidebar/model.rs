@@ -2,6 +2,8 @@ use super::*;
 
 pub struct WorkTaskItem {
     pub id: String,
+    /// 仅平铺列表需要项目图标，所属项目路径可能与会话工作目录不同。
+    pub project_icon_path: Option<String>,
     pub details: SessionRowDetails,
     pub status: WorkTaskStatus,
     pub message: Message,
@@ -265,6 +267,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
         .into_iter()
         .map(|(path, session)| WorkTaskItem {
             id: session.id.clone(),
+            project_icon_path: Some(path.to_owned()),
             details: row_details(session, project_label(app.recent_projects, app.recent_projects_edits, path)),
             status: (app.activity)(&session.id).2,
             message: Message::Project(ProjectMessage::OpenProjectSessionPressed(
@@ -302,6 +305,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
                     .into_iter()
                     .map(|(_, session)| WorkTaskItem {
                         id: session.id.clone(),
+                        project_icon_path: None,
                         details: row_details(session, label.clone()),
                         status: (app.activity)(&session.id).2,
                         message: Message::Project(ProjectMessage::OpenProjectSessionPressed(

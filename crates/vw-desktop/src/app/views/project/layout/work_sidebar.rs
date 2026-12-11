@@ -166,7 +166,12 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
  let compacting = app.session_state.sessions.iter().chain(app.workspace_state.project_sessions.values().flatten()).find(|s| s.id == task.id).is_some_and(|s| s.time.compacting.is_some());
  (path, app.session_is_requesting(&task.id) || compacting, app.workspace_state.session_menu_anchor.unwrap_or(Point::ORIGIN))
  });
- domain::TaskPresentation {row, menu}
+ let project_icon = task.project_icon_path.as_deref().map(|path| {
+     crate::app::components::system_settings_projects::project_avatar_for_path(
+         app, &task.details.project, path, 14.0,
+     )
+ });
+ domain::TaskPresentation { row, project_icon, menu }
  };
  domain::view(&input(app), &model, card, &render, map)
 }

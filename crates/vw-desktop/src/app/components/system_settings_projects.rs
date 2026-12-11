@@ -92,12 +92,12 @@ fn appearance<'a>(app: &'a App, path: &str) -> (Option<&'a str>, Option<&'a str>
         .map_or((None, None), |meta| (meta.icon.as_deref(), meta.icon_color.as_deref()))
 }
 
-pub(crate) fn project_avatar_for_path<'a>(
+pub(crate) fn project_avatar_for_path<'a, M: Clone + 'static>(
     app: &App,
     name: &str,
     path: &str,
     size: f32,
-) -> Element<'a, Message> {
+) -> Element<'a, M> {
     let (icon, color) = appearance(app, path);
     avatar(name, path, icon, color, size)
 }

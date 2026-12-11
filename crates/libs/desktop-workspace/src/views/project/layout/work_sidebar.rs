@@ -77,13 +77,30 @@ use navigation::*;
 
 pub struct TaskPresentation {
     pub row: super::super::components::session_row::Input,
+    pub project_icon: Option<Element<'static, sessions_panel::Message>>,
     pub menu: Option<(String, bool, Point)>,
 }
+
+fn muted_project_icon(
+    icon: Element<'static, sessions_panel::Message>,
+) -> Element<'static, sessions_panel::Message> {
+    // 用侧栏底色混合整个图标，让图片和文字徽标在明暗主题下都淡化 50%。
+    let tint = container(Space::new()).width(Length::Fill).height(Length::Fill).style(
+        |theme: &Theme| container::Style {
+            background: work_surface_style(theme).background.map(|bg| bg.scale_alpha(0.5)),
+            border: Border { radius: 5.0.into(), ..Default::default() },
+            ..Default::default()
+        },
+    );
+    Stack::new().push(icon).push(tint).into()
+}
+
 fn task_button(task: &WorkTaskItem, render: &dyn Fn(&WorkTaskItem) -> TaskPresentation) -> Element<'static, Message> {
     let presentation = render(task);
     let open = task.message.clone();
-    let content = super::super::components::session_row::session_row(
+    let content = super::super::components::session_row::session_row_with_project_icon(
         &presentation.row, &task.id, &task.details, task.status, sessions_panel::Message::Open,
+        presentation.project_icon.map(muted_project_icon),
     ).map(move |event| match event {
         sessions_panel::Message::Open => open.clone(),
         event => Message::Session(event),

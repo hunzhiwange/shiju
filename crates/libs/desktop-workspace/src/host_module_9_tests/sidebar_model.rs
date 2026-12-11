@@ -126,6 +126,7 @@ fn work_sidebar_counts_cached_session_once_before_pagination() {
         ["continued", "another"]
     );
     assert_eq!(model.tasks[0].details.updated, 30);
+    assert_eq!(model.tasks[0].project_icon_path.as_deref(), Some(project));
     assert_eq!(model.tasks[0].details.title(), "Conversation");
     assert_eq!(model.spaces[0].session_total, 0);
     assert_eq!(model.spaces[1].session_total, 2);
@@ -141,6 +142,8 @@ fn work_sidebar_counts_cached_session_once_before_pagination() {
     assert_eq!(model.task_total, 1);
     assert_eq!(model.tasks[0].id, "continued");
     assert_eq!(model.spaces[0].session_total, 1);
+    assert_eq!(model.tasks[0].project_icon_path.as_deref(), Some(alias));
+    assert!(model.spaces[0].sessions[0].project_icon_path.is_none());
 }
 
 #[test]

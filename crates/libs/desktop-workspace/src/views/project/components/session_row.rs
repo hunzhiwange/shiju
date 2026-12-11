@@ -308,6 +308,17 @@ pub fn session_row(
     status: SessionRowStatus,
     open: Message,
 ) -> Element<'static, Message> {
+    session_row_with_project_icon(input, id, details, status, open, None)
+}
+
+pub(crate) fn session_row_with_project_icon(
+    input: &Input,
+    id: &str,
+    details: &SessionRowDetails,
+    status: SessionRowStatus,
+    open: Message,
+    project_icon: Option<Element<'static, Message>>,
+) -> Element<'static, Message> {
     let i18n = I18n::new(input.desktop_locale);
     let active = input.active;
     let title = input.title.clone();
@@ -315,6 +326,9 @@ pub fn session_row(
     let pinned = !details.pending && input.pinned;
     let mut content =
         row![].spacing(4).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center);
+    if let Some(icon) = project_icon {
+        content = content.push(icon);
+    }
     if pinned {
         content = content.push(
             svg(svg::Handle::from_memory(PINNED))

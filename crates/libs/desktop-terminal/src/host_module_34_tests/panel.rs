@@ -166,6 +166,94 @@ async fn terminal_drag_divider_resizes_nested_panes() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread")]
+async fn terminal_drag_onto_a_header_swaps_only_the_two_tabs_even_at_the_grid_edge() {
+    use iced::Point;
+
+    let mut panel = DragPanel::new().await;
+    let pane = panel.app.terminal.panes.focused;
+    let first = panel.app.terminal.active_id.unwrap();
+    assert!(panel.app.terminal.add_terminal(None));
+    let middle = panel.app.terminal.active_id.unwrap();
+    assert!(panel.app.terminal.add_terminal(None));
+    let last = panel.app.terminal.active_id.unwrap();
+    for tab in &mut panel.app.terminal.tabs {
+        tab.default_title = false;
+        tab.title = tab.id.to_string();
+    }
+
+    // At 92 px per tab, this lands in the last tab's close slot and the grid's top edge.
+    let title = panel.tab_title(pane);
+    panel.drag(title, Point::new(263.0, 12.0));
+    assert_eq!(panel.app.terminal.panes.grid.len(), 1);
+    assert_eq!(panel.app.terminal.panes.tabs_containing(first), [last, middle, first]);
+    assert_eq!(panel.app.terminal.active_id, Some(first));
+
+    // Returning to the pressed tab or releasing in the empty strip must not create a split.
+    panel.drag(title, Point::new(12.0, 14.0));
+    panel.drag(title, Point::new(500.0, 14.0));
+    assert_eq!(panel.app.terminal.panes.grid.len(), 1);
+    assert_eq!(panel.app.terminal.panes.tabs_containing(first), [last, middle, first]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_drag_between_headers_preserves_existing_split_and_focuses_moved_tab() {
+    use iced::widget::pane_grid::Direction;
+
+    let mut panel = DragPanel::new().await;
+    let upper = panel.app.terminal.panes.focused;
+    let first = panel.app.terminal.active_id.unwrap();
+    let lower = panel.split(upper, Direction::Down);
+    let second = panel.app.terminal.active_id.unwrap();
+    let bounds = [panel.bounds(upper), panel.bounds(lower)];
+    let from = panel.tab_title(upper);
+    let to = panel.tab_title(lower);
+    panel.drag(from, to);
+
+    assert_eq!([panel.bounds(upper), panel.bounds(lower)], bounds);
+    let panes = &panel.app.terminal.panes;
+    assert_eq!(panes.grid.len(), 2);
+    assert_eq!(panes.grid.get(upper).unwrap().tabs, [second]);
+    assert_eq!(panes.grid.get(upper).unwrap().active_id, Some(second));
+    assert_eq!(panes.grid.get(lower).unwrap().tabs, [first]);
+    assert_eq!(panes.focused, lower);
+    assert_eq!(panel.app.terminal.active_id, Some(first));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_context_menu_moves_one_slot_in_each_direction() {
+    use iced::Point;
+    use iced::mouse::{Button, Event};
+
+    let mut panel = DragPanel::new().await;
+    let pane = panel.app.terminal.panes.focused;
+    let first = panel.app.terminal.active_id.unwrap();
+    assert!(panel.app.terminal.add_terminal(None));
+    let second = panel.app.terminal.active_id.unwrap();
+    assert!(panel.app.terminal.add_terminal(None));
+    let third = panel.app.terminal.active_id.unwrap();
+
+    // Move right and move left are the third and second rows, following Rename.
+    for (x, offset, expected) in [
+        (40.0, 83.0, [second, first, third]),
+        (135.0, 53.0, [first, second, third]),
+    ] {
+        let title = Point::new(x, 14.0);
+        panel.event(Event::CursorMoved { position: title }, title);
+        panel.event(Event::ButtonPressed(Button::Right), title);
+        assert_eq!(panel.app.terminal.tab_context_menu_id, Some(first));
+        let item = Point::new(x + 24.0, title.y + offset);
+        panel.event(Event::ButtonPressed(Button::Left), item);
+        panel.event(Event::ButtonReleased(Button::Left), item);
+        assert_eq!(panel.app.terminal.tab_context_menu_id, None);
+        assert_eq!(panel.app.terminal.panes.grid.get(pane).unwrap().tabs, expected);
+        assert_eq!(panel.app.terminal.active_id, Some(first));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "multi_thread")]
 async fn terminal_drag_moves_only_the_pressed_tab_without_capturing_terminal_selection() {
     use iced::Point;
     use iced::widget::pane_grid::Direction;

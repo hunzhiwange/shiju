@@ -3,28 +3,28 @@ use iced::widget::Id;
 use iced::widget::pane_grid::{Edge, Pane, Region, Target};
 use iced::{Point, Rectangle};
 
-use super::tab_title_id;
-
-pub(super) struct TabTitleHit {
+pub(super) struct TabHit {
     cursor: Point,
-    titles: Vec<(Id, u64)>,
-    pub(super) hit: Option<u64>,
+    widgets: Vec<(Id, u64)>,
+    pub(super) hit: Option<(u64, Rectangle)>,
 }
 
-impl TabTitleHit {
-    pub(super) fn new(cursor: Point, tabs: &[u64]) -> Self {
-        let titles = tabs.iter().map(|&tab| (tab_title_id(tab), tab)).collect();
-        Self { cursor, titles, hit: None }
+impl TabHit {
+    pub(super) fn new(cursor: Point, tabs: &[u64], widget_id: fn(u64) -> Id) -> Self {
+        let widgets = tabs.iter().map(|&tab| (widget_id(tab), tab)).collect();
+        Self { cursor, widgets, hit: None }
     }
 }
 
-impl Operation for TabTitleHit {
+impl Operation for TabHit {
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
         if self.hit.is_none()
             && let Some(id) = id
             && bounds.contains(self.cursor)
         {
-            self.hit = self.titles.iter().find_map(|(title, tab)| (title == id).then_some(*tab));
+            self.hit = self.widgets.iter().find_map(|(widget, tab)| {
+                (widget == id).then_some((*tab, bounds))
+            });
         }
     }
 
@@ -41,6 +41,7 @@ pub(super) struct TabDrag {
     pub(super) tab: u64,
     pub(super) origin: Point,
     pub(super) moving: bool,
+    pub(super) preview: Option<Rectangle>,
 }
 
 pub(super) fn drop_target(

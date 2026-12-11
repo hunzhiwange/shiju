@@ -49,6 +49,11 @@ fn tab_title_id(id: u64) -> iced::widget::Id {
     iced::widget::Id::from(format!("terminal-tab-title-{id}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn tab_header_id(id: u64) -> iced::widget::Id {
+    iced::widget::Id::from(format!("terminal-tab-header-{id}"))
+}
+
 const TAB_HEADER_HEIGHT: f32 = 34.0;
 pub const TAB_HEIGHT: f32 = 27.0;
 pub const TAB_TOOLBAR_BUTTON_WIDTH: f32 = 30.0;
@@ -203,6 +208,8 @@ fn pane_view<'a, M: Clone + 'a>(
     #[cfg(target_arch = "wasm32")]
     let can_close_tabs = app.tabs.len() > 1;
     let header = pane_header(
+        #[cfg(not(target_arch = "wasm32"))]
+        &app.panes.instance,
         tabs.iter().map(|tab| {
             let title = if tab.default_title {
                 I18n::new(locale).format("终端 %u", &[tab.id.into()])
@@ -258,6 +265,7 @@ fn pane_view<'a, M: Clone + 'a>(
 }
 
 pub fn pane_header<'a, M: Clone + 'a, I: Fn() -> Option<Element<'a, Message>> + 'a>(
+    #[cfg(not(target_arch = "wasm32"))] instance: &iced::widget::Id,
     tabs: impl IntoIterator<Item = (u64, String, I)>,
     active_id: Option<u64>,
     can_close_tabs: bool,
@@ -327,11 +335,18 @@ pub fn pane_header<'a, M: Clone + 'a, I: Fn() -> Option<Element<'a, Message>> + 
         can_close_tabs.then(|| on_message(Message::Terminal(TerminalMessage::Close(tab_id)))),
         &tab_ids,
         tab_id,
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(&|other| {
+            on_message(Message::Terminal(TerminalMessage::SwapTabs(instance.clone(), tab_id, other)))
+        }),
+        #[cfg(target_arch = "wasm32")]
+        None,
         |scope| on_message(Message::Terminal(TerminalMessage::CloseTabs(tab_id, scope))),
     );
     let overlay = PointBelowOverlay::new(toolbar, menu)
         .show(true)
         .gap(2.0)
+        .within_window()
         .close_on_target_click(true)
         .capture_keyboard()
         .on_close(on_message(Message::Terminal(TerminalMessage::TabContextClose)));
@@ -410,14 +425,25 @@ fn terminal_tab<'a>(
     let tab_item = column![tab_body, bottom_indicator(active)]
         .width(tab_width)
         .height(TAB_HEIGHT);
-    if active {
+    let tab: Element<'a, Message> = if active {
         tab_item.into()
     } else {
         hover(
             tab_item,
             container(bottom_indicator(true)).width(Length::Fill).align_bottom(Length::Fill),
         )
-    }
+    };
+    // The full header is a drop target, but only the label can start a drag.
+    #[cfg(not(target_arch = "wasm32"))]
+    let tab = container(tab).id(tab_header_id(tab_id)).center_y(TAB_HEADER_HEIGHT).into();
+    tab
+}
+
+fn tab_neighbors(tabs: &[u64], anchor: u64) -> [Option<u64>; 2] {
+    let Some(index) = tabs.iter().position(|&id| id == anchor) else {
+        return [None, None];
+    };
+    [index.checked_sub(1).map(|i| tabs[i]), tabs.get(index + 1).copied()]
 }
 
 pub fn tab_context_menu<'a, M: Clone + 'a>(
@@ -426,6 +452,7 @@ pub fn tab_context_menu<'a, M: Clone + 'a>(
     close: Option<M>,
     tab_ids: &[u64],
     anchor: u64,
+    move_to: Option<&dyn Fn(u64) -> M>,
     close_tabs: impl Fn(TabCloseScope) -> M,
 ) -> Element<'a, M> {
     let i18n = I18n::new(locale);
@@ -457,27 +484,36 @@ pub fn tab_context_menu<'a, M: Clone + 'a>(
         let action = (!scope.targets(tab_ids, anchor).is_empty()).then(|| close_tabs(scope));
         menu_item(icon, i18n.__(label), action, true)
     };
-    container(column![
-        menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false),
-        menu_item(Icon::Trash, i18n.__("关闭"), close, true),
-        settings_divider(),
-        bulk_item(Icon::ArrowLeft, "关闭左侧", TabCloseScope::Left),
-        bulk_item(Icon::ArrowRight, "关闭右侧", TabCloseScope::Right),
-        settings_divider(),
-        bulk_item(Icon::XCircle, "关闭所有", TabCloseScope::All),
-    ].spacing(2))
-    .width(Length::Fixed(150.0))
-    .padding(6)
-    .style(|theme: &Theme| {
-        let palette = theme.extended_palette();
-        container::Style {
-            background: Some(Background::Color(palette.background.base.color)),
-            border: Border::default().width(1).rounded(8)
-                .color(palette.background.strong.color.scale_alpha(0.6)),
-            ..Default::default()
-        }
-    })
-    .into()
+    let mut items = column![menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false)];
+    if let Some(move_to) = move_to {
+        let [left, right] = tab_neighbors(tab_ids, anchor);
+        items = items
+            .push(menu_item(Icon::ChevronLeft, i18n.__("左移"), left.map(move_to), false))
+            .push(menu_item(Icon::ChevronRight, i18n.__("右移"), right.map(move_to), false))
+            .push(settings_divider());
+    }
+    let items = items
+        .push(menu_item(Icon::Trash, i18n.__("关闭"), close, true))
+        .push(settings_divider())
+        .push(bulk_item(Icon::ArrowLeft, "关闭左侧", TabCloseScope::Left))
+        .push(bulk_item(Icon::ArrowRight, "关闭右侧", TabCloseScope::Right))
+        .push(settings_divider())
+        .push(bulk_item(Icon::XCircle, "关闭所有", TabCloseScope::All));
+    container(items.spacing(2))
+        .width(Length::Fixed(150.0))
+        .padding(6)
+        .style(|theme: &Theme| {
+            let palette = theme.extended_palette();
+            container::Style {
+                background: Some(Background::Color(palette.background.base.color)),
+                border: Border::default()
+                    .width(1)
+                    .rounded(8)
+                    .color(palette.background.strong.color.scale_alpha(0.6)),
+                ..Default::default()
+            }
+        })
+        .into()
 }
 
 pub fn pane_surface<'a, M: 'a>(out: Element<'a, M>) -> Element<'a, M> {

@@ -1415,6 +1415,51 @@ fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
 }
 
 #[test]
+fn workbench_tab_swap_uses_the_current_grid_and_restores_the_new_order() {
+    use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("workbench.json");
+    let mut app = App::new().0;
+    let main = window::Id::unique();
+    app.register_window_ids(main, None);
+    let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
+    app.cli_workbench.workspace = workspace::Store::load(path.clone());
+    let sessions = || {
+        ["a", "b", "c"].into_iter().map(|id| session("a", id, Process::Running)).collect()
+    };
+    let mut project = Project::new("A".into(), "/projects/a".into());
+    app.cli_workbench.workspace.merge_sessions("a", &mut project, sessions());
+    let instance = project.panes.instance.clone();
+    let layout = project.active_layout;
+    let first = project.tabs["a"].view_id;
+    let last = project.tabs["c"].view_id;
+    project.tab_menu = Some((last, 200.0, 12.0));
+    app.cli_workbench.projects.insert("a".into(), project);
+    app.cli_workbench.selected = Some("a".into());
+    let swap = |grid| {
+        let event = Panel::Terminal(Term::SwapTabs(grid, last, first));
+        Surface::Workbench.message(Event::Window(main, Action::Panel("a".into(), layout, event)))
+    };
+    let order = |project: &Project| {
+        project.layout_tabs().map(|tab| tab.session.id.clone()).collect::<Vec<_>>()
+    };
+
+    let _ = app.update(swap(iced::widget::Id::unique()));
+    assert_eq!(order(&app.cli_workbench.projects["a"]), ["a", "b", "c"]);
+    let _ = app.update(swap(instance));
+    let project = &app.cli_workbench.projects["a"];
+    assert_eq!(order(project), ["c", "b", "a"]);
+    assert!(project.tab_menu.is_none());
+    assert_eq!(project.active_tab().unwrap().view_id, last);
+
+    let mut reopened = Project::new("A".into(), "/projects/a".into());
+    workspace::Store::load(path).merge_sessions("a", &mut reopened, sessions());
+    assert_eq!(order(&reopened), ["c", "b", "a"]);
+    assert_eq!(reopened.panes.grid.len(), 1);
+}
+
+#[test]
 fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
     use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
     use view::AgentStatus;

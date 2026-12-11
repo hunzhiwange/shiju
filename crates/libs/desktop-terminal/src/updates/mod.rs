@@ -151,6 +151,7 @@ pub fn update(
         | TerminalMessage::Split(..)
         | TerminalMessage::ResizePane(..)
         | TerminalMessage::DockTab(..)
+        | TerminalMessage::SwapTabs(..)
         | TerminalMessage::TogglePaneMaximized(..) => panes::update(terminal, theme, project_path, focused, effects, message),
         TerminalMessage::Event(_) | TerminalMessage::DragStarted => event::update(terminal, cursor_y, focused, effects, message),
         #[cfg(not(target_arch = "wasm32"))]

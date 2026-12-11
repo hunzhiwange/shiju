@@ -1618,7 +1618,8 @@ fn panel(
     if gateway_strip
         && !matches!(
             &event,
-            Term::Select(_) | Term::Close(_) | Term::CloseTabs(..) | Term::RenameStart(_)
+            Term::Select(_) | Term::Close(_) | Term::CloseTabs(..) | Term::SwapTabs(..)
+                | Term::RenameStart(_)
                 | Term::TabContextOpen(..) | Term::TabContextClose
         )
     {
@@ -1700,6 +1701,16 @@ fn panel(
                 project.content_menu = None;
                 state.checkpoint_layout();
                 return super::terminal::focus(state);
+            }
+        }
+        Term::SwapTabs(instance, tab, other) if instance == project.panes.instance => {
+            project.tab_menu = None;
+            if project.panes.swap_tabs(tab, other) {
+                project.content_menu = None;
+                state.checkpoint_layout();
+                if !gateway_strip {
+                    return super::terminal::focus(state);
+                }
             }
         }
         Term::TogglePaneMaximized(instance, pane) if instance == project.panes.instance => {

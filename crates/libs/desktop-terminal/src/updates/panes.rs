@@ -42,15 +42,18 @@ pub(super) fn update(
             Task::none()
         }
         TerminalMessage::DockTab(instance, pane, tab, target) => {
-            let terminal = &mut *terminal;
             if terminal.is_displayed() && terminal.panes.instance == instance
                 && terminal.panes.dock_tab(pane, tab, target)
             {
-                terminal.active_id = Some(tab);
-                terminal.tab_context_menu_id = None;
-                terminal.tab_context_menu_pos = None;
-                terminal.content_menu = None;
-                return super::event::focus_active_terminal(terminal, focused, effects);
+                return focus_moved_tab(terminal, tab, focused, effects);
+            }
+            Task::none()
+        }
+        TerminalMessage::SwapTabs(instance, tab, other) => {
+            if terminal.is_displayed() && terminal.panes.instance == instance
+                && terminal.panes.swap_tabs(tab, other)
+            {
+                return focus_moved_tab(terminal, tab, focused, effects);
             }
             Task::none()
         }
@@ -101,6 +104,19 @@ pub(super) fn update(
         }
         _ => unreachable!("unexpected terminal pane message"),
     }
+}
+
+fn focus_moved_tab(
+    terminal: &mut TerminalState,
+    tab: u64,
+    focused: &mut bool,
+    effects: &mut Vec<Effect>,
+) -> Task<TerminalMessage> {
+    terminal.active_id = Some(tab);
+    terminal.tab_context_menu_id = None;
+    terminal.tab_context_menu_pos = None;
+    terminal.content_menu = None;
+    super::event::focus_active_terminal(terminal, focused, effects)
 }
 
 fn restore_focus(terminal: &mut TerminalState, focused: &mut bool, effects: &mut Vec<Effect>) -> Task<TerminalMessage> {

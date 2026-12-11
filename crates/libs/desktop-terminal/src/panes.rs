@@ -48,8 +48,14 @@ impl TerminalPanes {
         self.focused = pane;
     }
 
+    fn tab_position(&self, id: u64) -> Option<(Pane, usize)> {
+        self.grid.iter().find_map(|(&pane, state)| {
+            state.tabs.iter().position(|&tab| tab == id).map(|index| (pane, index))
+        })
+    }
+
     fn owner(&self, id: u64) -> Option<Pane> {
-        self.grid.iter().find_map(|(pane, state)| state.tabs.contains(&id).then_some(*pane))
+        self.tab_position(id).map(|(pane, _)| pane)
     }
 
     pub fn tabs_containing(&self, id: u64) -> &[u64] {
@@ -116,6 +122,34 @@ impl TerminalPanes {
         if event.ratio.is_finite() {
             self.grid.resize(event.split, event.ratio.clamp(0.0, 1.0));
         }
+    }
+
+    pub fn swap_tabs(&mut self, tab: u64, other: u64) -> bool {
+        let (Some((from, i)), Some((to, j))) = (self.tab_position(tab), self.tab_position(other))
+        else {
+            return false;
+        };
+        if tab == other || self.grid.maximized().is_some_and(|pane| pane != from || pane != to) {
+            return false;
+        }
+
+        // Replace both slots in place so even a one-tab pane keeps its split and size.
+        let source = self.grid.get_mut(from).expect("tab owner");
+        if from == to {
+            source.tabs.swap(i, j);
+            source.active_id = Some(tab);
+        } else {
+            source.tabs[i] = other;
+            if source.active_id == Some(tab) {
+                source.active_id = Some(other);
+            }
+            let destination = self.grid.get_mut(to).expect("tab owner");
+            destination.tabs[j] = tab;
+            destination.active_id = Some(tab);
+        }
+        self.focused = to;
+        self.split_menu = None;
+        true
     }
 
     pub fn dock_tab(&mut self, pane: Pane, tab: u64, target: Target) -> bool {

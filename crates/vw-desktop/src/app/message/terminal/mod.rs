@@ -87,7 +87,10 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     let checkpoint = matches!(
         message,
-        TerminalMessage::DockTab(..) | TerminalMessage::CloseTabs(..) | TerminalMessage::CloseGroups(..)
+        TerminalMessage::DockTab(..)
+            | TerminalMessage::SwapTabs(..)
+            | TerminalMessage::CloseTabs(..)
+            | TerminalMessage::CloseGroups(..)
     );
     #[cfg(not(target_arch = "wasm32"))]
     let group_change = match &message {

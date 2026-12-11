@@ -62,6 +62,8 @@ pub enum TerminalMessage {
     #[cfg(not(target_arch = "wasm32"))]
     DockTab(Id, Pane, u64, Target),
     #[cfg(not(target_arch = "wasm32"))]
+    SwapTabs(Id, u64, u64),
+    #[cfg(not(target_arch = "wasm32"))]
     TogglePaneMaximized(Id, Pane),
     Select(u64),
     Close(u64),

@@ -1,11 +1,11 @@
 use iced::advanced::Renderer as _;
 use iced::advanced::widget::{Operation, Tree, operation, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
-use iced::widget::pane_grid::{self, Pane, PaneGrid, Target};
+use iced::widget::pane_grid::{self, Pane, PaneGrid};
 use iced::widget::{Id, responsive, row};
 use iced::{Border, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-use super::pane_drag::{TabDrag, TabTitleHit, drop_target};
+use super::pane_drag::{TabDrag, TabHit, drop_target};
 use super::{fullscreen_button, pane_view, split_menu, toolbar_icon_button, toolbar_tooltip};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
@@ -132,29 +132,48 @@ struct GridMemory {
 
 impl<M: Clone> TerminalGrid<'_, M> {
     fn target(
-        &self,
+        &mut self,
+        tree: &mut Tree,
         drag: TabDrag,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-    ) -> Option<(Target, Rectangle)> {
+        renderer: &Renderer,
+    ) -> Option<(TerminalMessage, Rectangle)> {
         let grid = &self.panes.grid;
         let source = grid.get(drag.pane)?;
         let can_split_source = source.tabs.len() > 1;
-        if grid.maximized().is_some()
-            || !source.tabs.contains(&drag.tab)
-            || (grid.len() == 1 && !can_split_source)
-        {
+        if !source.tabs.contains(&drag.tab) || (grid.len() == 1 && !can_split_source) {
             return None;
         }
         let bounds = layout.bounds();
+        let position = cursor.position_over(bounds)?;
         let offset = Vector::new(bounds.x, bounds.y);
-        drop_target(
-            cursor.position()?,
+        let local = position - offset;
+        // The header overlaps both the pane and grid edge zones. Never split there.
+        if let Some((&pane, _)) = self.regions.iter().find(|(_, region)| {
+            region.contains(local) && local.y < region.y + super::TAB_HEADER_HEIGHT
+        }) {
+            let mut hit = TabHit::new(position, &grid.get(pane)?.tabs, super::tab_header_id);
+            self.grid.operate(tree, layout, renderer, &mut hit);
+            let (other, header) = hit.hit?;
+            return (other != drag.tab).then(|| {
+                (TerminalMessage::SwapTabs(self.panes.instance.clone(), drag.tab, other), header)
+            });
+        }
+        if grid.maximized().is_some() {
+            return None;
+        }
+        let (target, preview) = drop_target(
+            position,
             bounds,
             drag.pane,
             can_split_source,
             self.regions.iter().map(|(pane, region)| (*pane, *region + offset)),
-        )
+        )?;
+        Some((
+            TerminalMessage::DockTab(self.panes.instance.clone(), drag.pane, drag.tab, target),
+            preview,
+        ))
     }
 
     fn memory(&self) -> GridMemory {
@@ -324,9 +343,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for TerminalGrid<'_, M> {
                 if let Some((&pane, _)) = self.regions.iter().find(|(_, region)| region.contains(local))
                     && let Some(state) = self.panes.grid.get(pane)
                 {
-                    let mut hit = TabTitleHit::new(origin, &state.tabs);
+                    let mut hit = TabHit::new(origin, &state.tabs, super::tab_title_id);
                     self.grid.operate(grid, layout, renderer, &mut hit);
-                    *drag = hit.hit.map(|tab| TabDrag { pane, tab, origin, moving: false });
+                    *drag = hit.hit.map(|(tab, _)| TabDrag {
+                        pane, tab, origin, moving: false, preview: None,
+                    });
                 }
             }
             // Preserve the focused terminal when pressing a divider or a tab title.
@@ -342,6 +363,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for TerminalGrid<'_, M> {
             drag.moving |= drag.origin.distance(*position) >= DRAG_THRESHOLD;
             if drag.moving {
                 *title_click = None;
+                drag.preview = self.target(grid, *drag, layout, cursor, renderer).map(|(_, rect)| rect);
                 shell.request_redraw();
                 shell.capture_event();
                 return;
@@ -350,13 +372,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for TerminalGrid<'_, M> {
             && let Some(pressed) = drag.take()
         {
             if pressed.moving {
-                if let Some((target, _)) = self.target(pressed, layout, cursor) {
-                    shell.publish((self.on_message)(TerminalMessage::DockTab(
-                        self.panes.instance.clone(),
-                        pressed.pane,
-                        pressed.tab,
-                        target,
-                    )));
+                if let Some((message, _)) = self.target(grid, pressed, layout, cursor, renderer) {
+                    shell.publish((self.on_message)(message));
                 }
                 // Clear the tab button's pressed state without activating the tab.
                 cursor = mouse::Cursor::Unavailable;
@@ -406,8 +423,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for TerminalGrid<'_, M> {
             if drag.is_some() { mouse::Cursor::Unavailable } else { cursor },
             viewport,
         );
-        if let Some(drag) = drag
-            && let Some((_, bounds)) = self.target(drag, layout, cursor)
+        if let Some(bounds) = drag.and_then(|drag| drag.preview)
+            && cursor.is_over(layout.bounds())
             && let Some(bounds) = bounds.intersection(viewport)
         {
             let accent = theme.extended_palette().primary.base.color;

@@ -38,6 +38,16 @@ fn terminal_tab_width_counts_combining_marks_and_emoji_as_scalars() {
 }
 
 #[test]
+fn terminal_tab_neighbors_follow_display_order_and_stop_at_each_end() {
+    let tabs = [17, 15, 16];
+    assert_eq!(super::tab_neighbors(&tabs, 17), [None, Some(15)]);
+    assert_eq!(super::tab_neighbors(&tabs, 15), [Some(17), Some(16)]);
+    assert_eq!(super::tab_neighbors(&tabs, 16), [Some(15), None]);
+    assert_eq!(super::tab_neighbors(&[17], 17), [None, None]);
+    assert_eq!(super::tab_neighbors(&tabs, 99), [None, None]);
+}
+
+#[test]
 fn terminal_tab_active_state_defaults_to_first_or_matches_requested_id() {
     assert!(super::terminal_tab_is_active(None, 7, 0));
     assert!(!super::terminal_tab_is_active(None, 8, 1));

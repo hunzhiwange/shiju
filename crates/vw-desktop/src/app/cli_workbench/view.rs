@@ -126,6 +126,7 @@ pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_
         return None;
     }
     Some(pane_header(
+        &panes.instance,
         tabs,
         Some(0), // Workbench session view IDs start at 1. The local terminal is selected.
         true,
@@ -922,6 +923,7 @@ fn workspace<'a>(
                     .then(|| ui.msg(Action::Start(project_id.into(), layout, target, pane)))
             };
             let header = terminal_panel::pane_header(
+                &panes.instance,
                 pane_state.tabs.iter().filter_map(|&id| {
                     let tab = project.tab_for_view(id)?;
                     let title = workbench_tab_title(ui.i18n, state, tab);
@@ -1044,6 +1046,7 @@ fn layout_tabs<'a>(
                 can_close.then(|| ui.msg(Action::CloseLayout(project_id.into(), id))),
                 &layout_ids,
                 id,
+                None,
                 |scope| ui.msg(Action::CloseLayouts(project_id.into(), id, scope)),
             ),
             point,

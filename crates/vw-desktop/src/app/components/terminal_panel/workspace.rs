@@ -145,6 +145,7 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
                 can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
                 &group_ids,
                 id,
+                None,
                 |scope| Message::Terminal(TerminalMessage::CloseGroups(id, scope)),
             ),
             point,

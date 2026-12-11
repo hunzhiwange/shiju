@@ -13,13 +13,15 @@ It includes:
 
 Runtime notes:
 
-- VibeWindow discovers workspace plugins from `plugins/<name>` and `.vibewindow/plugins/<name>`.
-- The MCP server command is written for this repository as the active workspace. If you copy this plugin into a global plugin directory, update `.mcp.json` to point at the copied `scripts/demo_mcp_server.py`.
+- ShiJu discovers workspace plugins from `plugins/<name>` and `.vibewindow/plugins/<name>` in the configured workspace.
+- The MCP server runs from the plugin directory and requires Python 3 on the gateway host. The built-in package uses `python` on Windows and `python3` on macOS and Linux.
 - Hooks are declared here, but execution still requires the existing plugin hook trust flow.
 - App manifests are not included because the current VibeWindow plugin loader does not read an `apps` field.
 
-Useful checks:
+From the repository root, audit and install the demo into the active CLI configuration:
 
 ```bash
-cargo run -p vw-cli -- plugins audit plugins/vibewindow-demo-plugin
+shiju plugins audit ./plugins/shiju-demo-plugin
+shiju plugins install ./plugins/shiju-demo-plugin
+shiju plugins list
 ```

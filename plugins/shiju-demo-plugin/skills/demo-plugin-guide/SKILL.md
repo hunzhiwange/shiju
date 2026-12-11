@@ -19,10 +19,10 @@ This skill explains how the demo plugin is wired.
 
 ## Quick Checks
 
-Run plugin audit:
+From the ShiJu repository root, run the plugin audit:
 
 ```bash
-cargo run -p vw-cli -- plugins audit plugins/vibewindow-demo-plugin
+shiju plugins audit ./plugins/shiju-demo-plugin
 ```
 
 Use the plugin settings surface:

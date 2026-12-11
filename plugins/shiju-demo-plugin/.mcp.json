@@ -1,26 +1,20 @@
 {
-  "mcpServers": [
-    {
-      "name": "vibewindow-demo",
+  "mcpServers": {
+    "vibewindow-demo": {
       "type": "stdio",
       "command": "python3",
+      "cwd": ".",
       "args": [
-        "./plugins/vibewindow-demo-plugin/scripts/demo_mcp_server.py"
+        "./scripts/demo_mcp_server.py"
       ],
-      "env": [
-        {
-          "name": "VIBEWINDOW_DEMO_MCP",
-          "value": "1"
-        }
-      ],
-      "timeout": 5,
-      "allowedTools": [
+      "env": {
+        "VIBEWINDOW_DEMO_MCP": "1"
+      },
+      "tool_timeout_sec": 5,
+      "enabled_tools": [
         "demo_echo",
         "demo_sum"
-      ],
-      "_meta": {
-        "description": "Local stdio MCP demo server packaged by vibewindow-demo-plugin."
-      }
+      ]
     }
-  ]
+  }
 }

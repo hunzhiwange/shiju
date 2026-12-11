@@ -29,8 +29,8 @@ pub(super) fn view(app: &ViewInput<'_>) -> Element<'static, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let navigation = column![control(
         i18n,
-        "首页",
-        Icon::Home,
+        "聊天",
+        Icon::ChatTextFill,
         Some(Message::View(ViewMessage::WorkProjectHome)),
         app.navigation_page == Some(NavigationPage::Home),
     )];

@@ -7,6 +7,8 @@ pub enum HooksMessage {
     CatalogLoaded(HookCatalogLoaded),
     AuditRefresh,
     AuditLoaded(HookAuditLoaded),
+    OpenLogDirectory,
+    LogDirectoryOpenFinished(Result<(), String>),
     TrustRequested { plugin_id: String, hook_hash: String },
     RevokeRequested { plugin_id: String, hook_hash: String },
     MutationCompleted(HookMutationCompleted),

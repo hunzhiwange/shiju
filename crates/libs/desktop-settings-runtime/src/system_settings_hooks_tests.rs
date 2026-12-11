@@ -140,6 +140,7 @@ struct Fixture { pub hooks_settings: HooksSettingsState, app_theme: iced::Theme 
 fn inputs(app: &Fixture) -> View<'_> {
  View { hooks_settings: &app.hooks_settings, desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
  app_theme: &app.app_theme,
+ can_open_log_directory: true,
  render_help: |_, description, _, _| iced::widget::text(description).into(), }
 }
 

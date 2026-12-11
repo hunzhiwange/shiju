@@ -5,7 +5,9 @@ use desktop_settings_runtime::system_settings_hooks as domain;
 fn inputs(app: &App) -> domain::View<'_> {
  domain::View { hooks_settings: &app.hooks_settings,
  desktop_locale: app.general_settings.desktop_locale, app_theme: &app.appearance.app_theme,
-
+ can_open_log_directory: crate::app::config::is_native_loopback_gateway(
+     &crate::app::config::gateway_client_endpoint(),
+ ),
  render_help: super::system_settings_hooks::render_help,
  }
 }

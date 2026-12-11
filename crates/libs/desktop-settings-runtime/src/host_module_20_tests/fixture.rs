@@ -58,6 +58,7 @@ pub mod hooks {
             hooks_settings: &app.hooks_settings,
             desktop_locale: app.desktop_locale,
             app_theme: &app.app_theme,
+            can_open_log_directory: false,
             render_help: help,
         })
     }

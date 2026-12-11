@@ -241,12 +241,39 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         tr(locale, "当前提供审计类内置 hooks。后续新增内置项时会继续在这里扩展。"),
     );
 
-    let command_logger_row = settings_flexible_row_with_help(app.render_help, i18n,
-        theme,
-        "command_logger",
-        tr(locale, "记录命令调用信息，便于审计与问题回溯。"),
-        320.0,
+    let mut command_logger_controls = row![].spacing(12).align_y(Alignment::Center);
+    if app.can_open_log_directory {
+        command_logger_controls = command_logger_controls.push(
+            button(text(tr(locale, "打开日志目录")).size(12))
+                .padding([7, 12])
+                .style(rounded_action_btn_style)
+                .on_press(Message::Settings(message::SettingsMessage::Hooks(
+                    HooksMessage::OpenLogDirectory,
+                ))),
+        );
+    }
+    command_logger_controls = command_logger_controls.push(
         checkbox(s.command_logger).on_toggle(command_logger_toggled).style(settings_checkbox_style),
+    );
+
+    let command_logger_row = settings_flexible_row_with_help(
+        app.render_help,
+        i18n,
+        theme,
+        tr(locale, "工具调用日志"),
+        format!(
+            "{}\n\n{}",
+            tr(
+                locale,
+                "只记录工具调用的时间、工具名、耗时和成败。网关在内存中保留最近 256 条，重启后清空。点击本页下方的「刷新审计」查看。",
+            ),
+            tr(
+                locale,
+                "网关启用 INFO 日志时，也会将事件写入网关所在机器的运行日志。默认路径为 ~/.shiju-harness/runtime_log/YYYY-MM-DD-HH/info.log。设置 VIBEWINDOW_CONFIG_DIR 后，runtime_log 位于该配置目录下。可在日志中搜索 command-logger。",
+            ),
+        ),
+        320.0,
+        command_logger_controls,
     );
 
     let plugin_hooks_row = field_row(
@@ -339,6 +366,7 @@ pub struct View<'a> {
 pub hooks_settings: &'a HooksSettingsState,
 pub desktop_locale: config_ui::DesktopLocale,
 pub app_theme: &'a iced::Theme,
+pub can_open_log_directory: bool,
 pub render_help: HelpRenderer,
 }
 #[cfg(test)]

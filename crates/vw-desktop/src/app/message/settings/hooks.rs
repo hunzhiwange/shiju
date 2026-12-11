@@ -20,6 +20,27 @@ fn audit_refresh_task() -> Task<Message> {
     })
 }
 
+fn open_log_directory_task() -> Task<Message> {
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    if !crate::app::config::is_native_loopback_gateway(&endpoint) {
+        return Task::none();
+    }
+
+    Task::perform(
+        async move {
+            let client = vw_gateway_client::GatewayClient::new(endpoint.clone())?;
+            let directory = gateway_desktop_settings::GatewayDesktopSettingsClient::new(
+                client.transport().clone(),
+            )
+            .hook_log_directory_get()
+            .await?;
+            desktop_config::config_file_manager::open_gateway_directory_locally(&endpoint, &directory)
+                .await
+        },
+        |result| Message::Settings(SettingsMessage::Hooks(HooksMessage::LogDirectoryOpenFinished(result))),
+    )
+}
+
 fn trust_task(plugin_id: String, hook_hash: String) -> Task<Message> {
     Task::perform(async move { gateway_hook_trust_async(crate::app::config::gateway_client_endpoint(), &plugin_id, &hook_hash).await }, |result| {
         Message::Settings(SettingsMessage::Hooks(HooksMessage::MutationCompleted(result)))
@@ -42,6 +63,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
  use desktop_settings_runtime::hooks::{self, Effect};
  match hooks::update(&mut app.hooks_settings, message) {
  Effect::None => Task::none(), Effect::CatalogRefresh => catalog_refresh_task(), Effect::AuditRefresh => audit_refresh_task(),
+ Effect::OpenLogDirectory => open_log_directory_task(),
  Effect::Trust { plugin_id, hook_hash } => trust_task(plugin_id, hook_hash),
  Effect::Revoke { plugin_id, hook_hash } => revoke_task(plugin_id, hook_hash),
  Effect::Save { enabled, command_logger, plugins_enabled } => crate::app::update_hooks_config_async(move |hooks| {

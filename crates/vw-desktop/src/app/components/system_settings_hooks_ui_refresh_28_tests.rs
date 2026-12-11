@@ -494,9 +494,19 @@ async fn help_rollout_20_renders_contextual_help() {
                 tr(locale, "暂停执行时会保留内置钩子的启用状态。"),
             ),
         );
-        let description = tr(locale, "记录命令调用信息，便于审计与问题回溯。");
-        let icon = settings.help("command_logger", description);
-        settings.actions(icon, description);
+        let description = format!(
+            "{}\n\n{}",
+            tr(
+                locale,
+                "只记录工具调用的时间、工具名、耗时和成败。网关在内存中保留最近 256 条，重启后清空。点击本页下方的「刷新审计」查看。",
+            ),
+            tr(
+                locale,
+                "网关启用 INFO 日志时，也会将事件写入网关所在机器的运行日志。默认路径为 ~/.shiju-harness/runtime_log/YYYY-MM-DD-HH/info.log。设置 VIBEWINDOW_CONFIG_DIR 后，runtime_log 位于该配置目录下。可在日志中搜索 command-logger。",
+            ),
+        );
+        let icon = settings.help(tr(locale, "工具调用日志"), &description);
+        settings.actions(icon, &description);
 
         let toggle = settings.label(tr(locale, "开启运行时 hooks 执行")).center();
         assert!(matches!(

@@ -242,6 +242,7 @@ pub(crate) fn can_navigate(
         && app.workspace_state.new_session_picker_project.is_none()
         && app.session_state.chat_fork_dialog.is_none()
         && app.session_state.session_rename_id.is_none()
+        && app.main_tabs.rename.is_none()
         && !crate::app::views::apps::bookmark_modal_open(app)
         && !app.cron_settings.add_draft.submitting
         && !app.cron_settings.edit_draft.submitting

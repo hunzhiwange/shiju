@@ -22,6 +22,8 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
  Local::TabSelected(value) => Message::View(View::TabSelected(value)),
  Local::TabClosed(value) => Message::View(View::TabClosed(value)),
  Local::CloseTabs(id, scope) => Message::View(View::CloseTabs(id, scope)),
+ Local::MoveTab(id, target) => Message::View(View::MoveTab(id, target)),
+ Local::RenameTab(id) => Message::View(View::RenameTab(crate::app::main_tabs::Rename::Start(id))),
  Local::MoveResourceTabToPanel(id) => Message::View(View::MoveResourceTabToPanel(id)),
  Local::TabContextMenu(menu) => Message::View(View::TabContextMenu(menu)),
  Local::TabHovered(value) => Message::View(View::TabHovered(value)),

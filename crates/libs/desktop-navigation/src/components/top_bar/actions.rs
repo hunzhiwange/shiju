@@ -3,6 +3,8 @@ use super::types;
 pub enum Message {
  TabSelected(String), TabClosed(String), TabHovered(Option<String>), NewTab,
  CloseTabs(String, crate::panel::tabs::TabCloseScope),
+ MoveTab(String, String),
+ RenameTab(String),
  MoveResourceTabToPanel(u64),
  TabContextMenu(Option<(String, iced::Point)>),
  ToggleSystemSettings, ToggleSettingsPanel, ToggleWorkspacePanel, WorkSidebarToggled, ToggleTerminalPanel, Search, TaskPetToggleWindow, WindowDragPressed,

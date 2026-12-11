@@ -17,8 +17,11 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 fn test_app() -> State<'static> {
     static TABS: std::sync::OnceLock<Vec<AppTab>> = std::sync::OnceLock::new();
     static ACTIVE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    static ALIASES: std::sync::OnceLock<std::collections::HashMap<String, String>> =
+        std::sync::OnceLock::new();
     State {
         open_tabs: TABS.get_or_init(|| vec![tab("home", "首页", Screen::Home)]),
+        aliases: ALIASES.get_or_init(Default::default),
         tab_icons: &[],
         active_tab_id: ACTIVE.get_or_init(|| Some("home".to_string())),
         hovered_tab_id: &None,
@@ -241,6 +244,98 @@ async fn right_click_targets_an_inactive_tab_and_menu_captures_outside_click() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn dragging_across_different_widths_moves_only_on_release_and_keeps_clicks() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let tabs = [
+        tab("home", "Home", Screen::Home),
+        tab("a", "A", Screen::Project),
+        tab("find:1", "Hidden", Screen::Project),
+        tab("b", "Another Project", Screen::Project),
+        tab("c", "Third", Screen::Project),
+    ];
+    let app = State { open_tabs: &tabs, ..test_app() };
+    let bounds = Size::new(640.0, 400.0);
+    let row = row_bounds(&app, &renderer, bounds.width);
+    let mut cache = Cache::new();
+    let mut send = |event, point| {
+        let mut ui =
+            UserInterface::build(view(&app), bounds, std::mem::take(&mut cache), &mut renderer);
+        let cursor = mouse::Cursor::Available(point);
+        let mut messages = Vec::new();
+        let _ = ui.update(&[event], cursor, &mut renderer, &mut clipboard::Null, &mut messages);
+        for theme in [Theme::Light, Theme::Dark] {
+            ui.draw(&mut renderer, &theme, &iced::advanced::renderer::Style::default(), cursor);
+        }
+        cache = ui.into_cache();
+        messages.retain(|message| !matches!(message, Message::TabHovered(_)));
+        messages
+    };
+    let press = || Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = || Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let motion = |position| Event::Mouse(mouse::Event::CursorMoved { position });
+    let a = row[1].center();
+    let c = row[3].center();
+    for (from, to, source, target) in [(a, c, "a", "c"), (c, a, "c", "a")] {
+        assert!(send(press(), from).is_empty());
+        assert!(send(motion(to), to).is_empty());
+        assert!(matches!(send(release(), to).as_slice(),
+            [Message::MoveTab(id, dest)] if id == source && dest == target));
+    }
+    let near = Point::new(a.x + 2.0, a.y);
+    assert!(send(press(), a).is_empty());
+    assert!(send(motion(near), near).is_empty());
+    assert!(matches!(send(release(), near).as_slice(), [Message::TabSelected(id)] if id == "a"));
+    assert!(send(press(), a).is_empty());
+    assert!(send(motion(c), c).is_empty());
+    assert!(send(Event::Window(iced::window::Event::Unfocused), c).is_empty());
+    assert!(send(release(), c).is_empty());
+    let add = row[4].center();
+    assert!(send(press(), a).is_empty());
+    assert!(send(motion(add), add).is_empty());
+    assert!(send(release(), add).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn context_actions_use_the_clicked_tab_and_skip_home_and_hidden_entries() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let tabs = [
+        tab("home", "Home", Screen::Home),
+        tab("a", "First", Screen::Project),
+        tab("find:1", "Hidden", Screen::Project),
+        tab("b", "Second", Screen::Project),
+    ];
+    let mut click = |id: &str, y| {
+        let menu = (id.to_owned(), Point::new(90.0, 40.0));
+        let app = State { open_tabs: &tabs, context_menu: Some(&menu), ..test_app() };
+        let mut ui =
+            UserInterface::build(view(&app), Size::new(640.0, 400.0), Cache::new(), &mut renderer);
+        let mut messages = Vec::new();
+        ui.update(
+            &[
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ],
+            mouse::Cursor::Available(Point::new(130.0, y)),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        messages
+    };
+    assert!(matches!(click("b", 60.0).as_slice(), [Message::RenameTab(id)] if id == "b"));
+    assert!(
+        matches!(click("b", 90.0).as_slice(), [Message::MoveTab(id, to)] if id == "b" && to == "a")
+    );
+    assert!(
+        matches!(click("a", 120.0).as_slice(), [Message::MoveTab(id, to)] if id == "a" && to == "b")
+    );
+    assert!(click("a", 90.0).is_empty());
+    assert!(click("b", 120.0).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn open_overflow_captures_an_outside_press_over_a_visible_tab() {
     let mut renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
         .await
@@ -278,30 +373,11 @@ async fn open_overflow_captures_an_outside_press_over_a_visible_tab() {
 
 #[test]
 fn tab_button_close_layer_requires_hovered_non_home_tab() {
-    let home = element_tree(tab_btn(
-        "home".to_string(),
-        "Home".to_string(),
-        None,
-        true,
-        true,
-        Message::TabSelected("home".to_string()),
-    ));
-    let idle = element_tree(tab_btn(
-        "project".to_string(),
-        "Project".to_string(),
-        None,
-        false,
-        false,
-        Message::TabSelected("project".to_string()),
-    ));
-    let hovered = element_tree(tab_btn(
-        "project".to_string(),
-        "Project".to_string(),
-        None,
-        false,
-        true,
-        Message::TabSelected("project".to_string()),
-    ));
+    let home = element_tree(tab_btn("home".to_string(), "Home".to_string(), None, true, true));
+    let idle =
+        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, false, false));
+    let hovered =
+        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, false, true));
 
     assert_eq!(max_child_count(&home), 1);
     assert_eq!(max_child_count(&idle), 1);
@@ -373,14 +449,8 @@ async fn moving_left_between_tabs_keeps_the_close_button_available() {
 
 #[test]
 fn tab_button_keeps_shrink_width_and_full_height() {
-    let element = tab_btn(
-        "editor".to_string(),
-        "文件编辑器".to_string(),
-        Some(Icon::Rust),
-        false,
-        false,
-        Message::TabSelected("editor".to_string()),
-    );
+    let element =
+        tab_btn("editor".to_string(), "文件编辑器".to_string(), Some(Icon::Rust), false, false);
 
     assert_eq!(element.as_widget().size().width, Length::Shrink);
     assert_eq!(element.as_widget().size().height, Length::Fill);

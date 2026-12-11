@@ -10,12 +10,29 @@ use iced::Task;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub(super) const RENAME_INPUT: &str = "main-tab-rename";
+
+#[derive(Debug, Clone)]
+pub enum Rename {
+    Start(String),
+    Changed(String),
+    Save,
+    Cancel,
+}
+
+pub(super) struct RenameDraft {
+    id: String,
+    default_title: String,
+    pub(super) value: String,
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     // Wait for this account's first read before writing even an empty layout.
     saved: Option<Vec<(String, Option<String>)>>,
     pub(super) content_changed: bool,
     pub(super) aliases: HashMap<String, String>,
+    pub(super) rename: Option<RenameDraft>,
     deferred: HashSet<String>,
 }
 
@@ -110,6 +127,59 @@ impl State {
 }
 
 impl App {
+    pub(super) fn rename_main_tab(&mut self, event: Rename) -> Task<Message> {
+        match event {
+            Rename::Start(id) => {
+                self.navigation_panels.close_menu();
+                let Some(tab) = self
+                    .navigation_tabs
+                    .open_tabs
+                    .iter()
+                    .find(|tab| tab.id == id)
+                    .filter(|_| is_closable_main_tab(&id))
+                else {
+                    return Task::none();
+                };
+                let default_title = if let Some(resource) = parse_work_resource_tab_id(&id) {
+                    super::resource_tabs::title(self, resource)
+                } else {
+                    let i18n = super::i18n::I18n::new(self.general_settings.desktop_locale);
+                    desktop_i18n::other::tab_label(i18n, &id, &tab.title)
+                };
+                let value = self.main_tabs.aliases.get(&id).unwrap_or(&default_title).clone();
+                self.main_tabs.rename = Some(RenameDraft { id, default_title, value });
+                return iced::widget::operation::focus(RENAME_INPUT)
+                    .chain(iced::widget::operation::select_all(RENAME_INPUT));
+            }
+            Rename::Changed(value) => {
+                if let Some(draft) = &mut self.main_tabs.rename {
+                    draft.value = value;
+                }
+            }
+            Rename::Save => {
+                let Some(draft) = self.main_tabs.rename.take() else { return Task::none() };
+                let name = draft.value.trim();
+                if !self.navigation_tabs.open_tabs.iter().any(|tab| tab.id == draft.id)
+                    || name.contains(char::is_control)
+                {
+                    return Task::none();
+                }
+                let alias =
+                    (!name.is_empty() && name != draft.default_title.trim()).then_some(name);
+                if self.main_tabs.aliases.get(&draft.id).map(String::as_str) != alias {
+                    if let Some(alias) = alias {
+                        self.main_tabs.aliases.insert(draft.id, alias.to_owned());
+                    } else {
+                        self.main_tabs.aliases.remove(&draft.id);
+                    }
+                    self.main_tabs.content_changed = true;
+                }
+            }
+            Rename::Cancel => self.main_tabs.rename = None,
+        }
+        Task::none()
+    }
+
     pub(super) fn sync_tab_preferences(&mut self) -> Task<Message> {
         // Moving a resource between the two bars must reach the gateway in one PATCH.
         let mut fields = Map::new();
@@ -129,6 +199,9 @@ impl App {
     fn main_tabs_changed(&mut self) -> bool {
         let nav = &self.navigation_tabs;
         let open = |id: &str| nav.open_tabs.iter().any(|tab| tab.id == id);
+        if self.main_tabs.rename.as_ref().is_some_and(|draft| !open(&draft.id)) {
+            self.main_tabs.rename = None;
+        }
         self.main_tabs.aliases.retain(|id, _| open(id));
         // Opening a page via a menu already ran its normal initialization.
         self.main_tabs.take_deferred(nav.active_tab_id.as_deref());

@@ -454,6 +454,8 @@ pub enum ViewMessage {
     /// - 标签页标识
     TabClosed(String),
     CloseTabs(String, desktop_navigation::panel::tabs::TabCloseScope),
+    MoveTab(String, String),
+    RenameTab(crate::app::main_tabs::Rename),
     MoveResourceTabToPanel(u64),
     TabContextMenu(Option<(String, iced::Point)>),
     /// 菜单项悬停
@@ -1218,6 +1220,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)
         | ViewMessage::CloseTabs(..)
+        | ViewMessage::MoveTab(..)
+        | ViewMessage::RenameTab(_)
         | ViewMessage::MoveResourceTabToPanel(_)
         | ViewMessage::TabContextMenu(_)
         | ViewMessage::MenuHovered(_)
@@ -1377,6 +1381,7 @@ fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task
         || app.workspace_state.recent_project_remove_confirm_path.is_some()
         || app.file_tree_interaction.file_tree_pending_delete.is_some()
         || app.session_state.session_rename_id.is_some()
+        || app.main_tabs.rename.is_some()
     {
         return Task::none();
     }

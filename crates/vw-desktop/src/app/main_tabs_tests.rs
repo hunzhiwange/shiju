@@ -47,6 +47,51 @@ fn mixed_layout_restores_once_and_closing_a_tab_activates_its_neighbor() {
 }
 
 #[test]
+fn aliases_follow_reordered_tabs_without_changing_their_targets() {
+    let mut app = App::new().0;
+    app.apply_bootstrap_app_config(json!({(KEY): ["/repo/a", {"id": "apps"}]}));
+    let rename = |app: &mut App, event| {
+        let _ = app.update(Message::View(ViewMessage::RenameTab(event)));
+    };
+    rename(&mut app, Rename::Start("home".into()));
+    assert!(app.main_tabs.rename.is_none());
+    for (id, name) in [("apps", "  常用应用  "), ("project_/repo/a", "工作目录")] {
+        rename(&mut app, Rename::Start(id.into()));
+        rename(&mut app, Rename::Changed(name.into()));
+        rename(&mut app, Rename::Save);
+    }
+    let _ =
+        app.update(Message::View(ViewMessage::MoveTab("apps".into(), "project_/repo/a".into())));
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert!(app.main_tabs.deferred.contains("apps"));
+    let saved = layout(&app);
+    assert_eq!(
+        saved,
+        json!([
+            {"tab": {"id": "apps"}, "alias": "常用应用"},
+            {"tab": "/repo/a", "alias": "工作目录"}
+        ])
+    );
+
+    let mut restored = App::new().0;
+    restored.apply_bootstrap_app_config(json!({(KEY): saved}));
+    assert_eq!(layout(&restored), saved);
+    assert!(!restored.main_tabs_changed());
+    assert_eq!(restored.navigation_tabs.open_tabs[2].project_path.as_deref(), Some("/repo/a"));
+    rename(&mut restored, Rename::Start("apps".into()));
+    assert_eq!(restored.main_tabs.rename.as_ref().unwrap().value, "常用应用");
+    rename(&mut restored, Rename::Changed("忽略".into()));
+    rename(&mut restored, Rename::Cancel);
+    assert_eq!(layout(&restored), saved);
+    rename(&mut restored, Rename::Start("apps".into()));
+    rename(&mut restored, Rename::Changed("  ".into()));
+    rename(&mut restored, Rename::Save);
+    assert_eq!(layout(&restored)[0], json!({"id": "apps"}));
+    let _ = restored.update(Message::View(ViewMessage::TabClosed("project_/repo/a".into())));
+    assert!(restored.main_tabs.aliases.is_empty());
+}
+
+#[test]
 fn early_menu_open_merges_with_gateway_tabs_without_stealing_focus() {
     let mut app = App::new().0;
     let _ = app.update(Message::View(ViewMessage::OpenApps));

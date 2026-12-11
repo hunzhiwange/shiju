@@ -141,6 +141,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)
         | ViewMessage::CloseTabs(..)
+        | ViewMessage::MoveTab(..)
+        | ViewMessage::RenameTab(_)
         | ViewMessage::MoveResourceTabToPanel(_)
         | ViewMessage::TabContextMenu(_)
         | ViewMessage::TabHovered(_)

@@ -77,6 +77,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::TabSelected(id) => domain::Message::TabSelected(id),
         ViewMessage::TabClosed(id) => domain::Message::TabClosed(id),
         ViewMessage::CloseTabs(id, scope) => domain::Message::CloseTabs(id, scope),
+        ViewMessage::MoveTab(id, target) => domain::Message::MoveTab(id, target),
+        ViewMessage::RenameTab(event) => return app.rename_main_tab(event),
         ViewMessage::MoveResourceTabToPanel(id) => return move_resource_tab_to_panel(app, id),
         ViewMessage::TabContextMenu(menu) => domain::Message::TabContextMenu(menu),
         ViewMessage::TabHovered(id) => domain::Message::TabHovered(id),

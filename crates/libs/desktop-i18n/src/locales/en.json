@@ -5917,6 +5917,8 @@
   "保存文件": "Save file",
   "替换": "Replace",
   "重命名终端": "Rename terminal",
+  "重命名标签页": "Rename tab",
+  "留空恢复默认名称": "Leave blank to restore the default name",
   "输入一个便于识别的新名称": "Enter a recognizable new name",
   "未找到预览": "Preview not found",
   "未选择文件": "No file selected",

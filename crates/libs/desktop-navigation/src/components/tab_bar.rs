@@ -2,20 +2,20 @@
 
 use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::styles::file_tab_icon_svg;
-use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 
-use crate::panel::tabs::{TabCloseScope, is_closable_main_tab, parse_work_resource_tab_id};
+use super::top_bar::Message;
 use super::top_bar::types::AppTab;
 use super::top_bar::widgets;
+use crate::panel::tabs::{TabCloseScope, is_closable_main_tab, parse_work_resource_tab_id};
 use crate::ui_types::Screen;
-use super::top_bar::Message;
 
 mod strip;
 
 #[derive(Clone, Copy)]
 pub struct State<'a> {
     pub open_tabs: &'a [AppTab],
+    pub aliases: &'a std::collections::HashMap<String, String>,
     pub tab_icons: &'a [(&'a str, Icon)],
     pub active_tab_id: &'a Option<String>,
     pub hovered_tab_id: &'a Option<String>,
@@ -27,7 +27,7 @@ pub struct State<'a> {
 
 use iced::widget::canvas::{Frame, Geometry, Path, Program, Stroke};
 use iced::widget::svg::Svg;
-use iced::widget::{MouseArea, Space, button, canvas, column, container, stack, text};
+use iced::widget::{Space, button, canvas, column, container, stack, text};
 use iced::{Element, Length, Point, Rectangle, Renderer, Theme};
 
 /// 标签栏的默认高度（像素）
@@ -150,29 +150,12 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
         .style(move |theme: &Theme| tab_bar_style(theme, screen));
     if let Some((id, position)) = app.context_menu
         && is_closable_main_tab(id)
-        && let Some(tab) = app.open_tabs.iter().find(|tab| tab.id == *id)
+        && let Some(index) = app.open_tabs.iter().position(|tab| tab.id == *id)
     {
-        let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-        let menu = if let Some(resource_id) = parse_work_resource_tab_id(id)
-            && tab.project_path.is_some()
-        {
-            resource_tab_menu(i18n, id, resource_id)
-        } else {
-            preview_tab_menu(
-                i18n,
-                [
-                    Message::TabClosed(id.clone()),
-                    Message::CloseTabs(id.clone(), TabCloseScope::Left),
-                    Message::CloseTabs(id.clone(), TabCloseScope::Right),
-                    Message::CloseTabs(id.clone(), TabCloseScope::All),
-                ],
-                None,
-                false,
-            )
-        };
-        PointBelowOverlay::new(bar, menu)
+        PointBelowOverlay::new(bar, tab_menu(app, index))
             .show(true)
             .global_anchor(*position)
+            .within_window()
             .on_close(Message::TabContextMenu(None))
             .close_on_target_click(true)
             .capture_keyboard()
@@ -182,29 +165,60 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
     }
 }
 
-fn resource_tab_menu(
-    i18n: desktop_i18n::I18n,
-    id: &str,
-    resource_id: u64,
-) -> Element<'static, Message> {
-    let action = |label: &str, message| {
-        button(text(i18n.__(label).to_owned()).size(13))
-            .on_press(message)
-            .width(Length::Fill)
-            .padding([5, 8])
-            .style(|theme, status| widgets::menu_item_button_style(theme, status, true))
+fn tab_menu(app: &State<'_>, index: usize) -> Element<'static, Message> {
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let tab = &app.open_tabs[index];
+    let id = &tab.id;
+    let left = app.open_tabs[..index].iter().rfind(|tab| is_closable_main_tab(&tab.id));
+    let right = app.open_tabs[index + 1..].iter().find(|tab| is_closable_main_tab(&tab.id));
+    let action = |icon, label: &'static str, message: Option<Message>| {
+        let enabled = message.is_some();
+        let icon =
+            widgets::icon_svg(icon).style(move |theme, _| widgets::icon_svg_style(theme, enabled));
+        widgets::menu_item_icon_btn_with_action(
+            icon.into(),
+            i18n.__(label),
+            None,
+            message,
+            std::convert::identity,
+        )
     };
-    container(
-        column![
-            action("移回工作区面板", Message::MoveResourceTabToPanel(resource_id)),
-            action("关闭", Message::TabClosed(id.to_owned())),
-        ]
-        .spacing(2)
-        .width(192),
-    )
-    .padding(4)
-    .style(widgets::menu_container_style)
-    .into()
+    let move_to = |target: &AppTab| Message::MoveTab(id.clone(), target.id.clone());
+    let mut items = column![
+        action(Icon::Pencil, "重命名", Some(Message::RenameTab(id.clone()))),
+        action(Icon::ChevronLeft, "左移", left.map(move_to)),
+        action(Icon::ChevronRight, "右移", right.map(move_to)),
+    ];
+    if let Some(resource_id) = parse_work_resource_tab_id(id)
+        && tab.project_path.is_some()
+    {
+        items = items.push(action(
+            Icon::ArrowDown,
+            "移回工作区面板",
+            Some(Message::MoveResourceTabToPanel(resource_id)),
+        ));
+    }
+    let items = items
+        .push(widgets::menu_separator())
+        .push(action(Icon::Trash, "关闭", Some(Message::TabClosed(id.clone()))))
+        .push(widgets::menu_separator())
+        .push(action(
+            Icon::ArrowLeft,
+            "关闭左侧",
+            left.map(|_| Message::CloseTabs(id.clone(), TabCloseScope::Left)),
+        ))
+        .push(action(
+            Icon::ArrowRight,
+            "关闭右侧",
+            right.map(|_| Message::CloseTabs(id.clone(), TabCloseScope::Right)),
+        ))
+        .push(widgets::menu_separator())
+        .push(action(
+            Icon::XCircle,
+            "关闭所有",
+            Some(Message::CloseTabs(id.clone(), TabCloseScope::All)),
+        ));
+    widgets::menu_container(items.into())
 }
 
 /// 在关闭区域右上角绘制红色三角形和白色叉号。
@@ -280,7 +294,6 @@ fn tab_btn<'a>(
     icon: Option<Icon>,
     active: bool,
     hovered: bool,
-    msg: Message,
 ) -> Element<'a, Message> {
     let is_home = id == "home";
     let close_btn_size = 18.0;
@@ -382,9 +395,8 @@ fn tab_btn<'a>(
         stack![label_content]
     };
 
-    let tab_interaction = MouseArea::new(container(stack_content).padding([0, 2])).on_press(msg);
-
-    container(tab_interaction).width(Length::Shrink).height(Length::Fill).into()
+    // The strip handles selection after the close button has had first chance at the press.
+    container(stack_content).padding([0, 2]).width(Length::Shrink).height(Length::Fill).into()
 }
 
 #[cfg(test)]

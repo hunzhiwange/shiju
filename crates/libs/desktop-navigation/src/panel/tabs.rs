@@ -34,6 +34,7 @@ pub enum Message {
     TabSelected(String),
     TabClosed(String),
     CloseTabs(String, TabCloseScope),
+    MoveTab(String, String),
     TabContextMenu(Option<(String, Point)>),
     TabHovered(Option<String>),
 }
@@ -145,6 +146,11 @@ pub fn update(
             }
             Task::none()
         }
+        Message::MoveTab(id, target) => {
+            panels.close_menu();
+            app.move_tab(&id, &target);
+            Task::none()
+        }
         Message::TabContextMenu(menu) => {
             if let Some((id, position)) = menu {
                 if is_closable_main_tab(&id) && app.open_tabs.iter().any(|tab| tab.id == id) {
@@ -165,6 +171,24 @@ pub fn update(
 }
 
 impl State {
+    /// Move to the target's slot without moving Home or internal search entries.
+    fn move_tab(&mut self, id: &str, target: &str) {
+        if id == target || !is_closable_main_tab(id) || !is_closable_main_tab(target) {
+            return;
+        }
+        let index = |id: &str| self.open_tabs.iter().position(|tab| tab.id == id);
+        let (Some(from), Some(to)) = (index(id), index(target)) else { return };
+        let mut current = from;
+        for offset in 1..=from.abs_diff(to) {
+            let next = if from < to { from + offset } else { from - offset };
+            if is_closable_main_tab(&self.open_tabs[next].id) {
+                self.open_tabs.swap(current, next);
+                current = next;
+            }
+        }
+        self.hovered_tab_id = None;
+    }
+
     pub fn standalone_preview_document(&self) -> Option<&PreviewTab> {
         let (tabs, active) = if self.project_path.is_some() {
             (&self.standalone_preview_tabs, self.standalone_preview_active_path.as_deref())

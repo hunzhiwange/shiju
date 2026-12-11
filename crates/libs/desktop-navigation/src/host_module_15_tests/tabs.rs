@@ -145,6 +145,32 @@ fn tab_selected_same_project_changes_screen_without_losing_preview_state() {
 }
 
 #[test]
+fn move_tab_preserves_fixed_slots_selection_and_project_state() {
+    let mut app = test_app();
+    app.open_tabs.extend([
+        tab("a", Screen::Project, Some("/a")),
+        tab("find:1", Screen::Home, None),
+        tab("b", Screen::Project, Some("/b")),
+        tab("c", Screen::Project, Some("/c")),
+    ]);
+    let _ = update(&mut app, domain::Message::TabSelected("b".into()));
+    let original = app.open_tabs.clone();
+    let move_to = |from: &str, to: &str| domain::Message::MoveTab(from.into(), to.into());
+    let _ = update(&mut app, move_to("a", "c"));
+    assert_eq!(
+        app.open_tabs.iter().map(|tab| tab.id.as_str()).collect::<Vec<_>>(),
+        ["home", "b", "find:1", "c", "a"]
+    );
+    assert_eq!(app.active_tab_id.as_deref(), Some("b"));
+    assert_eq!(app.project_path.as_deref(), Some("/b"));
+    let _ = update(&mut app, move_to("a", "b"));
+    for (id, target) in [("home", "a"), ("a", "home"), ("b", "find:1"), ("a", "gone")] {
+        let _ = update(&mut app, move_to(id, target));
+    }
+    assert_eq!(app.open_tabs, original);
+}
+
+#[test]
 fn tab_closed_inactive_removes_only_requested_tab() {
     let mut app = test_app();
     app.open_tabs.push(tab("apps", Screen::Apps, None));

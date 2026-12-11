@@ -13,7 +13,7 @@ use desktop_ui_controls::system_settings_common::{icon_svg, icons::icon_btn_styl
 use desktop_ui_controls::tab_overflow::Tab;
 #[cfg(not(target_arch = "wasm32"))]
 use iced::{
-    Alignment, Border, Color, Element, Length, Point, Theme, padding,
+    Alignment, Border, Color, Element, Length, Point, Theme,
     widget::{button, container, row, svg},
 };
 
@@ -144,10 +144,7 @@ fn group_tab_view(
     close: Option<Element<'static, Message>>,
     indicators: Vec<Element<'static, Message>>,
 ) -> Element<'static, Message> {
-    // Offset the text baseline to align the visible glyphs with the centered icons.
-    let label = container(SingleLineLabel::new(label, 13.0))
-        .center_y(TAB_HEIGHT)
-        .padding(padding::bottom(4));
+    let label = container(SingleLineLabel::new(label, 13.0)).center_y(TAB_HEIGHT);
     let content = row![
         icon_svg(Icon::Terminal, 13.0).style(move |theme: &Theme, _| svg::Style {
             color: Some(group_tab_foreground(theme, selected)),

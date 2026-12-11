@@ -3,6 +3,7 @@
 use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::styles::file_tab_icon_svg;
 use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_workspace::views::project::utils::truncate_display_width;
 
 use super::top_bar::Message;
 use super::top_bar::types::AppTab;
@@ -83,15 +84,9 @@ fn tab_bar_style(theme: &Theme, screen: Screen) -> iced::widget::container::Styl
     }
 }
 
-fn display_tab_label(label: &str, is_home: bool) -> String {
-    let max_chars = if is_home { 22 } else { 24 };
-    if label.chars().count() > max_chars {
-        let mut display_label: String = label.chars().take(max_chars).collect();
-        display_label.push_str("...");
-        display_label
-    } else {
-        label.to_string()
-    }
+fn display_tab_label(label: &str) -> String {
+    // 标题连同省略号最多占 7 个汉字的宽度。
+    truncate_display_width(label, 7 * 2)
 }
 
 fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::container::Style {
@@ -299,9 +294,6 @@ fn tab_btn<'a>(
     let close_btn_size = 18.0;
     let close_gap = 6.0;
 
-    // 标签标题截断逻辑：首页标签最多22字符，其他标签最多24字符
-    let display_label = display_tab_label(&label, is_home);
-
     // 关闭按钮：仅对非首页标签且悬停时显示
     let close_btn = if !is_home && hovered {
         // 创建透明背景的按钮，覆盖整个关闭区域
@@ -358,7 +350,7 @@ fn tab_btn<'a>(
             .align_y(iced::alignment::Vertical::Center)
             .into()
     } else {
-        let label = text(display_label)
+        let label = text(display_tab_label(&label))
             .size(13)
             .align_y(iced::alignment::Vertical::Center)
             .align_x(iced::alignment::Horizontal::Center);

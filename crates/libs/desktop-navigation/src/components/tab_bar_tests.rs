@@ -457,20 +457,12 @@ fn tab_button_keeps_shrink_width_and_full_height() {
 }
 
 #[test]
-fn display_tab_label_preserves_boundaries_and_truncates_unicode() {
-    let home_boundary = "a".repeat(22);
-    let regular_boundary = "界".repeat(24);
-
-    assert_eq!(display_tab_label(&home_boundary, true), home_boundary);
-    assert_eq!(
-        display_tab_label(&format!("{home_boundary}b"), true),
-        format!("{home_boundary}...")
-    );
-    assert_eq!(display_tab_label(&regular_boundary, false), regular_boundary);
-    assert_eq!(
-        display_tab_label(&format!("{regular_boundary}界"), false),
-        format!("{regular_boundary}...")
-    );
+fn display_tab_label_fits_seven_wide_characters_including_ellipsis() {
+    assert_eq!(display_tab_label("一二三四五六七"), "一二三四五六七");
+    assert_eq!(display_tab_label("一二三四五六七八"), "一二三四五六…");
+    assert_eq!(display_tab_label("AB一二三四五六"), "AB一二三四五六");
+    assert_eq!(display_tab_label("ABC一二三四五六"), "ABC一二三四五…");
+    assert_eq!(display_tab_label("abcdefghijklmn"), "abcdefghijklmn");
 }
 
 #[test]

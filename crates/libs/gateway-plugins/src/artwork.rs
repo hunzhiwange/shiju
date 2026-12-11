@@ -5,7 +5,7 @@ use gateway_desktop_settings::{
 use std::{fs::File, io::Read, path::Path};
 
 pub(super) fn plugin_artwork(plugin: &DiscoveredPlugin) -> Option<DesktopPluginArtworkDto> {
-    if plugin.identity.name() != "vibewindow-demo-plugin"
+    if plugin.identity.name() != "shiju-demo-plugin"
         || plugin.identity.marketplace_name().is_some()
     {
         return None;

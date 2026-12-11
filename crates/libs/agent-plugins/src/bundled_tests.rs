@@ -15,13 +15,13 @@ fn bundled_plugin_seeding_preserves_disable_and_rejects_uninstall() {
     assert_eq!(discovery.installed.len(), 2);
     assert_eq!(discovery.enabled.len(), if cfg!(target_os = "macos") { 2 } else { 1 });
 
-    let demo = plugins.join("vibewindow-demo-plugin");
+    let demo = plugins.join("shiju-demo-plugin");
     let mcp: serde_json::Value =
         serde_json::from_slice(&std::fs::read(demo.join(".mcp.json")).unwrap()).unwrap();
     let hooks: serde_json::Value =
         serde_json::from_slice(&std::fs::read(demo.join("hooks/hooks.json")).unwrap()).unwrap();
     let python = if cfg!(windows) { "python" } else { "python3" };
-    assert_eq!(mcp["mcpServers"]["vibewindow-demo"]["command"], python);
+    assert_eq!(mcp["mcpServers"]["shiju-demo"]["command"], python);
     assert!(hooks["hooks"].as_array().unwrap().iter().all(|hook| hook["command"] == python));
 
     set_plugin_enabled(&plugins, name, false, &|_| {}).unwrap();

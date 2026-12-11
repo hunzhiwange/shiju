@@ -24,7 +24,10 @@ pub fn load_plugin_manifest(plugin_root: &Path) -> Result<PluginManifest> {
     let manifest_path = plugin_manifest_path(&canonical_root)?;
     let manifest_bytes = fs::read(&manifest_path)
         .with_context(|| format!("failed to read plugin manifest: {}", manifest_path.display()))?;
-    if manifest_path.parent() != Some(canonical_root.join(".vibewindow-plugin").as_path()) {
+    if ![".vibewindow-plugin", ".shiju-plugin"]
+        .iter()
+        .any(|dir| manifest_path.parent() == Some(canonical_root.join(dir).as_path()))
+    {
         return super::legacy_manifest::parse_legacy_manifest(
             &canonical_root,
             &manifest_path,

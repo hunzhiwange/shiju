@@ -11,7 +11,7 @@ use crate::install::{ensure_install_root, ensure_installed_plugin_dir};
 use crate::{PluginIdentity, load_plugin_manifest, transaction_install};
 
 const COMPUTER_CONTROL_ID: &str = "shiju-computer-control";
-const DEMO_ID: &str = "vibewindow-demo-plugin";
+const DEMO_ID: &str = "shiju-demo-plugin";
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 macro_rules! package_files {
@@ -35,7 +35,7 @@ const PACKAGES: &[(&str, &[(&str, &[u8])])] = &[
         DEMO_ID,
         package_files!(
             "shiju-demo-plugin",
-            ".vibewindow-plugin/plugin.json",
+            ".shiju-plugin/plugin.json",
             ".mcp.json",
             "README.md",
             "assets/icon.svg",
@@ -117,7 +117,7 @@ fn windows_demo_config(relative: &str, contents: &[u8]) -> Result<Vec<u8>> {
     let mut document: serde_json::Value = serde_json::from_slice(contents)?;
     if relative == ".mcp.json" {
         let command = document
-            .pointer_mut("/mcpServers/vibewindow-demo/command")
+            .pointer_mut("/mcpServers/shiju-demo/command")
             .context("bundled Demo MCP command is missing")?;
         if command.as_str() == Some("python3") {
             *command = "python".into();

@@ -73,7 +73,7 @@ fn builtin_plugin_catalog_exposes_shipped_artwork_and_disables_delete() {
     let temp = tempfile::tempdir().unwrap();
     let workspace = temp.path().join("workspace");
     let config = temp.path().join("config");
-    let id = "vibewindow-demo-plugin";
+    let id = "shiju-demo-plugin";
     let root = config.join("plugins").join(id);
     write_plugin(&root, id);
     let manifest_path = root.join(".vibewindow-plugin/plugin.json");
@@ -114,7 +114,7 @@ fn builtin_plugin_catalog_exposes_shipped_artwork_and_disables_delete() {
 
 #[tokio::test]
 async fn plugin_delete_rejects_both_builtin_ids_before_loading_config() {
-    for id in ["shiju-computer-control", "vibewindow-demo-plugin"] {
+    for id in ["shiju-computer-control", "shiju-demo-plugin"] {
         let error = super::delete_post(Json(super::PluginMutationRequest { plugin_id: id.into() }))
             .await
             .unwrap_err();

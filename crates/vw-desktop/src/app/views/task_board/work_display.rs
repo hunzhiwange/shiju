@@ -158,7 +158,7 @@ fn view_title<'a>(
         .into();
     };
     if board.work_view_name_editing {
-        return view_name_editor(app, i18n, Length::Fill);
+        return container(view_name_editor(app, i18n, Length::Fill)).width(320.0).into();
     }
     saved_view_title(app, i18n, view, false)
 }
@@ -174,7 +174,7 @@ pub(super) fn view_name_editor(app: &App, i18n: I18n, input_width: Length) -> El
         .on_submit_maybe(can_save.then(|| save.clone()));
     row![
         toolbar_icon(Icon::ListUl, 16.0),
-        container(input).max_width(340),
+        input,
         button(text(i18n.__("保存")).size(13))
             .padding([6, 12])
             .style(primary_action_btn_style)

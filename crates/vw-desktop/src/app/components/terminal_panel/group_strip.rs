@@ -20,14 +20,14 @@ pub(crate) fn group_strip(
     on_move: impl Fn(u64, u64) -> Message + Clone + 'static,
 ) -> Element<'static, Message> {
     let instance = instance.clone();
-    let ids = ids.to_vec();
+    let groups: Vec<_> =
+        ids.iter().zip(&tabs).map(|(&id, tab)| (id, tab.close.is_some())).collect();
     responsive(move |size| {
         let (row, count) = strip_row(&tabs, size.width, GROUP_TAB_HEIGHT, SPACING, more_label);
         Element::new(GroupStrip {
             row,
             instance: instance.clone(),
-            ids: ids[..count].to_vec(),
-            close: tabs[..count].iter().position(|tab| tab.active && tab.close.is_some()),
+            groups: groups[..count].to_vec(),
             on_new: on_new.clone(),
             on_move: on_move.clone(),
         })
@@ -39,8 +39,7 @@ pub(crate) fn group_strip(
 struct GroupStrip<F> {
     row: Row<'static, Message>,
     instance: Id,
-    ids: Vec<u64>,
-    close: Option<usize>,
+    groups: Vec<(u64, bool)>,
     on_new: Message,
     on_move: F,
 }
@@ -62,7 +61,7 @@ struct State {
 impl State {
     fn is_double_click(&mut self, layout: Layout<'_>, target: Target, point: Point) -> bool {
         let last = self.previous.take().and_then(|(old, click)| {
-            // Selecting a group can shift its new close button under the first click.
+            // A title or status change can shift the close button between clicks.
             if let Target::Close(index, id) = target
                 && old == Target::Title(index, id)
                 && close_bounds(layout.child(index)).contains(click.position())
@@ -97,21 +96,16 @@ fn close_bounds(child: Layout<'_>) -> Rectangle {
     bounds
 }
 
-fn target_at(
-    layout: Layout<'_>,
-    ids: &[u64],
-    close: Option<usize>,
-    point: Point,
-) -> Option<Target> {
+fn target_at(layout: Layout<'_>, groups: &[(u64, bool)], point: Point) -> Option<Target> {
     for (index, child) in layout.children().enumerate() {
         if point.x >= child.bounds().x + child.bounds().width {
             continue;
         }
-        let &id = ids.get(index)?;
+        let &(id, can_close) = groups.get(index)?;
         if !child.bounds().shrink(GROUP_TAB_PADDING).contains(point) {
             return None;
         }
-        return Some(if close == Some(index) && close_bounds(child).contains(point) {
+        return Some(if can_close && close_bounds(child).contains(point) {
             Target::Close(index, id)
         } else {
             Target::Title(index, id)
@@ -158,11 +152,9 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
 
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
-        if state
-            .drag
-            .as_ref()
-            .is_some_and(|d| d.instance != self.instance || self.ids.get(d.from) != Some(&d.id))
-        {
+        if state.drag.as_ref().is_some_and(|d| {
+            d.instance != self.instance || self.groups.get(d.from).map(|g| g.0) != Some(d.id)
+        }) {
             *state = State::default();
             tree.children.clear();
         }
@@ -205,7 +197,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
     ) {
         use mouse::{Button, Event as Mouse};
         let state = tree.state.downcast_mut::<State>();
-        let hit = |point| target_at(layout, &self.ids, self.close, point);
+        let hit = |point| target_at(layout, &self.groups, point);
         let mut create = false;
         match event {
             Event::Mouse(Mouse::ButtonPressed(Button::Left)) => {
@@ -213,7 +205,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
                     cursor.position_over(layout.bounds()).filter(|p| viewport.contains(*p));
                 state.pressed = origin.and_then(hit);
                 state.drag = match (origin, state.pressed) {
-                    (Some(origin), Some(Target::Title(from, id))) if self.ids.len() > 1 => {
+                    (Some(origin), Some(Target::Title(from, id))) if self.groups.len() > 1 => {
                         Some(Drag {
                             instance: self.instance.clone(),
                             id,
@@ -243,10 +235,10 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
                 let pressed = state.pressed.take();
                 if let Some(drag) = state.drag.take().filter(|d| d.moving) {
                     state.previous = None;
-                    if let Some(to) = destination(layout, self.ids.len(), drag.from, cursor)
+                    if let Some(to) = destination(layout, self.groups.len(), drag.from, cursor)
                         && to != drag.from
                     {
-                        shell.publish((self.on_move)(drag.id, self.ids[to]));
+                        shell.publish((self.on_move)(drag.id, self.groups[to].0));
                     }
                     // Release the pressed button without activating the dragged group.
                     cursor = mouse::Cursor::Unavailable;
@@ -312,7 +304,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
                 |drag| {
                     Some((
                         drag,
-                        destination(layout, self.ids.len(), drag.from, cursor)?,
+                        destination(layout, self.groups.len(), drag.from, cursor)?,
                         cursor.position()?,
                     ))
                 },
@@ -323,7 +315,7 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
         let Some(clip) = layout.bounds().intersection(viewport) else { return };
         let source = layout.child(drag.from).bounds();
         let step = source.width + SPACING;
-        let last = layout.child(self.ids.len() - 1).bounds();
+        let last = layout.child(self.groups.len() - 1).bounds();
         let offset = (point.x - drag.origin.x)
             .clamp(layout.bounds().x - source.x, last.x + last.width - source.x - source.width);
         let palette = theme.extended_palette();

@@ -37,6 +37,38 @@ fn terminal_tab_width_counts_combining_marks_and_emoji_as_scalars() {
     assert_close(super::terminal_tab_width("😀😀😀😀"), 95.6);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn terminal_close_icon_is_visible_only_on_selection_or_hover() {
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::mouse::Cursor;
+    use iced::{Font, Pixels, Point, Renderer, Size};
+    use iced_runtime::UserInterface;
+
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let size = Size::new(92.0, super::TAB_HEADER_HEIGHT);
+    let image_size = Size::new(size.width as u32, size.height as u32);
+    for theme in [Theme::Light, Theme::Dark] {
+        for active in [false, true] {
+            let tab = super::terminal_tab(1, "A".into(), None, size.width, active, true, None);
+            let mut ui = UserInterface::build(tab, size, Default::default(), &mut renderer);
+            let title = Cursor::Available(Point::new(30.0, 15.0));
+            for cursor in [Cursor::Unavailable, title, Cursor::Unavailable] {
+                ui.draw(&mut renderer, &theme, &Style::default(), cursor);
+                let pixels = renderer.screenshot(image_size, 1.0, theme.palette().background);
+                // Only the cross can break the uniform background inside the close slot.
+                let visible = (8..23).any(|y| {
+                    let start = (y * image_size.width as usize + 70) * 4;
+                    let row = &pixels[start..start + 18 * 4];
+                    row.chunks_exact(4).any(|pixel| pixel != &row[..4])
+                });
+                assert_eq!(visible, active || cursor.position().is_some());
+            }
+        }
+    }
+}
+
 #[test]
 fn terminal_tab_neighbors_follow_display_order_and_stop_at_each_end() {
     let tabs = [17, 15, 16];

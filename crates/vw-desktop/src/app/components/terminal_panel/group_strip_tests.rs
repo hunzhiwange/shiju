@@ -77,7 +77,7 @@ async fn double_click_title_or_blank_creates_one_group_without_reselecting() {
 }
 
 #[tokio::test]
-async fn double_click_does_not_close_a_group_when_its_close_button_moves_under_the_pointer() {
+async fn double_click_on_an_inactive_group_title_creates_a_group_without_closing_it() {
     let mut send = group_strip_events(&[8, 3]).await;
     let mut click = || {
         assert!(send(Event::Mouse(Mouse::ButtonPressed(Button::Left)), 160.0).is_empty());
@@ -85,6 +85,22 @@ async fn double_click_does_not_close_a_group_when_its_close_button_moves_under_t
     };
     assert!(matches!(click().as_slice(), [Message::Terminal(TerminalMessage::SelectGroup(3))]));
     assert!(matches!(click().as_slice(), [Message::Terminal(TerminalMessage::NewGroup)]));
+}
+
+#[tokio::test]
+async fn hovered_inactive_group_closes_without_selecting_or_dragging() {
+    let mut send = group_strip_events(&[8, 3]).await;
+    let motion = |x| Event::Mouse(Mouse::CursorMoved { position: Point::new(x, 15.0) });
+    assert!(send(motion(130.0), 130.0).is_empty());
+    assert!(send(motion(192.0), 192.0).is_empty());
+    assert!(send(Event::Mouse(Mouse::ButtonPressed(Button::Left)), 192.0).is_empty());
+    assert!(send(motion(25.0), 25.0).is_empty());
+    assert!(send(Event::Mouse(Mouse::ButtonReleased(Button::Left)), 25.0).is_empty());
+    assert!(send(Event::Mouse(Mouse::ButtonPressed(Button::Left)), 192.0).is_empty());
+    assert!(matches!(
+        send(Event::Mouse(Mouse::ButtonReleased(Button::Left)), 192.0).as_slice(),
+        [Message::Terminal(TerminalMessage::CloseGroup(3))]
+    ));
 }
 
 #[tokio::test]
@@ -133,8 +149,10 @@ fn drag_excludes_close_slot_and_overflow_trigger() {
     );
     let layout = Layout::new(&node);
     let point = |x| Point::new(x, 15.0);
-    assert!(matches!(target_at(layout, &[8, 3], Some(0), point(100.0)), Some(Target::Close(0, 8))));
-    assert!(target_at(layout, &[8, 3], Some(0), point(228.0)).is_none());
+    let hit = |x| target_at(layout, &[(8, true), (3, true)], point(x));
+    assert!(matches!(hit(100.0), Some(Target::Close(0, 8))));
+    assert!(matches!(hit(195.0), Some(Target::Close(1, 3))));
+    assert!(hit(228.0).is_none());
     assert_eq!(destination(layout, 2, 0, Cursor::Available(point(160.0))), Some(0));
     assert_eq!(destination(layout, 2, 0, Cursor::Available(point(175.0))), Some(1));
     assert_eq!(destination(layout, 2, 0, Cursor::Available(point(225.0))), None);

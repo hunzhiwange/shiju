@@ -14,7 +14,7 @@ use desktop_ui_controls::tab_overflow::Tab;
 #[cfg(not(target_arch = "wasm32"))]
 use iced::{
     Alignment, Border, Color, Element, Length, Point, Theme,
-    widget::{button, container, row, svg},
+    widget::{Space, button, container, hover, row, svg},
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -111,7 +111,7 @@ pub(crate) fn group_tab(
 ) -> Tab<'static, Message> {
     let width = (title.chars().count() as f32 * 8.4 + 39.0).clamp(58.0, 222.0)
         + indicators().len() as f32 * 20.0
-        + if selected && close.is_some() { TAB_TOOLBAR_BUTTON_WIDTH } else { 0.0 };
+        + if close.is_some() { TAB_TOOLBAR_BUTTON_WIDTH } else { 0.0 };
     let tab_title = title.clone();
     let tab_select = select.clone();
     let tab_close = close.clone();
@@ -123,7 +123,7 @@ pub(crate) fn group_tab(
         close,
         context_menu: std::rc::Rc::new(context_menu),
         view: Box::new(move || {
-            let close = tab_close.clone().filter(|_| selected).map(|message| {
+            let close = tab_close.clone().map(|message| {
                 container(workspace::icon_button(Icon::X, close_label, message))
                     .center_x(TAB_TOOLBAR_BUTTON_WIDTH)
                     .center_y(TAB_HEIGHT)
@@ -161,7 +161,15 @@ fn group_tab_view(
     .spacing(6)
     .align_y(Alignment::Center);
     let title = container(content).padding([0, 8]).width(Length::Fill);
-    let tab = button(row![title].extend(close).align_y(Alignment::Center))
+    let content: Element<'static, Message> = match close {
+        Some(close) if selected => row![title, close].align_y(Alignment::Center).into(),
+        Some(close) => hover(
+            row![title, Space::new().width(TAB_TOOLBAR_BUTTON_WIDTH)],
+            container(close).align_right(Length::Fill).center_y(Length::Fill),
+        ),
+        None => title.into(),
+    };
+    let tab = button(content)
         .padding(0)
         .width(Length::Fill)
         .style(move |theme, status| button::Style {

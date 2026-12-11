@@ -399,7 +399,13 @@ fn terminal_tab<'a>(
     };
 
     let close_slot = container(close_btn).center_x(close_slot_width).center_y(Length::Fill);
-    let tab_body = button(row![label, close_slot].height(Length::Fill))
+    // Keep the title and its drag region fixed when the hover layer appears.
+    let (slot, hover_close): (Element<'a, Message>, _) = if active {
+        (close_slot.into(), None)
+    } else {
+        (Space::new().width(close_slot_width).into(), Some(close_slot))
+    };
+    let tab_body = button(row![label, slot].height(Length::Fill))
         .on_press(Message::Terminal(TerminalMessage::Select(tab_id)))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -425,13 +431,11 @@ fn terminal_tab<'a>(
     let tab_item = column![tab_body, bottom_indicator(active)]
         .width(tab_width)
         .height(TAB_HEIGHT);
-    let tab: Element<'a, Message> = if active {
-        tab_item.into()
+    let tab: Element<'a, Message> = if let Some(close) = hover_close {
+        let close = container(close).align_right(Length::Fill).height(Length::Fill);
+        hover(tab_item, column![close, bottom_indicator(true)])
     } else {
-        hover(
-            tab_item,
-            container(bottom_indicator(true)).width(Length::Fill).align_bottom(Length::Fill),
-        )
+        tab_item.into()
     };
     // The full header is a drop target, but only the label can start a drag.
     #[cfg(not(target_arch = "wasm32"))]

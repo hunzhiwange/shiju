@@ -146,6 +146,7 @@ fn bookmark_add_save_rejects_blank_url_without_clearing_draft() {
 #[test]
 fn bookmark_add_save_trims_fields_parses_dimensions_and_clears_draft() {
     let mut app = app();
+    app.show_web_links_menu = true;
     app.web_bookmark_title_input = "  Console  ".to_string();
     app.web_bookmark_url_input = " https://example.test/app ".to_string();
     app.web_bookmark_width_input = "1280".to_string();
@@ -155,6 +156,7 @@ fn bookmark_add_save_trims_fields_parses_dimensions_and_clears_draft() {
 
     assert_eq!(app.web_bookmarks.len(), 1);
     assert_eq!(app.web_bookmarks[0].title, "Console");
+    assert!(!app.show_web_links_menu);
     assert_eq!(app.web_bookmarks[0].url, "https://example.test/app");
     assert_eq!(app.web_bookmarks[0].width, Some(1280));
     assert_eq!(app.web_bookmarks[0].height, None);

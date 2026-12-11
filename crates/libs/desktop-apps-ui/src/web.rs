@@ -347,6 +347,7 @@ pub fn update_with_locale(app: &mut State, mut message: Message, locale: config_
                     cookie_configs: None,
                 };
                 app.web_bookmarks.push(bm);
+                app.show_web_links_menu = false;
                 app.web_bookmark_title_input.clear();
                 app.web_bookmark_url_input.clear();
                 app.web_bookmark_width_input.clear();

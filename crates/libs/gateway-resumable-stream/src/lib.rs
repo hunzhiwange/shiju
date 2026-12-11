@@ -31,6 +31,7 @@ const MAX_REQUEST_ID_LEN: usize = 128;
 pub enum StreamKind {
     Chat,
     SubagentChat,
+    SchedulerChat,
     TaskPlanRun,
 }
 
@@ -185,6 +186,59 @@ impl ResumableStreamStore {
             return None;
         }
         Some(ResumableSubscription { run: Arc::clone(run), cursor, changes: run.changes.subscribe() })
+    }
+
+    pub fn open_scheduler_chat(
+        &self,
+        tenant: TenantScope,
+        project_id: String,
+        session_id: String,
+        request_id: String,
+    ) -> Option<ResumableProducer> {
+        self.open_run(
+            tenant,
+            StreamKind::SchedulerChat,
+            request_id,
+            project_id,
+            0,
+            Some((Some(session_id), false)),
+        )
+        .ok()?
+        .producer
+    }
+
+    pub fn subscribe_scheduler_chat(
+        &self,
+        tenant: &TenantScope,
+        project_id: &str,
+        session_id: &str,
+        resume: Option<(&str, u64)>,
+    ) -> Option<ResumableSubscription> {
+        let mut state = lock_or_recover(&self.state);
+        self.prune_locked(&mut state, Instant::now());
+        let run = state
+            .runs
+            .values()
+            .filter(|run| {
+                run.key.kind == StreamKind::SchedulerChat
+                    && &run.key.tenant == tenant
+                    && run.request_signature == project_id
+                    && run.chat_session_id.as_deref() == Some(session_id)
+            })
+            // The producer allocates a monotonically ordered assistant message ID per turn.
+            .max_by(|left, right| left.key.request_id.cmp(&right.key.request_id))?;
+        let cursor = resume
+            .filter(|(request_id, _)| *request_id == run.key.request_id.as_str())
+            .map_or(0, |(_, after)| after);
+        let stream = lock_or_recover(&run.state);
+        if stream.terminal && stream.events.last().is_none_or(|event| event.id <= cursor) {
+            return None;
+        }
+        Some(ResumableSubscription {
+            run: Arc::clone(run),
+            cursor,
+            changes: run.changes.subscribe(),
+        })
     }
 
     fn open_run(
@@ -371,7 +425,10 @@ impl ResumableProducer {
 
 impl Drop for ResumableProducer {
     fn drop(&mut self) {
-        if !matches!(self.run.key.kind, StreamKind::Chat | StreamKind::SubagentChat) {
+        if !matches!(
+            self.run.key.kind,
+            StreamKind::Chat | StreamKind::SubagentChat | StreamKind::SchedulerChat
+        ) {
             return;
         }
         let started = {

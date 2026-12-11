@@ -77,6 +77,40 @@ async fn child_chat_replays_only_the_subscribed_tenant_child_and_turn() {
     assert!(resumed.next().await.is_none());
 }
 
+#[tokio::test]
+async fn scheduler_chat_resumes_only_the_requested_turn_in_its_own_scope() {
+    let store = ResumableStreamStore::new(8, Duration::from_secs(60));
+    let company = tenant("company-a");
+    let first = store
+        .open_scheduler_chat(company.clone(), "project".into(), "session".into(), "msg_1".into())
+        .expect("first turn");
+    first.publish(r#"{"type":"chat.started","message_id":"msg_1"}"#, false);
+    first.publish(r#"{"type":"chat.delta","delta":"part"}"#, false);
+
+    assert!(store.subscribe_scheduler_chat(&tenant("other"), "project", "session", None).is_none());
+    assert!(store.subscribe_scheduler_chat(&company, "other", "session", None).is_none());
+    assert!(store.subscribe_scheduler_chat(&company, "project", "other", None).is_none());
+    let mut resumed = store
+        .subscribe_scheduler_chat(&company, "project", "session", Some(("msg_1", 1)))
+        .expect("resume after the first event");
+    assert_eq!(resumed.next().await.expect("delta").id, 2);
+    first.publish(r#"{"type":"chat.done"}"#, true);
+    assert_eq!(resumed.next().await.expect("done").id, 3);
+    assert!(resumed.next().await.is_none());
+    assert!(store.subscribe_scheduler_chat(&company, "project", "session", Some(("msg_1", 3))).is_none());
+
+    let second = store
+        .open_scheduler_chat(company.clone(), "project".into(), "session".into(), "msg_2".into())
+        .expect("second turn");
+    second.publish(r#"{"type":"chat.started","message_id":"msg_2"}"#, false);
+    let mut latest = store
+        .subscribe_scheduler_chat(&company, "project", "session", Some(("msg_1", 3)))
+        .expect("cursor from first turn does not skip second turn events");
+    let started = latest.next().await.expect("second turn start");
+    assert_eq!(started.id, 1);
+    assert!(started.data.contains("msg_2"));
+}
+
 #[test]
 fn duplicate_request_id_with_different_body_is_rejected() {
     let store = ResumableStreamStore::new(8, Duration::from_secs(60));

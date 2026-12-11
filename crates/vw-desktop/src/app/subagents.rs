@@ -43,6 +43,7 @@ pub enum Event {
     Composer(iced::widget::Id, composer::Action),
     ComposerFinished(u64, String, bool, ReplySource),
     Live(iced::widget::Id, u64, live::Action),
+    ExecutionLive(iced::widget::Id, u64, live::Action),
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +70,7 @@ impl fmt::Debug for Event {
             Self::Composer(..) => "Composer",
             Self::ComposerFinished(..) => "ComposerFinished",
             Self::Live(..) => "Live",
+            Self::ExecutionLive(..) => "ExecutionLive",
         })
     }
 }
@@ -174,6 +176,10 @@ impl Detail {
         if let (Some(transcript), Some(turn)) = (&mut self.projection, &self.live.turn) {
             transcript.sync_live_tail(turn);
         }
+    }
+
+    fn has_live_projection(&self) -> bool {
+        self.projection.is_some() && self.live.turn.as_ref().is_some_and(|turn| !turn.finished)
     }
 }
 
@@ -491,7 +497,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.subagents.close_separate();
             Task::none()
         }
-        Event::Refresh if execution::current_run(app).is_some() => execution::refresh(app),
+        Event::Refresh if execution::current_run(app).is_some() => {
+            execution::refresh_with_stream(app)
+        }
         Event::Refresh if should_poll(app) => refresh(app, true),
         Event::Tick if should_poll(app) => refresh(app, false),
         Event::RosterLoaded(request, mut data)
@@ -564,6 +572,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::Live(id, turn, action) if app.subagents.is_current(app) => {
             live::update(app, id, turn, action)
         }
+        Event::ExecutionLive(id, request, action) => execution::update_live(app, id, request, action),
         _ => Task::none(),
     }
 }
@@ -717,7 +726,7 @@ fn handle_composer(app: &mut App, id: iced::widget::Id, action: composer::Action
         Some((request, operation.kind()));
     if let Some((session, directory)) = execution {
         let Request::Followup(prompt) = operation else { return Task::none() };
-        return execution::send_reply(session, directory, request, prompt);
+        return execution::send_reply(app, session, directory, request, prompt);
     }
     let scope = app.subagents.scope.as_ref().expect("bound subagent scope");
     let (parent, directory) = (scope.parent.clone(), scope.directory.clone());
@@ -756,11 +765,13 @@ fn finish_composer(
         if !execution::current_run(app).is_some_and(|run| run.session_id == child) {
             return Task::none();
         }
-        return if success {
-            execution::after_reply(app)
-        } else {
-            app.show_localized_toast(crate::app::state::ToastKind::Error, "发送回复失败", vec![])
-        };
+        let refresh = execution::after_reply(app, request, success);
+        if success {
+            return refresh;
+        }
+        let feedback =
+            app.show_localized_toast(crate::app::state::ToastKind::Error, "发送回复失败", vec![]);
+        return Task::batch([refresh, feedback]);
     }
     if let Some(detail) = app.subagents.selected.as_mut().filter(|detail| detail.id == child) {
         detail.summary.pending = None;

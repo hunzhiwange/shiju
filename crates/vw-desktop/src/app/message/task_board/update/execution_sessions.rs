@@ -106,7 +106,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             execution::close(app);
             Task::none()
         }
-        Event::Refresh if execution::is_open(app) => execution::refresh(app),
+        Event::Refresh if execution::is_open(app) => execution::refresh_with_stream(app),
         Event::Refresh
             if app.task_board.detail.data.is_some() && !app.task_board.detail.write_pending() =>
         {

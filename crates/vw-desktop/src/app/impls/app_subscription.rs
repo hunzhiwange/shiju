@@ -107,7 +107,9 @@ fn needs_activity_animation_tick(app: &App, startup_transition_active: bool) -> 
     if crate::app::views::usage::center::is_visible(app) && app.usage_center.scan.is_syncing() {
         return true;
     }
-    if crate::app::subagents::execution::active_runs_visible(app) {
+    if crate::app::subagents::execution::active_runs_visible(app)
+        || crate::app::subagents::execution::is_streaming(app)
+    {
         return true;
     }
     if app.navigation_tabs.screen == Screen::TaskBoard

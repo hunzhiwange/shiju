@@ -1,9 +1,11 @@
-//! Task log entries address persisted sessions without a parent chat.
-use std::sync::Arc;
+//! Task log entries address live and persisted sessions without a parent chat.
+use std::{sync::Arc, time::Duration};
 
 use desktop_task_board::detail::ActivityTab;
 use desktop_task_board::execution_sessions::{Event as LogEvent, is_active};
-use desktop_workspace::views::project::layout::subagents::Action;
+use desktop_workspace::views::project::layout::subagents::{Action, Status};
+use iced::futures::{SinkExt, StreamExt, channel::mpsc, future::join};
+use iced::widget::Id;
 use iced::{Element, Task};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskAgentTurnStatus as CommentStatus, AgentSchedulerTaskExecutionDto,
@@ -14,8 +16,9 @@ use vw_gateway_client::{
     GatewaySubagentSummary,
 };
 
-use super::{Detail, Event, ReplySource, Transcript, apply_history, message, pane, projected};
-use crate::app::message::{ProjectMessage, TaskBoardMessage};
+use super::{Detail, Event, ReplySource, Transcript, apply_history, live, message, pane, projected};
+use crate::app::message::task_board::resolve_task_board_scheduler_scope_with_client;
+use crate::app::message::{ProjectMessage, TaskBoardMessage, after};
 use crate::app::state::TaskBoardDetailTab;
 use crate::app::{App, Message, Screen};
 
@@ -23,7 +26,11 @@ pub(super) struct Selection {
     pub(super) detail: Detail,
     source: Source,
     scope: (String, String, u64),
+    observer: Option<(u64, iced::task::Handle)>,
+    reply_request: Option<u64>,
 }
+
+const OBSERVED_TURN: u64 = 0;
 
 enum Source {
     Task(String),
@@ -100,6 +107,15 @@ pub(crate) fn is_open(app: &App) -> bool {
     current_run(app).is_some()
 }
 
+pub(crate) fn is_streaming(app: &App) -> bool {
+    is_open(app)
+        && app
+            .subagents
+            .execution
+            .as_ref()
+            .is_some_and(|selection| selection.detail.has_live_projection())
+}
+
 pub(crate) fn chat_link(app: &App) -> Option<Message> {
     let run = current_run(app)?;
     Some(Message::Project(ProjectMessage::OpenProjectSessionPressed(
@@ -159,8 +175,14 @@ fn open_source(app: &mut App, source: Source) -> Task<Message> {
         can_interrupt: false,
     });
     app.subagents.composers.entry(detail.id.clone()).or_default();
-    app.subagents.execution = Some(Selection { detail, source, scope });
-    refresh(app)
+    app.subagents.execution = Some(Selection {
+        detail,
+        source,
+        scope,
+        observer: None,
+        reply_request: None,
+    });
+    refresh_with_stream(app)
 }
 
 fn run<'a>(app: &'a App, source: &Source) -> Option<Run<'a>> {
@@ -271,6 +293,10 @@ pub(crate) fn refresh(app: &mut App) -> Task<Message> {
     )
 }
 
+pub(crate) fn refresh_with_stream(app: &mut App) -> Task<Message> {
+    Task::batch([refresh(app), subscribe(app)])
+}
+
 pub(crate) fn refresh_initial_history(app: &mut App) -> Task<Message> {
     if selected_task_run_id(app).is_some()
         && current_run(app).is_some_and(|run| run.is_active())
@@ -305,14 +331,146 @@ pub(super) fn history_loaded(
         return Task::none();
     }
     let changed = apply_history(detail, request, history);
+    let streaming = detail.has_live_projection();
     if let Some(summary) = detail.summary.value.as_mut() {
         if agent.is_some() {
             summary.agent = agent;
         }
-        summary.can_followup =
-            !active && detail.history.value.as_ref().is_some_and(|history| !history.is_empty());
+        summary.can_followup = !active
+            && !streaming
+            && detail.history.value.as_ref().is_some_and(|history| !history.is_empty());
     }
-    if changed && detail.follow_latest {
+    if changed { snap(detail) } else { Task::none() }
+}
+
+fn subscribe(app: &mut App) -> Task<Message> {
+    let Some(run) = current_run(app) else { return Task::none() };
+    let selection = app.subagents.execution.as_ref().expect("current execution");
+    if selection.observer.is_some() || selection.reply_request.is_some() {
+        return Task::none();
+    }
+    let session = run.session_id.to_owned();
+    let (project, task_id, _) = selection.scope.clone();
+    let id = selection.detail.scroll.clone();
+    let resume = selection.detail.live.resume(OBSERVED_TURN);
+    let request = app.subagents.next_request();
+    let client = crate::app::gateway_client();
+    let task = Task::run(
+        iced::stream::channel(128, async move |mut send| {
+            let mut terminal = false;
+            if let Ok(client) = client
+                && let Ok(scope) =
+                    resolve_task_board_scheduler_scope_with_client(&client, &project).await
+            {
+                let scheduler =
+                    gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone());
+                let _ = scheduler
+                    .agent_scheduler_task_session_stream(
+                        &scope,
+                        &task_id,
+                        &session,
+                        resume.as_ref().map(|(id, cursor)| (id.as_str(), *cursor)),
+                        |cursor, event| {
+                            let done = matches!(
+                                event,
+                                GatewayChatStreamEvent::Done { .. } | GatewayChatStreamEvent::Error(_)
+                            );
+                            let delivered =
+                                send.try_send(live::Action::Frame(cursor, event)).is_ok();
+                            terminal = done && delivered;
+                            delivered && !done
+                        },
+                    )
+                    .await;
+            }
+            let _ = send.send(live::Action::Closed { terminal }).await;
+        }),
+        move |action| live_message(id.clone(), request, action),
+    );
+    let (task, handle) = task.abortable();
+    app.subagents.execution.as_mut().expect("current execution").observer =
+        Some((request, handle.abort_on_drop()));
+    task
+}
+
+pub(super) fn update_live(
+    app: &mut App,
+    id: Id,
+    request: u64,
+    action: live::Action,
+) -> Task<Message> {
+    let Some(run) = current_run(app) else { return Task::none() };
+    let active = run.is_active();
+    let replying = app.subagents.composers.get(run.session_id).is_some_and(|state| state.is_sending());
+    let Some(selection) =
+        app.subagents.execution.as_mut().filter(|selection| selection.detail.scroll == id)
+    else {
+        return Task::none();
+    };
+    if matches!(action, live::Action::Reconnect) {
+        return if active || replying || selection.detail.has_live_projection() {
+            subscribe(app)
+        } else {
+            Task::none()
+        };
+    }
+    let direct_reply = selection.reply_request == Some(request);
+    let turn = if direct_reply {
+        request
+    } else if selection.observer.as_ref().is_some_and(|(id, _)| *id == request) {
+        OBSERVED_TURN
+    } else {
+        return Task::none();
+    };
+    let detail = &mut selection.detail;
+    let now = crate::app::time::now_ms();
+    match action {
+        live::Action::Frame(cursor, event) => match live::apply_frame(detail, turn, cursor, event, now) {
+            live::Effect::Unchanged => Task::none(),
+            live::Effect::Changed => snap(detail),
+            live::Effect::ScheduleFlush => {
+                live::schedule_flush(detail, live_message(id, request, live::Action::Flush))
+            }
+            live::Effect::Started => {
+                if let Some(summary) = &mut detail.summary.value {
+                    summary.can_followup = false;
+                }
+                snap(detail)
+            }
+            live::Effect::Finished if direct_reply => snap(detail),
+            live::Effect::Finished => {
+                detail.history.pending = None;
+                let scroll = snap(detail);
+                Task::batch([scroll, refresh(app)])
+            }
+        },
+        live::Action::Flush if live::flush(detail, turn, now) => snap(detail),
+        live::Action::Flush => Task::none(),
+        live::Action::Closed { terminal } => {
+            selection.observer = None;
+            let scroll = if live::flush(detail, turn, now) { snap(detail) } else { Task::none() };
+            let interrupted = !terminal && detail.has_live_projection();
+            if active || replying || interrupted {
+                let retry = after(
+                    Duration::from_millis(700),
+                    live_message(id, request, live::Action::Reconnect),
+                );
+                let history = if interrupted { refresh(app) } else { Task::none() };
+                Task::batch([scroll, retry, history])
+            } else {
+                scroll
+            }
+        }
+        live::Action::Reconnect => unreachable!("reconnect handled before reducing events"),
+    }
+}
+
+fn live_message(id: Id, request: u64, action: live::Action) -> Message {
+    message(Event::ExecutionLive(id, request, action))
+}
+
+fn snap(detail: &Detail) -> Task<Message> {
+    if detail.follow_latest {
         iced::widget::operation::snap_to(
             detail.scroll.clone(),
             iced::widget::scrollable::RelativeOffset::END,
@@ -322,50 +480,83 @@ pub(super) fn history_loaded(
     }
 }
 
-pub(super) fn after_reply(app: &mut App) -> Task<Message> {
+pub(super) fn after_reply(app: &mut App, request: u64, success: bool) -> Task<Message> {
     if let Some(selection) = &mut app.subagents.execution {
         selection.detail.history.pending = None;
-        selection.detail.follow_latest = true;
+        if selection.reply_request == Some(request) {
+            selection.reply_request = None;
+            if !success {
+                live::finish_incomplete(&mut selection.detail, request, crate::app::time::now_ms());
+            }
+        }
     }
-    refresh(app)
+    let history = refresh(app);
+    if success { history } else { Task::batch([history, subscribe(app)]) }
+}
+
+enum ReplyUpdate {
+    Frame(u64, GatewayChatStreamEvent),
+    Finished(bool),
 }
 
 pub(super) fn send_reply(
+    app: &mut App,
     session: String,
     directory: Option<String>,
     request: u64,
     prompt: String,
 ) -> Task<Message> {
+    let Some(selection) = &mut app.subagents.execution else { return Task::none() };
+    selection.observer = None;
+    selection.reply_request = Some(request);
+    selection.detail.follow_latest = true;
+    let id = selection.detail.scroll.clone();
     let client = crate::app::gateway_client();
     let body = GatewayChatStreamRequest {
         session_id: Some(session.clone().into()),
         messages: vec![serde_json::json!({"role": "user", "content": prompt})],
         ..Default::default()
     };
-    Task::perform(
-        async move {
-            let mut completed = false;
-            if let Ok(client) = client {
+    Task::run(
+        iced::stream::channel(128, async move |mut send| {
+            let (frames, mut incoming) = mpsc::unbounded();
+            let submit = async move {
+                let Ok(client) = client else { return false };
+                let mut completed = false;
+                let mut cursor = 0;
                 let result = GatewayClient::stream_chat(
                     client.endpoint(),
                     directory.as_deref(),
                     &body,
                     |event| {
-                        match event {
-                            GatewayChatStreamEvent::Done { .. } => completed = true,
-                            GatewayChatStreamEvent::Error(_) => return false,
-                            _ => {}
-                        }
-                        true
+                        completed = matches!(event, GatewayChatStreamEvent::Done { .. });
+                        cursor += 1;
+                        frames.unbounded_send(ReplyUpdate::Frame(cursor, event)).is_ok()
                     },
                 )
                 .await;
-                completed &= result.is_ok();
+                completed && result.is_ok()
+            };
+            let forward = async {
+                while let Some(frame) = incoming.next().await {
+                    if send.send(frame).await.is_err() {
+                        break;
+                    }
+                }
+            };
+            let (success, ()) = join(submit, forward).await;
+            let _ = send.send(ReplyUpdate::Finished(success)).await;
+        }),
+        move |event| match event {
+            ReplyUpdate::Frame(cursor, event) => {
+                live_message(id.clone(), request, live::Action::Frame(cursor, event))
             }
-            (session, completed)
-        },
-        move |(session, success)| {
-            message(Event::ComposerFinished(request, session, success, ReplySource::Execution))
+            ReplyUpdate::Finished(success) => message(Event::ComposerFinished(
+                request,
+                session.clone(),
+                success,
+                ReplySource::Execution,
+            )),
         },
     )
 }
@@ -374,7 +565,10 @@ pub(crate) fn view(app: &App) -> Option<Element<'_, Message>> {
     let run = current_run(app)?;
     let detail = &app.subagents.execution.as_ref()?.detail;
     let summary = detail.summary.value.as_ref()?;
-    let entry = projected(summary, crate::app::time::now_ms());
+    let mut entry = projected(summary, crate::app::time::now_ms());
+    if detail.has_live_projection() {
+        entry.status = Status::Running;
+    }
     Some(pane::conversation(
         app,
         detail,

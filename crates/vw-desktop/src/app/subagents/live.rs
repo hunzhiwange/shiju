@@ -33,6 +33,21 @@ pub(super) struct State {
     flush_scheduled: bool,
 }
 
+pub(super) enum Effect {
+    Unchanged,
+    Changed,
+    Started,
+    Finished,
+    ScheduleFlush,
+}
+
+impl State {
+    pub(super) fn resume(&self, turn: u64) -> Option<(String, u64)> {
+        let live = self.turn.as_ref().filter(|live| live.number == turn)?;
+        Some((live.assistant_id()?.to_owned(), live.cursor))
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Started {
     message_id: String,
@@ -171,12 +186,7 @@ pub(super) fn subscribe(app: &mut App) -> Task<Message> {
     let Some(scope) = &app.subagents.scope else { return Task::none() };
     let (parent, child, directory) =
         (scope.parent.clone(), detail.id.clone(), scope.directory.clone());
-    let resume = detail
-        .live
-        .turn
-        .as_ref()
-        .filter(|live| live.number == turn)
-        .and_then(|live| live.assistant_id().map(|id| (id.to_owned(), live.cursor)));
+    let resume = detail.live.resume(turn);
     let endpoint = crate::app::gateway_client();
     let id = detail.scroll.clone();
     let task = Task::run(
@@ -241,77 +251,112 @@ pub(super) fn update(app: &mut App, id: Id, turn: u64, action: Action) -> Task<M
                 stream_message(id, turn, Action::Reconnect),
             );
         }
-        Action::Frame(cursor, GatewayChatStreamEvent::Other(payload))
-            if payload["type"] == "chat.started" =>
-        {
+        Action::Frame(cursor, event) => match apply_frame(detail, turn, cursor, event, now) {
+            Effect::Unchanged => Task::none(),
+            Effect::Changed => super::snap_detail(app),
+            Effect::ScheduleFlush => {
+                schedule_flush(detail, stream_message(id, turn, Action::Flush))
+            }
+            Effect::Started | Effect::Finished => {
+                detail.history.pending = None;
+                Task::batch([super::refresh_history(app, true), super::snap_detail(app)])
+            }
+        },
+        Action::Flush if flush(detail, turn, now) => super::snap_detail(app),
+        Action::Flush => Task::none(),
+        Action::Reconnect => unreachable!("reconnect handled before reducing events"),
+    }
+}
+
+pub(super) fn apply_frame(
+    detail: &mut Detail,
+    turn: u64,
+    cursor: u64,
+    event: GatewayChatStreamEvent,
+    now: u64,
+) -> Effect {
+    let event = match event {
+        GatewayChatStreamEvent::Other(payload) if payload["type"] == "chat.started" => {
             let Ok(started) = serde_json::from_value::<Started>(payload) else {
-                return Task::none();
+                return Effect::Unchanged;
             };
+            if detail.live.turn.as_ref().is_some_and(|live| {
+                live.number == turn && live.assistant_id() == Some(started.message_id.as_str())
+            }) {
+                return Effect::Unchanged;
+            }
             detail.live.pending_delta.clear();
             detail.live.flush_scheduled = false;
             detail.live.turn = Some(Turn::new(turn, cursor, started));
-            detail.history.pending = None;
             detail.rebuild_projection();
-            return Task::batch([super::refresh_history(app, true), super::snap_detail(app)]);
+            return Effect::Started;
         }
-        Action::Frame(cursor, event) => {
-            let Some(live) = detail
-                .live
-                .turn
-                .as_mut()
-                .filter(|live| live.number == turn && live.cursor < cursor)
-            else {
-                return Task::none();
-            };
-            live.cursor = cursor;
-            if let GatewayChatStreamEvent::Delta(delta) = event {
-                return match stream_events::queue_delta(
-                    &live.tail,
-                    &mut detail.live.pending_delta,
-                    &mut detail.live.flush_scheduled,
-                    true,
+        event => event,
+    };
+
+    let Some(live) = detail
+        .live
+        .turn
+        .as_mut()
+        .filter(|live| live.number == turn && live.cursor < cursor && !live.finished)
+    else {
+        return Effect::Unchanged;
+    };
+    live.cursor = cursor;
+    if let GatewayChatStreamEvent::Delta(delta) = event {
+        return match stream_events::queue_delta(
+            &live.tail,
+            &mut detail.live.pending_delta,
+            &mut detail.live.flush_scheduled,
+            true,
+            delta,
+        ) {
+            DeltaEffect::Immediate(delta) => {
+                stream_events::apply_delta(
+                    &mut live.messages,
+                    &mut live.ids,
+                    &mut live.tail,
                     delta,
-                ) {
-                    DeltaEffect::Immediate(delta) => {
-                        stream_events::apply_delta(
-                            &mut live.messages,
-                            &mut live.ids,
-                            &mut live.tail,
-                            delta,
-                            now,
-                        );
-                        detail.sync_live_tail();
-                        super::snap_detail(app)
-                    }
-                    DeltaEffect::Schedule => crate::app::message::after(
-                        stream_events::stream_delta_flush_interval(
-                            Some(detail.id.as_str()),
-                            &detail.id,
-                        ),
-                        stream_message(id, turn, Action::Flush),
-                    ),
-                    DeltaEffect::Buffered => Task::none(),
-                };
+                    now,
+                );
+                detail.sync_live_tail();
+                Effect::Changed
             }
-            flush_delta(&mut detail.live, turn, now);
-            let live = detail.live.turn.as_mut().expect("live turn just checked");
-            live.apply_other(event, now);
-            let finished = live.finished;
-            detail.sync_live_tail();
-            if finished {
-                detail.history.pending = None;
-                return Task::batch([super::refresh_history(app, true), super::snap_detail(app)]);
-            }
-        }
-        Action::Flush => {
-            if !flush_delta(&mut detail.live, turn, now) {
-                return Task::none();
-            }
-            detail.sync_live_tail();
-        }
-        Action::Reconnect => unreachable!("reconnect handled before reducing events"),
+            DeltaEffect::Schedule => Effect::ScheduleFlush,
+            DeltaEffect::Buffered => Effect::Unchanged,
+        };
     }
-    super::snap_detail(app)
+    flush_delta(&mut detail.live, turn, now);
+    let live = detail.live.turn.as_mut().expect("live turn just checked");
+    live.apply_other(event, now);
+    let finished = live.finished;
+    detail.sync_live_tail();
+    if finished { Effect::Finished } else { Effect::Changed }
+}
+
+pub(super) fn schedule_flush(detail: &Detail, message: Message) -> Task<Message> {
+    crate::app::message::after(
+        stream_events::stream_delta_flush_interval(Some(detail.id.as_str()), &detail.id),
+        message,
+    )
+}
+
+pub(super) fn flush(detail: &mut Detail, turn: u64, now: u64) -> bool {
+    if !flush_delta(&mut detail.live, turn, now) {
+        return false;
+    }
+    detail.sync_live_tail();
+    true
+}
+
+pub(super) fn finish_incomplete(detail: &mut Detail, turn: u64, now: u64) {
+    flush_delta(&mut detail.live, turn, now);
+    if let Some(live) =
+        detail.live.turn.as_mut().filter(|live| live.number == turn && !live.finished)
+    {
+        live.finish(now);
+        detail.sync_live_tail();
+    }
 }
 
 fn flush_delta(state: &mut State, turn: u64, now: u64) -> bool {

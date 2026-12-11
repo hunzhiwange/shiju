@@ -318,8 +318,26 @@ fn task_execution_uses_the_shared_composer_without_switching_the_parent_chat() {
     )));
 
     assert_eq!(app.subagents.composers[session].prompt().as_deref(), Some("语音草稿"));
-    let _ = update(&mut app, Event::Composer(editor, composer::Action::Send));
+    let _ = update(&mut app, Event::Composer(editor.clone(), composer::Action::Send));
     assert!(app.subagents.composers[session].is_sending());
+    let (request, _) = app.subagents.composers[session].pending.unwrap();
+    let started = vw_gateway_client::GatewayChatStreamEvent::Other(serde_json::json!({
+        "type": "chat.started",
+        "message_id": "reply",
+        "parent_message_id": "followup",
+        "query": "语音草稿",
+        "started_ms": 20,
+    }));
+    let _ = update(
+        &mut app,
+        Event::ExecutionLive(editor.clone(), request, live::Action::Frame(1, started)),
+    );
+    let delta = vw_gateway_client::GatewayChatStreamEvent::Delta("增量正文".into());
+    let _ = update(&mut app, Event::ExecutionLive(editor, request, live::Action::Frame(2, delta)));
+    let detail = visible_detail(&app).unwrap();
+    assert_eq!(detail.displayed_history().unwrap().chat.last().unwrap().content, "增量正文");
+    assert_eq!(detail.history.value.as_ref().unwrap().chat.len(), 1);
+    assert!(execution::is_streaming(&app));
     assert_eq!(app.session_state.active_session_id.as_deref(), Some("parent-chat"));
     assert!(app.subagents.selected.is_none());
     execution::close(&mut app);

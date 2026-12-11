@@ -30,7 +30,8 @@ mod update;
 mod work_view_prefs;
 
 pub(crate) use helpers::{
-    next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope, sync_task_logs_editor,
+    next_agent_scheduler_status_generation, resolve_task_board_scheduler_scope,
+    resolve_task_board_scheduler_scope_with_client, sync_task_logs_editor,
 };
 pub use message::TaskBoardMessage;
 pub(crate) use message::WorktreePoolMaintenanceOutcome;

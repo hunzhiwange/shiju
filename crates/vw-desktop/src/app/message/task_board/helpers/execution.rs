@@ -35,9 +35,16 @@ pub(crate) async fn resolve_task_board_project_id(
     project_path: &str,
 ) -> Result<vw_api_transport::ProjectId, String> {
     let client = crate::app::config::gateway_client()?;
+    resolve_task_board_project_id_with_client(&client, project_path).await
+}
+
+async fn resolve_task_board_project_id_with_client(
+    client: &vw_gateway_client::GatewayClient,
+    project_path: &str,
+) -> Result<vw_api_transport::ProjectId, String> {
     let response = gateway_project::GatewayProjectClient::new(client.transport().clone())
         .project_resolve(
-            &crate::app::session_gateway::active_tenant_scope(),
+            client.endpoint().tenant_scope(),
             &vw_api_project::ResolveProjectRequest {
                 directory: project_path.to_string(),
                 create_if_missing: false,
@@ -50,8 +57,19 @@ pub(crate) async fn resolve_task_board_project_id(
 pub(crate) async fn resolve_task_board_scheduler_scope(
     project_path: &str,
 ) -> Result<vw_api_agent_scheduler::AgentSchedulerScopeDto, String> {
-    let project_id = resolve_task_board_project_id(project_path).await?;
-    desktop_session::session_gateway::active_agent_scheduler_scope(crate::app::config::gateway_client_endpoint(), project_id)
+    let client = crate::app::config::gateway_client()?;
+    resolve_task_board_scheduler_scope_with_client(&client, project_path).await
+}
+
+pub(crate) async fn resolve_task_board_scheduler_scope_with_client(
+    client: &vw_gateway_client::GatewayClient,
+    project_path: &str,
+) -> Result<vw_api_agent_scheduler::AgentSchedulerScopeDto, String> {
+    let project_id = resolve_task_board_project_id_with_client(client, project_path).await?;
+    desktop_session::session_gateway::active_agent_scheduler_scope(
+        client.endpoint().clone(),
+        project_id,
+    )
 }
 
 pub(crate) fn next_agent_scheduler_status_generation() -> u64 {

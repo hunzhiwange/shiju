@@ -325,8 +325,9 @@ pub fn update(state: &mut WorkBrowserState, #[cfg(not(target_arch = "wasm32"))] 
 pub fn poll_runtime_events(
     state: &mut WorkBrowserState,
     controller: &mut crate::webview_runtime::WorkBrowserController,
-) {
+) -> bool {
     let page = controller.take_page_update();
+    let navigated = page.address.is_some() && page.address != state.navigation_url;
     if let Some(address) = page.address {
         if state.navigation_url.as_ref().is_none_or(|loaded| loaded == &state.address) {
             state.address.clone_from(&address);
@@ -341,6 +342,7 @@ pub fn poll_runtime_events(
     } else if state.download_feedback.is_some_and(|(_, started)| started.elapsed().as_millis() >= 4500) {
         state.download_feedback = None;
     }
+    navigated
 }
 
 #[cfg(not(target_arch = "wasm32"))]

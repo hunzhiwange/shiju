@@ -8,8 +8,13 @@ use crate::app::{App, Message, Screen};
 use desktop_navigation::panel::tabs::TabCloseScope;
 use iced::{Element, Point, Task};
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::Path;
 
+mod persistence;
+pub(crate) use persistence::{clear_for_gateway_change, mark_changed, restore, sync};
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use persistence::{promoted_target, restore_promoted};
 mod ui;
 pub(crate) use ui::{strip, tab_icon};
 #[cfg(test)]
@@ -44,6 +49,8 @@ pub enum Event {
 pub(crate) struct State {
     next_id: u64,
     tabs: Vec<Tab>,
+    preferences_loaded: bool,
+    dirty_projects: HashSet<String>,
     menu: Option<Menu>,
     last_work_mode: WorkResourceMode,
     last_code_mode: WorkResourceMode,
@@ -58,6 +65,7 @@ struct Tab {
 
 enum Kind {
     New(String),
+    DeferredBrowser(reqwest::Url),
     Browser(Box<work_browser::DynamicBrowser>),
     Terminal(Option<u64>),
     Usage,
@@ -287,6 +295,7 @@ pub(crate) fn menu_open(app: &App) -> bool {
 pub(crate) fn title(app: &App, id: u64) -> String {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     match find(app, id).map(|tab| &tab.kind) {
+        Some(Kind::DeferredBrowser(url)) => url.host_str().unwrap_or_else(|| i18n.__("浏览器")),
         Some(Kind::Browser(browser)) => {
             return browser
                 .state
@@ -326,12 +335,14 @@ impl State {
 
 fn insert(app: &mut App, kind: Kind) -> u64 {
     let id = app.resource_tabs.push(app.navigation_tabs.project_path.clone(), kind);
+    mark_changed(app, id);
     id
 }
 
 fn replace_launcher(app: &mut App, id: u64, replacement: Kind) {
     if let Some(Tab { kind: kind @ Kind::New(_), .. }) = find_mut(app, id) {
         *kind = replacement;
+        mark_changed(app, id);
     }
 }
 
@@ -359,6 +370,7 @@ fn select(app: &mut App, id: u64) -> Task<Message> {
 }
 
 fn promote(app: &mut App, id: u64) -> Task<Message> {
+    mark_changed(app, id);
     if let Some(browser) = dynamic_browser_mut(app, id) {
         browser.state.code_viewport = None;
     }
@@ -384,11 +396,13 @@ pub(crate) fn demote(app: &mut App, id: u64) -> Task<Message> {
     }
     let Some(tab) = find_mut(app, id) else { return Task::none() };
     tab.promoted = false;
+    mark_changed(app, id);
     if panel_available(app) && panel_owns(app, id) { select_panel(app, id) } else { Task::none() }
 }
 
 pub(crate) fn remove(app: &mut App, id: u64) -> Task<Message> {
     let Some(index) = app.resource_tabs.tabs.iter().position(|tab| tab.id == id) else { return Task::none() };
+    mark_changed(app, id);
     let removed = app.resource_tabs.tabs.remove(index);
     if app.search.file_tab_target == Some(id) {
         app.search.dismiss();
@@ -410,15 +424,19 @@ pub(crate) fn remove(app: &mut App, id: u64) -> Task<Message> {
         Kind::File(path) => preview::tab::close_resource(app, path),
         #[cfg(not(target_arch = "wasm32"))]
         Kind::Terminal(_) => {
-            let project = removed.project.as_deref();
-            if project == app.terminal_project_path() {
-                app.terminal.release_resource_groups(id);
-            } else if let Some(terminal) = project.and_then(|path| app.terminals_by_project.get_mut(path)) {
-                terminal.release_resource_groups(id);
-            }
+            release_terminal_groups(app, id, removed.project.as_deref());
             Task::none()
         }
         _ => Task::none(),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn release_terminal_groups(app: &mut App, id: u64, project: Option<&str>) {
+    if project == app.terminal_project_path() {
+        app.terminal.release_resource_groups(id);
+    } else if let Some(terminal) = project.and_then(|path| app.terminals_by_project.get_mut(path)) {
+        terminal.release_resource_groups(id);
     }
 }
 

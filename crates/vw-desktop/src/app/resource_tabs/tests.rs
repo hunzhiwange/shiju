@@ -4,7 +4,7 @@ use crate::app::message::view::panel::tabs;
 use crate::app::state::{LayoutPreference, WorkResourceMode, WorkspaceMode};
 use crate::app::{App, Screen};
 
-fn project() -> App {
+pub(super) fn project() -> App {
     let mut app = App::new().0;
     app.navigation_tabs.screen = Screen::Project;
     app.navigation_tabs.project_path = Some("/workspace/one".into());
@@ -49,8 +49,10 @@ fn main_launcher_reuses_project_actions_without_mutating_the_panel() {
     let mut app = project();
     let _ = update(&mut app, Event::New);
     let panel = active(&app).unwrap();
+    app.resource_tabs.dirty_projects.clear();
     let _ = update(&mut app, Event::NewMain);
     let terminal = active_promoted(&app).unwrap();
+    assert!(app.resource_tabs.dirty_projects.is_empty());
     let _ = update(&mut app, Event::OpenTerminal(terminal));
     assert!(matches!(find(&app, terminal).unwrap().kind, Kind::Terminal(_)));
     let _ = update(&mut app, Event::NewMain);

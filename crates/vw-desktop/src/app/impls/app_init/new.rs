@@ -114,6 +114,7 @@ impl App {
             navigation_panels: desktop_navigation::app_init::panels(&cfg),
             usage_panel: Default::default(),
             update_panel: Default::default(),
+            main_tabs: Default::default(),
             navigation_tabs: desktop_navigation::app_init::tabs(),
             resource_tabs: Default::default(),
             page_history: Default::default(),

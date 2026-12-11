@@ -52,19 +52,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         None => Task::none(),
         Some(domain::Effect::OpenThirdPartyAgents) => {
             app.navigation_panels.show_system_settings = false;
-            Task::batch([
-                crate::app::message::settings::update(
-                    app,
-                    crate::app::message::SettingsMessage::AppsCatalog(
-                        crate::app::message::settings::AppsCatalogMessage::EnsureLoaded,
-                    ),
-                ),
-                crate::app::components::third_party_settings::ensure_agent_providers(app),
-                crate::app::views::usage::center::update(
-                    app,
-                    desktop_usage::center::event::Event::TodayRefresh,
-                ),
-            ])
+            refresh_third_party_agents(app)
         }
         Some(domain::Effect::OpenKnowledge) => {
             crate::app::message::knowledge_tool::ensure_loaded(app)
@@ -74,6 +62,22 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Message::Project(crate::app::message::project::ProjectMessage::OpenRecentPressed(path))
         }),
     }
+}
+
+pub(super) fn refresh_third_party_agents(app: &mut App) -> Task<Message> {
+    Task::batch([
+        crate::app::message::settings::update(
+            app,
+            crate::app::message::SettingsMessage::AppsCatalog(
+                crate::app::message::settings::AppsCatalogMessage::EnsureLoaded,
+            ),
+        ),
+        crate::app::components::third_party_settings::ensure_agent_providers(app),
+        crate::app::views::usage::center::update(
+            app,
+            desktop_usage::center::event::Event::TodayRefresh,
+        ),
+    ])
 }
 
 pub(crate) fn reset_usage_page(app: &mut App) {

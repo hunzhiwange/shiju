@@ -21,7 +21,7 @@ pub enum TabCloseScope {
     All,
 }
 
-pub(crate) fn is_closable_main_tab(id: &str) -> bool {
+pub fn is_closable_main_tab(id: &str) -> bool {
     id != "home" && !id.starts_with("find:")
 }
 

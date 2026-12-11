@@ -37,9 +37,10 @@ impl App {
         if !cfg.is_object() {
             cfg = serde_json::json!({});
         }
-        self.restore_open_project_tabs(&cfg);
+        self.restore_main_tabs(&cfg);
         #[cfg(not(target_arch = "wasm32"))]
         {
+            crate::app::resource_tabs::restore(self, &cfg);
             self.cli_workbench.restore_sidebar_preference(&cfg);
             if let Some(collapsed) = cfg.get("terminal_projects_collapsed").and_then(|v| v.as_bool()) {
                 self.terminal_projects_collapsed = collapsed;

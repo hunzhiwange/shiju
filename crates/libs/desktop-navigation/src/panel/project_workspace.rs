@@ -3,7 +3,7 @@ use super::tabs::State;
 use crate::components::top_bar::types::AppTab;
 use crate::ui_types::Screen;
 
-fn project_path(tab: &AppTab) -> Option<&str> {
+pub fn project_path(tab: &AppTab) -> Option<&str> {
     let path = tab.project_path.as_deref()?;
     (tab.screen == Screen::Project && tab.id.strip_prefix("project_") == Some(path)).then_some(path)
 }
@@ -13,30 +13,13 @@ impl State {
         self.open_tabs.iter().filter_map(project_path)
     }
 
-    /// Returns whether the active project tab was removed on a gateway change.
-    pub fn clear_project_tabs(&mut self) -> bool {
-        let mut removed_active = false;
-        self.open_tabs.retain(|tab| {
-            if project_path(tab).is_none() {
-                return true;
-            }
-            removed_active |= self.active_tab_id.as_ref() == Some(&tab.id);
-            false
-        });
-        self.deferred_project_tabs.clear();
-        self.hovered_tab_id = None;
-        removed_active
-    }
-
-    pub fn restore_project_tabs(&mut self, paths: &[serde_json::Value]) {
-        for path in paths.iter().filter_map(serde_json::Value::as_str) {
-            if path.trim().is_empty() || path.contains('\0') {
-                continue;
-            }
-            let (id, added) = self.ensure_project_tab(path);
-            if added {
-                self.deferred_project_tabs.insert(id);
-            }
+    pub fn restore_project_tab(&mut self, path: &str) {
+        if path.trim().is_empty() || path.contains('\0') {
+            return;
+        }
+        let (id, added) = self.ensure_project_tab(path);
+        if added {
+            self.deferred_project_tabs.insert(id);
         }
     }
 
@@ -54,14 +37,14 @@ impl State {
         (id, added)
     }
 
-    /// Returns the previous path and whether a project tab was added.
-    pub fn begin_project(&mut self, path: &str) -> (Option<String>, bool) {
+    /// Returns the previous path for session and terminal switching.
+    pub fn begin_project(&mut self, path: &str) -> Option<String> {
         let path = path.to_string();
         if self.active_tab_id.as_deref() == Some("apps") {
             self.open_tabs.retain(|tab| tab.id != "apps");
         }
         // 创建或切换到项目标签页
-        let (tab_id, added) = self.ensure_project_tab(&path);
+        let (tab_id, _) = self.ensure_project_tab(&path);
         self.deferred_project_tabs.remove(&tab_id);
         self.active_tab_id = Some(tab_id);
 
@@ -69,7 +52,7 @@ impl State {
         self.switch_preview_project(Some(path));
         self.preview_tab_menu_path = None;
         self.preview_tab_menu_pos = None;
-        (previous_project_path, added)
+        previous_project_path
     }
 
     pub fn switch_preview_project(&mut self, project: Option<String>) {

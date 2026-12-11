@@ -1,5 +1,5 @@
 use super::ViewMessage;
-use crate::app::message::{ProjectMessage, task_board};
+use crate::app::message::{self, ProjectMessage, task_board};
 use crate::app::{App, AppTab, FocusArea, Message, Screen, resource_tabs};
 use desktop_navigation::panel::tabs as domain;
 use iced::Task;
@@ -53,7 +53,7 @@ fn move_resource_tab_to_panel(app: &mut App, resource_id: u64) -> Task<Message> 
         app.navigation_tabs.hovered_tab_id = None;
     }
     let (project_id, title) = desktop_workspace::projects::project_tab(&project);
-    let save = if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == project_id) {
+    if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == project_id) {
         app.navigation_tabs.open_tabs.insert(
             index,
             AppTab {
@@ -63,12 +63,9 @@ fn move_resource_tab_to_panel(app: &mut App, resource_id: u64) -> Task<Message> 
                 project_path: Some(project),
             },
         );
-        app.save_open_project_tabs()
-    } else {
-        Task::none()
-    };
+    }
     let select = update(app, ViewMessage::TabSelected(project_id));
-    Task::batch([save, select, resource_tabs::demote(app, resource_id)])
+    Task::batch([select, resource_tabs::demote(app, resource_id)])
 }
 
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
@@ -87,7 +84,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     };
     let closing_tabs =
         matches!(&local, domain::Message::TabClosed(_) | domain::Message::CloseTabs(..));
-    let project_count = closing_tabs.then(|| app.navigation_tabs.open_project_paths().count());
     let resource_ids: Vec<_> = if closing_tabs {
         app.navigation_tabs
             .open_tabs
@@ -113,9 +109,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         local,
     );
     let mut close_tasks = Vec::new();
-    if project_count.is_some_and(|count| count != app.navigation_tabs.open_project_paths().count()) {
-        close_tasks.push(app.save_open_project_tabs());
-    }
     for resource_id in resource_ids {
         if !app.navigation_tabs
             .open_tabs
@@ -216,7 +209,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 },
             ])
         }
-        Some(domain::Effect::TabSelected { id, previous_project_path }) => {
+        Some(domain::Effect::TabSelected { previous_project_path, .. }) => {
             if project_changed {
                 app.reset_task_board_project_state();
             }
@@ -264,16 +257,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     }
                 }
                 Task::batch(tasks)
-            } else if id == crate::apps::workflow::WORKFLOW_TOOL_TAB_ID {
-                Task::batch([
-                    reap_task,
-                    crate::apps::workflow::ensure_initialized(app),
-                ])
-            } else if id == "knowledge" {
-                Task::batch([
-                    reap_task,
-                    crate::app::message::knowledge_tool::ensure_loaded(app),
-                ])
             } else {
                 reap_task
             }
@@ -294,27 +277,54 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         _ => Task::none(),
     };
     let effect = Task::batch([reload, effect]);
-    if selects_tab && task_board_active {
-        return Task::batch([
-            task,
-            effect,
-            task_board::activate_tab(app, project_changed),
-        ]);
-    }
+    let activate = if selects_tab {
+        activate_page(app, project_changed)
+    } else {
+        Task::none()
+    };
+    Task::batch([task, effect, activate])
+}
+
+// Closing the active tab also selects a page, which may still be a restored placeholder.
+fn activate_page(app: &mut App, project_changed: bool) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
-    if selects_tab && app.navigation_tabs.screen == Screen::GitWorkbench {
-        return Task::batch([task, effect, crate::app::git_workbench::activate(app)]);
-    }
-    if selects_tab && app.navigation_tabs.screen == Screen::Projects {
-        return Task::batch([
-            task,
-            effect,
-            crate::app::message::project_worktrees::activate(app),
+    use crate::app::{cli_workbench, digital_employees, webview_runtime::download_tab};
+
+    let first_selection = app.main_tabs.take_deferred(app.navigation_tabs.active_tab_id.as_deref());
+    match app.navigation_tabs.screen {
+        Screen::TaskBoard => task_board::activate_tab(app, project_changed),
+        Screen::Knowledge => message::knowledge_tool::ensure_loaded(app),
+        Screen::WorkflowTool => crate::apps::workflow::ensure_initialized(app),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::GitWorkbench => crate::app::git_workbench::activate(app),
+        Screen::Projects => Task::batch([
+            message::project_worktrees::activate(app),
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::workbench_projects::refresh_catalog(app, false),
-        ]);
+        ]),
+        _ if !first_selection => Task::none(),
+        Screen::ThirdPartyAgents => super::apps::refresh_third_party_agents(app),
+        Screen::Cron => message::settings::refresh_cron_page(app),
+        Screen::AgentManagement(page) => message::settings::refresh_agent_management(app, page),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::CliWorkbench => cli_workbench::update(
+            app,
+            cli_workbench::Event::Open { backend: None, native_app: None },
+        ),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::DigitalEmployees => digital_employees::update(app, digital_employees::Event::Open),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::ExpertHub => message::skill_hub::update(app, message::SkillHubMessage::Open),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::ShijuSkills => {
+            message::skill_hub::update(app, message::SkillHubMessage::OpenShijuSkills)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::ShijuApps => message::shiju_apps::update(app, message::ShijuAppsMessage::Open),
+        #[cfg(not(target_arch = "wasm32"))]
+        Screen::WebviewDownloads => download_tab::update(app, download_tab::Event::Refresh),
+        _ => Task::none(),
     }
-    Task::batch([task, effect])
 }
 #[cfg(test)]
 #[path = "tabs_tests.rs"]

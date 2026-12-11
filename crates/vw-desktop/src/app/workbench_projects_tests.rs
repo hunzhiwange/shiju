@@ -218,6 +218,14 @@ fn catalog_before_preferences_respects_saved_order_and_closed_projects() {
     assert!(!app.workspace_state.project_sessions_loading.contains(a));
     assert!(app.workspace_state.project_sessions_loading.contains(b));
 
+    let app = restart(json!([b, {"id": "apps"}, {"id": "git_workbench"}]));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(b));
+    assert_eq!(
+        app.navigation_tabs.open_tabs.iter().map(|tab| tab.screen).collect::<Vec<_>>(),
+        [Screen::Home, Screen::Project, Screen::Apps, Screen::GitWorkbench]
+    );
+    assert!(!app.desktop_preference_edited(&crate::app::config::preferences_scope(&endpoint), TABS));
+
     let app = restart(json!([a]));
     assert_eq!(app.navigation_tabs.screen, Screen::Home);
     assert_eq!(app.navigation_tabs.open_project_paths().collect::<Vec<_>>(), [a]);

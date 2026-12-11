@@ -14,6 +14,11 @@ pub struct WorkBrowserState {
 }
 
 impl WorkBrowserState {
+    /// The last navigation, independent of unsubmitted address-bar edits.
+    pub fn navigation_url(&self) -> Option<&str> {
+        self.navigation_url.as_deref()
+    }
+
     pub fn page_host(&self) -> Option<String> {
         #[cfg(not(target_arch = "wasm32"))]
         {

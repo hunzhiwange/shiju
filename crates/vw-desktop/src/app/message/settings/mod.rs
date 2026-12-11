@@ -15,7 +15,7 @@ mod channels;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod computer_control;
 mod cron;
-pub(crate) use cron::open_page as open_cron_page;
+pub(crate) use cron::{open_page as open_cron_page, refresh_cron_page};
 pub(crate) mod cron_history;
 mod dialogue_flow;
 mod embedding_routes;
@@ -48,7 +48,7 @@ mod sessions;
 pub(crate) mod skills;
 mod storage;
 mod tabs;
-pub(crate) use tabs::{management_page, open_agent_management};
+pub(crate) use tabs::{management_page, open_agent_management, refresh_agent_management};
 mod themes;
 mod tunnel;
 mod types;

@@ -253,6 +253,7 @@ fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Mess
     #[cfg(not(target_arch = "wasm32"))]
     let locale = app.general_settings.desktop_locale;
     let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) else { return Task::none() };
+    let mut changed = false;
     if matches!(message, domain::Message::WorkBrowserNavigate) {
         let Some(address) = normalize_tab_address(&browser.state.address) else {
             return app.show_localized_toast(
@@ -261,6 +262,8 @@ fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Mess
                 Vec::new(),
             );
         };
+        // The first navigation either replaces a launcher or activates an already saved URL.
+        changed = browser.state.navigation_url().is_some_and(|url| url != address);
         browser.state.address = address;
     }
     browser.state.window_focused = window_focused;
@@ -275,6 +278,9 @@ fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Mess
         &placement,
         message,
     );
+    if changed {
+        resource_tabs::mark_changed(app, id);
+    }
     finish(app, error)
 }
 
@@ -282,8 +288,10 @@ fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Mess
 fn poll_runtimes(app: &mut App) {
     domain::poll_runtime_events(&mut app.work_browser, &mut app.work_browser_controller);
     for id in resource_tabs::browser_ids(app).collect::<Vec<_>>() {
-        if let Some(browser) = resource_tabs::dynamic_browser_mut(app, id) {
-            domain::poll_runtime_events(&mut browser.state, &mut browser.controller);
+        if let Some(browser) = resource_tabs::dynamic_browser_mut(app, id)
+            && domain::poll_runtime_events(&mut browser.state, &mut browser.controller)
+        {
+            resource_tabs::mark_changed(app, id);
         }
     }
 }

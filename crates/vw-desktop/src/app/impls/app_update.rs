@@ -182,6 +182,8 @@ impl App {
         let task = self.dispatch(message);
         let task = Task::batch([
             task,
+            // Capture the final tab order, including changes made by native menus and workbenches.
+            self.sync_tab_preferences(),
             crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
         ]);
         #[cfg(not(target_arch = "wasm32"))]
@@ -328,7 +330,8 @@ impl App {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     if let Ok(cfg) = result {
-                        self.restore_open_project_tabs(&cfg);
+                        self.restore_main_tabs(&cfg);
+                        crate::app::resource_tabs::restore(self, &cfg);
                         self.restore_task_comment_preferences(&cfg);
                     }
                     Task::none()

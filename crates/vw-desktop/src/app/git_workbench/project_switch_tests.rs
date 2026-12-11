@@ -3,6 +3,24 @@ use crate::app::App;
 use desktop_file_tree::ProjectMessage;
 use iced_code_editor::Message as EditorMessage;
 
+#[test]
+fn restored_git_workbench_waits_for_selection_to_load_projects() {
+    use crate::app::message::ViewMessage;
+    use crate::app::{Message, Screen};
+    use gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY as TABS;
+
+    let mut app = App::new().0;
+    app.apply_bootstrap_app_config(serde_json::json!({(TABS): [{"id": super::TAB_ID}]}));
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert_eq!(app.git_workbench.projects_request, 0);
+    assert!(!app.git_workbench.projects_loading);
+    let _ = app.update(Message::View(ViewMessage::TabSelected(super::TAB_ID.into())));
+    assert_eq!(app.navigation_tabs.screen, Screen::GitWorkbench);
+    assert!(app.git_workbench.projects_loading);
+    assert_eq!(app.git_workbench.projects_request, 1);
+    assert_eq!(app.navigation_tabs.open_tabs.len(), 2);
+}
+
 fn workbench_app() -> App {
     let mut app = App::new().0;
     app.git_workbench.endpoint = Some(crate::app::config::gateway_client_endpoint());

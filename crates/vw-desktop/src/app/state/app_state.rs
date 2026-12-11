@@ -49,6 +49,7 @@ pub struct App {
     pub(crate) navigation_panels: desktop_navigation::panel::settings::State,
     pub(crate) usage_panel: desktop_usage::panel::State,
     pub(crate) update_panel: desktop_update::panel::PanelState,
+    pub(crate) main_tabs: crate::app::main_tabs::State,
     pub(crate) navigation_tabs: desktop_navigation::panel::tabs::State,
     pub(crate) resource_tabs: crate::app::resource_tabs::State,
     pub(crate) page_history: crate::app::page_history::State,

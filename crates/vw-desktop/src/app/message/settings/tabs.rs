@@ -53,6 +53,10 @@ pub(crate) fn open_agent_management(
     if was_visible {
         return Task::none();
     }
+    refresh_agent_management(app, page)
+}
+
+pub(crate) fn refresh_agent_management(app: &mut App, page: AgentManagementPage) -> Task<Message> {
     let refresh = match page {
         AgentManagementPage::Agents => {
             return super::agents::update(app, SettingsMessage::Agents(AgentsMessage::Refresh));

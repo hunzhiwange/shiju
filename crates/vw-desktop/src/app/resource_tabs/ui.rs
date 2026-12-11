@@ -121,7 +121,7 @@ fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
 
 pub(crate) fn tab_icon(app: &App, id: u64) -> Icon {
     match find(app, id).map(|tab| &tab.kind) {
-        Some(Kind::Browser(_)) => Icon::Globe,
+        Some(Kind::Browser(_) | Kind::DeferredBrowser(_)) => Icon::Globe,
         Some(Kind::Terminal(_)) => Icon::Terminal,
         Some(Kind::Usage) => Icon::BarChartFill,
         Some(Kind::File(path)) => file_icon_for(path),

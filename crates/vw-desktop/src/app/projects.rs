@@ -458,21 +458,8 @@ impl App {
     /// - `Task<Message>` - 包含会话重载与项目信息加载的批处理任务
     pub fn open_project(&mut self, path: String) -> Task<Message> {
         self.session_state.session_view_cache.navigation_generation += 1;
-        let (previous_project_path, added) = self.navigation_tabs.begin_project(&path);
-        let open = self.start_project(path, previous_project_path);
-        if added {
-            Task::batch([open, self.save_open_project_tabs()])
-        } else {
-            open
-        }
-    }
-
-    pub(crate) fn save_open_project_tabs(&mut self) -> Task<Message> {
-        let paths = self.navigation_tabs.open_project_paths().collect::<Vec<_>>();
-        self.save_desktop_preference(
-            gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
-            serde_json::json!(paths),
-        )
+        let previous_project_path = self.navigation_tabs.begin_project(&path);
+        self.start_project(path, previous_project_path)
     }
 
     // Tab selection has already switched previews and parked the previous session.

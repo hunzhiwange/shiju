@@ -27,6 +27,10 @@ pub(crate) fn open_page(app: &mut App) -> Task<Message> {
     if was_visible {
         return Task::none();
     }
+    refresh_cron_page(app)
+}
+
+pub(crate) fn refresh_cron_page(app: &mut App) -> Task<Message> {
     app.agents_settings.loading = true;
     #[cfg(not(target_arch = "wasm32"))]
     let employee_schedules = if app.cron_settings.active_tab == crate::app::state::CronSettingsTab::Employee {

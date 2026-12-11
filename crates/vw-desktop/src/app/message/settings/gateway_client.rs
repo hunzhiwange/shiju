@@ -46,7 +46,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         {
             fields.remove(gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY);
         }
-        if app.navigation_tabs.clear_project_tabs() {
+        let removed_resource = crate::app::resource_tabs::clear_for_gateway_change(app);
+        if app.clear_main_tabs() || removed_resource {
             crate::app::message::view::panel::tabs::update(
                 app,
                 crate::app::message::ViewMessage::GoHome,

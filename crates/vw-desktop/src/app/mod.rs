@@ -42,6 +42,7 @@ pub mod message;
 pub(crate) mod models;
 /// 原生系统菜单（macOS）。
 pub(crate) mod native_menu;
+mod main_tabs;
 mod page_history;
 pub mod preview;
 pub mod projects;

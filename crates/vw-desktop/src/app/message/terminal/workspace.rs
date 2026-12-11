@@ -137,7 +137,12 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             && app.navigation_tabs.open_project_paths().any(|open| open == path)
             && available(&path)
         {
-            return app.open_project_and_index(path);
+            // Select the restored tab in place. Opening a new project would dismiss "Apps".
+            let (id, _) = desktop_workspace::projects::project_tab(&path);
+            return crate::app::message::view::panel::tabs::update(
+                app,
+                crate::app::message::ViewMessage::TabSelected(id),
+            );
         }
         return Task::none();
     }

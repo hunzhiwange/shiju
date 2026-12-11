@@ -24,6 +24,12 @@ pub async fn list() -> Result<std::collections::HashMap<String, Info>, CatalogEr
     ensure_host();
     agent_provider::provider::list().await
 }
+pub async fn list_for_execution(
+    requested_provider: Option<&str>,
+) -> Result<std::collections::HashMap<String, Info>, CatalogError> {
+    ensure_host();
+    agent_provider::provider::list_for_execution(requested_provider).await
+}
 pub async fn list_for_settings() -> Result<std::collections::HashMap<String, Info>, CatalogError> {
     ensure_host();
     agent_provider::provider::list_for_settings().await

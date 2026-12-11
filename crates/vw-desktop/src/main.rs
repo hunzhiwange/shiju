@@ -6,6 +6,8 @@
 
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod macos_file_associations;
 #[cfg(windows)]
 mod native_crash;
 
@@ -274,6 +276,8 @@ pub fn main() -> iced::Result {
     fonts::configure_ui_fonts();
     #[cfg(target_os = "macos")]
     app::deep_links::install_url_handler();
+    #[cfg(target_os = "macos")]
+    macos_file_associations::prune_packaging_registrations();
 
     let result = iced::daemon(boot_app, app::App::update, app::App::view_window)
         .title(app::App::title_for_window)

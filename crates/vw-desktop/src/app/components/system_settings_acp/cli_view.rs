@@ -1,6 +1,6 @@
 use super::*;
 use app_lifecycle::manual_commands::native_cli_documentation;
-use iced::widget::Column;
+use iced::widget::{Column, column};
 
 pub(super) fn installation_labels(
     i18n: I18n,

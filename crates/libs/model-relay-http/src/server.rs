@@ -22,6 +22,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Model input and relay-owned controls cross into the provider transport.
 pub struct RelayRequest {
@@ -533,13 +534,15 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         match result { Ok(usage) => Some(usage), Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response() }
     };
     let mut guard = RequestGuard { cancel: cancel.clone(), _permit: permit, usage };
-    let deadline = Instant::now() + REQUEST_TIMEOUT;
-    let deadline = state.binding.expires().map_or(deadline, |expires| expires.min(deadline));
+    let expires = state.binding.expires().map(tokio::time::Instant::from_std);
+    let deadline = capped_deadline(REQUEST_TIMEOUT, expires);
+    let mut streaming = false;
     let aionrs = path == "/v1/chat/completions"
         && state.binding.identity().session.ends_with(":aionrs");
     let response = async {
-        let body = to_bytes(request.into_body(), BODY_LIMIT)
+        let body = tokio::time::timeout_at(deadline, to_bytes(request.into_body(), BODY_LIMIT))
             .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
             .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
         let mut json: serde_json::Value = if metadata {
             serde_json::json!({})
@@ -554,7 +557,10 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
                 return model_protocol::kiro::control(&kiro_target, &json, "")
                     .map(|value| axum::Json(value).into_response());
             }
-            return state.host.control(state.binding.identity(), &kiro_target, &json).await;
+            let control = state.host.control(state.binding.identity(), &kiro_target, &json);
+            return tokio::time::timeout_at(deadline, control)
+                .await
+                .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?;
         }
         if kiro && path == "/v1/responses" {
             model_protocol::kiro::responses(&mut json)?;
@@ -627,18 +633,18 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         } else {
             None
         };
+        streaming = object.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
         let request = RelayRequest { path, body, claude_responses_effort };
-        state.backend.execute(state.binding.identity(), request, cancel.clone()).await
+        let execute = state.backend.execute(state.binding.identity(), request, cancel.clone());
+        let headers_deadline =
+            if streaming { capped_deadline(STREAM_IDLE_TIMEOUT, expires) } else { deadline };
+        tokio::time::timeout_at(headers_deadline, execute)
+            .await
+            .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
     };
     let response = tokio::select! {
         biased;
         () = cancel.cancelled() => return StatusCode::UNAUTHORIZED.into_response(),
-        () = tokio::time::sleep_until(deadline.into()) => {
-            if let Some(usage) = &mut guard.usage {
-                usage.fail(StatusCode::GATEWAY_TIMEOUT);
-            }
-            return StatusCode::GATEWAY_TIMEOUT.into_response();
-        },
         response = response => response,
     };
     let response = match response {
@@ -678,20 +684,61 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     if let Some(value) = content_type {
         parts.headers.insert(axum::http::header::CONTENT_TYPE, value);
     }
-    let stream = futures_util::stream::unfold(
-        (body.into_data_stream(), guard, deadline),
-        |(mut stream, guard, deadline)| async move {
-            use futures_util::StreamExt;
-            tokio::select! {
-                biased;
-                () = guard.cancel.cancelled() => Some((Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "relay cancelled")), (stream, guard, deadline))),
-                () = tokio::time::sleep_until(deadline.into()) => Some((Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "relay timed out")), (stream, guard, deadline))),
-                next = stream.next() => next.map(|chunk| (chunk.map_err(|_| std::io::Error::other("relay stream failed")), (stream, guard, deadline))),
-            }
-        },
-    );
-    let response = Response::from_parts(parts, Body::from_stream(stream));
+    let response = Response::from_parts(parts, relay_body(body, guard, streaming, deadline, expires));
     match usage { Some(usage) => usage.response(response), None => response }
+}
+
+fn capped_deadline(
+    timeout: Duration,
+    expires: Option<tokio::time::Instant>,
+) -> tokio::time::Instant {
+    let deadline = tokio::time::Instant::now() + timeout;
+    expires.map_or(deadline, |expiry| expiry.min(deadline))
+}
+
+fn relay_body(
+    body: Body,
+    guard: RequestGuard,
+    streaming: bool,
+    request_deadline: tokio::time::Instant,
+    expires: Option<tokio::time::Instant>,
+) -> Body {
+    use futures_util::StreamExt;
+    use std::io::{Error, ErrorKind};
+
+    let deadline =
+        if streaming { capped_deadline(STREAM_IDLE_TIMEOUT, expires) } else { request_deadline };
+    let lines = model_protocol::sse_framing::Lines::default();
+    Body::from_stream(futures_util::stream::try_unfold(
+        (body.into_data_stream(), guard, deadline, lines, false),
+        move |(mut stream, guard, mut deadline, mut lines, mut has_data)| async move {
+            let next = tokio::select! {
+                biased;
+                () = guard.cancel.cancelled() => return Err(Error::new(ErrorKind::Interrupted, "relay cancelled")),
+                () = tokio::time::sleep_until(deadline) => return Err(Error::new(ErrorKind::TimedOut, "relay timed out")),
+                next = stream.next() => next,
+            };
+            let Some(chunk) = next else { return Ok(None) };
+            let bytes = chunk.map_err(|_| Error::other("relay stream failed"))?;
+            if streaming {
+                // Only complete SSE events renew the timer. Comments and partial reads do not.
+                for line in lines
+                    .push(&bytes, BODY_LIMIT)
+                    .map_err(|_| Error::other("invalid relay SSE framing"))?
+                {
+                    if line.is_empty() {
+                        if has_data {
+                            deadline = capped_deadline(STREAM_IDLE_TIMEOUT, expires);
+                            has_data = false;
+                        }
+                    } else if line == "data" || line.starts_with("data:") {
+                        has_data = true;
+                    }
+                }
+            }
+            Ok(Some((bytes, (stream, guard, deadline, lines, has_data))))
+        },
+    ))
 }
 
 #[cfg(any(test, feature = "acceptance-diagnostics"))]
@@ -737,6 +784,10 @@ fn retain_vtcode_tools(request: &mut serde_json::Value, catalog: &[String], isol
         });
     }
 }
+
+#[cfg(test)]
+#[path = "timeout_tests.rs"]
+mod timeout_tests;
 
 #[cfg(test)]
 #[path = "vtcode_tests.rs"]

@@ -66,6 +66,11 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
                     .unwrap();
             }
             if value["stream"] == true {
+                if value["fixture_slow"] == true {
+                    tokio::time::pause();
+                    tokio::time::advance(Duration::from_secs(121)).await;
+                    tokio::time::resume();
+                }
                 let chunks = futures_util::stream::iter(wire.as_bytes().chunks(11).map(|c| Ok::<_, std::io::Error>(Bytes::copy_from_slice(c))).collect::<Vec<_>>());
                 axum::response::Response::builder().header("content-type", "text/event-stream").body(axum::body::Body::from_stream(chunks)).unwrap()
             } else {
@@ -101,7 +106,7 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
         model: "selected".into(),
         generation: 1,
     };
-    let binding = RelayBinding::new(id, Duration::from_secs(60)).unwrap();
+    let binding = RelayBinding::new(id, Duration::from_secs(600)).unwrap();
     let server = RelayServer::start(
         binding.clone(),
         Arc::new(ProviderRelayBackend::new().unwrap()),
@@ -253,11 +258,22 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
         assert_eq!(received.lock().len(), 5 + index, "relay must not retry upstream errors");
     }
 
-    server.shutdown().await.unwrap();
     #[cfg(unix)]
     verify_unix_relay(binding.identity().clone(), context.clone(), "vtcode").await;
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     verify_unix_relay(binding.identity().clone(), context, "auggie").await;
+    // Advance the clock only after all real-time bindings have been created.
+    // Slow prefill must survive both the relay and the upstream client's old deadline.
+    body.as_object_mut().unwrap().remove("fixture_status");
+    body["stream"] = true.into();
+    body["fixture_slow"] = true.into();
+    let started = tokio::time::Instant::now();
+    let response =
+        client.post(&url).bearer_auth(binding.bearer_token()).json(&body).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.text().await.unwrap(), wire);
+    assert!(started.elapsed() >= Duration::from_secs(121));
+    server.shutdown().await.unwrap();
     stop.cancel();
     upstream.await.unwrap();
 }

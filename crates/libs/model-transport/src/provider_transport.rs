@@ -376,7 +376,8 @@ pub struct ProviderTransport {
 impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: crate::upstream::upstream_http_client()?,
+            // The relay times SSE events. A client-wide deadline would also cut off active streams.
+            client: crate::upstream::upstream_http_client_builder_without_total_timeout().build()?,
             references: Default::default(),
             inline_chat_history: Default::default(),
         })
@@ -1397,7 +1398,7 @@ impl ProviderTransport {
             url = crate::vertex::fixture_url(url);
         }
         let mut response = crate::execution::send(
-            &self.client, url, headers, &body, model_headers, &cancel, credential, identity,
+            &self.client, url, headers, &body, streaming, model_headers, &cancel, credential, identity,
         ).await?;
         if messages_responses && let Some(subscription) = credential.responses_subscription() {
             tracing::debug!(

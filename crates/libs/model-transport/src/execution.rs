@@ -10,6 +10,7 @@ pub(super) async fn send(
     url: reqwest::Url,
     mut headers: header::HeaderMap,
     body: &serde_json::Value,
+    streaming: bool,
     model_headers: &std::collections::HashMap<String, String>,
     cancel: &CancellationToken,
     credential: CredentialSource<'_>,
@@ -37,6 +38,8 @@ pub(super) async fn send(
         headers.insert(name, value);
     }
     let request = client.post(url.clone()).headers(headers);
+    // Keep the total deadline for JSON callers, including subscriptions buffered from SSE.
+    let request = if streaming { request } else { request.timeout(upstream::REQUEST_TIMEOUT) };
     #[cfg(not(target_arch = "wasm32"))]
     let request = if credential.codex_quota().is_some() {
         crate::codex_oauth_transport::compressed_request(request, body).await?

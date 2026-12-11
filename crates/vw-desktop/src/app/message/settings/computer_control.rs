@@ -30,6 +30,17 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     if matches!(&event, Event::Refresh | Event::ManageClose) {
         permission_guide::close();
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(
+        &event,
+        Event::CopyNativeInstallPath
+            | Event::NativeInstallPathCopied { .. }
+            | Event::ClearNativeInstallPathCopy { .. }
+            | Event::RevealNativeInstallPath
+            | Event::NativeInstallPathRevealed { .. }
+    ) {
+        return update_native_install_path(app, &endpoint, event);
+    }
     let (task, notice) = desktop_settings_security::computer_control_update::update(
         &mut app.computer_control_settings, &endpoint, event);
     let toast = match notice {
@@ -38,6 +49,78 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         None => Task::none(),
     };
     Task::batch([task.map(message), toast])
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn update_native_install_path(
+    app: &mut App,
+    endpoint: &gateway_endpoint::GatewayEndpoint,
+    event: Event,
+) -> Task<Message> {
+    use crate::app::message::{after, write_native_clipboard};
+    use desktop_settings_security::computer_control_state::{ControlIdentity, NativeInstallPathCopy};
+
+    let state = &mut app.computer_control_settings;
+    if !endpoint.is_loopback()
+        || state.identity.as_ref() != Some(&ControlIdentity::from_endpoint(endpoint))
+    {
+        return Task::none();
+    }
+    let Some(install) = &state.native_install else {
+        return Task::none();
+    };
+
+    match event {
+        Event::CopyNativeInstallPath
+            if !state.busy() && state.native_install_path_copy == NativeInstallPathCopy::Idle =>
+        {
+            let started_at = std::time::Instant::now();
+            state.native_install_path_copy = NativeInstallPathCopy::Copying(started_at);
+            write_native_clipboard(install.app_path.clone()).map(move |result| {
+                message(Event::NativeInstallPathCopied { started_at, success: result.is_ok() })
+            })
+        }
+        Event::NativeInstallPathCopied { started_at, success }
+            if state.native_install_path_copy == NativeInstallPathCopy::Copying(started_at) =>
+        {
+            if success {
+                state.native_install_path_copy = NativeInstallPathCopy::Copied(started_at);
+                after(
+                    std::time::Duration::from_secs(2),
+                    message(Event::ClearNativeInstallPathCopy { started_at }),
+                )
+            } else {
+                state.native_install_path_copy = NativeInstallPathCopy::Idle;
+                app.show_localized_toast(
+                    ToastKind::Error,
+                    "复制失败：系统剪贴板不可用或访问被拒绝",
+                    vec![],
+                )
+            }
+        }
+        Event::ClearNativeInstallPathCopy { started_at }
+            if state.native_install_path_copy == NativeInstallPathCopy::Copied(started_at) =>
+        {
+            state.native_install_path_copy = NativeInstallPathCopy::Idle;
+            Task::none()
+        }
+        Event::RevealNativeInstallPath if !state.busy() => {
+            let generation = state.generation;
+            let path = std::path::PathBuf::from(&install.app_path);
+            Task::perform(
+                desktop_config::config_file_manager::reveal_local_path(path),
+                move |result| {
+                    message(Event::NativeInstallPathRevealed { generation, success: result.is_ok() })
+                },
+            )
+        }
+        Event::NativeInstallPathRevealed { generation, success: false }
+            if generation == state.generation =>
+        {
+            app.show_localized_toast(ToastKind::Error, "无法在文件夹中显示文件", vec![])
+        }
+        _ => Task::none(),
+    }
 }
 
 #[cfg(target_os = "macos")]

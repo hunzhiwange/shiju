@@ -10,6 +10,10 @@ pub enum Event {
     Manage(ControlSetting),
     ManageClose,
     CopyNativeInstallPath,
+    NativeInstallPathCopied { started_at: std::time::Instant, success: bool },
+    ClearNativeInstallPathCopy { started_at: std::time::Instant },
+    RevealNativeInstallPath,
+    NativeInstallPathRevealed { generation: u64, success: bool },
     CopyNativeInstallCommand,
     OpenNativePermissionGuide { screen_recording: bool },
     OpenAcpPermissionGuide,
@@ -46,6 +50,7 @@ fn refresh(state: &mut ComputerControlSettingsState, endpoint: &GatewayEndpoint)
     state.native_permission_report = None;
     state.target_host = endpoint.base_url();
     state.target_is_local = endpoint.is_loopback();
+    state.native_install_path_copy = NativeInstallPathCopy::Idle;
     #[cfg(target_os = "macos")]
     if state.target_is_local {
         state.native_install = std::env::current_exe().ok().and_then(|path| NativeInstall::from_launcher(&path));
@@ -89,18 +94,19 @@ fn update_inner(state: &mut ComputerControlSettingsState, endpoint: &GatewayEndp
         }
         Event::Manage(_) => Task::none(),
         Event::ManageClose => { state.management = None; Task::none() }
-        Event::OpenNativePermissionGuide { .. } | Event::OpenAcpPermissionGuide => Task::none(),
-        event @ (Event::CopyNativeInstallPath | Event::CopyNativeInstallCommand) => {
+        Event::OpenNativePermissionGuide { .. }
+        | Event::OpenAcpPermissionGuide
+        | Event::CopyNativeInstallPath
+        | Event::NativeInstallPathCopied { .. }
+        | Event::ClearNativeInstallPathCopy { .. }
+        | Event::RevealNativeInstallPath
+        | Event::NativeInstallPathRevealed { .. } => Task::none(),
+        Event::CopyNativeInstallCommand => {
             let Some(install) = state.native_install.as_ref().filter(|_| endpoint.is_loopback()) else {
                 return Task::none();
             };
-            let (value, label) = if matches!(event, Event::CopyNativeInstallPath) {
-                (&install.app_path, "已复制安装地址")
-            } else {
-                (&install.command, "已复制安装命令")
-            };
-            *notice = Some(Notice::Success(label.into()));
-            iced::clipboard::write(value.clone())
+            *notice = Some(Notice::Success("已复制安装命令".into()));
+            iced::clipboard::write(install.command.clone())
         }
         Event::OpenSystemPermission { screen_recording } => {
             if state.busy() { return Task::none(); }

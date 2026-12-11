@@ -1,10 +1,12 @@
 //! Server-reported native control capabilities and explicit authorization management.
 use desktop_i18n::I18n;
-use crate::computer_control_state::{ComputerControlSettingsState, ControlIdentity};
+use crate::computer_control_state::{
+    ComputerControlSettingsState, ControlIdentity, NativeInstallPathCopy,
+};
 use crate::computer_control_update::{Event, message};
 use desktop_ui_controls::system_settings_common::*;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, column, container, row, scrollable, svg, text};
+use iced::widget::{button, column, container, row, scrollable, svg, text, tooltip};
 use iced::{Alignment, Element, Length};
 use vw_api_computer_control::*;
 
@@ -304,9 +306,19 @@ fn management_page(
         .into()
 }
 
-fn native_permissions(i18n: I18n, state: &ComputerControlSettingsState) -> Element<'_, Event> {
+fn single_line_detail(value: &str) -> Element<'_, Event> {
     use iced::widget::text::Wrapping;
 
+    tooltip(
+        container(text(value).size(13).wrapping(Wrapping::None)).width(Length::Fill).clip(true),
+        container(text(value).size(13).wrapping(Wrapping::WordOrGlyph)).max_width(420),
+        tooltip::Position::Top,
+    )
+    .style(icons::icon_btn_tooltip_style)
+    .into()
+}
+
+fn native_permissions(i18n: I18n, state: &ComputerControlSettingsState) -> Element<'_, Event> {
     let service_state = state.native_service.as_ref().map(|report| report.state);
     let can_open_guide = cfg!(target_os = "macos")
         && state.target_is_local
@@ -366,11 +378,16 @@ fn native_permissions(i18n: I18n, state: &ComputerControlSettingsState) -> Eleme
     }
 
     let mut installation = column![
-        text(i18n.__("目标网关")).size(12).style(settings_muted_text_style),
-        text(state.target_host.as_str()).size(13).wrapping(Wrapping::WordOrGlyph),
+        row![
+            text(i18n.__("目标网关")).size(12).style(settings_muted_text_style),
+            single_line_detail(&state.target_host),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
     ]
-    .spacing(6)
+    .spacing(8)
     .width(Length::Fill);
+    let mut location = row![].spacing(8).align_y(Alignment::Center);
     if let Some(service_state) = service_state {
         let label = match service_state {
             NativeServiceState::Available => "执行应用可用",
@@ -378,40 +395,54 @@ fn native_permissions(i18n: I18n, state: &ComputerControlSettingsState) -> Eleme
             NativeServiceState::Disconnected => "执行应用断开或身份验证失败",
             NativeServiceState::Unsupported => "目标系统暂不支持",
         };
-        installation =
-            installation.push(text(i18n.__(label)).size(12).style(settings_muted_text_style));
+        location = location.push(text(i18n.__(label)).size(12).style(settings_muted_text_style));
     }
     if let Some(install) = &state.native_install {
-        let mut actions =
-            row![action(i18n, "复制安装地址", Event::CopyNativeInstallPath, !state.busy())]
-                .spacing(8);
-        let mut location = column![
-            text(i18n.__("安装包内位置")).size(12).style(settings_muted_text_style),
-            text(install.app_path.as_str()).size(13).wrapping(Wrapping::WordOrGlyph),
-        ]
-        .spacing(8)
-        .width(Length::Fill);
-        if service_state == Some(NativeServiceState::NotInstalled) {
-            location = location.push(
-                text(i18n.__("在本机终端运行安装命令，完成后刷新状态。"))
-                    .size(13)
-                    .style(settings_muted_text_style),
-            );
-            actions = actions.push(action(
-                i18n,
-                "复制安装命令",
-                Event::CopyNativeInstallCommand,
-                !state.busy(),
-            ));
-        }
-        installation = installation.push(settings_section_content(location.push(actions.wrap())));
-    } else if service_state == Some(NativeServiceState::NotInstalled) {
-        let hint = if state.target_is_local {
-            "请安装包含 ShiJu Computer Use.app 的完整识矩 macOS 安装包，然后刷新状态。"
-        } else {
-            "请在运行网关的 Mac 上打开识矩，从该电脑的安装包安装执行应用，然后刷新状态。"
+        let copy_label = match state.native_install_path_copy {
+            NativeInstallPathCopy::Copied(_) => "已复制",
+            _ => "复制安装地址",
         };
-        installation = installation.push(text(i18n.__(hint)).size(13));
+        installation = installation.push(
+            location
+                .push(text(i18n.__("安装包内位置")).size(12).style(settings_muted_text_style))
+                .push(single_line_detail(&install.app_path))
+                .push(action(
+                    i18n,
+                    copy_label,
+                    Event::CopyNativeInstallPath,
+                    !state.busy() && state.native_install_path_copy == NativeInstallPathCopy::Idle,
+                ))
+                .push(action(
+                    i18n,
+                    desktop_i18n::file_manager::reveal_label(),
+                    Event::RevealNativeInstallPath,
+                    !state.busy(),
+                ))
+                .width(Length::Fill),
+        );
+        if service_state == Some(NativeServiceState::NotInstalled) {
+            installation = installation.push(
+                row![
+                    text(i18n.__("在本机终端运行安装命令，完成后刷新状态。"))
+                        .size(13)
+                        .style(settings_muted_text_style)
+                        .width(Length::Fill),
+                    action(i18n, "复制安装命令", Event::CopyNativeInstallCommand, !state.busy()),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+    } else if let Some(service_state) = service_state {
+        installation = installation.push(location);
+        if service_state == NativeServiceState::NotInstalled {
+            let hint = if state.target_is_local {
+                "请安装包含 ShiJu Computer Use.app 的完整识矩 macOS 安装包，然后刷新状态。"
+            } else {
+                "请在运行网关的 Mac 上打开识矩，从该电脑的安装包安装执行应用，然后刷新状态。"
+            };
+            installation = installation.push(text(i18n.__(hint)).size(13));
+        }
     }
     settings_group_card(permissions.push(settings_divider()).push(installation))
         .padding([16, 0])

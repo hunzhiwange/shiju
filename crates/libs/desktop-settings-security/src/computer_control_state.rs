@@ -29,6 +29,14 @@ pub struct NativeInstall {
     pub command: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NativeInstallPathCopy {
+    #[default]
+    Idle,
+    Copying(std::time::Instant),
+    Copied(std::time::Instant),
+}
+
 impl NativeInstall {
     #[cfg(target_os = "macos")]
     pub(crate) fn from_launcher(launcher: &std::path::Path) -> Option<Self> {
@@ -63,6 +71,7 @@ pub struct ComputerControlSettingsState {
     pub target_host: String,
     pub target_is_local: bool,
     pub native_install: Option<NativeInstall>,
+    pub native_install_path_copy: NativeInstallPathCopy,
 }
 impl ComputerControlSettingsState {
     pub fn busy(&self) -> bool { self.loading || self.saving || self.requesting_permission }

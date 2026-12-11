@@ -91,6 +91,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
             | TerminalMessage::SwapTabs(..)
             | TerminalMessage::CloseTabs(..)
             | TerminalMessage::CloseGroups(..)
+            | TerminalMessage::MoveGroup(..)
     );
     #[cfg(not(target_arch = "wasm32"))]
     let group_change = match &message {

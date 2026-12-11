@@ -5,7 +5,6 @@ use desktop_ui_controls::right_click_area::RightClickArea;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
-use desktop_ui_controls::tab_overflow;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_workspace::views::project::components::session_row::running_session_indicator;
 use gateway_interaction::PendingPermissionReplyDto;
@@ -29,7 +28,7 @@ use super::{
     conversation, update::{Action, Event, draft_text},
 };
 use crate::app::components::sidebar_divider::with_sidebar_divider;
-use crate::app::components::terminal_panel::{GROUP_TAB_HEIGHT, group_tab};
+use crate::app::components::terminal_panel::{group_strip, group_tab};
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar_row, project_header, project_query, sidebar_button,
     sidebar_header, sidebar_note, sidebar_section, sidebar_surface, vertical, with_project_menu,
@@ -1022,7 +1021,14 @@ fn layout_tabs<'a>(
             )
         })
         .collect();
-    let tabs = tab_overflow::strip(tabs, GROUP_TAB_HEIGHT, 4.0, ui.label("更多分屏组"), None);
+    let key = project_id.to_owned();
+    let tabs = group_strip(
+        &project.panes.instance,
+        &layout_ids,
+        tabs,
+        ui.label("更多分屏组"),
+        move |source, target| ui.msg(Action::MoveLayout(key.clone(), source, target)),
+    );
     let controls = row![navigation]
         .push(tabs)
         .push(toolbar_icon(
@@ -1046,7 +1052,7 @@ fn layout_tabs<'a>(
                 can_close.then(|| ui.msg(Action::CloseLayout(project_id.into(), id))),
                 &layout_ids,
                 id,
-                None,
+                Some(&|target| ui.msg(Action::MoveLayout(project_id.into(), id, target))),
                 |scope| ui.msg(Action::CloseLayouts(project_id.into(), id, scope)),
             ),
             point,

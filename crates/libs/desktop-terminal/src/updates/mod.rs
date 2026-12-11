@@ -75,6 +75,11 @@ pub fn update(
             ])
         }
         #[cfg(not(target_arch = "wasm32"))]
+        TerminalMessage::MoveGroup(source, target) => {
+            terminal.move_group(source, target);
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         TerminalMessage::GroupMenuOpen(..)
         | TerminalMessage::GroupMenuClose
         | TerminalMessage::RenameGroupStart(..)

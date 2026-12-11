@@ -6,11 +6,10 @@ use desktop_ui_controls::system_settings_common::{
     icon_svg, settings_divider, settings_divider_style,
 };
 use desktop_ui_controls::tooltip::tooltip_dark_style;
-use desktop_ui_controls::tab_overflow;
 use iced::widget::{Space, button, column, container, pane_grid, row, svg, text, tooltip};
 use iced::{Alignment, Border, Element, Length, Theme};
 
-use super::{GROUP_TAB_HEIGHT, group_tab};
+use super::{group_strip, group_tab};
 use crate::app::cli_workbench::{self, Event, Surface};
 use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::workbench_sidebar::{
@@ -107,7 +106,13 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
             )
         })
         .collect();
-    let groups = tab_overflow::strip(groups, GROUP_TAB_HEIGHT, 4.0, i18n.__("更多分屏组"), None);
+    let groups = group_strip(
+        &app.terminal.panes.instance,
+        &group_ids,
+        groups,
+        i18n.__("更多分屏组"),
+        |source, target| Message::Terminal(TerminalMessage::MoveGroup(source, target)),
+    );
     let controls =
         row![]
             .extend((!resource_tab).then(|| {
@@ -145,7 +150,7 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
                 can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
                 &group_ids,
                 id,
-                None,
+                Some(&|target| Message::Terminal(TerminalMessage::MoveGroup(id, target))),
                 |scope| Message::Terminal(TerminalMessage::CloseGroups(id, scope)),
             ),
             point,

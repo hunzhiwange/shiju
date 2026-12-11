@@ -205,6 +205,11 @@ fn resource_terminal_groups_can_be_created_selected_and_closed_independently() {
     let (other_tab, other_group) = open(&mut app);
     let _ = app.update(super::message(Event::Select(tab)));
     assert_eq!(app.terminal.resource_group(), Some(second));
+    send(&mut app, TerminalMessage::MoveGroup(first, second));
+    send(&mut app, TerminalMessage::MoveGroup(second, other_group));
+    send(&mut app, TerminalMessage::MoveGroup(dock, first));
+    assert_eq!(app.terminal.group_ids_for_resource(Some(tab)).collect::<Vec<_>>(), [second, first]);
+    assert_eq!(super::active_terminal(&app), Some((tab, Some(second))));
     send(&mut app, TerminalMessage::SelectGroup(other_group));
     assert_eq!(app.terminal.resource_group(), Some(second));
     send(&mut app, TerminalMessage::SelectGroup(first));

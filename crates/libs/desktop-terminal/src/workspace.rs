@@ -20,6 +20,8 @@ pub(crate) struct Workspace {
     active_group: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     parked_groups: BTreeMap<u64, SavedLayout<u64>>,
+    #[serde(default)]
+    group_order: Vec<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     group_names: BTreeMap<u64, String>,
 }
@@ -197,6 +199,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
                 })
                 .collect(),
             active_group,
+            group_order: self.group_order.clone(),
             group_names: self.group_names.clone(),
             parked_groups: self.groups().map(|(id, _)| id)
                 .filter(|&id| id != active_group)
@@ -259,6 +262,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
                 (id, group.restore(|&id| Some(id), &mut remaining))
             })
             .collect();
+        self.group_order = crate::group_order::restore(
+            &workspace.group_order,
+            self.parked_groups.keys().copied().chain([self.active_group]),
+        );
         self.group_names = workspace.group_names.iter()
             .filter(|(id, name)| self.has_group(**id) && !name.trim().is_empty())
             .map(|(&id, name)| (id, name.clone()))

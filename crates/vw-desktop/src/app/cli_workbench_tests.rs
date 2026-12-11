@@ -987,6 +987,38 @@ fn cli_workbench_layout_tabs_keep_independent_splits_and_reopen_hidden_sessions(
 }
 
 #[test]
+fn workbench_group_moves_preserve_sessions_and_use_display_order_after_restore() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("workbench.json");
+    let mut state = Workbench { workspace: workspace::Store::load(path.clone()), ..Default::default() };
+    let mut original = Project::new("A".into(), "/projects/a".into());
+    let running = session("a", "running", Process::Running);
+    state.workspace.merge_sessions("a", &mut original, vec![running.clone()]);
+    assert!(original.new_layout());
+    assert!(original.new_layout());
+    original.select("running");
+    let instance = original.panes.instance.clone();
+    original.layout_menu = Some((3, iced::Point::ORIGIN));
+    assert!(original.move_layout(3, 1));
+    assert_eq!(original.layout_menu, None);
+    assert_eq!(original.layout_order, [3, 1, 2]);
+    assert_eq!(original.panes.instance, instance);
+    assert_eq!(original.active_tab().unwrap().session.id, "running");
+    state.projects.insert("a".into(), original);
+    state.checkpoint_layout();
+
+    let mut restored = Project::new("A".into(), "/projects/a".into());
+    workspace::Store::load(path).merge_sessions("a", &mut restored, vec![running]);
+    assert_eq!(restored.layout_order, [3, 1, 2]);
+    assert_eq!(restored.active_layout, 1);
+    assert!(restored.close_layouts(1, TabCloseScope::Right));
+    assert_eq!(restored.layout_order, [3, 1]);
+    assert_eq!(restored.active_tab().unwrap().session.id, "running");
+    assert!(restored.close_layout(1));
+    assert_eq!(restored.active_layout, 3);
+}
+
+#[test]
 fn cli_workbench_bulk_close_layouts_hides_sessions_and_keeps_one_group() {
     let mut project = project("a", vec![session("a", "first", Process::Running)]);
     let first = project.active_layout;

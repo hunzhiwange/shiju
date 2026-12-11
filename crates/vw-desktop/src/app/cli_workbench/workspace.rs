@@ -40,6 +40,8 @@ struct SidebarPreferences {
 struct ProjectLayout {
     active: u64,
     groups: BTreeMap<u64, SavedLayout<String>>,
+    #[serde(default)]
+    group_order: Vec<u64>,
     names: BTreeMap<u64, String>,
     hidden: BTreeSet<String>,
     tab_names: BTreeMap<String, String>,
@@ -193,6 +195,7 @@ impl ProjectLayout {
         Self {
             active: project.active_layout,
             groups,
+            group_order: project.layout_order.clone(),
             names: project.layout_names.clone(),
             hidden: project
                 .tabs
@@ -270,6 +273,10 @@ impl ProjectLayout {
             .map(|(&id, group)| (id, group.restore(resolve, &mut remaining)))
             .collect();
         project.active_layout = self.active;
+        project.layout_order = desktop_terminal::group_order::restore(
+            &self.group_order,
+            self.groups.keys().copied(),
+        );
         project.selected_gateway_layouts = self.selected_gateway_layouts.iter()
             .copied().filter(|id| self.groups.contains_key(id)).collect();
         project.next_layout = self.groups.keys().next_back().expect("active group exists") + 1;

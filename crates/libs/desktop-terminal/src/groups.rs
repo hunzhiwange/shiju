@@ -16,11 +16,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn groups(&self) -> impl Iterator<Item = (u64, bool)> + '_ {
-        self.parked_groups
-            .range(..self.active_group)
-            .map(|(&id, _)| (id, false))
-            .chain(std::iter::once((self.active_group, true)))
-            .chain(self.parked_groups.range(self.active_group..).map(|(&id, _)| (id, false)))
+        self.group_order.iter().map(|&id| (id, id == self.active_group))
     }
 
     pub fn group_name(&self, id: u64) -> Option<&str> {
@@ -63,10 +59,19 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return false;
         };
         self.parked_groups.insert(id, TerminalPanes::default());
+        self.group_order.push(id);
         if let Some(resource) = self.group_resource(self.active_group) {
             self.group_resources.insert(id, resource);
         }
         self.select_group(id)
+    }
+
+    pub(crate) fn move_group(&mut self, source: u64, target: u64) -> bool {
+        self.group_menu = None;
+        let resource = self.group_resource(self.active_group);
+        crate::group_order::move_to(&mut self.group_order, source, target, |id| {
+            self.group_resources.get(&id).copied() == resource
+        })
     }
 
     pub fn select_group(&mut self, id: u64) -> bool {
@@ -92,16 +97,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return false;
         }
         if id == self.active_group {
-            let Some((&next, _)) = self
-                .parked_groups
-                .range(id..)
-                .find(|&(&id, _)| self.group_resource(id) == resource)
-                .or_else(|| {
-                    self.parked_groups
-                        .iter()
-                        .rev()
-                        .find(|&(&id, _)| self.group_resource(id) == resource)
-                })
+            let Some(next) = crate::group_order::after_close(self.group_ids_for_resource(resource), id)
             else {
                 return false;
             };
@@ -111,6 +107,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return false;
         };
         self.group_menu = None;
+        self.group_order.retain(|&group| group != id);
         self.group_names.remove(&id);
         self.group_resources.remove(&id);
         for id in closed.grid.iter().flat_map(|(_, pane)| pane.tabs.iter()) {

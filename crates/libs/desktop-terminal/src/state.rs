@@ -200,6 +200,8 @@ pub struct TerminalState<S> {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) parked_groups: std::collections::BTreeMap<u64, panes::TerminalPanes>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) group_order: Vec<u64>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) active_group: u64,
     #[cfg(not(target_arch = "wasm32"))]
     pub dock_group: Option<u64>,
@@ -289,6 +291,8 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             panes: panes::TerminalPanes::default(),
             #[cfg(not(target_arch = "wasm32"))]
             parked_groups: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            group_order: vec![1],
             #[cfg(not(target_arch = "wasm32"))]
             active_group: 1,
             #[cfg(not(target_arch = "wasm32"))]

@@ -111,6 +111,50 @@ fn project_workspace_restores_split_tabs_and_last_directories() {
 }
 
 #[test]
+fn group_moves_preserve_other_surfaces_and_restore_display_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let snapshot = temp.path().join("groups.json");
+    let mut state = new_state();
+    assert!(state.new_group());
+    state.bind_active_group_to_resource(42);
+    assert!(state.select_group(1));
+    assert!(state.new_group());
+    assert!(state.new_group());
+    let instance = state.panes.instance.clone();
+    state.group_menu = Some((1, iced::Point::ORIGIN));
+    assert!(state.move_group(1, 4));
+    assert_eq!(state.group_menu, None);
+    assert!(!state.move_group(4, 2));
+    assert!(!state.move_group(2, 1));
+    assert!(!state.move_group(4, 99));
+    assert!(!state.move_group(4, 4));
+    assert_eq!(state.group_order, [3, 2, 4, 1]);
+    assert_eq!(state.group_ids_for_resource(None).collect::<Vec<_>>(), [3, 4, 1]);
+    assert_eq!(state.active_group(), 4);
+    assert_eq!(state.panes.instance, instance);
+    assert!(state.close_group(4));
+    assert_eq!(state.active_group(), 1);
+    assert!(state.move_group(1, 3));
+    assert_eq!(state.group_order, [1, 2, 3]);
+    assert!(state.move_group(3, 1));
+    state.save_workspace(&snapshot).unwrap();
+
+    let mut restored = new_state();
+    assert!(restored.restore_workspace(&snapshot, temp.path()).unwrap());
+    assert_eq!(restored.group_order, [3, 2, 1]);
+    assert_eq!(restored.active_group(), 1);
+    assert!(restored.close_groups(2, crate::message::TabCloseScope::Left));
+    assert_eq!(restored.group_order, [2, 1]);
+}
+
+#[test]
+fn saved_group_order_ignores_stale_or_repeated_ids_and_supports_legacy_layouts() {
+    let live = [3, 1, 2];
+    assert_eq!(crate::group_order::restore(&[], live.into_iter()), [1, 2, 3]);
+    assert_eq!(crate::group_order::restore(&[3, 3, 7], live.into_iter()), [3, 1, 2]);
+}
+
+#[test]
 fn project_workspace_restores_active_and_parked_groups() {
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path().canonicalize().unwrap();

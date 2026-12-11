@@ -81,6 +81,8 @@ pub enum TerminalMessage {
     #[cfg(not(target_arch = "wasm32"))]
     SelectGroup(u64),
     #[cfg(not(target_arch = "wasm32"))]
+    MoveGroup(u64, u64),
+    #[cfg(not(target_arch = "wasm32"))]
     CloseGroup(u64),
     #[cfg(not(target_arch = "wasm32"))]
     CloseGroups(u64, TabCloseScope),

@@ -44,6 +44,8 @@ pub struct ViewInput<'a> {
 pub mod workspace;
 #[cfg(not(target_arch = "wasm32"))]
 mod groups;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod group_order;
 pub mod state;
 pub use state::{
     TerminalState, TerminalTheme, build_palette, truncate_string_to_limit, truncate_terminal_content,

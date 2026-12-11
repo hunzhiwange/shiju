@@ -19,9 +19,15 @@ use iced::{
 
 #[cfg(not(target_arch = "wasm32"))]
 mod workspace;
+#[cfg(not(target_arch = "wasm32"))]
+mod group_strip;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use group_strip::group_strip;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const GROUP_TAB_HEIGHT: f32 = TAB_HEIGHT + 4.0;
+const GROUP_TAB_PADDING: f32 = 2.0;
+#[cfg(not(target_arch = "wasm32"))]
+const GROUP_TAB_HEIGHT: f32 = TAB_HEIGHT + 2.0 * GROUP_TAB_PADDING;
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     surface(app, false)
@@ -165,7 +171,7 @@ fn group_tab_view(
         })
         .on_press(select);
     container(tab)
-        .padding(2)
+        .padding(GROUP_TAB_PADDING)
         .width(width)
         .style(move |theme| {
             let background = theme.extended_palette().background;

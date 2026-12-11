@@ -95,16 +95,7 @@ pub fn strip<'a, Message: Clone + 'a>(
     on_blank_double_click: Option<Message>,
 ) -> Element<'a, Message> {
     responsive(move |size| {
-        let count = visible_tab_count(tabs.iter().map(|tab| tab.width), size.width, spacing, None);
-        let (visible, hidden) = tabs.split_at(count);
-        let mut strip = row(visible.iter().map(|tab| tab.with_context_menu((tab.view)())))
-            .align_y(Alignment::Center)
-            .spacing(spacing)
-            .width(Length::Fill)
-            .height(height);
-        if !hidden.is_empty() {
-            strip = strip.push(dropdown(hidden, more_label));
-        }
+        let (mut strip, _) = strip_row(&tabs, size.width, height, spacing, more_label);
         if let Some(message) = &on_blank_double_click {
             strip = strip.push(
                 mouse_area(Space::new().width(Length::Fill).height(height))
@@ -115,6 +106,27 @@ pub fn strip<'a, Message: Clone + 'a>(
     })
     .height(height)
     .into()
+}
+
+/// The first `count` children are visible tabs. The optional last child is the overflow trigger.
+pub fn strip_row<'a, Message: Clone + 'a>(
+    tabs: &[Tab<'a, Message>],
+    width: f32,
+    height: f32,
+    spacing: f32,
+    more_label: &'static str,
+) -> (iced::widget::Row<'a, Message>, usize) {
+    let count = visible_tab_count(tabs.iter().map(|tab| tab.width), width, spacing, None);
+    let (visible, hidden) = tabs.split_at(count);
+    let mut strip = row(visible.iter().map(|tab| tab.with_context_menu((tab.view)())))
+        .align_y(Alignment::Center)
+        .spacing(spacing)
+        .width(Length::Fill)
+        .height(height);
+    if !hidden.is_empty() {
+        strip = strip.push(dropdown(hidden, more_label));
+    }
+    (strip, count)
 }
 
 fn glyph<'a>(icon: Icon) -> svg::Svg<'a> {

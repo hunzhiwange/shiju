@@ -206,6 +206,7 @@ pub(crate) enum Action {
     ResizeSidebarSections(iced::widget::pane_grid::ResizeEvent),
     NewLayout(String),
     SelectLayout(String, u64),
+    MoveLayout(String, u64, u64),
     CloseLayout(String, u64),
     CloseLayouts(String, u64, TabCloseScope),
     OpenLayoutMenu(String, u64, iced::Point),
@@ -1534,6 +1535,13 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         Action::SelectLayout(project, layout) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project).is_some_and(|project| project.select_layout(layout)) {
                 return fill_empty_layout(state, id, visible);
+            }
+        }
+        Action::MoveLayout(project, source, target)
+            if state.selected.as_ref() == Some(&project) && state.dialog.is_none() =>
+        {
+            if state.projects.get_mut(&project).is_some_and(|p| p.move_layout(source, target)) {
+                state.checkpoint_layout();
             }
         }
         Action::CloseLayout(project, layout) if state.selected.as_ref() == Some(&project) => {

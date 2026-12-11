@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use desktop_session::message::chat::input::popovers::WorkbenchTaskMode;
+use desktop_terminal::group_order;
 use desktop_terminal::message::TabCloseScope;
 use desktop_terminal::panes::TerminalPanes;
 use gateway_interaction::PendingPermissionRequestDto;
@@ -303,6 +304,7 @@ struct Project {
     tabs: BTreeMap<String, Tab>,
     panes: TerminalPanes,
     parked_layouts: BTreeMap<u64, TerminalPanes>,
+    layout_order: Vec<u64>,
     selected_gateway_layouts: HashSet<u64>,
     active_layout: u64,
     next_layout: u64,
@@ -520,6 +522,7 @@ impl Project {
             tabs: BTreeMap::new(),
             panes: Default::default(),
             parked_layouts: BTreeMap::new(),
+            layout_order: vec![1],
             selected_gateway_layouts: HashSet::new(),
             active_layout: 1,
             next_layout: 2,
@@ -558,17 +561,29 @@ impl Project {
     }
 
     fn layout_ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.parked_layouts.range(..self.active_layout).map(|(&id, _)| id)
-            .chain(std::iter::once(self.active_layout))
-            .chain(self.parked_layouts.range(self.active_layout..).map(|(&id, _)| id))
+        self.layout_order.iter().copied()
+    }
+
+    fn ensure_parked_layout(&mut self, id: u64) {
+        if id != self.active_layout {
+            self.parked_layouts.entry(id).or_insert_with(|| {
+                self.layout_order.push(id);
+                TerminalPanes::default()
+            });
+        }
     }
 
     fn new_layout(&mut self) -> bool {
         let id = self.next_layout;
         let Some(next) = id.checked_add(1) else { return false };
         self.next_layout = next;
-        self.parked_layouts.insert(id, TerminalPanes::default());
+        self.ensure_parked_layout(id);
         self.select_layout(id)
+    }
+
+    fn move_layout(&mut self, source: u64, target: u64) -> bool {
+        self.layout_menu = None;
+        group_order::move_to(&mut self.layout_order, source, target, |_| true)
     }
 
     fn select_layout(&mut self, id: u64) -> bool {
@@ -589,11 +604,11 @@ impl Project {
     fn close_layout(&mut self, id: u64) -> bool {
         self.layout_menu = None;
         if id == self.active_layout {
-            let Some((&next, _)) = self.parked_layouts.range(id..).next()
-                .or_else(|| self.parked_layouts.last_key_value()) else { return false };
+            let Some(next) = group_order::after_close(self.layout_ids(), id) else { return false };
             self.select_layout(next);
         }
         let Some(closed) = self.parked_layouts.remove(&id) else { return false };
+        self.layout_order.retain(|&layout| layout != id);
         self.selected_gateway_layouts.remove(&id);
         self.layout_names.remove(&id);
         let view_ids: HashSet<_> = closed.grid.iter()
@@ -919,15 +934,16 @@ impl Workbench {
                     project.selected_gateway_layouts.insert(group);
                 }
                 project.active_layout = group;
+                project.layout_order = vec![group];
             } else {
-                project.parked_layouts.entry(group).or_default();
+                project.ensure_parked_layout(group);
                 project.select_layout(group);
             }
         }
         // Both menus can be opened before the user has focused either terminal.
         for id in [terminal.dock_group, terminal.resource_group()].into_iter().flatten() {
             if id != group && terminal.group_panes(id).is_some() {
-                project.parked_layouts.entry(id).or_default();
+                project.ensure_parked_layout(id);
             }
         }
         let mut changed = false;

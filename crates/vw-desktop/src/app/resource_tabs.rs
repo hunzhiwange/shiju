@@ -383,6 +383,16 @@ pub(crate) fn remove(app: &mut App, id: u64) -> Task<Message> {
     }
     match removed.kind {
         Kind::File(path) => preview::tab::close_resource(app, path),
+        #[cfg(not(target_arch = "wasm32"))]
+        Kind::Terminal(_) => {
+            let project = removed.project.as_deref();
+            if project == app.terminal_project_path() {
+                app.terminal.release_resource_groups(id);
+            } else if let Some(terminal) = project.and_then(|path| app.terminals_by_project.get_mut(path)) {
+                terminal.release_resource_groups(id);
+            }
+            Task::none()
+        }
         _ => Task::none(),
     }
 }

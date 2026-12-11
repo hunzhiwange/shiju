@@ -89,13 +89,8 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
         app.navigation_tabs.screen,
         Destination::WorkbenchFromDock,
     ));
-    let resource_group = app.terminal.resource_group();
-    let group_ids: Vec<_> = app
-        .terminal
-        .groups()
-        .map(|(id, _)| id)
-        .filter(|&id| if resource_tab { id == group } else { Some(id) != resource_group })
-        .collect();
+    let resource = resource_tab.then(|| app.terminal.group_resource(group)).flatten();
+    let group_ids: Vec<_> = app.terminal.group_ids_for_resource(resource).collect();
     let can_close = group_ids.len() > 1;
     let groups = group_ids
         .iter()

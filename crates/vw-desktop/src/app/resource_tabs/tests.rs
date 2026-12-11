@@ -172,6 +172,63 @@ fn bottom_terminal_toggles_independently_of_the_resource_terminal() {
     assert_eq!(app.terminal.active_id, dock_id);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn resource_terminal_groups_can_be_created_selected_and_closed_independently() {
+    use crate::app::config::desktop_test_gateway::{set_gateway_port, temp_home};
+    use crate::app::{Message, message::TerminalMessage, terminal};
+    use desktop_terminal::message::TabCloseScope;
+
+    let (_lock, home, _environment) = temp_home();
+    set_gateway_port(1);
+    let mut app = project();
+    app.navigation_tabs.project_path = Some(home.path().to_string_lossy().into_owned());
+    app.terminal.set_visible(false);
+    let dock = terminal::dock_group(&app);
+    let open = |app: &mut App| {
+        let _ = app.update(super::message(Event::New));
+        let tab = active(app).expect("terminal launcher");
+        let _ = app.update(super::message(Event::OpenTerminal(tab)));
+        (tab, app.terminal.resource_group().expect("resource terminal group"))
+    };
+    let send = |app: &mut App, message| {
+        let group = app.terminal.resource_group().expect("resource terminal group");
+        let _ = app.update(Message::TerminalGroup(group, Box::new(Message::Terminal(message))));
+    };
+
+    let (tab, first) = open(&mut app);
+    send(&mut app, TerminalMessage::NewGroup);
+    let second = app.terminal.resource_group().unwrap();
+    assert_eq!(super::active_terminal(&app), Some((tab, Some(second))));
+    assert_eq!(app.terminal.group_ids_for_resource(Some(tab)).collect::<Vec<_>>(), [first, second]);
+
+    let (other_tab, other_group) = open(&mut app);
+    let _ = app.update(super::message(Event::Select(tab)));
+    assert_eq!(app.terminal.resource_group(), Some(second));
+    send(&mut app, TerminalMessage::SelectGroup(other_group));
+    assert_eq!(app.terminal.resource_group(), Some(second));
+    send(&mut app, TerminalMessage::SelectGroup(first));
+    assert_eq!(super::active_terminal(&app), Some((tab, Some(first))));
+    assert_eq!(app.terminal.active_group(), first);
+
+    send(&mut app, TerminalMessage::CloseGroup(first));
+    assert!(app.terminal.group_panes(first).is_none());
+    assert_eq!(super::active_terminal(&app), Some((tab, Some(second))));
+    send(&mut app, TerminalMessage::NewGroup);
+    let third = app.terminal.resource_group().unwrap();
+    send(&mut app, TerminalMessage::CloseGroups(third, TabCloseScope::All));
+    let replacement = app.terminal.resource_group().unwrap();
+    assert!(app.terminal.group_panes(second).is_none());
+    assert!(app.terminal.group_panes(third).is_none());
+    assert_eq!(app.terminal.group_ids_for_resource(Some(tab)).collect::<Vec<_>>(), [replacement]);
+    assert_eq!(app.terminal.group_ids_for_resource(Some(other_tab)).collect::<Vec<_>>(), [other_group]);
+    assert_eq!(app.terminal.group_ids_for_resource(None).collect::<Vec<_>>(), [dock]);
+
+    let _ = app.update(super::message(Event::Close(tab)));
+    assert_eq!(super::active_terminal(&app), Some((other_tab, Some(other_group))));
+    assert_eq!(app.terminal.group_ids_for_resource(None).collect::<Vec<_>>(), [dock, replacement]);
+}
+
 #[test]
 fn panel_bulk_close_leaves_promoted_and_other_projects_tabs_alone() {
     use desktop_navigation::panel::tabs::TabCloseScope;

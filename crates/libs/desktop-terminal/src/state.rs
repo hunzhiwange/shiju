@@ -206,6 +206,8 @@ pub struct TerminalState<S> {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) group_names: std::collections::BTreeMap<u64, String>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) group_resources: std::collections::BTreeMap<u64, u64>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub group_menu: Option<(u64, iced::Point)>,
     #[cfg(not(target_arch = "wasm32"))]
     pub group_rename: Option<(u64, String)>,
@@ -293,6 +295,8 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             dock_group: None,
             #[cfg(not(target_arch = "wasm32"))]
             group_names: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            group_resources: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             group_menu: None,
             #[cfg(not(target_arch = "wasm32"))]

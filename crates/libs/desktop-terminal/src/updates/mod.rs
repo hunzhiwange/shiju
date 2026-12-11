@@ -50,7 +50,10 @@ pub fn update(
                 || !terminal.tabs.is_empty();
             let changed = match message {
                 TerminalMessage::NewGroup => terminal.new_group(),
-                TerminalMessage::SelectGroup(id) => terminal.select_group(id),
+                TerminalMessage::SelectGroup(id) => {
+                    terminal.group_resource(id) == terminal.group_resource(terminal.active_group())
+                        && terminal.select_group(id)
+                }
                 TerminalMessage::CloseGroup(id) => terminal.close_group(id),
                 TerminalMessage::CloseGroups(id, scope) => terminal.close_groups(id, scope),
                 _ => unreachable!(),

@@ -50,17 +50,16 @@ pub(crate) fn update_group(
         )) => terminal::update(app, message),
         _ if !activate_group(app, group) => iced::Task::none(),
         Message::Terminal(message) => {
-            let new_resource_group = resource && matches!(message, terminal::TerminalMessage::NewGroup);
             let task = terminal::update(app, message);
+            let active = app.terminal.active_group();
             if dock && app.terminal.dock_group.is_some() {
-                app.terminal.dock_group = Some(app.terminal.active_group());
+                app.terminal.dock_group = Some(active);
             }
-            if new_resource_group
+            if resource && active != group
                 && let Some((tab, _)) = super::resource_tabs::active_terminal(app)
             {
-                let group = app.terminal.active_group();
-                app.terminal.set_resource_group(Some(group));
-                super::resource_tabs::bind_terminal_group(app, tab, group);
+                app.terminal.set_resource_group(Some(active));
+                super::resource_tabs::bind_terminal_group(app, tab, active);
             }
             task
         }
@@ -95,14 +94,21 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
     let Some(project) = app.navigation_tabs.project_path.as_deref() else {
         return Task::none();
     };
-    if previous_group.is_some() && !relocated && app.terminal_project_path() == Some(project) {
+    if previous_group.is_some()
+        && previous_group == group
+        && !relocated
+        && app.terminal_project_path() == Some(project)
+    {
         return Task::none();
     }
     let project = project.to_owned();
     app.select_terminal_project(project.clone());
 
     let dock = dock_group(app);
-    if !group.is_some_and(|id| app.terminal.active_group() == id || app.terminal.select_group(id)) {
+    if !group.is_some_and(|id| {
+        app.terminal.group_resource(id) == Some(tab_id)
+            && (app.terminal.active_group() == id || app.terminal.select_group(id))
+    }) {
         if !app.terminal.new_group() {
             return app.show_localized_toast(
                 super::state::ToastKind::Error,
@@ -110,25 +116,13 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
                 Vec::new(),
             );
         }
+        app.terminal.bind_active_group_to_resource(tab_id);
         let group = app.terminal.active_group();
         resource_tabs::bind_terminal_group(app, tab_id, group);
     }
     let resource = app.terminal.active_group();
     app.terminal.set_resource_group(Some(resource));
-    if dock == resource {
-        let other = app.terminal.groups().find_map(|(id, selected)| (!selected).then_some(id));
-        app.terminal.dock_group = other.or_else(|| {
-            if app.terminal.new_group() {
-                let dock = app.terminal.active_group();
-                app.terminal.select_group(resource);
-                Some(dock)
-            } else {
-                None
-            }
-        });
-    } else {
-        app.terminal.dock_group = Some(dock);
-    }
+    app.terminal.dock_group = Some(dock);
     app.terminal_ssh.sync_terminal_group(Some(&project), &app.terminal, []);
     if super::config::gateway_client_endpoint().is_loopback()
         && app.terminal.ensure_default_terminal(Some(project.into()))

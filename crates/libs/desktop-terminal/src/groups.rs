@@ -27,6 +27,25 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         self.group_names.get(&id).map(String::as_str)
     }
 
+    pub fn group_resource(&self, id: u64) -> Option<u64> {
+        self.group_resources.get(&id).copied()
+    }
+
+    /// Groups in one resource tab, or dock groups when `resource` is `None`.
+    pub fn group_ids_for_resource(&self, resource: Option<u64>) -> impl Iterator<Item = u64> + '_ {
+        self.groups()
+            .map(|(id, _)| id)
+            .filter(move |&id| self.group_resource(id) == resource)
+    }
+
+    pub fn bind_active_group_to_resource(&mut self, resource: u64) {
+        self.group_resources.insert(self.active_group, resource);
+    }
+
+    pub fn release_resource_groups(&mut self, resource: u64) {
+        self.group_resources.retain(|_, owner| *owner != resource);
+    }
+
     pub(crate) fn has_group(&self, id: u64) -> bool {
         id == self.active_group || self.parked_groups.contains_key(&id)
     }
@@ -44,6 +63,9 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return false;
         };
         self.parked_groups.insert(id, TerminalPanes::default());
+        if let Some(resource) = self.group_resource(self.active_group) {
+            self.group_resources.insert(id, resource);
+        }
         self.select_group(id)
     }
 
@@ -65,15 +87,21 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn close_group(&mut self, id: u64) -> bool {
-        if self.resource_group() == Some(id) {
+        let resource = self.group_resource(self.active_group);
+        if self.group_resource(id) != resource {
             return false;
         }
         if id == self.active_group {
             let Some((&next, _)) = self
                 .parked_groups
                 .range(id..)
-                .find(|&(&id, _)| self.resource_group() != Some(id))
-                .or_else(|| self.parked_groups.iter().rev().find(|&(&id, _)| self.resource_group() != Some(id)))
+                .find(|&(&id, _)| self.group_resource(id) == resource)
+                .or_else(|| {
+                    self.parked_groups
+                        .iter()
+                        .rev()
+                        .find(|&(&id, _)| self.group_resource(id) == resource)
+                })
             else {
                 return false;
             };
@@ -84,6 +112,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         };
         self.group_menu = None;
         self.group_names.remove(&id);
+        self.group_resources.remove(&id);
         for id in closed.grid.iter().flat_map(|(_, pane)| pane.tabs.iter()) {
             self.close_terminal(*id);
         }
@@ -92,8 +121,9 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
 
     pub(crate) fn close_groups(&mut self, anchor: u64, scope: TabCloseScope) -> bool {
         self.group_menu = None;
-        let groups: Vec<_> = self.groups().map(|(id, _)| id)
-            .filter(|&id| self.resource_group() != Some(id)).collect();
+        let groups: Vec<_> = self
+            .group_ids_for_resource(self.group_resource(self.active_group))
+            .collect();
         let targets = scope.targets(&groups, anchor);
         if targets.is_empty() || (matches!(scope, TabCloseScope::All) && !self.new_group()) {
             return false;

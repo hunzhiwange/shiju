@@ -212,7 +212,10 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
             )
         })
     };
-    let can_branch_or_reset = is_user && app.active_session_id.is_some() && !app.read_only;
+    let can_branch_or_reset = is_user
+        && app.active_session_id.is_some()
+        && !app.read_only
+        && app.supports_fork_and_reset;
 
     let icon_action_btn = |icon, label: &'static str, on_press, highlighted, compact_square| {
         super::layout::icon_action_button(

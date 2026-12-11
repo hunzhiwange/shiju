@@ -258,6 +258,7 @@ impl RenderFixture {
             dialogue_flow_show_reasoning_summary: self.dialogue_flow_show_reasoning_summary,
             active_session_id: self.active_session_id.as_deref(),
             read_only: false,
+            supports_fork_and_reset: true,
             permission_modal_request: self.permission_modal_request.as_ref(),
             permission_modal_request_id: self.permission_modal_request_id.as_deref(),
             is_requesting: self.is_requesting,

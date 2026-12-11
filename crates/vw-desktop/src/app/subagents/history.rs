@@ -430,6 +430,7 @@ fn snapshot<'a>(
         dialogue_flow_show_reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
         active_session_id: Some(session),
         read_only: true,
+        supports_fork_and_reset: false,
         permission_modal_requests: &[],
         permission_modal_request: None,
         permission_modal_request_id: None,

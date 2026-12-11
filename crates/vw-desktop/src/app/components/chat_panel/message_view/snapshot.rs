@@ -29,6 +29,7 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
         dialogue_flow_show_reasoning_summary: app.general_settings.dialogue_flow_show_reasoning_summary,
         active_session_id: app.session_state.active_session_id.as_deref(),
         read_only: false,
+        supports_fork_and_reset: runtime.is_none_or(|r| r.acp_agent.is_none()),
         permission_modal_requests: &app.session_state.permission_modal_requests,
         permission_modal_request: app.session_state.permission_modal_request.as_ref(),
         permission_modal_request_id: app.session_state.permission_modal_request_id.as_deref(),

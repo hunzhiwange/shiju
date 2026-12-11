@@ -162,7 +162,7 @@ pub(super) async fn start(
         directory: session.info.directory.clone(),
         target: RecoveryTarget::Acp {
             agent: agent.clone(),
-            options: session.acp.clone().ok_or_else(unavailable)?,
+            options: session.acp.as_ref().ok_or_else(unavailable)?.options.clone(),
         },
     };
     let (scope, id, owner, journal) =
@@ -227,7 +227,7 @@ pub(super) async fn reopen(
         Session {
             scope,
             info,
-            acp: Some(options),
+            acp: Some(super::AcpSession { options, employee_scope: None }),
             turn: None,
             terminal: None,
             child_access: Some(child_access),

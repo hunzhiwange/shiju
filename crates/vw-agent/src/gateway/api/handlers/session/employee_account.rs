@@ -49,7 +49,7 @@ static ACCOUNTS: LazyLock<parking_lot::Mutex<HashMap<TenantScope, LocalAccounts>
     LazyLock::new(Default::default);
 static NEXT_ATTEMPT: AtomicU64 = AtomicU64::new(1);
 
-pub(super) fn allowed(
+pub(in crate::gateway::api::handlers) fn allowed(
     local: Option<Extension<LocalEmployeeGateway>>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: &HeaderMap,
@@ -165,6 +165,19 @@ pub(super) async fn verify(
         generation: active.generation,
         revoked: active.revoked.clone(),
         stop: CancellationToken::new(),
+    })
+}
+
+/// Check a previously verified credential for local, read-only workbench polling.
+pub(in crate::gateway::api::handlers) fn active_scope(
+    tenant: &TenantScope,
+    headers: &HeaderMap,
+) -> Option<String> {
+    let fingerprint = fingerprint(&credential(headers).ok()?);
+    ACCOUNTS.lock().get(tenant)?.accounts.iter().find_map(|(scope, account)| {
+        let active = account.current.as_ref()?;
+        (active.fingerprint == fingerprint && !active.revoked.is_cancelled())
+            .then(|| scope.clone())
     })
 }
 

@@ -6,6 +6,12 @@ use vw_api_types::cli_workbench::*;
 use super::GatewayClient;
 
 impl GatewayClient {
+    /// Scope only this request client to an employee operation on the local workbench.
+    pub fn with_workbench_employee(mut self, credential: Option<super::ShijuCredential>) -> Self {
+        self.workbench_employee = credential;
+        self
+    }
+
     pub async fn cli_workbench_ssh_connections(&self) -> Result<SshConnections, CliWorkbenchError> {
         self.cli_workbench_request(reqwest::Method::GET, "/v1/cli-workbench/ssh", None::<&()>).await
     }
@@ -239,6 +245,15 @@ impl GatewayClient {
         #[cfg(target_arch = "wasm32")]
         let client = self.transport.client();
         let mut request = client.request(method, format!("{}{path}", endpoint.base_url()));
+        if let Some(credential) = &self.workbench_employee {
+            if cfg!(target_arch = "wasm32") || !endpoint.is_loopback() {
+                return Err(client_error(CliWorkbenchErrorCode::Unauthorized, "local gateway required"));
+            }
+            let mut header = reqwest::header::HeaderValue::from_str(credential.expose())
+                .map_err(|_| client_error(CliWorkbenchErrorCode::Unauthorized, "invalid credential"))?;
+            header.set_sensitive(true);
+            request = request.header(super::SHIJU_CREDENTIAL_HEADER, header);
+        }
         if let Some(body) = body {
             request = request.json(body);
         }

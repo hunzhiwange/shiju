@@ -800,6 +800,7 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         mode: WorkbenchTaskMode::Tui,
         recovery_targets: Some(vec![]),
         auto_resume: true,
+        employee: None,
         models: Some(Ok(vec![model.clone()])),
         model: None,
     };
@@ -857,6 +858,32 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
 
     workbench.selected = Some("other".into());
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
+}
+
+pub(in crate::app) fn open_employee_launch(app: &mut App) -> window::Id {
+    let main = window::Id::unique();
+    app.register_window_ids(main, None);
+    app.navigation_tabs.screen = crate::app::Screen::CliWorkbench;
+    let state = &mut app.cli_workbench;
+    update::bind_scope(state);
+    state.selected = Some("a".into());
+    let project = project("a", vec![]);
+    let pane = project.panes.focused;
+    let layout = project.active_layout;
+    state.projects.insert("a".into(), project);
+    state.agents = serde_json::from_value(serde_json::json!([{
+        "key": "acp-employee-acp", "runtime": {"kind": "acp", "backend": "employee-acp"}
+    }])).unwrap();
+    let event = move |action| Surface::Workbench.message(Event::Window(main, action));
+    let target = CliWorkbenchTarget::Acp { agent: "acp-employee-acp".into() };
+    let _ = app.update(event(Action::Start("a".into(), layout, target, pane)));
+    let Some(Dialog::LaunchAgent(dialog)) = &app.cli_workbench.dialog else {
+        panic!("expected employee launch");
+    };
+    assert!(!dialog.auto_resume);
+    assert!(update::agent_launch_options(&app.cli_workbench, dialog).is_none());
+    assert_eq!(app.update(event(Action::Confirm)).units(), 0);
+    main
 }
 
 #[test]

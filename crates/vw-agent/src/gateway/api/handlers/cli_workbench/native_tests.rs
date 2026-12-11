@@ -119,7 +119,7 @@ fn cli_workbench_project_snapshot_only_attaches_sessions_in_scope() {
         id: "project".into(), name: "Project".into(), directory: "/fixture".into(),
         sessions: Vec::new(),
     }];
-    attach_project_sessions(&mut workbench, &tenant, &mut projects);
+    attach_project_sessions(&mut workbench, &tenant, &mut projects, None);
     assert_eq!(projects[0].sessions.iter().map(|session| session.id.as_str()).collect::<Vec<_>>(), ["visible"]);
 }
 

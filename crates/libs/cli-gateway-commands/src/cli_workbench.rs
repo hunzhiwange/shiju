@@ -125,7 +125,7 @@ impl ModelSource {
             Self::CliLocal if model.is_none() => AcpModelSource::CliLocal,
             Self::CliLocal => return Err(Failure::invalid("--model requires --model-source session-model")),
         };
-        Ok(CliWorkbenchAcpOptions { model_source, model })
+        Ok(CliWorkbenchAcpOptions { model_source, model, employee_target: None })
     }
 }
 
@@ -145,7 +145,7 @@ impl StartTarget {
             }
             Self::Codex { engine: CodexEngine::Acp, model, .. } => (
                 CliWorkbenchTarget::Acp { agent: "acp-codex".into() },
-                Some(CliWorkbenchAcpOptions { model_source: AcpModelSource::SessionModel, model }),
+                Some(CliWorkbenchAcpOptions { model_source: AcpModelSource::SessionModel, model, employee_target: None }),
                 None,
             ),
             Self::Acp { agent, model_source, model } => (

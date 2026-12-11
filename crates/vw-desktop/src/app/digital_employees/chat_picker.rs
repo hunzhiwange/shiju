@@ -18,6 +18,7 @@ use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length, Task};
 
 pub(super) struct Picker {
+    workbench_epoch: Option<u64>,
     navigation_generation: u64,
     session_id: Option<String>,
     screen: Screen,
@@ -48,6 +49,11 @@ pub(crate) fn employee_locked(app: &App) -> bool {
 }
 
 fn current(app: &App, picker: &Picker) -> bool {
+    if let Some(epoch) = picker.workbench_epoch {
+        return app.navigation_tabs.screen == Screen::CliWorkbench
+            && !app.navigation_panels.show_system_settings
+            && app.cli_workbench.employee_launch().is_some_and(|(current, _)| current == epoch);
+    }
     picker.navigation_generation == app.session_state.session_view_cache.navigation_generation
         && picker.session_id == app.session_state.active_session_id
         && picker.screen == app.navigation_tabs.screen
@@ -81,7 +87,26 @@ pub(crate) fn open(app: &mut App) -> Task<Message> {
     app.popover_visibility.session_tool_selector = false;
     app.popover_visibility.model = false;
     app.popover_visibility.acp = false;
+    open_picker(app, kind, None)
+}
+
+pub(crate) fn open_workbench(app: &mut App) -> Task<Message> {
+    let Some((epoch, selected)) = app.cli_workbench.employee_launch() else {
+        return Task::none();
+    };
+    if app.account.active_account().is_none() {
+        return app.show_localized_toast(crate::app::state::ToastKind::Error, "请先登录识矩", vec![]);
+    }
+    if !crate::app::config::gateway_client_endpoint().is_loopback() {
+        return app.show_localized_toast(crate::app::state::ToastKind::Error, "请连接本机网关", vec![]);
+    }
+    let kind = selected.map_or(EmployeeKind::Private, |target| target.kind);
+    open_picker(app, kind, Some(epoch))
+}
+
+fn open_picker(app: &mut App, kind: EmployeeKind, workbench_epoch: Option<u64>) -> Task<Message> {
     app.digital_employees.chat_picker = Some(Picker {
+        workbench_epoch,
         navigation_generation: app.session_state.session_view_cache.navigation_generation,
         session_id: app.session_state.active_session_id.clone(),
         screen: app.navigation_tabs.screen,
@@ -169,8 +194,12 @@ pub(super) fn finish_verification(app: &mut App, request: u64) -> bool {
         app.digital_employees.chat_picker = None;
         return false;
     }
+    let workbench = picker.workbench_epoch.is_some();
     if let Some(picker) = app.digital_employees.chat_picker.as_mut() {
         picker.pending = None;
+    }
+    if workbench {
+        return true;
     }
     app.agents_settings
         .entries
@@ -217,7 +246,11 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return app.show_localized_toast(crate::app::state::ToastKind::Error, "该数字员工当前不可聊天，请刷新列表", vec![]);
             };
             let before = app.digital_employees.chat_scope_request;
-            let task = chat::check_scope(app, Some(chat::ChatIntent::Bind(selection)));
+            let intent = match picker.workbench_epoch {
+                Some(epoch) => chat::ChatIntent::Workbench(epoch, selection),
+                None => chat::ChatIntent::Bind(selection),
+            };
+            let task = chat::check_scope(app, Some(intent));
             let request = app.digital_employees.chat_scope_request;
             if request != before
                 && let Some(picker) = app.digital_employees.chat_picker.as_mut()
@@ -264,8 +297,11 @@ pub(crate) fn with_modal<'a>(app: &'a App, base: Element<'a, Message>) -> Elemen
         .wrap(),
     ]
     .spacing(12);
-    let selected =
-        app.current_session_runtime_ref().and_then(|runtime| runtime.employee_target.as_ref());
+    let selected = if picker.workbench_epoch.is_some() {
+        app.cli_workbench.employee_launch().and_then(|(_, selection)| selection)
+    } else {
+        app.current_session_runtime_ref().and_then(|runtime| runtime.employee_target.as_ref())
+    };
     let query = picker.query.trim().to_lowercase();
     let choices = choices(app, picker.kind)
         .into_iter()

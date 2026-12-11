@@ -19,6 +19,7 @@ pub(crate) struct Selection {
 pub(crate) enum ChatIntent {
     Open(Selection),
     Bind(Selection),
+    Workbench(u64, Selection),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -237,7 +238,7 @@ pub(super) fn scope_checked(
     if request != app.digital_employees.chat_scope_request {
         return Task::none();
     }
-    if matches!(selection, Some(ChatIntent::Bind(_)))
+    if matches!(selection, Some(ChatIntent::Bind(_) | ChatIntent::Workbench(..)))
         && !super::chat_picker::finish_verification(app, request)
     {
         return Task::none();
@@ -252,6 +253,13 @@ pub(super) fn scope_checked(
         }
     }
     let selection = match selection {
+        Some(ChatIntent::Workbench(epoch, selection)) => {
+            app.digital_employees.chat_picker = None;
+            if let Some(credential) = credential(app, &crate::app::config::gateway_client_endpoint()) {
+                app.cli_workbench.select_employee(epoch, selection, credential);
+            }
+            return Task::none();
+        }
         Some(ChatIntent::Bind(selection)) => {
             app.digital_employees.chat_picker = None;
             // A project resolution for a previous first send must not use a new target.
@@ -327,6 +335,7 @@ pub(crate) fn invalidate_chats(
     outgoing: Option<desktop_account::SecretSkey>,
 ) -> Task<Message> {
     use crate::app::message::chat::stream::stop_agent_stream;
+    app.cli_workbench.invalidate_employees();
     app.digital_employees.chat_picker = None;
     let ids: Vec<_> = app
         .session_state

@@ -203,6 +203,7 @@ impl ProjectLayout {
             tab_names: project
                 .tabs
                 .iter()
+                .filter(|(_, tab)| !super::update::employee_target(&tab.session.target))
                 .filter_map(|(id, tab)| Some((id.clone(), tab.name.clone()?)))
                 .collect(),
             tabs: project.tabs.iter().filter(|(_, tab)| !tab.hidden && tab.session.capabilities.available)
@@ -231,6 +232,10 @@ impl ProjectLayout {
             }
             let saved = self.tabs.get(&id);
             let target = saved.map_or(CliWorkbenchTarget::Shell, |tab| tab.target.clone());
+            // A saved layout cannot authorize an employee conversation for the current account.
+            if super::update::employee_target(&target) {
+                continue;
+            }
             let mut tab = Tab::new(CliWorkbenchSession {
                 id: id.clone(),
                 project_id: project_id.into(),

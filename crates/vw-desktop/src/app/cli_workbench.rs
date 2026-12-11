@@ -155,6 +155,8 @@ pub(crate) struct Workbench {
     recovery_round: recovery::State,
     recovery_discovering: bool,
     client: Option<vw_gateway_client::GatewayClient>,
+    employee_credential: Option<gateway_shiju_account::ShijuCredential>,
+    starting_employee: Option<String>,
     selected: Option<String>,
     preferred_directory: Option<String>,
     require_preferred_project: bool,
@@ -316,13 +318,18 @@ struct AgentLaunch {
     mode: WorkbenchTaskMode,
     recovery_targets: Option<Vec<CliWorkbenchTarget>>,
     auto_resume: bool,
+    employee: Option<super::digital_employees::chat::Selection>,
     models: Option<Result<Vec<String>, ()>>,
     model: Option<String>,
 }
 
 impl AgentLaunch {
+    fn is_employee(&self) -> bool {
+        update::employee_target(&self.target)
+    }
+
     fn supports_auto_resume(&self, target: &CliWorkbenchTarget) -> bool {
-        self.recovery_targets
+        !self.is_employee() && self.recovery_targets
             .as_ref()
             .is_some_and(|targets| targets.contains(target))
     }
@@ -731,6 +738,47 @@ impl Project {
 }
 
 impl Workbench {
+    pub(super) fn employee_launch(&self) -> Option<(u64, Option<&desktop_session::session::agent::EmployeeTarget>)> {
+        let Dialog::LaunchAgent(dialog) = self.dialog.as_ref()? else { return None };
+        (dialog.is_employee() && self.selected.as_ref() == Some(&dialog.project)
+            && update::current_scope(self) && !self.starting)
+            .then(|| (dialog.epoch, dialog.employee.as_ref().map(|selection| &selection.target)))
+    }
+
+    pub(super) fn select_employee(
+        &mut self,
+        epoch: u64,
+        selection: super::digital_employees::chat::Selection,
+        credential: gateway_shiju_account::ShijuCredential,
+    ) {
+        if self.employee_launch().is_some_and(|(current, _)| current == epoch)
+            && let Some(Dialog::LaunchAgent(dialog)) = &mut self.dialog
+        {
+            self.employee_credential = Some(credential);
+            dialog.employee = Some(selection);
+        }
+    }
+
+    pub(super) fn invalidate_employees(&mut self) {
+        if matches!(&self.dialog, Some(Dialog::LaunchAgent(dialog)) if dialog.is_employee()) {
+            self.dialog = None;
+        }
+        if self.employee_credential.take().is_none() {
+            return;
+        }
+        self.starting_employee = None;
+        for project in self.projects.values_mut() {
+            let ids: Vec<_> = project.tabs.iter()
+                .filter(|(_, tab)| update::employee_target(&tab.session.target))
+                .map(|(id, _)| id.clone()).collect();
+            for id in ids {
+                project.hide(&id);
+                project.tabs.remove(&id);
+            }
+        }
+        self.epoch += 1;
+    }
+
     pub(super) fn project_names(&self) -> impl Iterator<Item = (&str, &str)> {
         self.projects.values().map(|project| (project.directory.as_str(), project.name.as_str()))
     }
@@ -973,7 +1021,7 @@ impl Workbench {
             Ok(_) => {}
             Err(error) => {
                 use vw_api_types::cli_workbench::CliWorkbenchErrorCode as Code;
-                turn.error = Some(update::error_label(error.code));
+                turn.error = Some(update::session_error_label(&tab.session.target, error.code));
                 turn.recover = if submitted {
                     matches!(error.code, Code::Disconnected | Code::GatewayFailure)
                 } else {
@@ -1018,4 +1066,4 @@ pub(super) fn remove_project(app: &mut App, directory: &str) {
 
 #[cfg(test)]
 #[path = "cli_workbench_tests.rs"]
-mod tests;
+pub(super) mod tests;

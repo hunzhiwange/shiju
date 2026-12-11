@@ -233,6 +233,9 @@ pub struct CliWorkbenchAcpOptions {
     /// Optional session-model override, as `provider/model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Only for the built-in employee profile. Credentials travel in the local request header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub employee_target: Option<vw_api_acp_model::acp_session::EmployeeTarget>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

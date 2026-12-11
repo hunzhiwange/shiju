@@ -1,6 +1,40 @@
 //! Native ACP controls and non-secret client model-source state; reads never start a CLI.
 use serde::{Deserialize, Serialize};
 
+/// Non-sensitive product identity tied to a server-owned session binding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmployeeTarget {
+    #[serde(deserialize_with = "deserialize_employee_id")]
+    pub employee_id: String,
+    pub kind: EmployeeKind,
+}
+
+impl EmployeeTarget {
+    pub fn employee_id(&self) -> &str {
+        &self.employee_id
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmployeeKind {
+    Private,
+    Shared,
+}
+
+fn deserialize_employee_id<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    if !(1..=128).contains(&value.len())
+        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(serde::de::Error::custom("invalid employee_id"));
+    }
+    Ok(value)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AcpChoice {
     pub id: String,

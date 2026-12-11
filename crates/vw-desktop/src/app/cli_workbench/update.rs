@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE;
 use desktop_terminal::message::TabCloseScope;
 use gateway_interaction::{
     GatewayInteractionClient, PendingPermissionReplyDto, PendingPermissionRequestDto,
@@ -67,6 +68,13 @@ impl Agent {
             && self.sources.contains(&AcpModelSourceCapability::Supported { source })
     }
 
+    fn supports_workbench(&self, source: AcpModelSource) -> bool {
+        if self.key == EMPLOYEE_CHAT_PROFILE {
+            return self.matching_backend(None) == Some("employee-acp") && source == AcpModelSource::CliLocal;
+        }
+        self.supports(source)
+    }
+
     pub(super) fn matching_backend(&self, filter: Option<&str>) -> Option<&str> {
         match &self.runtime {
             config_agent_profile::AgentRuntime::Acp { backend }
@@ -79,7 +87,15 @@ impl Agent {
     }
 }
 
+pub(super) fn employee_target(target: &CliWorkbenchTarget) -> bool {
+    matches!(target, CliWorkbenchTarget::Acp { agent }
+        if agent == EMPLOYEE_CHAT_PROFILE)
+}
+
 pub(super) fn agent_native_app_id(agent: &Agent) -> Option<&str> {
+    if agent.key == EMPLOYEE_CHAT_PROFILE {
+        return None;
+    }
     agent.matching_backend(None).map(|backend| match backend.strip_prefix("acp-").unwrap_or(backend) {
         "claude-code" => "claude",
         "gemini-cli" => "gemini",
@@ -149,6 +165,7 @@ pub(crate) enum Action {
     NewLocalShell,
     AgentsLoaded(u64, Result<Vec<Agent>, ()>),
     Start(String, u64, CliWorkbenchTarget, pane_grid::Pane),
+    PickEmployee,
     LaunchMode(WorkbenchTaskMode),
     LaunchAutoResume(bool),
     LaunchRecoveryTargets(u64, Vec<CliWorkbenchTarget>),
@@ -306,6 +323,11 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     {
         snapshot.projects.retain(|project| !removed.contains(&project.directory));
     }
+    if !embedded && matches!(&event, Event::Window(_, Action::Confirm | Action::Dismiss | Action::PickEmployee))
+        && crate::app::digital_employees::chat_picker::is_open(app)
+    {
+        return Task::none();
+    }
     let state = match surface {
         Surface::Workbench => &mut app.cli_workbench,
         Surface::Terminal => &mut app.terminal_ssh,
@@ -435,6 +457,9 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         }
         Event::Window(_, _) if !visible => Task::none(),
         Event::Window(source, _) if source != id => Task::none(),
+        Event::Window(_, Action::PickEmployee) if surface == Surface::Workbench => {
+            crate::app::digital_employees::chat_picker::open_workbench(app)
+        }
         Event::Window(_, Action::ToggleProjectsSidebar) if surface == Surface::Workbench => {
             let collapsed = !state.sidebar_layout.collapsed();
             state.sidebar_layout.set_collapsed(collapsed);
@@ -529,8 +554,12 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 app.cli_workbench.close_stale_agent_menu();
                 return Task::batch([task, workbench_projects::link_project(app, &directory)]);
             }
+            let launch_epoch = state.agent_launch_epoch;
             let task = update_window(state, id, action, visible);
             state.close_stale_agent_menu();
+            if !embedded && state.agent_launch_epoch != launch_epoch && state.employee_launch().is_some() {
+                return Task::batch([task, crate::app::digital_employees::chat_picker::open_workbench(app)]);
+            }
             if sync_group {
                 state.sync_terminal_group(terminal_directory, &app.terminal, None);
             }
@@ -603,6 +632,8 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.sidebar_layout.set_collapsed(collapsed);
     state.workspace.restore_sidebar(&mut state.sidebar_layout);
     state.client = GatewayClient::new(scope.0.clone()).ok();
+    state.employee_credential = None;
+    state.starting_employee = None;
     state.scope = Some(scope);
     state.terminal_available = false;
     state.ssh = ssh::State::default();
@@ -634,6 +665,19 @@ pub(super) fn client(state: &Workbench) -> Option<GatewayClient> {
     state.client.clone()
 }
 
+fn session_client(state: &Workbench, key: &SessionKey) -> Option<GatewayClient> {
+    let target = &state.projects.get(&key.project)?.tabs.get(&key.session)?.session.target;
+    Some(for_target(client(state)?, state, target))
+}
+
+fn for_target(client: GatewayClient, state: &Workbench, target: &CliWorkbenchTarget) -> GatewayClient {
+    if employee_target(target) {
+        client.with_workbench_employee(state.employee_credential.clone())
+    } else {
+        client
+    }
+}
+
 pub(super) fn reload_projects(state: &mut Workbench, id: window::Id) -> Task<Message> {
     let preferred = if state.surface == Surface::Terminal {
         state.terminal_directory.clone()
@@ -656,9 +700,10 @@ pub(super) fn reload_projects(state: &mut Workbench, id: window::Id) -> Task<Mes
             move |catalog| response(id, generation, Action::NativeAppsLoaded(epoch, catalog)),
         )
     });
+    let employee = state.employee_credential.clone();
     let projects = Task::perform(
         async move {
-            let client = client.ok_or(Code::Disconnected)?;
+            let client = client.ok_or(Code::Disconnected)?.with_workbench_employee(employee);
             match client.cli_workbench_projects(preferred.as_deref()).await {
                 Ok(snapshot) => Ok((snapshot, false)),
                 Err(error) if error.code == Code::NotFound => {
@@ -743,6 +788,7 @@ pub(crate) async fn load_agent_profiles(
     let mut agents: Vec<Agent> = serde_json::from_value(profiles).map_err(|_| ())?;
     let backends: HashSet<_> = agents
         .iter()
+        .filter(|agent| agent.key != EMPLOYEE_CHAT_PROFILE)
         .filter_map(|agent| agent.matching_backend(backend_filter))
         .map(str::to_owned)
         .collect();
@@ -761,6 +807,9 @@ pub(crate) async fn load_agent_profiles(
         let Some(backend) = agent.matching_backend(backend_filter) else {
             return false;
         };
+        if agent.key == EMPLOYEE_CHAT_PROFILE {
+            return backend == "employee-acp";
+        }
         let Some((_, sources)) = results.iter().filter_map(|entry| entry.as_ref().ok())
             .find(|(key, _)| key == backend) else { return false };
         agent.sources.clone_from(sources);
@@ -781,6 +830,7 @@ fn refresh_sessions(state: &mut Workbench, id: window::Id, all_projects: bool) -
         return Task::none();
     }
     let Some(client) = client(state) else { return Task::none() };
+    let client = client.with_workbench_employee(state.employee_credential.clone());
     let epoch = state.epoch;
     let projects_epoch = state.projects_epoch;
     let generation = state.scope_generation;
@@ -852,7 +902,7 @@ fn refresh_details(state: &mut Workbench, id: window::Id) -> Task<Message> {
                 == vw_api_types::cli_workbench::CliWorkbenchDeliveryCapability::Draft;
             requests.extend(tab.turns.iter()
                 .filter(|turn| turn.recover && turn.submitting.is_none() && !turn.subscribing)
-                .map(|turn| (session_id.clone(), turn.request.clone())));
+                .map(|turn| (session_id.clone(), turn.request.clone(), employee_target(&tab.session.target))));
         }
         if drafts || !waiting.is_empty() || !requests.is_empty() {
             projects.push((project_id.clone(), waiting, drafts, requests));
@@ -861,6 +911,7 @@ fn refresh_details(state: &mut Workbench, id: window::Id) -> Task<Message> {
     if projects.is_empty() {
         return Task::none();
     }
+    let employee = state.employee_credential.clone();
     state.details_refreshing = true;
     let epoch = state.epoch;
     let generation = state.scope_generation;
@@ -868,7 +919,7 @@ fn refresh_details(state: &mut Workbench, id: window::Id) -> Task<Message> {
         async move {
             stream::iter(projects)
                 .map(|(project, waiting, drafts, requests)| {
-                    project_details(client.clone(), project, waiting, drafts, requests)
+                    project_details(client.clone(), project, waiting, drafts, requests, employee.clone())
                 })
                 .buffer_unordered(6)
                 .collect::<Vec<_>>()
@@ -883,7 +934,8 @@ async fn project_details(
     project: String,
     waiting: HashMap<String, HashSet<String>>,
     include_drafts: bool,
-    requests: Vec<(String, String)>,
+    requests: Vec<(String, String, bool)>,
+    employee: Option<gateway_shiju_account::ShijuCredential>,
 ) -> ProjectUpdate {
     let drafts = if include_drafts { client.cli_workbench_drafts(&project).await.ok() } else { None };
     let mut approvals = HashMap::new();
@@ -908,8 +960,12 @@ async fn project_details(
         }
     }
     let turns = stream::iter(requests)
-        .map(|(session, request)| {
-            let client = client.clone();
+        .map(|(session, request, is_employee)| {
+            let client = if is_employee {
+                client.clone().with_workbench_employee(employee.clone())
+            } else {
+                client.clone()
+            };
             let project = project.clone();
             async move {
                 let result = client.cli_workbench_receive(&project, &session, &request).await;
@@ -1288,6 +1344,10 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::Started(project_id, layout, target, pane, direction, auto_resume, result) => {
             state.starting = false;
+            let employee_name = state.starting_employee.take();
+            if employee_target(&target) && employee_name.is_none() {
+                return Task::none();
+            }
             state.epoch += 1;
             let mut tick = Task::none();
             let mut track = Task::none();
@@ -1300,6 +1360,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     {
                         let session_id = session.id.clone();
                         let terminal = project.place_started(session, layout, pane, direction);
+                        if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&session_id) {
+                            tab.name = employee_name;
+                        }
                         if auto_resume {
                             track = Task::done(Message::CliWorkbench(Event::Recovery(super::recovery::Event::Track(
                                 state.surface, state.scope_generation, project_id.clone(),
@@ -1316,7 +1379,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     }
                 }
                 Ok(_) => state.error = Some("网关返回无效的工作台会话"),
-                Err(error) => state.error = Some(error_label(error.code)),
+                Err(error) => state.error = Some(session_error_label(&target, error.code)),
             }
             if state.surface == Surface::Terminal {
                 state.checkpoint_layout();
@@ -1326,6 +1389,10 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         Action::Reopen(key) => return reopen(state, id, key),
         Action::Reopened(key, target, auto_resume, result) => {
             state.starting = false;
+            let employee_name = state.starting_employee.take();
+            if employee_target(&target) && employee_name.is_none() {
+                return Task::none();
+            }
             state.epoch += 1;
             let mut track = Task::none();
             match result {
@@ -1335,10 +1402,13 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     if !state.workspace.is_dismissed(&key.project, &session.id)
                         && let Some(project) = state.projects.get_mut(&key.project)
                     {
+                        let id = session.id.clone();
                         if !project.replace_missing_tab(&key.session, session.clone()) {
-                            let id = session.id.clone();
                             project.tabs.entry(id.clone()).or_insert_with(|| super::Tab::new(session));
                             project.hide(&id);
+                        }
+                        if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&id) {
+                            tab.name = employee_name;
                         }
                         if auto_resume {
                             track = Task::done(Message::CliWorkbench(Event::Recovery(super::recovery::Event::Track(
@@ -1354,7 +1424,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 }
                 Err(error) => {
                     if let Some(tab) = state.tab_mut(&key) {
-                        tab.action_error = Some(error_label(error.code));
+                        tab.action_error = Some(session_error_label(&target, error.code));
                     }
                 }
             }
@@ -1882,7 +1952,7 @@ pub(super) fn agent_launch_modes(
         Some(source) => {
             state.surface == Surface::Workbench
                 && (!fixed_target || matches!(target, CliWorkbenchTarget::Acp { .. }))
-                && agent_launch_profile(state, target).is_some_and(|agent| agent.supports(source))
+                && agent_launch_profile(state, target).is_some_and(|agent| agent.supports_workbench(source))
         }
         None => (!fixed_target || matches!(target, CliWorkbenchTarget::NativeCli { .. }))
             && native_launch_target(state, target).is_some(),
@@ -1916,6 +1986,14 @@ fn open_agent_launch(
     let generation = state.scope_generation;
     state.agent_launch_epoch += 1;
     let epoch = state.agent_launch_epoch;
+    if employee_target(&target) {
+        state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
+            target, project, layout, pane, direction, replace_session: None,
+            epoch, mode: WorkbenchTaskMode::NATIVE_ACP, recovery_targets: Some(Vec::new()),
+            auto_resume: false, employee: None, models: None, model: None,
+        }));
+        return Task::none();
+    }
     let modes = agent_launch_modes(state, &target, false);
     let mode = match &target {
         CliWorkbenchTarget::NativeCli { .. } => WorkbenchTaskMode::Tui,
@@ -1933,7 +2011,7 @@ fn open_agent_launch(
     };
     state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
         target, project, layout, pane, direction, replace_session: None,
-        epoch, mode, recovery_targets: None, auto_resume: true, models: None, model: None,
+        epoch, mode, recovery_targets: None, auto_resume: true, employee: None, models: None, model: None,
     }));
     if !load_models {
         return recovery;
@@ -1978,6 +2056,14 @@ pub(super) fn agent_launch_options(
         return native_launch_target(state, &dialog.target).map(|target| (target, None));
     };
     let agent = agent_launch_profile(state, &dialog.target)?;
+    let employee_target = if dialog.is_employee() {
+        if source != AcpModelSource::CliLocal || state.employee_credential.is_none() {
+            return None;
+        }
+        Some(dialog.employee.as_ref()?.target.clone())
+    } else {
+        None
+    };
     let model = match source {
         AcpModelSource::CliLocal => None,
         AcpModelSource::SessionModel => {
@@ -1990,7 +2076,7 @@ pub(super) fn agent_launch_options(
     };
     Some((
         CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-        Some(CliWorkbenchAcpOptions { model_source: source, model }),
+        Some(CliWorkbenchAcpOptions { model_source: source, model, employee_target }),
     ))
 }
 
@@ -2021,7 +2107,7 @@ pub(super) fn start(
     };
     let acp = match (&target, acp) {
         (CliWorkbenchTarget::Acp { agent }, Some(options)) => {
-            if !state.agents.iter().any(|profile| &profile.key == agent && profile.supports(options.model_source)) {
+            if !state.agents.iter().any(|profile| &profile.key == agent && profile.supports_workbench(options.model_source)) {
                 return Task::none();
             }
             Some(options)
@@ -2034,6 +2120,7 @@ pub(super) fn start(
     let generation = state.scope_generation;
     state.error = None;
     let ssh_surface = matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface());
+    let client = for_target(client, state, &target);
     let request = StartCliWorkbenchSession { target, directory, ssh_surface, acp, auto_resume, initial_prompt: None };
     Task::perform(
         async move {
@@ -2045,7 +2132,7 @@ pub(super) fn start(
 }
 
 fn stop(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
-    let Some(client) = client(state) else { return Task::none() };
+    let Some(client) = session_client(state, &key) else { return Task::none() };
     let generation = state.scope_generation;
     if state.projects.get(&key.project).is_none_or(|project| project.disconnected) {
         return Task::none();
@@ -2156,6 +2243,7 @@ fn reopen_saved_session(
     }) else {
         return Task::none();
     };
+    let client = for_target(client, state, &target);
     let mut request = StartCliWorkbenchSession {
         directory: Some(tab.session.directory.clone()),
         ssh_surface: matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface()),
@@ -2197,6 +2285,7 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
             let direction = dialog.direction;
             let replace = dialog.replace_session.clone();
             let auto_resume = dialog.auto_resume && dialog.supports_auto_resume(&target);
+            state.starting_employee = dialog.employee.as_ref().map(|employee| employee.name.clone());
             state.dialog = None;
             if let Some(key) = replace {
                 return reopen_saved_session(state, id, key, target, acp, Some(auto_resume));
@@ -2236,7 +2325,7 @@ fn active_conversation<'a>(state: &'a mut Workbench, key: &SessionKey) -> Option
 }
 
 fn send_reply(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
-    let Some(client) = client(state) else { return Task::none() };
+    let Some(client) = session_client(state, &key) else { return Task::none() };
     let generation = state.scope_generation;
     let Some(tab) = active_conversation(state, &key)
         .filter(|tab| tab.can_send() && tab.can_edit_reply())
@@ -2290,7 +2379,7 @@ fn update_turn(
 fn subscribe_turn(
     state: &mut Workbench, id: window::Id, key: SessionKey, request: String,
 ) -> Task<Message> {
-    let Some(client) = client(state) else { return Task::none() };
+    let Some(client) = session_client(state, &key) else { return Task::none() };
     let generation = state.scope_generation;
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
     if !matches!(tab.session.target, CliWorkbenchTarget::Acp { .. }) {
@@ -2411,6 +2500,14 @@ fn approve(
             response(id, generation, Action::Approved(key, request, applied))
         },
     )
+}
+
+pub(super) fn session_error_label(target: &CliWorkbenchTarget, code: Code) -> &'static str {
+    if code == Code::Unauthorized && employee_target(target) {
+        "无法验证识矩账号，请重新登录后重试"
+    } else {
+        error_label(code)
+    }
 }
 
 pub(in crate::app) fn error_label(code: Code) -> &'static str {

@@ -245,7 +245,11 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             .into();
         let base = with_project_menu(app, crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen), base);
         let base = with_agent_menu(ui, state, base);
-        overlay(ui, state, base)
+        if crate::app::digital_employees::chat_picker::is_open(app) {
+            base
+        } else {
+            overlay(ui, state, base)
+        }
     })
     .into()
 }
@@ -1390,7 +1394,19 @@ fn agent_launch_dialog<'a>(
         ui.label("新建会话").to_owned()
     };
     let mut fields = column![].spacing(8);
-    if ui.surface == Surface::Workbench {
+    if dialog.is_employee() {
+        let selected = dialog.employee.as_ref().map(|selection| {
+            let kind = match selection.target.kind {
+                desktop_session::session::agent::EmployeeKind::Private => ui.label("私有员工"),
+                desktop_session::session::agent::EmployeeKind::Shared => ui.label("共享员工"),
+            };
+            format!("{kind} · {}", selection.name)
+        });
+        fields = fields.push(settings_field_label(ui.label("数字员工"))).push(
+            control(selected.unwrap_or_else(|| ui.label("选择数字员工").into()),
+                Some(ui.msg(Action::PickEmployee)), false).width(Length::Fill),
+        );
+    } else if ui.surface == Surface::Workbench {
         let name = agent.map(|agent| agent.label()).or_else(|| match &dialog.target {
             CliWorkbenchTarget::NativeCli { app_id } => Some(state.native_apps.iter()
                 .find(|app| &app.id == app_id)

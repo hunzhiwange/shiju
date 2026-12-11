@@ -328,6 +328,82 @@ async fn employee_acp_desktop_shared_chat_request_and_stop() {
     check_entry("shared").await;
 }
 
+fn populate_picker(app: &mut App) {
+    app.digital_employees.assistants.data = Some(Arc::new(assistants::Snapshot {
+        mine: vec![serde_json::from_value(json!({
+            "employee_id":"private-1","name":"私有员工","department_path":"",
+            "owner_user_id":"103","created_by":"103","owned_by_caller":true,
+            "publish_status":"PUBLISHED","status":"ACTIVE","runtime_status":"on_duty",
+            "capability_summary":{"skill_count":0,"mcp_count":0},"usage_count":0,
+        })).unwrap()],
+        governance: Ok(None),
+        members: Default::default(),
+    }));
+    app.digital_employees.shared.directory = Some(Arc::new(shared_api::Directory {
+        employees: vec![serde_json::from_value(json!({
+            "employee_id":"shared-1","name":"共享员工","visibility":"org","status":"ACTIVE",
+            "publish_status":"PUBLISHED","active_version_id":"version-1",
+        })).unwrap()],
+        access: Default::default(),
+        templates: None,
+        counts: None,
+    }));
+}
+
+#[tokio::test]
+async fn cli_workbench_employee_picker_preserves_chat_and_sends_only_the_selected_target() {
+    use super::super::chat_picker;
+    use crate::app::cli_workbench::{Action as WorkbenchAction, Event as WorkbenchEvent, tests::open_employee_launch};
+
+    let (_lock, _home, _guard) = crate::app::config::desktop_test_gateway::temp_home();
+    for (kind, id, scope) in [
+        (EmployeeKind::Private, "private-1", "private"),
+        (EmployeeKind::Shared, "shared-1", "shared"),
+    ] {
+        let server = TestServer::start_matching(
+            2,
+            |request| matches!(request.path.as_str(), "/v1/shiju/account/me" | "/v1/projects/a/cli-workbench/sessions"),
+            |request| {
+                if request.path == "/v1/shiju/account/me" {
+                    return (200, ACCOUNT);
+                }
+                (201, r#"{"id":"employee-session","project_id":"a","directory":"/projects/a",
+                    "target":{"kind":"acp","agent":"acp-employee-acp"},"state":"ready",
+                    "acp_model_source":"cli_local","capabilities":{"available":true,
+                    "terminal":false,"delivery":"structured"}}"#)
+            },
+        );
+        let mut app = signed_in_app(server.port);
+        populate_picker(&mut app);
+        let runtime = app.current_session_runtime_mut();
+        runtime.request_lifecycle.request_started_ms = 1;
+        runtime.input_editor = iced::widget::text_editor::Content::with_text("保留草稿");
+        let main = open_employee_launch(&mut app);
+        let event = |action| Message::CliWorkbench(WorkbenchEvent::Window(main, action));
+        let picker = |event| Message::DigitalEmployees(Event::ChatPicker(event));
+        assert!(chat_picker::is_open(&app));
+        if kind == EmployeeKind::Shared {
+            let _ = app.update(picker(chat_picker::Event::Scope(kind)));
+        }
+        let target = EmployeeTarget { employee_id: id.into(), kind };
+        let checked = output(app.update(picker(chat_picker::Event::Select(target.clone())))).await;
+        let _ = app.update(checked);
+        assert!(!chat_picker::is_open(&app));
+        assert_eq!(app.cli_workbench.employee_launch().unwrap().1, Some(&target));
+        assert!(app.current_session_runtime().employee_target.is_none());
+        assert_eq!(app.current_session_runtime().input_editor.text(), "保留草稿");
+        let started = output(app.update(event(WorkbenchAction::Confirm))).await;
+        let _ = app.update(started);
+        let requests = server.take_requests();
+        let start: Value = serde_json::from_str(&requests[1].body).unwrap();
+        assert_eq!(start["acp"], json!({
+            "model_source":"cli_local", "employee_target":{"employee_id":id,"kind":scope}
+        }));
+        assert!(!start["auto_resume"].as_bool().unwrap_or(false));
+        assert!(!requests[1].body.contains("fixture-login"));
+    }
+}
+
 #[tokio::test]
 async fn employee_acp_picker_allows_agent_changes_only_before_first_send() {
     use super::super::chat_picker;
@@ -350,25 +426,7 @@ async fn employee_acp_picker_allows_agent_changes_only_before_first_send() {
             ..Default::default()
         }),
     ));
-    app.digital_employees.assistants.data = Some(Arc::new(assistants::Snapshot {
-        mine: vec![serde_json::from_value(json!({
-            "employee_id":"private-1","name":"私有员工","department_path":"",
-            "owner_user_id":"103","created_by":"103","owned_by_caller":true,
-            "publish_status":"PUBLISHED","status":"ACTIVE","runtime_status":"on_duty",
-            "capability_summary":{"skill_count":0,"mcp_count":0},"usage_count":0,
-        })).unwrap()],
-        governance: Ok(None),
-        members: Default::default(),
-    }));
-    app.digital_employees.shared.directory = Some(Arc::new(shared_api::Directory {
-        employees: vec![serde_json::from_value(json!({
-            "employee_id":"shared-1","name":"共享员工","visibility":"org","status":"ACTIVE",
-            "publish_status":"PUBLISHED","active_version_id":"version-1",
-        })).unwrap()],
-        access: Default::default(),
-        templates: None,
-        counts: None,
-    }));
+    populate_picker(&mut app);
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("保留草稿");
 

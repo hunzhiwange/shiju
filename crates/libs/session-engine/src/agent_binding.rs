@@ -4,39 +4,7 @@ use serde::{Deserialize, Serialize};
 use config_agent_profile::{AgentDefaults, AgentRuntime};
 use config_agent::{AgentDefinitionConfig, DelegateCapabilityPolicy};
 
-/// Non-sensitive product identity tied to a server-owned session binding.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EmployeeTarget {
-    #[serde(deserialize_with = "deserialize_employee_id")]
-    employee_id: String,
-    pub kind: EmployeeKind,
-}
-
-impl EmployeeTarget {
-    pub fn employee_id(&self) -> &str {
-        &self.employee_id
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EmployeeKind {
-    Private,
-    Shared,
-}
-
-fn deserialize_employee_id<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<String, D::Error> {
-    let value = String::deserialize(deserializer)?;
-    if !(1..=128).contains(&value.len())
-        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
-        return Err(serde::de::Error::custom("invalid employee_id"));
-    }
-    Ok(value)
-}
+pub use vw_api_acp_model::acp_session::{EmployeeKind, EmployeeTarget};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

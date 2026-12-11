@@ -10,7 +10,7 @@ use axum::{
     routing::{get, post},
 };
 use gateway_chat_stream::{GatewayChatToolEvent, normalize_chat_tool_event};
-use gateway_session::{message_host::MessageHost, stream_host::StreamHost};
+use gateway_session::{message_host::MessageHost, stream_host::{EmployeeAuthorization, StreamHost}};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -40,6 +40,8 @@ pub(crate) use child_access::cli_search_path;
 pub(crate) use recovery_acp::{anchor as acp_recovery_anchor, record_peer as record_acp_recovery_peer};
 
 mod drafts;
+mod employee;
+use employee::{AcpSession, EmployeeRequest};
 #[cfg(target_os = "macos")]
 mod recovery;
 #[cfg(target_os = "macos")]
@@ -74,7 +76,7 @@ struct Workbench {
 struct Session {
     scope: ProjectScope,
     info: CliWorkbenchSession,
-    acp: Option<CliWorkbenchAcpOptions>,
+    acp: Option<AcpSession>,
     turn: Option<Turn>,
     #[cfg(unix)]
     terminal: Option<std::sync::Arc<terminal::Pty>>,
@@ -115,7 +117,9 @@ impl Session {
             }
             return;
         }
+        // Employee peers are intentionally closed between turns.
         if self.info.state == ProcessState::Ready
+            && self.employee_scope().is_none()
             && llm_runtime::acp::session::logical_session_exited(
                 self.scope.tenant_scope(),
                 &self.info.id,
@@ -188,7 +192,11 @@ impl Workbench {
         scope: ProjectScope,
         session_id: &str,
         request_id: String,
+        account: Option<&str>,
     ) -> Result<&Delivery, WorkbenchError> {
+        self.sessions.get(session_id)
+            .filter(|session| session.scope == scope && session.visible_to(account))
+            .ok_or_else(not_found)?;
         self.deliveries
             .get(&(scope, request_id))
             .filter(|delivery| delivery.updates.borrow().id.target_session_id == session_id)
@@ -229,6 +237,7 @@ struct ProjectsQuery {
 async fn projects(
     Extension(tenant): Extension<TenantScope>,
     terminal: terminal::Authority,
+    employee: EmployeeRequest,
     Query(query): Query<ProjectsQuery>,
 ) -> Result<Json<CliWorkbenchProjects>, WorkbenchError> {
     let records = gateway_project::list_project_catalog(&tenant).await.map_err(|_| unavailable())?;
@@ -264,7 +273,8 @@ async fn projects(
         }
     }).collect();
     if !query.catalog_only {
-        attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects);
+        let account = employee.active_scope(&tenant);
+        attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, account.as_deref());
     }
     Ok(Json(CliWorkbenchProjects { projects, preferred_project, terminal_available: terminal.available() }))
 }
@@ -343,12 +353,15 @@ fn attach_project_sessions(
     workbench: &mut Workbench,
     tenant: &TenantScope,
     projects: &mut [CliWorkbenchProject],
+    account: Option<&str>,
 ) {
     let mut by_id: HashMap<_, _> = projects.iter_mut().map(|project| {
         (project.id.as_str(), &mut project.sessions)
     }).collect();
     for session in workbench.sessions.values_mut().filter(|session| session.scope.tenant_scope() == tenant) {
-        if let Some(sessions) = by_id.get_mut(session.scope.project_id().as_ref()) {
+        if session.visible_to(account)
+            && let Some(sessions) = by_id.get_mut(session.scope.project_id().as_ref())
+        {
             session.refresh_process_state();
             sessions.push(session.info.clone());
         }
@@ -369,14 +382,16 @@ fn collaboration_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
 async fn list(
     Extension(tenant): Extension<TenantScope>,
     Path(project): Path<String>,
+    employee: EmployeeRequest,
 ) -> Result<Json<Vec<CliWorkbenchSession>>, WorkbenchError> {
     let scope = project_scope(tenant, project)?;
     gateway_project::load_project(&scope).await.map_err(|_| not_found())?;
+    let account = employee.active_scope(scope.tenant_scope());
     let mut sessions: Vec<_> = WORKBENCH
         .lock()
         .sessions
         .values_mut()
-        .filter(|session| session.scope == scope)
+        .filter(|session| session.scope == scope && session.visible_to(account.as_deref()))
         .map(|session| {
             session.refresh_process_state();
             session.info.clone()
@@ -413,6 +428,7 @@ async fn start(
     Extension(tenant): Extension<TenantScope>,
     Path(project): Path<String>,
     authority: terminal::Authority,
+    employee: EmployeeRequest,
     Json(request): Json<StartCliWorkbenchSession>,
 ) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
     let scope = project_scope(tenant.clone(), project)?;
@@ -511,29 +527,31 @@ async fn start(
     let expected_project = project.id.clone();
     let selected = agent.clone();
     let session_id = id.clone();
-    let source = acp.model_source;
-    let model = acp.model.clone();
     let auto_resume = request.auto_resume;
-    Host::with_tenant_instance(tenant, directory.clone(), move || {
+    let options = acp.clone();
+    let employee_scope = Host::with_tenant_instance(tenant.clone(), directory.clone(), move || {
         Box::pin(async move {
             Ok(validate_acp_start(
                 &expected_project,
                 &session_id,
                 &selected,
-                source,
-                model.as_deref(),
+                &options,
                 FsPath::new(&workspace),
                 auto_resume,
-            )
-            .await)
+                &tenant,
+                &employee,
+            ).await)
         })
     })
     .await
     .map_err(|_| unavailable())??;
 
     #[cfg(not(target_arch = "wasm32"))]
-    let child_access =
-        child_access::ChildAccess::start(&scope, &id).await.map_err(|_| unavailable())?;
+    let child_access = if employee_scope.is_none() {
+        Some(child_access::ChildAccess::start(&scope, &id).await.map_err(|_| unavailable())?)
+    } else {
+        None
+    };
     let info = CliWorkbenchSession {
         id: id.clone(),
         project_id: project.id,
@@ -549,12 +567,12 @@ async fn start(
     let session = Session {
         scope,
         info,
-        acp: Some(acp),
+        acp: Some(AcpSession { options: acp, employee_scope }),
         turn: None,
         #[cfg(unix)]
         terminal: None,
         #[cfg(not(target_arch = "wasm32"))]
-        child_access: Some(child_access),
+        child_access,
     };
     #[cfg(target_os = "macos")]
     if auto_resume {
@@ -583,15 +601,19 @@ fn validate_initial_prompt(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn validate_acp_start(
     expected_project: &str,
     session_id: &str,
     selected: &str,
-    source: AcpModelSource,
-    model: Option<&str>,
+    options: &CliWorkbenchAcpOptions,
     workspace: &FsPath,
     auto_resume: bool,
-) -> Result<(), WorkbenchError> {
+    tenant: &TenantScope,
+    employee: &EmployeeRequest,
+) -> Result<Option<String>, WorkbenchError> {
+    use session_engine::admission::EmployeeAdmission;
+    let source = options.model_source;
     let invalid = |message| error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, message);
     if agent_project::instance::project().is_none_or(|actual| actual.id != expected_project) {
         return Err(not_found());
@@ -609,21 +631,34 @@ async fn validate_acp_start(
     {
         return Err(invalid("ACP recovery is unavailable for this profile"));
     }
-    if !llm_runtime::acp::model_source::drivers::capabilities(&backend)
+    // The authenticated employee host owns its model, independently of external CLI drivers.
+    let employee_backend = backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND;
+    if !employee_backend && !llm_runtime::acp::model_source::drivers::capabilities(&backend)
         .contains(&AcpModelSourceCapability::Supported { source })
     {
         return Err(invalid("ACP model source unavailable"));
     }
-    Host::prepare_binding(
-        session_id,
-        Some(selected),
-        model,
-        workspace,
-        session_engine::admission::EmployeeAdmission::Unverified,
-    )
-    .await
-    .and_then(|(binding, _)| binding.validate_selection(Some(selected), Some(&backend)))
-    .map_err(|_| invalid("ACP profile unavailable"))
+    let authorization = match (&options.employee_target, employee_backend) {
+        (Some(_), true) if selected == acp_agent_registry::EMPLOYEE_ACP_PROFILE
+            && source == AcpModelSource::CliLocal && options.model.is_none() =>
+        {
+            Some(employee.authorize(tenant).await?)
+        }
+        (None, false) => None,
+        _ => return Err(invalid("employee target and ACP profile do not match")),
+    };
+    let admission = match &authorization {
+        Some(auth) => EmployeeAdmission::Verified {
+            target: options.employee_target.as_ref(),
+            account_scope: &auth.account_scope,
+        },
+        None => EmployeeAdmission::Unverified,
+    };
+    Host::prepare_binding(session_id, Some(selected), options.model.as_deref(), workspace, admission)
+        .await
+        .and_then(|(binding, _)| binding.validate_selection(Some(selected), Some(&backend)))
+        .map_err(|_| invalid("ACP profile unavailable"))?;
+    Ok(authorization.map(|auth| auth.account_scope))
 }
 
 fn insert_session(
@@ -648,7 +683,9 @@ async fn stop(
     Extension(tenant): Extension<TenantScope>,
     Path((project, session_id)): Path<(String, String)>,
     #[cfg(unix)] authority: terminal::Authority,
+    employee: EmployeeRequest,
 ) -> Result<Json<CliWorkbenchSession>, WorkbenchError> {
+    let account = employee.active_scope(&tenant);
     let scope = project_scope(tenant, project)?;
     #[cfg(target_os = "macos")]
     if let Some(session) = recovery::stop(&authority, &scope, &session_id).await? {
@@ -661,6 +698,9 @@ async fn stop(
         authority.require()?;
     }
     let session = workbench.session_mut(&scope, &session_id)?;
+    if !session.visible_to(account.as_deref()) {
+        return Err(not_found());
+    }
     #[cfg(unix)]
     if session.info.capabilities.terminal {
         authority.require_target(&session.info.target)?;
@@ -708,6 +748,7 @@ async fn close_session(tenant: TenantScope, session_id: String, directory: Strin
 async fn send(
     Extension(tenant): Extension<TenantScope>,
     Path((project, session_id)): Path<(String, String)>,
+    employee: EmployeeRequest,
     Json(request): Json<SendCliWorkbenchMessage>,
 ) -> Result<Json<CliWorkbenchMessage>, WorkbenchError> {
     if request.request_id.is_empty()
@@ -724,27 +765,41 @@ async fn send(
         ));
     }
     let scope = project_scope(tenant, project)?;
+    let bound = WORKBENCH.lock().session_mut(&scope, &session_id)?.employee_scope().map(str::to_owned);
+    let authorization = if let Some(bound) = bound {
+        let auth = employee.authorize(scope.tenant_scope()).await?;
+        if auth.account_scope != bound || auth.revoked.is_cancelled() {
+            return Err(employee::unauthorized());
+        }
+        Some(auth)
+    } else {
+        None
+    };
     #[cfg(target_os = "macos")]
     {
         let local = chatgpt::local();
         return recovery::blocking(move || {
-            chatgpt::with_local_sync(local, || send_message(scope, session_id, request))
+            chatgpt::with_local_sync(local, || send_message(scope, session_id, request, authorization))
         })
         .await;
     }
     #[cfg(not(target_os = "macos"))]
-    send_message(scope, session_id, request)
+    send_message(scope, session_id, request, authorization)
 }
 
 fn send_message(
     scope: ProjectScope,
     session_id: String,
     request: SendCliWorkbenchMessage,
+    authorization: Option<EmployeeAuthorization>,
 ) -> Result<Json<CliWorkbenchMessage>, WorkbenchError> {
     let key = (scope.clone(), request.request_id.clone());
     let text_hash: [u8; 32] = Sha256::digest(request.text.as_bytes()).into();
     let mut workbench = WORKBENCH.lock();
-    workbench.session_mut(&scope, &session_id)?;
+    let session = workbench.session_mut(&scope, &session_id)?;
+    if session.employee_scope() != authorization.as_ref().map(|auth| auth.account_scope.as_str()) {
+        return Err(employee::unauthorized());
+    }
     if let Some(delivery) = workbench.deliveries.get(&key) {
         let previous = delivery.updates.borrow();
         if delivery.text_hash != text_hash || previous.id.target_session_id != session_id {
@@ -840,7 +895,7 @@ fn send_message(
     let CliWorkbenchTarget::Acp { agent } = &session.info.target else { return Err(unavailable()) };
     let directory = session.info.directory.clone();
     let agent = agent.clone();
-    let acp = session.acp.clone().ok_or_else(unavailable)?;
+    let acp = session.acp.as_ref().ok_or_else(unavailable)?.options.clone();
     #[cfg(target_os = "macos")]
     if let Some(tracked) = workbench.acp_recovery.get_mut(&session_id) {
         tracked.begin_turn(&scope, &session_id, &message.id.request_id)?;
@@ -869,6 +924,7 @@ fn send_message(
         directory,
         agent,
         acp,
+        authorization,
         message.turn_id.clone(),
         request.text,
         cancel,
@@ -883,10 +939,12 @@ fn send_message(
 async fn receive(
     Extension(tenant): Extension<TenantScope>,
     Path((project, session, request)): Path<(String, String, String)>,
+    employee: EmployeeRequest,
 ) -> Result<Json<CliWorkbenchMessage>, WorkbenchError> {
     let scope = project_scope(tenant, project)?;
+    let account = employee.active_scope(scope.tenant_scope());
     let workbench = WORKBENCH.lock();
-    let result = workbench.delivery(scope, &session, request)?.updates.borrow().clone();
+    let result = workbench.delivery(scope, &session, request, account.as_deref())?.updates.borrow().clone();
     Ok(Json(result))
 }
 
@@ -899,15 +957,21 @@ struct SubscriptionQuery {
 async fn subscribe(
     Extension(tenant): Extension<TenantScope>,
     Path((project, session, request)): Path<(String, String, String)>,
+    employee: EmployeeRequest,
     Query(query): Query<SubscriptionQuery>,
 ) -> Result<Json<CliWorkbenchMessage>, WorkbenchError> {
     let scope = project_scope(tenant, project)?;
-    let mut updates = WORKBENCH.lock().delivery(scope, &session, request)?.updates.clone();
+    let account = employee.active_scope(scope.tenant_scope());
+    let mut updates = WORKBENCH.lock()
+        .delivery(scope.clone(), &session, request, account.as_deref())?.updates.clone();
     let _ = tokio::time::timeout(
         SUBSCRIPTION_WAIT,
         updates.wait_for(|message| message.revision > query.after_revision || message.is_settled()),
     )
     .await;
+    if account.is_some() && employee.active_scope(scope.tenant_scope()) != account {
+        return Err(employee::unauthorized());
+    }
     let result = updates.borrow().clone();
     Ok(Json(result))
 }
@@ -1006,6 +1070,7 @@ async fn run_turn(
     directory: String,
     agent: String,
     acp: CliWorkbenchAcpOptions,
+    authorization: Option<EmployeeAuthorization>,
     turn_id: String,
     text: String,
     cancel: CancellationToken,
@@ -1021,7 +1086,10 @@ async fn run_turn(
         ..Default::default()
     };
     let root = directory.clone();
-    let producer_cancel = cancel.clone();
+    let employee_stop = authorization.as_ref().map(|auth| auth.stop.clone());
+    let producer_cancel = authorization.as_ref()
+        .map_or_else(|| cancel.clone(), |auth| auth.revoked.child_token());
+    let abort = producer_cancel.clone();
     let deadline = tokio::time::Instant::now() + TURN_TIMEOUT;
     let start = Host::with_tenant_instance(tenant.clone(), root.clone(), move || {
         Box::pin(async move {
@@ -1032,6 +1100,11 @@ async fn run_turn(
                     .is_ok_and(|actual| actual.as_path() == FsPath::new(&root))
             {
                 return Err(gateway_types::ApiError::not_found("project context changed"));
+            }
+            if let Some(auth) = authorization {
+                return gateway_session::stream::start_employee_chat_stream::<Host>(
+                    tenant, root, body, auth, producer_cancel,
+                ).await;
             }
             gateway_session::stream::start_gateway_chat_stream::<Host>(
                 tenant,
@@ -1070,15 +1143,21 @@ async fn run_turn(
                 }
             };
             if matches!(result, Err(ErrorCode::Cancelled | ErrorCode::TimedOut)) {
-                cancel.cancel();
-                let _ = tokio::time::timeout(SHUTDOWN_TIMEOUT, async {
+                if let Some(stop) = &employee_stop {
+                    stop.cancel();
+                } else {
+                    cancel.cancel();
+                }
+                if tokio::time::timeout(SHUTDOWN_TIMEOUT, async {
                     while events.recv().await.is_some() {}
-                })
-                .await;
+                }).await.is_err() {
+                    abort.cancel();
+                }
             }
             result
         }
         Err(code) => {
+            abort.cancel();
             cancel.cancel();
             Err(code)
         }

@@ -1184,6 +1184,24 @@ pub async fn start_gateway_chat_stream<H: StreamHost>(
     Ok(rx)
 }
 
+/// In-process interactive stream for an employee already bound by the local gateway.
+pub async fn start_employee_chat_stream<H: StreamHost>(
+    tenant: TenantScope,
+    dir: String,
+    body: GatewayChatStreamRequest,
+    authorization: EmployeeAuthorization,
+    abort: tokio_util::sync::CancellationToken,
+) -> Result<UnboundedReceiver<Value>, ApiError> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let revoked = authorization.revoked.clone();
+    start_chat_producer::<H>(
+        tenant, dir, body, None, Some(abort), None, Some(authorization),
+        H::tool_context(), false,
+        move |payload, _terminal| !revoked.is_cancelled() && tx.send(payload).is_ok(),
+    ).await?;
+    Ok(rx)
+}
+
 fn validate_agent_selection_options(options: Option<&Value>) -> Result<(), ApiError> {
     if options.is_some_and(|options| options.get("agent_binding").is_some()) {
         return Err(ApiError::bad_request("agent_binding is server-owned"));

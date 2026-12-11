@@ -349,7 +349,11 @@ async fn employee_acp_gateway_verifies_account_and_waits_for_product_stop() {
 exec python3 -c '
 import json, os, pathlib, sys
 os.chdir(pathlib.Path(sys.argv.pop(1)).parent)
-assert sys.argv[1:6] == ["employee-acp", "--employee-id", "worker-1", "--employee-kind", "private"]
+workbench = sys.argv[3].startswith("workbench-")
+if workbench:
+    assert sys.argv[5] in ("private", "shared") and sys.argv[3] == "workbench-" + sys.argv[5]
+else:
+    assert sys.argv[1:6] == ["employee-acp", "--employee-id", "worker-1", "--employee-kind", "private"]
 assert os.environ.get("SHIJU_EMPLOYEE_ACP_CREDENTIAL") in ("fixture-login-a", "fixture-login-b")
 pending = None
 for line in sys.stdin:
@@ -368,7 +372,13 @@ for line in sys.stdin:
     if method == "initialize":
         result = {"protocolVersion":1,"agentCapabilities":{"loadSession":True},"authMethods":[]}
     elif method == "session/new":
-        result = {"sessionId":"employee-gateway-fixture"}
+        result = {"sessionId":sys.argv[3] if workbench else "employee-gateway-fixture"}
+    elif method == "session/prompt" and workbench:
+        assert request["params"]["prompt"] == [{"type":"text","text":"reply"}]
+        print(json.dumps({"jsonrpc":"2.0","method":"session/update","params":{
+            "sessionId":sys.argv[3],"update":{"sessionUpdate":"agent_message_chunk",
+            "content":{"type":"text","text":"employee reply"}}}}), flush=True)
+        result = {"stopReason":"end_turn"}
     elif method == "session/prompt":
         assert request["params"]["prompt"] == [{"type":"text","text":"wait for stop"}]
         pending = request["id"]
@@ -452,6 +462,7 @@ for line in sys.stdin:
     });
     TEST_CLIENT
         .scope(client, async {
+            check_employee_workbench(&account, &directory).await;
             for key in [None, Some("fixture-invalid")] {
                 let response =
                     app.clone().oneshot(request(&chat_path, key, chat.clone())).await.unwrap();
@@ -625,4 +636,79 @@ for line in sys.stdin:
         })
         .await;
     server.abort();
+}
+
+#[cfg(unix)]
+async fn check_employee_workbench(tenant: &TenantScope, directory: &std::path::Path) {
+    use axum::{Extension, extract::ConnectInfo};
+    use gateway_shiju_account::SHIJU_CREDENTIAL_HEADER;
+    use std::{net::SocketAddr, time::Duration};
+
+    let (project, _) = crate::project::from_directory(tenant, directory.to_str().unwrap()).await.unwrap();
+    let sessions = format!("/projects/{}/cli-workbench/sessions", project.id);
+    let app = super::super::cli_workbench::router::<()>()
+        .layer(Extension(tenant.clone()))
+        .layer(Extension(super::employee_account::LocalEmployeeGateway))
+        .layer(Extension(ConnectInfo("127.0.0.1:12345".parse::<SocketAddr>().unwrap())));
+    let request = |method: Method, path: &str, key: Option<&str>, body: Value| {
+        let mut request = Request::builder().method(method).uri(path)
+            .header("content-type", "application/json");
+        if let Some(key) = key {
+            request = request.header(SHIJU_CREDENTIAL_HEADER, key);
+        }
+        app.clone().oneshot(request.body(Body::from(body.to_string())).unwrap())
+    };
+    let owner = Some("fixture-login-a");
+    let foreign = Some("fixture-foreign");
+    let missing_target = json!({
+        "target":{"kind":"acp","agent":"acp-employee-acp"},
+        "acp":{"model_source":"cli_local"},
+    });
+    let denied = request(Method::POST, &sessions, owner, missing_target).await.unwrap();
+    assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+    for kind in ["private", "shared"] {
+        let target = json!({"employee_id":format!("workbench-{kind}"), "kind":kind});
+        let body = json!({
+            "target":{"kind":"acp","agent":"acp-employee-acp"},
+            "acp":{"model_source":"cli_local","employee_target":target},
+        });
+        let denied = request(Method::POST, &sessions, None, body.clone()).await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        let response = request(Method::POST, &sessions, owner, body).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let session = response_json(response).await;
+        let id = session["id"].as_str().unwrap();
+        let binding = session_engine::binding_store::load_scoped(
+            crate::global::paths().home.clone(), tenant.clone(), &project.id, id,
+        ).await.unwrap().unwrap();
+        assert_eq!(serde_json::to_value(binding.employee_target().unwrap()).unwrap(), target);
+        let send = format!("{sessions}/{id}/messages");
+        let message = json!({"request_id":format!("request-{kind}"), "text":"reply"});
+        let denied = request(Method::POST, &send, foreign, message.clone()).await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        let accepted = request(Method::POST, &send, owner, message).await.unwrap();
+        assert_eq!(accepted.status(), StatusCode::OK);
+        let read = format!("{send}/request-{kind}");
+        for key in [foreign, None] {
+            let denied = request(Method::GET, &read, key, Value::Null).await.unwrap();
+            assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        }
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let mut revision = 0;
+            loop {
+                let events = format!("{read}/events?after_revision={revision}");
+                let response = request(Method::GET, &events, owner, Value::Null).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let message = response_json(response).await;
+                assert_ne!(message["state"], "failed", "{message}");
+                if message["state"] == "completed" {
+                    assert_eq!(message["output"], "employee reply");
+                    break;
+                }
+                revision = message["revision"].as_u64().unwrap();
+            }
+        }).await.expect("employee workbench reply");
+    }
+    let hidden = request(Method::GET, &sessions, foreign, Value::Null).await.unwrap();
+    assert_eq!(response_json(hidden).await, json!([]));
 }

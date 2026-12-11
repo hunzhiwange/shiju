@@ -174,12 +174,13 @@ pub use provider_api::{
 #[derive(Debug, Clone)]
 pub struct GatewayClient {
     transport: gateway_http::GatewayTransport,
+    workbench_employee: Option<ShijuCredential>,
 }
 
 impl GatewayClient {
     /// 使用共享传输创建兼容客户端。
     pub fn new(endpoint: GatewayEndpoint) -> Result<Self, String> {
-        Ok(Self { transport: gateway_http::GatewayTransport::new(endpoint)? })
+        Ok(Self { transport: gateway_http::GatewayTransport::new(endpoint)?, workbench_employee: None })
     }
 
     /// 返回共享传输，供领域客户端复用连接池。

@@ -19,7 +19,7 @@ fn workbench_recovery_acp_original_id_is_eligible_after_gateway_restart() {
         directory: directory.clone(),
         target: RecoveryTarget::Acp {
             agent: "codex".into(),
-            options: CliWorkbenchAcpOptions { model_source: AcpModelSource::CliLocal, model: None },
+            options: CliWorkbenchAcpOptions { model_source: AcpModelSource::CliLocal, model: None, employee_target: None },
         },
     };
     let generation =
@@ -119,6 +119,7 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
         Extension(tenant.clone()),
         Path(project.id.clone()),
         first_authority.clone(),
+        Default::default(),
         Json(
             serde_json::from_value(json!({
                 "target": {"kind": "acp", "agent": "acp-claude"},

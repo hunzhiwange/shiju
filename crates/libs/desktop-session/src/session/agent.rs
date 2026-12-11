@@ -36,18 +36,7 @@ pub struct SessionDraft {
 
 pub const EMPLOYEE_CHAT_PROFILE: &str = "acp-employee-acp";
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct EmployeeTarget {
-    pub employee_id: String,
-    pub kind: EmployeeKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EmployeeKind {
-    Private,
-    Shared,
-}
+pub use vw_api_acp_model::acp_session::{EmployeeKind, EmployeeTarget};
 
 /// 会话运行时状态
 ///

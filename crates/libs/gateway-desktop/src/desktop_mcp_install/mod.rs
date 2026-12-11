@@ -1,8 +1,9 @@
 //! Install built-in recommended MCP servers on the local gateway host.
 mod browse;
+mod chrome_devtools;
 mod rustcodegraph;
 
-use acp_agent_registry::{InstallLog, InstallProgress, run_installer};
+use acp_agent_registry::{InstallLog, InstallProgress};
 use agent_config::runtime::{get_global_for_tenant_without_env, update_global_for_tenant};
 use axum::{
     Extension, Json,
@@ -19,13 +20,9 @@ use std::{
     net::SocketAddr,
     path::{Path as FilePath, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use vw_api_transport::id::TenantScope;
 
-const CHROME_VERSION: &str = "1.14.0";
-const CHROME_PACKAGE: &str = "chrome-devtools-mcp";
-const CHROME_FLAGS: [&str; 3] = ["--isolated", "--no-usage-statistics", "--no-performance-crux"];
 const CUSTOM_SERVER: &str = "已有同名的自定义 MCP 服务器，请使用手动安装命令与配置";
 const DOWNGRADE: &str = "已注册的 MCP 版本高于目标版本";
 
@@ -100,18 +97,18 @@ pub(super) async fn status(
             return Ok(Json(McpInstallStatus { warning: Some(warning), ..Default::default() }));
         }
     };
-    // A registered npx launcher is installable on demand regardless of npm's disposable cache.
-    let installed = registered.is_some()
-        && (extension == McpExtension::ChromeDevTools
-            || current
-                .as_ref()
-                .and_then(|current| current["command"].as_str())
-                .is_some_and(|command| FilePath::new(command).is_file()));
+    let installed = registered.as_ref().zip(current.as_ref()).is_some_and(|(version, current)| {
+        if extension == McpExtension::ChromeDevTools {
+            chrome_devtools::is_installed(current, &path, version)
+        } else {
+            current["command"].as_str().is_some_and(|command| FilePath::new(command).is_file())
+        }
+    });
     let target = match extension {
         McpExtension::RustCodeGraph => {
             rustcodegraph::latest_release().await.map(|release| release.version)
         }
-        McpExtension::ChromeDevTools => Ok(chrome_version()),
+        McpExtension::ChromeDevTools => Ok(chrome_devtools::target_version()),
         McpExtension::OpenCodeBrowse => {
             browse::latest_release().await.map(|release| release.version)
         }
@@ -214,21 +211,6 @@ enum Installer {
     OpenCodeBrowse(browse::Release),
 }
 
-fn chrome_version() -> Version {
-    Version::parse(CHROME_VERSION).expect("bundled version must be valid")
-}
-
-fn chrome_args() -> Vec<String> {
-    ["-y".to_owned(), format!("{CHROME_PACKAGE}@{CHROME_VERSION}")]
-        .into_iter()
-        .chain(CHROME_FLAGS.map(str::to_owned))
-        .collect()
-}
-
-fn npx_name() -> &'static str {
-    if cfg!(windows) { "npx.cmd" } else { "npx" }
-}
-
 async fn manual(extension: McpExtension) -> Result<McpInstallInstructions, String> {
     let (version, command, configuration) = match extension {
         McpExtension::RustCodeGraph => {
@@ -242,13 +224,14 @@ async fn manual(extension: McpExtension) -> Result<McpInstallInstructions, Strin
             (release.tag, command, config)
         }
         McpExtension::ChromeDevTools => {
-            let args = chrome_args();
-            let command = format!("{} {} --help", npx_name(), args.join(" "));
-            let config = json!({
-                "name": extension.id(), "type": "stdio", "command": npx_name(),
-                "args": args, "enabled": true, "required": false, "timeout": 60,
+            let version = chrome_devtools::target_version();
+            let mut config = json!({
+                "name": extension.id(), "type": "stdio",
+                "enabled": true, "required": false, "timeout": 60,
             });
-            (CHROME_VERSION.to_owned(), command, config)
+            let command =
+                chrome_devtools::manual(&mut config, &chrome_devtools::install_root()?, &version)?;
+            (version.to_string(), command, config)
         }
         McpExtension::OpenCodeBrowse => {
             let release = browse::latest_release().await?;
@@ -278,8 +261,7 @@ fn executable(path: &FilePath) -> Result<&str, String> {
 fn install_path(extension: McpExtension) -> Result<PathBuf, String> {
     match extension {
         McpExtension::RustCodeGraph => rustcodegraph::install_root(),
-        McpExtension::ChromeDevTools => shell_command::resolve_executable(npx_name())
-            .ok_or_else(|| "找不到 npx，请安装 Node.js LTS 和 npm".into()),
+        McpExtension::ChromeDevTools => chrome_devtools::install_root(),
         McpExtension::OpenCodeBrowse => browse::install_root(),
     }
 }
@@ -313,22 +295,7 @@ fn managed_version(current: &Value, extension: McpExtension, path: &FilePath) ->
             }
             version.strip_prefix('v')?
         }
-        McpExtension::ChromeDevTools => {
-            if command != npx_name() && FilePath::new(command) != path {
-                return None;
-            }
-            let args = current["args"].as_array()?;
-            if args.len() != CHROME_FLAGS.len() + 2
-                || args[0] != "-y"
-                || !args[2..]
-                    .iter()
-                    .zip(CHROME_FLAGS)
-                    .all(|(value, flag)| value.as_str() == Some(flag))
-            {
-                return None;
-            }
-            args[1].as_str()?.strip_prefix(CHROME_PACKAGE)?.strip_prefix('@')?
-        }
+        McpExtension::ChromeDevTools => return chrome_devtools::managed_version(current, path),
         McpExtension::OpenCodeBrowse => {
             if current["args"] != json!(browse::ARGS) {
                 return None;
@@ -375,7 +342,9 @@ async fn install(
             let version = release.version.clone();
             (Installer::RustCodeGraph(release), version)
         }
-        McpExtension::ChromeDevTools => (Installer::ChromeDevTools, chrome_version()),
+        McpExtension::ChromeDevTools => {
+            (Installer::ChromeDevTools, chrome_devtools::target_version())
+        }
         McpExtension::OpenCodeBrowse => {
             log.step("查询 OpenCode Browse 最新稳定版");
             let release = browse::latest_release().await?;
@@ -412,24 +381,10 @@ async fn install(
             .await?;
         }
         Installer::ChromeDevTools => {
-            let command = executable(&path)?;
-            let args = chrome_args();
-            replacement["command"] = json!(command);
-            replacement["args"] = json!(&args);
             if current.is_none() {
                 replacement["timeout"] = json!(60);
-                if let Some(path) = shell_command::effective_path_env() {
-                    replacement["env"] = json!([{"name": "PATH", "value": path}]);
-                }
             }
-            let mut npm_args = args.iter().map(String::as_str).collect::<Vec<_>>();
-            npm_args.push("--help");
-            tokio::time::timeout(
-                Duration::from_secs(120),
-                run_installer(log, "通过 npm 下载并验证 Chrome DevTools MCP", command, &npm_args),
-            )
-            .await
-            .map_err(|_| "Chrome DevTools MCP 下载超时")??;
+            chrome_devtools::install(&mut replacement, &path, &version, log).await?;
         }
         Installer::OpenCodeBrowse(release) => {
             let binary = browse::binary_at(&path, &release.version);

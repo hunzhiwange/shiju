@@ -12,16 +12,51 @@ fn managed_versions_recognize_old_installs_and_reject_custom_definitions() {
     old["command"] = json!(rustcodegraph::binary_at(FilePath::new("custom"), "v1.2.10"));
     assert_eq!(managed_version(&old, McpExtension::RustCodeGraph, &root), None);
 
-    let npx = FilePath::new(npx_name());
-    let mut args = chrome_args();
-    args[1] = "chrome-devtools-mcp@1.13.0".into();
-    let mut old = json!({"type": "stdio", "command": npx_name(), "args": args});
+    let npx = if cfg!(windows) { "npx.cmd" } else { "npx" };
+    let mut old = json!({
+        "type": "stdio", "command": npx,
+        "args": ["-y", "chrome-devtools-mcp@1.13.0", "--isolated",
+            "--no-usage-statistics", "--no-performance-crux"],
+        "env": [{"name": "PATH", "value": "legacy-path"}],
+    });
     assert_eq!(
-        managed_version(&old, McpExtension::ChromeDevTools, npx),
+        managed_version(&old, McpExtension::ChromeDevTools, &root),
         Version::parse("1.13.0").ok()
     );
+    assert!(!chrome_devtools::is_installed(&old, &root, &Version::new(1, 13, 0)));
+    old["env"][0]["name"] = json!("CUSTOM_ENV");
+    assert_eq!(managed_version(&old, McpExtension::ChromeDevTools, &root), None);
+    old["env"][0]["name"] = json!("PATH");
     old["args"][2] = json!("--autoConnect");
-    assert_eq!(managed_version(&old, McpExtension::ChromeDevTools, npx), None);
+    assert_eq!(managed_version(&old, McpExtension::ChromeDevTools, &root), None);
+}
+
+#[test]
+fn chrome_devtools_requires_the_installed_versioned_entry_for_node() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("chrome-devtools");
+    let node = directory.path().join(if cfg!(windows) { "node.exe" } else { "node" });
+    let version = chrome_devtools::target_version();
+    let entry = chrome_devtools::entry_at(&root, &version);
+    let mut current = json!({
+        "type": "stdio", "command": node,
+        "args": [entry, "--isolated", "--no-usage-statistics", "--no-performance-crux"],
+    });
+    assert_eq!(
+        managed_version(&current, McpExtension::ChromeDevTools, &root),
+        Some(version.clone()),
+    );
+    assert!(!chrome_devtools::is_installed(&current, &root, &version));
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, []).unwrap();
+    std::fs::write(&node, []).unwrap();
+    assert!(chrome_devtools::is_installed(&current, &root, &version));
+
+    current["env"] = json!([{"name": "PATH", "value": "legacy-path"}]);
+    assert_eq!(managed_version(&current, McpExtension::ChromeDevTools, &root), None);
+    current.as_object_mut().unwrap().remove("env");
+    current["args"][0] = json!(directory.path().join("custom.js"));
+    assert_eq!(managed_version(&current, McpExtension::ChromeDevTools, &root), None);
 }
 
 #[test]

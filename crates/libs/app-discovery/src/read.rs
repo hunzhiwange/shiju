@@ -173,6 +173,29 @@ pub fn copilot_probe_timeout(app: AppId) -> Option<Duration> {
     }
 }
 
+/// Use the same bounded window for discovery and staged/activated binaries.
+/// MiMo on x64 already exceeds the default even on repeated warm starts.
+pub fn vendor_probe_timeout(app: AppId) -> Option<Duration> {
+    match app {
+        AppId::MiMoCode | AppId::CortexCode | AppId::Amp => {
+            Some(Duration::from_secs(if cfg!(target_arch = "x86_64") { 20 } else { 5 }))
+        }
+        _ => None,
+    }
+}
+
+/// Snowflake's Intel launcher checks for Rosetta with the system sysctl.
+/// This changes the probe subprocess only, never the CLI discovery roots.
+pub fn native_cli_probe_path(
+    app: AppId,
+    directories: &[PathBuf],
+) -> Result<std::ffi::OsString, std::env::JoinPathsError> {
+    let sysctl = (app == AppId::CortexCode
+        && cfg!(all(target_os = "macos", target_arch = "x86_64")))
+    .then_some(Path::new("/usr/sbin"));
+    std::env::join_paths(sysctl.into_iter().chain(directories.iter().map(PathBuf::as_path)))
+}
+
 /// Allow Cursor's bundled runtime to start on Intel Rosetta and Linux x64 guests.
 pub const fn cursor_probe_timeout() -> Option<Duration> {
     if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
@@ -221,11 +244,13 @@ pub fn read_native_cli_where(
     {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
     }
-    let paths = std::env::join_paths(probe_path).map_err(io::Error::other)?;
+    let paths = native_cli_probe_path(entry.id, probe_path).map_err(io::Error::other)?;
     read_cli(entry.id, command, env, include_applications, accepts, |path| {
         if entry.id == AppId::Junie {
             version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
-        } else if let Some(timeout) = copilot_probe_timeout(entry.id) {
+        } else if let Some(timeout) =
+            vendor_probe_timeout(entry.id).or_else(|| copilot_probe_timeout(entry.id))
+        {
             version::probe_host_version(path, timeout, &env.home, &paths)
         } else if entry.id == AppId::Cursor
             && let Some(timeout) = cursor_probe_timeout()

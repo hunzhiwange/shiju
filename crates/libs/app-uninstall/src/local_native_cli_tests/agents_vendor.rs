@@ -34,13 +34,6 @@ fn assert_external(fixture: &mut Fixture, app: AppId, command: &str) -> AppInsta
 fn native_cli_agents_vendor_mimo() {
     let mut fixture = Fixture::new();
     let app = AppId::MiMoCode;
-    if cfg!(target_arch = "x86_64") {
-        assert!(!fixture.status(app).can_install);
-        assert!(fixture.apply(Fixture::request(app, "0.1.18", None)).is_err());
-        let external = assert_external(&mut fixture, app, "mimo");
-        assert!(fixture.apply(Fixture::request(app, "0.1.18", Some(external))).is_err());
-        return;
-    }
     assert_empty(&fixture, app, "mimo", NativeCliVersionMode::FixedRelease);
     assert!(preview(Fixture::request(app, "0.1.17", None), &fixture.env, &fixture.write).is_ok());
     assert!(preview(Fixture::request(app, "0.1.16", None), &fixture.env, &fixture.write).is_err());
@@ -144,14 +137,6 @@ fn vibe_update(installation_id: AppInstallationId) -> AppActionPreviewRequest {
 
 #[test]
 fn native_cli_agents_vendor_vibe() {
-    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        let mut fixture = Fixture::new();
-        assert!(!fixture.status(AppId::Vibe).can_install);
-        assert!(fixture.apply(vibe_install()).is_err());
-        let external = assert_external(&mut fixture, AppId::Vibe, "vibe");
-        assert!(fixture.apply(vibe_update(external)).is_err());
-        return;
-    }
     // Scope the fake uv to this test in a child. Other tests retain the host PATH.
     let marker = "SHIJU_VENDOR_VIBE_FIXTURE";
     if std::env::var_os(marker).is_none() {
@@ -160,14 +145,17 @@ fn native_cli_agents_vendor_vibe() {
             &tools.path().join("uv"),
             r#"#!/bin/sh
 set -eu
-[ "$1 $2 $3 $4 $5 $6" = "tool install --no-config --python 3.14 --managed-python" ]
+[ "$1 $2 $3 $4 $6" = "tool install --no-config --python --managed-python" ]
 [ "$7 $8" = "--default-index https://pypi.org/simple" ]
-case "$9" in
-    mistral-vibe) version=3.2.1 ;;
-    mistral-vibe@latest) version=3.2.2 ;;
+tool="$UV_TOOL_DIR/mistral-vibe"
+case "$5 $9" in
+    "3.14 mistral-vibe") version=3.2.1 ;;
+    "3.14 mistral-vibe@latest") version=3.2.2 ;;
+    "3.13 --no-build")
+        [ "${10} ${11}" = "--upgrade mistral-vibe>=2.24.0" ]
+        if [ -e "$tool/uv-receipt.toml" ]; then version=3.2.2; else version=3.2.1; fi ;;
     *) exit 2 ;;
 esac
-tool="$UV_TOOL_DIR/mistral-vibe"
 mkdir -p "$tool/bin" "$UV_CACHE_DIR" "$UV_PYTHON_INSTALL_DIR"
 for command in vibe vibe-acp vibe-app-server; do
   printf '#!/bin/sh\nprintf "vibe %s\\n"\n' "$version" > "$tool/bin/$command"
@@ -229,50 +217,88 @@ touch "$tool/uv-receipt.toml"
     assert!(fixture.apply(vibe_update(id)).is_err());
 }
 
+const CORTEX: [&str; 2] = ["1.2.46", "1.2.64"];
+const AMP: [&str; 2] = ["0.0.1796904055-gcbf9ab", "0.0.1796918443-g16645f"];
+
+fn check_bundle(app: AppId, command: &str, [older, newer]: [&str; 2]) {
+    let mut fixture = Fixture::new();
+    assert_empty(&fixture, app, command, NativeCliVersionMode::FixedRelease);
+    for version in [older, newer] {
+        assert!(
+            preview(Fixture::request(app, version, None), &fixture.env, &fixture.write).is_ok()
+        );
+    }
+    assert!(preview(Fixture::request(app, "1.2.99", None), &fixture.env, &fixture.write).is_err());
+    let entry = fixture.write.prefix.join("bin").join(command);
+    executable(&entry, &format!("#!/bin/sh\necho {older}\n"));
+    let status = fixture.status(app);
+    assert!(!status.can_install && !status.can_update);
+    assert!(status.managed_installation.is_none());
+    fs::remove_file(&entry).unwrap();
+    let id = assert_external(&mut fixture, app, command);
+    fixture.env.search_paths.remove(0);
+    assert!(fixture.apply(Fixture::request(app, newer, Some(id))).is_err());
+    symlink(fixture.root.path().join("external").join(command), &entry).unwrap();
+    assert!(fixture.apply(Fixture::request(app, older, None)).is_err());
+    assert_eq!(fs::read_to_string(entry).unwrap(), "#!/bin/sh\necho 0.1.0\n");
+}
+
 #[test]
-#[ignore = "requires shared verified multi-file Cortex archive activation"]
 fn native_cli_agents_vendor_cortex() {
-    let fixture = Fixture::new();
-    assert_empty(&fixture, AppId::CortexCode, "cortex", NativeCliVersionMode::FixedRelease);
-    assert!(
-        preview(Fixture::request(AppId::CortexCode, "1.2.64", None), &fixture.env, &fixture.write)
-            .is_ok()
-    );
+    check_bundle(AppId::CortexCode, "cortex", CORTEX);
 }
 
 #[test]
-#[ignore = "requires shared reviewed-archive support for Amp's version suffix"]
 fn native_cli_agents_vendor_amp() {
+    check_bundle(AppId::Amp, "amp", AMP);
     let fixture = Fixture::new();
-    assert_empty(&fixture, AppId::Amp, "amp", NativeCliVersionMode::FixedRelease);
-    assert!(
-        preview(
-            Fixture::request(AppId::Amp, "0.0.1796918443-g16645f", None),
-            &fixture.env,
-            &fixture.write
-        )
-        .is_ok()
-    );
+    for invalid in ["0.0.1796918443", "0.0.1796918443-g000000", "0.0.1796918443-g16645f+other"] {
+        assert!(
+            preview(Fixture::request(AppId::Amp, invalid, None), &fixture.env, &fixture.write)
+                .is_err()
+        );
+    }
 }
 
-#[cfg(target_arch = "aarch64")]
+fn official_archive(app: AppId, command: &str, [first, second]: [&str; 2]) {
+    let mut fixture = official_npm_fixture();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let releases = runtime.block_on(native_cli_releases(&reqwest::Client::new(), app)).unwrap();
+    assert_eq!(releases, [second, first]);
+    assert_empty(&fixture, app, command, NativeCliVersionMode::FixedRelease);
+    let external = assert_external(&mut fixture, app, command);
+    fixture.env.search_paths.remove(0);
+    fixture.apply(Fixture::request(app, first, None)).expect("official archive installation");
+    let id = fixture.assert_version(app, first);
+    assert!(fixture.apply(Fixture::request(app, first, Some(id.clone()))).is_err());
+    assert!(!native_cli_status(app, &fixture.env, None).unwrap().can_update);
+    assert!(fixture.apply(Fixture::request(app, second, Some(external))).is_err());
+    let update = Fixture::request(app, second, Some(id.clone()));
+    let original_host = fixture.env.host_id.clone();
+    fixture.env.host_id.push_str("-foreign");
+    assert!(preview(update.clone(), &fixture.env, &fixture.write).is_err());
+    fixture.env.host_id = original_host;
+    let mut foreign = update.clone();
+    foreign.app_id = AppId::KiloCode;
+    assert!(preview(foreign, &fixture.env, &fixture.write).is_err());
+    fixture.apply(update).expect("official archive upgrade");
+    let result = fixture.status(app);
+    assert_eq!(result.managed_installation, Some(id.clone()));
+    assert_eq!(result.installations[0].version.as_deref(), Some(second));
+    assert_eq!(result.installations[0].runtime_status, AppInstallationRuntimeStatus::Runnable);
+    assert!(!result.can_update);
+    assert!(fixture.apply(Fixture::request(app, first, Some(id))).is_err());
+    assert_eq!(
+        fs::read_to_string(fixture.root.path().join("external").join(command)).unwrap(),
+        "#!/bin/sh\necho 0.1.0\n"
+    );
+    eprintln!("{command}: {first} -> {second}");
+}
+
 #[test]
 #[ignore = "downloads two Xiaomi release archives and executes them in a temporary prefix"]
 fn official_native_cli_agents_vendor_mimo() {
-    let fixture = official_npm_fixture();
-    let app = AppId::MiMoCode;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    let releases = runtime.block_on(native_cli_releases(&reqwest::Client::new(), app)).unwrap();
-    assert_eq!(releases, ["0.1.18", "0.1.17"]);
-    fixture.apply(Fixture::request(app, "0.1.17", None)).unwrap();
-    let id = fixture.assert_version(app, "0.1.17");
-    assert!(fixture.apply(Fixture::request(app, "0.1.17", Some(id.clone()))).is_err());
-    assert!(!native_cli_status(app, &fixture.env, None).unwrap().can_update);
-    fixture.apply(Fixture::request(app, "0.1.18", Some(id.clone()))).unwrap();
-    let result = fixture.status(app);
-    assert_eq!(result.managed_installation, Some(id));
-    assert_eq!(result.installations[0].version.as_deref(), Some("0.1.18"));
-    assert!(!result.can_update);
+    official_archive(AppId::MiMoCode, "mimo", ["0.1.17", "0.1.18"]);
 }
 
 #[test]
@@ -281,11 +307,12 @@ fn official_native_cli_agents_vendor_kilo() {
     official_npm(AppId::KiloCode, "7.8.38", "7.8.40");
 }
 
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 #[test]
 #[ignore = "downloads Mistral Vibe wheels and executes them in temporary uv environments"]
 fn official_native_cli_agents_vendor_vibe() {
     use app_lifecycle::native_cli::{self, Channel, HostPlatform};
+    let first =
+        if cfg!(all(target_os = "macos", target_arch = "x86_64")) { "2.23.0" } else { "3.2.1" };
     let latest = official_npm_fixture();
     latest.apply(vibe_install()).unwrap();
     let current = latest.status(AppId::Vibe).installations[0].version.clone().unwrap();
@@ -300,7 +327,7 @@ fn official_native_cli_agents_vendor_vibe() {
         panic!("expected Vibe uv recipe");
     };
     let mut spec = (official.install)(&older.write.prefix).unwrap();
-    *spec.args.last_mut().unwrap() = "mistral-vibe==3.2.1".into();
+    *spec.args.last_mut().unwrap() = format!("mistral-vibe=={first}");
     let home = (official.prepare_home)(&older.write.prefix).unwrap();
     let mut command = std::process::Command::new(spec.program);
     command.args(spec.args);
@@ -313,21 +340,22 @@ fn official_native_cli_agents_vendor_vibe() {
     .unwrap();
     command.envs(spec.env);
     app_lifecycle::process::run_command(command).unwrap();
-    let id = older.assert_version(AppId::Vibe, "3.2.1");
-    assert_ne!("3.2.1", current);
+    let id = older.assert_version(AppId::Vibe, first);
+    assert_ne!(first, current);
     assert!(!native_cli_status(AppId::Vibe, &older.env, None).unwrap().can_update);
     older.apply(vibe_update(id.clone())).unwrap();
     assert_eq!(older.assert_version(AppId::Vibe, &current), id);
+    eprintln!("vibe: {first} -> {current}");
 }
 
 #[test]
-#[ignore = "requires shared verified multi-file Cortex archive activation"]
+#[ignore = "downloads and verifies two complete Snowflake Cortex Code releases"]
 fn official_native_cli_agents_vendor_cortex() {
-    official_npm(AppId::CortexCode, "1.2.46", "1.2.64");
+    official_archive(AppId::CortexCode, "cortex", CORTEX);
 }
 
 #[test]
-#[ignore = "requires shared reviewed-archive support for Amp's version suffix"]
+#[ignore = "downloads and verifies two official Amp platform releases"]
 fn official_native_cli_agents_vendor_amp() {
-    official_npm(AppId::Amp, "0.0.1796904055-gcbf9ab", "0.0.1796918443-g16645f");
+    official_archive(AppId::Amp, "amp", AMP);
 }

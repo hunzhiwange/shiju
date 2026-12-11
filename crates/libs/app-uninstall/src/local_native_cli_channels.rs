@@ -52,7 +52,7 @@ pub(super) fn owns_path(recipe: &Recipe, prefix: &Path) -> bool {
         return existing_native::owns(recipe.app, prefix, &path);
     }
     if let Channel::TarBundle(bundle) = &recipe.channel {
-        return tar_bundle::owned_version(bundle, prefix, &path).is_some();
+        return tar_bundle::owned_version(recipe.app, bundle, prefix, &path).is_some();
     }
     if let Channel::Archive(archives) = &recipe.channel {
         return digest(&path)
@@ -83,7 +83,7 @@ fn owns(recipe: &Recipe, prefix: &Path, inst: &AppInstallation) -> bool {
     }
     if let Channel::TarBundle(bundle) = &recipe.channel {
         return inst.version.as_deref().is_some_and(|observed| {
-            tar_bundle::owned_version(bundle, prefix, &path) == Some(observed)
+            tar_bundle::owned_version(recipe.app, bundle, prefix, &path) == Some(observed)
         });
     }
     recipe.channel.archives().is_some_and(|archives| {
@@ -208,8 +208,8 @@ fn archive_version<'a>(channel: &Channel, observed: &'a str) -> &'a str {
 
 fn archive_is_newer(channel: &Channel, candidate: &str, installed: &str) -> bool {
     if let Channel::TarBundle(bundle) = channel {
-        // Cursor can ship multiple builds on one day. Hash suffixes have no
-        // chronological meaning, so compare their reviewed release positions.
+        // Cursor and Amp both ship hashes in public versions. Only the
+        // reviewed newest-first list defines their upgrade order.
         let position =
             |version| bundle.releases.iter().position(|release| release.version == version);
         return matches!((position(candidate), position(installed)), (Some(a), Some(b)) if a < b);
@@ -329,17 +329,18 @@ pub(super) fn run(
 fn observed_version(path: &Path, write: &WriteEnvironment) -> Result<String, String> {
     // A freshly written Intel executable may have to be translated before it starts.
     let timeout = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { 20 } else { 5 };
-    observed_version_with_timeout(path, write, Duration::from_secs(timeout))
+    let paths =
+        std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
+    observed_version_with_timeout(path, write, Duration::from_secs(timeout), &paths)
 }
 
 fn observed_version_with_timeout(
     path: &Path,
     write: &WriteEnvironment,
     timeout: Duration,
+    paths: &std::ffi::OsStr,
 ) -> Result<String, String> {
-    let paths =
-        std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
-    let probe = version::probe_host_version(path, timeout, &write.prefix, &paths)
+    let probe = version::probe_host_version(path, timeout, &write.prefix, paths)
         .map_err(|error| format!("managed native CLI version probe failed ({:?})", error.kind()))?;
     probe.version.ok_or_else(|| {
         format!("managed native CLI version unavailable ({:?})", probe.runtime_status)
@@ -586,7 +587,13 @@ fn install_archive(
     if let Some(bundle) = bundle {
         extract_bundle(archive, bundle, &data, &binary, stage.path())?;
     } else if let Channel::TarBundle(bundle) = &recipe.channel {
-        binary = tar_bundle::extract(archive, bundle, &data, &stage.path().join(BUNDLE_PAYLOAD))?;
+        binary = tar_bundle::extract(
+            recipe.app,
+            archive,
+            bundle,
+            &data,
+            &stage.path().join(BUNDLE_PAYLOAD),
+        )?;
     } else {
         extract_executable(archive, &data, &binary)?;
         if let Some(notices) = notices {
@@ -604,13 +611,21 @@ fn install_archive(
     let probe = |path: &Path| {
         let timeout = match recipe.app {
             AppId::Cursor => read::cursor_probe_timeout(),
+            AppId::CortexCode | AppId::Amp | AppId::MiMoCode => {
+                read::vendor_probe_timeout(recipe.app)
+            }
             AppId::Harn if cfg!(all(target_os = "macos", target_arch = "x86_64")) => {
                 Some(read::HARN_INTEL_PROBE_TIMEOUT)
             }
             _ => None,
         };
         match timeout {
-            Some(timeout) => observed_version_with_timeout(path, write, timeout),
+            Some(timeout) => {
+                let paths =
+                    read::native_cli_probe_path(recipe.app, &tool_paths(&write.prefix, write))
+                        .map_err(|_| "invalid probe PATH")?;
+                observed_version_with_timeout(path, write, timeout, &paths)
+            }
             None => observed_version(path, write),
         }
     };
@@ -618,7 +633,13 @@ fn install_archive(
         return Err("reviewed executable version did not match".into());
     }
     if let Channel::TarBundle(bundle) = &recipe.channel {
-        tar_bundle::verify(archive, bundle, &stage.path().join(BUNDLE_PAYLOAD), &binary)?;
+        tar_bundle::verify(
+            recipe.app,
+            archive,
+            bundle,
+            &stage.path().join(BUNDLE_PAYLOAD),
+            &binary,
+        )?;
     }
     check_cancellation()?;
     checked_bin(&write.prefix, false)?;

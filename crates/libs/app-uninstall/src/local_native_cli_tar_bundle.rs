@@ -1,15 +1,46 @@
-use super::{Archive, BUNDLE_PAYLOAD, BUNDLE_PREFIX, TarBundle, check_cancellation, digest};
+use super::{AppId, Archive, BUNDLE_PAYLOAD, BUNDLE_PREFIX, TarBundle, check_cancellation, digest};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs::{self, DirBuilder, OpenOptions},
     io::{self, Read},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, symlink},
     path::{Component, Path, PathBuf},
 };
 
-const MAX_ENTRIES: usize = 4096;
+// Snowflake's reviewed Linux distribution has up to 20,573 members.
+fn entry_limit(app: AppId) -> usize {
+    if app == AppId::CortexCode { 24_576 } else { 4096 }
+}
+
+const PLAYWRIGHT_TARGET: &str = "../playwright-core/cli.js";
+
+// Cortex ships exactly these two npm shims. Never use a tar-supplied target
+// as a filesystem path or allow a link to become an extraction parent.
+fn approved_link(app: AppId, relative: &Path, target: &[u8]) -> bool {
+    app == AppId::CortexCode
+        && target == PLAYWRIGHT_TARGET.as_bytes()
+        && matches!(
+            relative.to_str().and_then(|name| name.split_once('/')).map(|(_, rest)| rest),
+            Some(
+                "node_modules/@playwright/mcp/node_modules/.bin/playwright-core"
+                    | "node_modules/playwright/node_modules/.bin/playwright-core"
+            )
+        )
+}
+
+fn validate_link_destination(link: &Path) -> Result<(), String> {
+    let module = link.parent().and_then(Path::parent).ok_or("invalid reviewed npm link")?;
+    let script = module.join("playwright-core/cli.js");
+    if !script.symlink_metadata().is_ok_and(|meta| meta.is_file() && meta.nlink() == 1)
+        || !script.canonicalize().is_ok_and(|real| real == script)
+    {
+        return Err("reviewed npm link does not point to a private file".into());
+    }
+    Ok(())
+}
+
 const MAX_DEPTH: usize = 32;
 const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 
@@ -40,6 +71,7 @@ fn charge(total: &mut u64, size: u64) -> Result<(), String> {
 }
 
 pub(super) fn extract(
+    app: AppId,
     archive: &Archive,
     bundle: &TarBundle,
     data: &Path,
@@ -66,19 +98,29 @@ pub(super) fn extract(
     let mut tar =
         tar::Archive::new(GzDecoder::new(file).take(MAX_UNPACKED_BYTES + 16 * 1024 * 1024));
     let mut seen = BTreeSet::new();
+    let mut links = Vec::new();
     let mut total = 0;
     for item in tar.entries().map_err(|_| "reviewed tar reader unavailable")? {
         check_cancellation()?;
         let mut item = item.map_err(|_| "invalid reviewed tar header")?;
         let path = member_path(&item.path_bytes())?;
         let kind = item.header().entry_type();
-        if (!kind.is_dir() && !kind.is_file())
-            || !path.starts_with(directory)
+        if !path.starts_with(directory)
             || (path == directory && !kind.is_dir())
             || (kind.is_dir() && item.size() != 0)
-            || seen.len() >= MAX_ENTRIES
+            || seen.len() >= entry_limit(app)
             || !seen.insert(path.clone())
         {
+            return Err("invalid member in reviewed tar bundle".into());
+        }
+        if kind.is_symlink()
+            && item.size() == 0
+            && item.link_name_bytes().is_some_and(|target| approved_link(app, &path, &target))
+        {
+            links.push(payload.join(path));
+            continue;
+        }
+        if !kind.is_dir() && !kind.is_file() {
             return Err("invalid member in reviewed tar bundle".into());
         }
         let target = payload.join(path);
@@ -102,12 +144,17 @@ pub(super) fn extract(
             return Err("reviewed tar file is truncated".into());
         }
     }
+    for link in links {
+        validate_link_destination(&link)?;
+        symlink(PLAYWRIGHT_TARGET, link).map_err(|_| "reviewed npm link creation failed")?;
+    }
     let launcher = payload.join(member);
-    verify(archive, bundle, payload, &launcher)?;
+    verify(app, archive, bundle, payload, &launcher)?;
     Ok(launcher)
 }
 
 pub(super) fn owned_version(
+    app: AppId,
     bundle: &TarBundle,
     prefix: &Path,
     entry: &Path,
@@ -129,7 +176,7 @@ pub(super) fn owned_version(
         return None;
     }
     let executable_sha256 = digest(&launcher).ok()?;
-    let tree_sha256 = tree_digest(&payload).ok()?;
+    let tree_sha256 = tree_digest(app, &payload).ok()?;
     bundle
         .releases
         .iter()
@@ -142,6 +189,7 @@ pub(super) fn owned_version(
 }
 
 pub(super) fn verify(
+    app: AppId,
     archive: &Archive,
     bundle: &TarBundle,
     payload: &Path,
@@ -151,26 +199,27 @@ pub(super) fn verify(
     if digest(launcher)? != archive.executable_sha256
         || !payload.canonicalize().is_ok_and(|real| real == payload)
         || !launcher.canonicalize().is_ok_and(|real| real == launcher)
-        || expected.map(|(_, hash)| *hash) != Some(tree_digest(payload)?)
+        || expected.map(|(_, hash)| *hash) != Some(tree_digest(app, payload)?)
     {
         return Err("reviewed tar bundle identity could not be verified".into());
     }
     Ok(())
 }
 
-pub(super) fn tree_digest(payload: &Path) -> Result<[u8; 32], String> {
+pub(super) fn tree_digest(app: AppId, payload: &Path) -> Result<[u8; 32], String> {
     let mut hash = Sha256::new();
     let mut total = 0;
-    let mut entries = 0;
-    hash_directory(payload, payload, 0, &mut entries, &mut total, &mut hash)?;
+    let mut remaining = entry_limit(app);
+    hash_directory(app, payload, payload, 0, &mut remaining, &mut total, &mut hash)?;
     Ok(hash.finalize().into())
 }
 
 fn hash_directory(
+    app: AppId,
     root: &Path,
     directory: &Path,
     depth: usize,
-    entries: &mut usize,
+    remaining: &mut usize,
     total: &mut u64,
     hash: &mut Sha256,
 ) -> Result<(), String> {
@@ -183,28 +232,40 @@ fn hash_directory(
     }
     let mut children = fs::read_dir(directory)
         .map_err(|_| "reviewed tar directory unavailable")?
-        .take(MAX_ENTRIES - *entries + 1)
+        .take(*remaining + 1)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "reviewed tar directory unreadable")?;
     children.sort_unstable_by_key(|entry| entry.file_name());
     for child in children {
         check_cancellation()?;
-        *entries += 1;
-        if *entries > MAX_ENTRIES {
-            return Err("reviewed tar bundle exceeds entry limit".into());
-        }
+        *remaining = remaining.checked_sub(1).ok_or("reviewed tar bundle exceeds entry limit")?;
         let path = child.path();
         let relative = path.strip_prefix(root).map_err(|_| "invalid reviewed tar ownership")?;
         let name = relative.as_os_str().as_encoded_bytes();
         member_path(name)?;
         let meta = child.metadata().map_err(|_| "reviewed tar entry unavailable")?;
         let mode = meta.permissions().mode() & 0o7777;
-        // The tree digest binds node type, relative name, executable bit and file content.
-        hash.update(if meta.is_dir() { b"d" } else { b"f" });
+        // Bind the type and name of every member, including the reviewed link text.
+        hash.update(if meta.is_dir() {
+            b"d"
+        } else if meta.is_symlink() {
+            b"l"
+        } else {
+            b"f"
+        });
         hash.update((name.len() as u64).to_be_bytes());
         hash.update(name);
         if meta.is_dir() {
-            hash_directory(root, &path, depth + 1, entries, total, hash)?;
+            hash_directory(app, root, &path, depth + 1, remaining, total, hash)?;
+        } else if meta.is_symlink() && meta.nlink() == 1 {
+            let target = fs::read_link(&path).map_err(|_| "reviewed npm link unreadable")?;
+            let bytes = target.as_os_str().as_encoded_bytes();
+            if !approved_link(app, relative, bytes) {
+                return Err("invalid link in reviewed tar bundle".into());
+            }
+            validate_link_destination(&path)?;
+            hash.update((bytes.len() as u64).to_be_bytes());
+            hash.update(bytes);
         } else if meta.is_file() && meta.nlink() == 1 && matches!(mode, 0o600 | 0o700) {
             charge(total, meta.len())?;
             hash.update([u8::from(mode == 0o700)]);

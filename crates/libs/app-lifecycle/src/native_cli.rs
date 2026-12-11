@@ -133,6 +133,13 @@ const GROUPS: &[&[Recipe]] = &[
 ];
 
 pub fn registered(app: AppId, platform: HostPlatform) -> Option<&'static Recipe> {
+    #[cfg(target_os = "linux")]
+    if matches!(app, AppId::Aionrs | AppId::CorustAgent)
+        && Some(platform) == HostPlatform::current()
+        && let Some(recipe) = agents_adapters::linux_fallback(app, platform)
+    {
+        return Some(recipe);
+    }
     GROUPS
         .iter()
         .flat_map(|group| *group)

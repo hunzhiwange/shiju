@@ -401,7 +401,7 @@ fn run_official(
 
 const ARCHIVE_LIMIT: u64 = 512 * 1024 * 1024;
 
-fn digest(path: &Path) -> Result<[u8; 32], String> {
+pub(super) fn digest(path: &Path) -> Result<[u8; 32], String> {
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -609,6 +609,14 @@ fn install_archive(
         fs::remove_file(&data).map_err(|_| "reviewed archive download cleanup failed")?;
     }
     let probe = |path: &Path| {
+        if recipe.app == AppId::CorustAgent {
+            let paths = read::native_cli_probe_path(recipe.app, &tool_paths(&write.prefix, write))
+                .map_err(|_| "invalid probe PATH")?;
+            return probe_adapter(recipe, path, &paths)
+                .map_err(|_| "Corust initialization failed")?
+                .version
+                .ok_or_else(|| "Corust release identity unavailable".to_owned());
+        }
         let timeout = match recipe.app {
             AppId::Cursor => read::cursor_probe_timeout(),
             AppId::CortexCode | AppId::Amp | AppId::MiMoCode => {

@@ -108,16 +108,80 @@ fn isolated(env: &LocalReadEnvironment, write: &WriteEnvironment) -> LocalReadEn
     }
 }
 
+// Both adapters are stdio servers. Corust reports its protocol implementation
+// version, so only a reviewed executable digest can identify the release.
+pub(super) fn probe_adapter(
+    recipe: &native_cli::Recipe,
+    path: &Path,
+    search_path: &std::ffi::OsStr,
+) -> std::io::Result<version::VersionProbe> {
+    let corust_release = if recipe.app == AppId::CorustAgent {
+        let release =
+            path.canonicalize().ok().and_then(|real| channels::digest(&real).ok()).and_then(
+                |digest| recipe.channel.archives()?.iter().find(|a| a.executable_sha256 == digest),
+            );
+        let Some(release) = release else {
+            return Ok(version::VersionProbe {
+                installed: true,
+                version: None,
+                runtime_status: AppInstallationRuntimeStatus::ProbeFailed {
+                    reason: vw_api_app_identity::AppInstallationProbeFailure::InvalidVersionOutput,
+                },
+            });
+        };
+        Some(release.version)
+    } else {
+        None
+    };
+    version::probe_acp_initialize(path, search_path, |output| {
+        let reply: serde_json::Value = serde_json::from_str(output).ok()?;
+        let result = reply.get("result")?;
+        if reply["jsonrpc"] != "2.0"
+            || reply["id"] != 1
+            || reply.get("error").is_some()
+            || result["protocolVersion"] != 1
+        {
+            return None;
+        }
+        let info = result.get("agentInfo")?;
+        let reported = info["version"].as_str()?;
+        match (&recipe.channel, info["name"].as_str()?) {
+            (Channel::Npm { source, .. }, "glm-acp-agent") if recipe.app == AppId::GlmAgent => {
+                source.version(reported).map(|version| version.to_string())
+            }
+            (Channel::Archive(_), "corust-acp") if reported == "0.1.0" => {
+                corust_release.map(str::to_owned)
+            }
+            _ => None,
+        }
+    })
+}
+
 fn observed(
     entry: &AppCatalogEntry,
     env: &LocalReadEnvironment,
     paths: &[PathBuf],
     include_applications: bool,
 ) -> Result<Vec<AppInstallation>, String> {
-    let mut installations =
+    let result = if matches!(entry.id, AppId::GlmAgent | AppId::CorustAgent) {
+        let recipe = HostPlatform::current()
+            .and_then(|host| native_cli::registered(entry.id, host))
+            .ok_or("adapter recipe unavailable on this host")?;
+        let search_path =
+            read::native_cli_probe_path(entry.id, paths).map_err(|_| "invalid probe PATH")?;
+        read::read_native_cli_with_probe(
+            entry,
+            env,
+            include_applications,
+            |_| true,
+            |path| probe_adapter(recipe, path, &search_path),
+        )
+    } else {
         read::read_native_cli_where(entry, env, paths, include_applications, |path| {
             accepts_native_entry(entry.id, path)
         })
+    };
+    let mut installations = result
         .map(|result| result.installations)
         .map_err(|_| "native CLI discovery unavailable".to_owned())?;
     if entry.id == AppId::Hermes {
@@ -587,8 +651,15 @@ fn probe_expected(
     let search_path =
         std::env::join_paths(tool_paths(prefix, write)).map_err(|_| "invalid probe PATH")?;
     let timeout = read::copilot_probe_timeout(app).unwrap_or(Duration::from_secs(5));
-    let run = version::probe_host_version(&entry, timeout, prefix, &search_path)
-        .map_err(|_| "native CLI version probe failed")?;
+    let run = if app == AppId::GlmAgent {
+        let recipe = HostPlatform::current()
+            .and_then(|host| native_cli::registered(app, host))
+            .ok_or("adapter recipe unavailable on this host")?;
+        probe_adapter(recipe, &entry, &search_path)
+    } else {
+        version::probe_host_version(&entry, timeout, prefix, &search_path)
+    }
+    .map_err(|_| "native CLI version probe failed")?;
     if run.runtime_status != AppInstallationRuntimeStatus::Runnable
         || run.version.as_deref() != Some(expected)
     {

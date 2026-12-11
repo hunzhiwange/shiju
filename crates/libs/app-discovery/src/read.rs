@@ -234,18 +234,8 @@ pub fn read_native_cli_where(
     include_applications: bool,
     accepts: impl Fn(&Path) -> bool,
 ) -> io::Result<AppReadResponse> {
-    validate_roots(env)?;
-    let Some(command) = entry.cli_command.as_deref() else {
-        return Ok(AppReadResponse { installations: vec![], desktop: None });
-    };
-    if command.is_empty()
-        || !command.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        || matches!(command, "." | "..")
-    {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
-    }
     let paths = native_cli_probe_path(entry.id, probe_path).map_err(io::Error::other)?;
-    read_cli(entry.id, command, env, include_applications, accepts, |path| {
+    read_native_cli_with_probe(entry, env, include_applications, accepts, |path| {
         if entry.id == AppId::Junie {
             version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
         } else if let Some(timeout) =
@@ -260,7 +250,8 @@ pub fn read_native_cli_where(
             // First launch of a large Intel executable can include Rosetta translation.
             let timeout = match entry.id {
                 AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
-                AppId::Goose
+                AppId::Aionrs
+                | AppId::Goose
                 | AppId::Kiro
                 | AppId::VtCode
                 | AppId::Stakpak
@@ -275,6 +266,27 @@ pub fn read_native_cli_where(
             version::probe_host_version(path, PROBE_TIMEOUT, &env.home, &paths)
         }
     })
+}
+
+/// Keep root and entry validation identical for products with a reviewed protocol probe.
+pub fn read_native_cli_with_probe(
+    entry: &vw_api_app_identity::AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    include_applications: bool,
+    accepts: impl Fn(&Path) -> bool,
+    probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
+) -> io::Result<AppReadResponse> {
+    validate_roots(env)?;
+    let Some(command) = entry.cli_command.as_deref() else {
+        return Ok(AppReadResponse { installations: vec![], desktop: None });
+    };
+    if command.is_empty()
+        || !command.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || matches!(command, "." | "..")
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
+    }
+    read_cli(entry.id, command, env, include_applications, accepts, probe)
 }
 
 fn read_cli(

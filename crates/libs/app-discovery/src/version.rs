@@ -1,7 +1,7 @@
 //! Local execution-host version probes, never client command execution.
 use std::{
     ffi::OsStr,
-    io::{self, Read},
+    io::{self, Read, Write},
     os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
     process::{Child, Command, Stdio},
@@ -195,6 +195,36 @@ fn probe_output(
     parse_output: impl FnOnce(&str) -> Option<String>,
     configure: impl FnOnce(&mut Command),
 ) -> io::Result<VersionProbe> {
+    probe_with_input(path, timeout, args, None, parse_output, configure)
+}
+
+/// Send exactly one ACP v1 initialization request. Never open a session or
+/// expose the user's environment, configuration directory or working tree.
+pub fn probe_acp_initialize(
+    path: &Path,
+    search_path: &OsStr,
+    parse_output: impl FnOnce(&str) -> Option<String>,
+) -> io::Result<VersionProbe> {
+    let scratch = tempfile::tempdir()?;
+    let request = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}
+"#;
+    probe_with_input(path, Duration::from_secs(5), &[], Some(request), parse_output, |command| {
+        command
+            .env_clear()
+            .env("HOME", scratch.path())
+            .env("PATH", search_path)
+            .current_dir(scratch.path());
+    })
+}
+
+fn probe_with_input(
+    path: &Path,
+    timeout: Duration,
+    args: &[&str],
+    input: Option<&[u8]>,
+    parse_output: impl FnOnce(&str) -> Option<String>,
+    configure: impl FnOnce(&mut Command),
+) -> io::Result<VersionProbe> {
     if !path.is_absolute() || timeout.is_zero() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -216,7 +246,7 @@ fn probe_output(
     configure(&mut command);
     let child = command
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0)
@@ -233,6 +263,13 @@ fn probe_output(
             return Ok(VersionProbe::failed(installed, reason));
         }
     };
+    if let Some(input) = input {
+        // The fixed request fits in one empty POSIX pipe. Corust can cancel
+        // its response writer on EOF, so keep stdin open until the reply.
+        if child.0.stdin.as_mut().expect("piped stdin").write_all(input).is_err() {
+            return Ok(VersionProbe::failed(installed, Failure::InvalidVersionOutput));
+        }
+    }
     let mut stdout = child.0.stdout.take().expect("piped stdout");
     // SAFETY: stdout owns this live descriptor; only O_NONBLOCK is added.
     let flags = unsafe { libc::fcntl(stdout.as_raw_fd(), libc::F_GETFL) };
@@ -254,6 +291,9 @@ fn probe_output(
                 bytes.extend_from_slice(&buffer[..count]);
                 if bytes.len() > OUTPUT_LIMIT {
                     return Ok(VersionProbe::failed(installed, Failure::OutputTooLarge));
+                }
+                if input.is_some() && buffer[..count].contains(&b'\n') {
+                    drop(child.0.stdin.take());
                 }
                 false
             }

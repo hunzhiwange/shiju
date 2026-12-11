@@ -86,6 +86,53 @@ fn codex_plugin_compat_t16_rejects_legacy_escape_and_remote_environment() {
 }
 
 #[test]
+fn legacy_python_entry_is_bound_to_plugin_cwd_before_acp_forwarding() {
+    let temp = tempfile::tempdir().unwrap();
+    let options = options(temp.path());
+    let root = options.workspace_dir.join(".vibewindow/plugins/legacy");
+    let manifest = root.join(".vibewindow-plugin/plugin.json");
+    write(
+        &manifest,
+        json!({
+            "name": "legacy", "version": "0.1.0", "description": "Plugin MCP fixture",
+            "mcpServers": "./.mcp.json"
+        }),
+    );
+    let script = root.join("scripts/demo_mcp_server.py");
+    fs::create_dir_all(script.parent().unwrap()).unwrap();
+    fs::write(&script, "").unwrap();
+    for python in ["python3", "python"] {
+        write(
+            &root.join(".mcp.json"),
+            json!({"mcpServers":{"local":{
+                "command":python, "cwd":".", "args":["./scripts/demo_mcp_server.py","./input.py"]
+            }}}),
+        );
+        let mut servers = Vec::new();
+        merge_enabled_plugin_mcp_servers(&mut servers, &options).unwrap();
+        let McpServer::Stdio(server) = &servers[0] else { panic!("stdio expected") };
+        assert_eq!(Path::new(&server.args[0]), script.canonicalize().unwrap());
+        assert_eq!(server.args[1], "./input.py");
+    }
+}
+
+#[test]
+fn legacy_python_entry_cannot_escape_the_plugin_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    let options = options(temp.path());
+    let root = options.workspace_dir.join(".vibewindow/plugins/legacy");
+    write(
+        &root.join(".codex-plugin/plugin.json"),
+        json!({"name":"legacy","mcpServers":{"local":{
+            "command":"python3","cwd":".","args":["../outside.py"]
+        }}}),
+    );
+    fs::write(root.parent().unwrap().join("outside.py"), "").unwrap();
+    let error = merge_enabled_plugin_mcp_servers(&mut Vec::new(), &options).unwrap_err();
+    assert!(format!("{error:#}").contains("outside plugin roots"));
+}
+
+#[test]
 fn codex_plugin_compat_t16_expands_once_and_preserves_opaque_arguments() {
     let temp = tempfile::tempdir().unwrap();
     let mut options = options(temp.path());

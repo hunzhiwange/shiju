@@ -187,11 +187,24 @@ fn resolve_stdio(
         .and_then(Value::as_str)
         .context("plugin MCP command must be a string")?;
     let package_command = portable && command.starts_with("./");
+    let local_python = !portable && matches!(command, "python" | "python3");
     if package_command {
         config.insert(
             "command".into(),
             Value::String(path_string(&contained(&root.join(command), &root)?)?),
         );
+    }
+    // ACP stdio clients may ignore our private cwd metadata and launch in the
+    // project. Bind the Python entry point before forwarding, leaving its argv intact.
+    if local_python
+        && let Some(entry) = config.get_mut("args").and_then(|args| args.get_mut(0))
+        && let Some(script) = entry.as_str()
+        && !script.starts_with('-')
+        && script.ends_with(".py")
+        && Path::new(script).is_relative()
+    {
+        let script = contained(&cwd.join(script), &root)?;
+        *entry = Value::String(path_string(&script)?);
     }
     if portable {
         if let Some(args) = config.get_mut("args").and_then(Value::as_array_mut) {

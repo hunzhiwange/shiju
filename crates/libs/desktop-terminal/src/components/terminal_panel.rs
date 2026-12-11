@@ -351,15 +351,10 @@ fn terminal_tab<'a>(
     can_close_tabs: bool,
     close_label: Option<&'static str>,
 ) -> Element<'a, Message> {
-    // 关闭按钮尺寸
     let close_btn_size = 18.0;
-    // 关闭按钮槽位宽度（包含按钮和周围间距）
     let close_slot_width = 26.0;
-    // 选择按钮宽度 = 标签页宽度 - 关闭按钮槽位宽度
-    let select_width = (tab_width - close_slot_width).max(0.0);
 
-    // ---------- 构建标签页选择按钮 ----------
-    // 单击选择标签；双击放大由窗格处理，拖动仍可调整布局。
+    // 仅标题参与窗格拖动，关闭按钮保留独立的点击区域。
     let label = container(
         row![SingleLineLabel::new(title, 13.0).centered()]
             .extend(indicator)
@@ -368,35 +363,7 @@ fn terminal_tab<'a>(
     );
     #[cfg(not(target_arch = "wasm32"))]
     let label = label.id(tab_title_id(tab_id));
-    let select_btn = button(
-        label
-            .padding([0, 10])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Center),
-    )
-    .on_press(Message::Terminal(message::TerminalMessage::Select(tab_id)))
-    .height(Length::Fill)
-    .width(Length::Fixed(select_width))
-    .padding(0)
-    .style(move |theme: &Theme, status: iced::widget::button::Status| {
-        let palette = theme.extended_palette();
-        // 激活标签使用主题色，非激活使用默认文本色
-        let text_color = if active { palette.primary.base.color } else { theme.palette().text };
-        // 非激活标签悬停时显示浅色背景
-        let bg = if !active && status == iced::widget::button::Status::Hovered {
-            palette.background.strong.color.scale_alpha(0.14)
-        } else {
-            Color::TRANSPARENT
-        };
-        iced::widget::button::Style {
-            background: Some(Background::Color(bg)),
-            border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
-            text_color,
-            ..Default::default()
-        }
-    });
+    let label = label.padding([0, 10]).center(Length::Fill);
 
     let close_btn = button(
         canvas::Canvas::new(TabCloseIcon { enabled: can_close_tabs, active })
@@ -416,8 +383,22 @@ fn terminal_tab<'a>(
         close_btn.into()
     };
 
-    // ---------- 组装单个标签页项 ----------
-    // 结构：[选择按钮 | 关闭按钮] + 底部指示条
+    let close_slot = container(close_btn).center_x(close_slot_width).center_y(Length::Fill);
+    let tab_body = button(row![label, close_slot].height(Length::Fill))
+        .on_press(Message::Terminal(TerminalMessage::Select(tab_id)))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(0)
+        .style(move |theme: &Theme, status| {
+            let palette = theme.extended_palette();
+            button::Style {
+                background: (status == button::Status::Hovered)
+                    .then(|| palette.background.strong.color.scale_alpha(0.14).into()),
+                text_color: if active { palette.primary.base.color } else { theme.palette().text },
+                ..Default::default()
+            }
+        });
+
     let bottom_indicator = |visible| {
         container(Space::new().width(Length::Fill).height(3.0)).style(move |theme: &Theme| {
             let palette = theme.extended_palette();
@@ -426,31 +407,9 @@ fn terminal_tab<'a>(
             iced::widget::container::Style { background: Some(color.into()), ..Default::default() }
         })
     };
-    let tab_item = container(
-        column![
-            // 标签页主体：选择区域 + 关闭按钮
-            row![
-                select_btn,
-                container(close_btn)
-                    .width(Length::Fixed(close_slot_width))
-                    .height(Length::Fill)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .align_y(iced::alignment::Vertical::Center)
-            ]
-            .spacing(0)
-            .height(Length::Fill)
-            .align_y(iced::Alignment::Center),
-            bottom_indicator(active),
-        ]
-        .spacing(0),
-    )
-    .width(Length::Fixed(tab_width))
-    .height(Length::Fixed(TAB_HEIGHT))
-    .style(move |_| iced::widget::container::Style {
-        background: Some(Background::Color(Color::TRANSPARENT)),
-        border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },
-        ..Default::default()
-    });
+    let tab_item = column![tab_body, bottom_indicator(active)]
+        .width(tab_width)
+        .height(TAB_HEIGHT);
     if active {
         tab_item.into()
     } else {

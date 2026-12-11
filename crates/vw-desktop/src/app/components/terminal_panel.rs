@@ -154,8 +154,9 @@ fn group_tab_view(
     .extend(indicators)
     .spacing(6)
     .align_y(Alignment::Center);
-    let tab = button(content)
-        .padding([0, 8])
+    let title = container(content).padding([0, 8]).width(Length::Fill);
+    let tab = button(row![title].extend(close).align_y(Alignment::Center))
+        .padding(0)
         .width(Length::Fill)
         .style(move |theme, status| button::Style {
             text_color: group_tab_foreground(theme, selected),
@@ -163,7 +164,7 @@ fn group_tab_view(
             ..icon_btn_style(theme, status)
         })
         .on_press(select);
-    container(row![tab].extend(close).align_y(Alignment::Center))
+    container(tab)
         .padding(2)
         .width(width)
         .style(move |theme| {

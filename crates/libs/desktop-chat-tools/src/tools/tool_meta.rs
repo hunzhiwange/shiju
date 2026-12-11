@@ -149,15 +149,13 @@ pub fn tool_icon_badge<'a, Message: 'static>(tool_name: &str, visual: ToolVisual
             color: Some(tool_icon_badge_color(theme, false, visual)),
         });
 
-    // 徽标只保留居中的图标，去掉背景、边框，保持与标题对齐的固定尺寸。
+    // 图标贴左对齐正文，只保留右侧与标题之间的间距。
     // 星形图标视觉重心偏下（下方两尖更重），几何居中后看起来比文字略低，
     // 用底部 padding 把它向上抬一点，与文字光学居中对齐。
     let optical_bottom = if matches!(tool_icon(tool_name), Icon::Star) { 2.0 } else { 0.0 };
     container(icon)
-        .width(Length::Fixed(20.0))
         .height(Length::Fixed(20.0))
-        .padding(iced::Padding { top: 0.0, right: 0.0, bottom: optical_bottom, left: 0.0 })
-        .align_x(iced::alignment::Horizontal::Center)
+        .padding(iced::Padding { top: 0.0, right: 3.0, bottom: optical_bottom, left: 0.0 })
         .align_y(iced::alignment::Vertical::Center)
         .into()
 }

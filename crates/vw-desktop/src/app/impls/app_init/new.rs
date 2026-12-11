@@ -144,6 +144,7 @@ impl App {
             session_state: desktop_session::session::state::State::new(&cfg, cfg_acp_agent.clone(), acp_agents),
 
             acp_settings: super::state::AcpSettingsState::default(),
+            native_cli: Default::default(),
             mcp_settings: super::state::McpSettingsState::default(),
 
             chat_view: desktop_chat_view::view_snapshot::SessionViewSnapshot::initial(),

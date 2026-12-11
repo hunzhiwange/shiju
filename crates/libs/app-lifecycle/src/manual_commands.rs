@@ -284,3 +284,55 @@ const UNINSTALL: &[UninstallRecipe] = &[
 pub fn posix_argv(program: &str, args: &[String]) -> String {
     render_argv(program, &args.iter().map(String::as_str).collect::<Vec<_>>(), ManualShell::Bash)
 }
+
+/// Public documentation from the reviewed ACP product index. Never open a
+/// download, an installer script or a URL extracted from a launch command.
+pub fn native_cli_documentation(app: AppId) -> Option<&'static str> {
+    use AppId::*;
+    Some(match app {
+        Agy => "https://antigravity.google/docs/cli/reference/",
+        Aionrs => "https://github.com/iOfficeAI/aionrs/releases",
+        Amp => "https://ampcode.com/docs/cli",
+        Auggie => "https://docs.augmentcode.com/cli/overview",
+        Autohand => "https://docs.autohand.ai/guides/getting-started",
+        Claude => "https://code.claude.com/docs/en/setup",
+        CodeBuddy => "https://www.codebuddy.ai/docs/cli/quickstart",
+        Codex => "https://learn.chatgpt.com/docs/codex/cli",
+        Copilot => "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+        CorustAgent => "https://github.com/rustingai/corust-agent-release/releases",
+        CortexCode => "https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code-cli",
+        Cursor => "https://prod.cursor.com/docs/release-notes",
+        DeepAgents => "https://docs.langchain.com/oss/javascript/deepagents/acp",
+        DimCode => "https://dimcode.dev/en/docs/cli/",
+        Dirac => "https://github.com/dirac-run/dirac/blob/master/cli/README.md",
+        Droid => "https://docs.factory.com/droid-cli/cli-reference",
+        Gemini => "https://geminicli.com/docs/get-started/installation/",
+        GlmAgent => "https://github.com/stefandevo/glm-acp-agent",
+        Goose => "https://github.com/aaif-goose/goose/releases",
+        GrokBuild => "https://docs.grok.com/build/overview",
+        Harn => "https://harnlang.com/getting-started.html",
+        Hermes => "https://github.com/NousResearch/hermes-agent/releases",
+        Iflow => "https://platform.iflow.cn/cli/quickstart",
+        Junie => "https://junie.jetbrains.com/docs/junie-cli.html",
+        KiloCode => "https://www.npmjs.com/package/@kilocode/cli",
+        Kimi => "https://moonshotai.github.io/kimi-code/en/guides/getting-started",
+        Kiro => "https://kiro.dev/docs/cli/acp/",
+        MiMoCode => "https://github.com/XiaomiMiMo/MiMo-Code/releases",
+        Nova => "https://www.npmjs.com/package/@compass-ai/nova",
+        Omp => "https://github.com/can1357/oh-my-pi/releases",
+        OpenClaw => "https://docs.openclaw.ai/install",
+        OpenCode => "https://opencode.ai/docs/",
+        Pi => "https://pi.dev/",
+        Poolside => "https://github.com/poolsideai/pool#install",
+        Qoder => "https://docs.qoder.com/cli/installation",
+        Qwen => "https://github.com/QwenLM/qwen-code/blob/main/scripts/installation/INSTALLATION_GUIDE.md",
+        ShiJu => "https://github.com/hunzhiwange/shiju/releases/latest",
+        Sigit => "https://github.com/getsigit/sigit/releases",
+        Snow => "https://github.com/MayDay-wpf/snow-cli/blob/main/docs/usage/en/01.Installation%20Guide.md",
+        Stakpak => "https://github.com/stakpak/agent/releases",
+        Trae => "https://docs.trae.cn/cli_get-started-with-trae-cli-2",
+        Vibe => "https://docs.mistral.ai/vibe/code/cli/",
+        VtCode => "https://github.com/vinhnx/VTCode/releases",
+        ClaudeDesktop | Mcode | Dsh => return None,
+    })
+}

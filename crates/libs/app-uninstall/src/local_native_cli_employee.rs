@@ -79,6 +79,7 @@ pub(in crate::local) fn status(
     };
     Ok(NativeCliStatus {
         entry,
+        workbench_installation: None,
         installations: installation.into_iter().collect(),
         managed_installation: None,
         environment,

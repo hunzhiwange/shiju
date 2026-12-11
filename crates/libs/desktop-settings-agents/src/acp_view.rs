@@ -31,6 +31,13 @@ use crate::acp::{
     filtered_agents, setup_hint,
 };
 
+pub fn native_cli_products() -> impl Iterator<Item = vw_api_app_identity::AppCatalogEntry> {
+    app_catalog::acp_projection::catalog_with_acp()
+        .into_iter()
+        .map(|app| app.metadata)
+        .filter(|entry| entry.runtime_kinds.contains(&vw_api_app_identity::AppRuntimeKind::AcpAdapter))
+}
+
 pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig) -> Element<'a, Event> {
     let employee = agent == acp_agent_registry::EMPLOYEE_ACP_BACKEND;
     let builtin = built_in_agent_display_name(&agent).is_some();
@@ -141,9 +148,20 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
                 .on_press(acp_message(AcpMessage::ToggleCardDetails(summary_agent.clone()))),
         ]
         .spacing(8)
-        .align_y(Alignment::Center)
+        .align_y(Alignment::Center);
+        let actions = if cfg!(not(target_arch = "wasm32")) {
+            let product = app_catalog::acp_projection::native_cli_app_id(&summary_agent);
+            actions.push(
+                button(text(tr("管理原生 CLI")).size(13))
+                    .padding([7, 12])
+                    .style(rounded_action_btn_style)
+                    .on_press(Event::ManageNativeCli(product)),
+            )
+        } else {
+            actions
+        }
         .wrap();
-        if size.width >= 620.0 {
+        if size.width >= 740.0 {
             row![identity, actions].spacing(12).align_y(Alignment::Center).into()
         } else {
             column![identity, actions].spacing(8).into()

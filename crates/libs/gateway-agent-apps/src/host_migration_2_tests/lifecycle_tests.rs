@@ -523,3 +523,31 @@ async fn cc_apps_lifecycle_api_scope_read_grants_do_not_grant_writes_or_accept_p
     }
     assert!(!f.root.path().join("argv").exists());
 }
+
+#[tokio::test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+async fn cc_apps_lifecycle_api_scope_native_cli_all_acp_products() {
+    use vw_agent_apps::apps::{acp_projection::catalog_with_acp, catalog::app_id_key};
+    use vw_api_app_identity::AppRuntimeKind;
+    use vw_api_app_operations::NativeCliStatus;
+
+    let fixture = Fixture::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in catalog_with_acp().into_iter().map(|app| app.metadata) {
+        if !entry.runtime_kinds.contains(&AppRuntimeKind::AcpAdapter) {
+            continue;
+        }
+        assert!(seen.insert(entry.id));
+        let path = format!("native-cli/{}", app_id_key(entry.id));
+        let (code, body) = fixture.call("GET", &path, "a", Value::Null).await;
+        assert_eq!(code, StatusCode::OK, "{path}");
+        let status: NativeCliStatus = serde_json::from_value(body).unwrap();
+        assert_eq!(status.entry.id, entry.id);
+        assert!(status.installations.iter().all(|inst| {
+            inst.app_id == entry.id && inst.target_host_id == "host"
+        }));
+        assert!(status.workbench_installation.is_none());
+    }
+    assert_eq!(seen.len(), 43);
+    assert!(!fixture.root.path().join("argv").exists());
+}

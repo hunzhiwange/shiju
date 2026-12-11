@@ -326,3 +326,76 @@ async fn acp_configuration_flow_regression_long_editor_keeps_actions_visible() {
     }
     assert!(SOURCE.contains("Scrollbar::new().width(4).scroller_width(4)"));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn acp_native_cli_cards_route_open_code_and_other_builtin_agents() {
+    use crate::message::Event;
+    use iced::advanced::{clipboard, renderer::Headless, widget};
+    use iced::{Font, Pixels, Size, mouse};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    use vw_api_app_identity::AppId;
+
+    #[derive(Default)]
+    struct ManageButton(Option<iced::Point>);
+    impl widget::Operation for ManageButton {
+        fn traverse(&mut self, children: &mut dyn FnMut(&mut dyn widget::Operation)) {
+            children(self);
+        }
+        fn text(&mut self, _: Option<&widget::Id>, bounds: iced::Rectangle, label: &str) {
+            if label == "管理原生 CLI" {
+                self.0 = Some(bounds.center());
+            }
+        }
+    }
+
+    let app = AcpFixture::default();
+    let config = AcpAgentConfig {
+        command: "opencode".into(),
+        args: vec!["--url".into(), "https://invalid.example".into()],
+        ..Default::default()
+    };
+    let mut renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let keys: Vec<_> =
+        acp_agent_registry::agent_registry::built_in_agent_labels().map(|(key, _)| key).collect();
+    assert_eq!(keys.len(), 43);
+    let mut products = std::collections::HashSet::new();
+    for key in keys.into_iter().chain(["custom-agent"]) {
+        let expected = match key {
+            "opencode" => Some(AppId::OpenCode),
+            "codex" => Some(AppId::Codex),
+            "gemini" => Some(AppId::Gemini),
+            "employee-acp" => Some(AppId::ShiJu),
+            "custom-agent" => None,
+            _ => Some(app_catalog::acp_projection::native_cli_app_id(key).unwrap()),
+        };
+        products.extend(expected);
+        for width in [410.0, 960.0] {
+            let card = crate::acp_view::acp_card(app.input(), key.into(), &config);
+            let mut ui =
+                UserInterface::build(card, Size::new(width, 640.0), Cache::new(), &mut renderer);
+            let mut button = ManageButton::default();
+            ui.operate(&renderer, &mut button);
+            let mut messages = vec![];
+            ui.update(
+                &[
+                    iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ],
+                mouse::Cursor::Available(button.0.expect(key)),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            assert!(
+                matches!(messages.as_slice(), [Event::ManageNativeCli(id)] if *id == expected),
+                "{key} at {width}: {messages:?}"
+            );
+        }
+    }
+    assert_eq!(products.len(), 43);
+    assert_eq!(products, crate::acp_view::native_cli_products().map(|entry| entry.id).collect());
+}

@@ -251,6 +251,7 @@ pub(crate) fn management_overlays<'a>(
 ) -> Element<'a, Message> {
     match visible_page(app) {
         Some(AgentManagementPage::Agents) => view_overlays(app, base),
+        Some(AgentManagementPage::Acp) => super::system_settings_acp::cli::overlay(app, base),
         Some(AgentManagementPage::Mcp) => super::system_settings_mcp::view_overlays(app, base),
         Some(AgentManagementPage::Channels) => {
             let base = super::system_settings_channels::view_overlays(app, base);

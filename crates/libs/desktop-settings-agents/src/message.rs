@@ -148,6 +148,7 @@ pub enum Event {
     OpenMcp,
     OpenSkills,
     OpenGatewaySettings,
+    ManageNativeCli(Option<vw_api_app_identity::AppId>),
     None,
 }
 

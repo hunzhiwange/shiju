@@ -381,6 +381,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     if app.navigation_panels.system_settings_tab == SystemTab::Agents {
         dialog = match app.agents_settings.active_config_tab {
+            crate::app::state::AgentConfigTab::Acp => {
+                super::system_settings_acp::cli::overlay(app, dialog)
+            }
             crate::app::state::AgentConfigTab::Reliability => {
                 crate::app::components::system_settings_reliability::view_overlays(app, dialog)
             }

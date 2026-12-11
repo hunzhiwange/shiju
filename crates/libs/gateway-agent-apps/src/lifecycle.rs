@@ -173,6 +173,15 @@ async fn read_native_cli_status(
         };
         let mut status = local::native_cli_status(app, &env, write.as_ref())
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        #[cfg(target_os = "macos")]
+        if state.policy.is_none()
+            && env.host_id == local_app_auth::HOST_ID
+            && app.is_standard_catalog_app()
+            && !status.installations.is_empty()
+        {
+            status.workbench_installation = super::launch::workbench_selection(&tenant, app)
+                .filter(|id| status.installations.iter().any(|inst| &inst.id == id));
+        }
         status.can_install &= may_install;
         status.can_update &= may_update;
         Ok(status)

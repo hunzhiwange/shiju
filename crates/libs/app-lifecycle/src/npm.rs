@@ -91,3 +91,13 @@ pub fn install_args(app: AppId) -> Result<&'static [&'static str], &'static str>
     };
     Ok(args)
 }
+
+/// Selectable npm releases are stable versions. The gateway still checks the
+/// package identity and installed manifest again during preflight.
+pub fn is_newer_cli_version(candidate: &str, installed: &str) -> bool {
+    let source = NpmReleaseSource { package: "", minimum_major: 0 };
+    matches!(
+        (source.version(candidate), source.version(installed)),
+        (Some(next), Some(current)) if next > current
+    )
+}

@@ -72,6 +72,7 @@ pub struct App {
     pub(crate) session_state: desktop_session::session::state::State<desktop_chat_view::stream_render::StreamRenderState, crate::app::session::view_cache::SessionViewSnapshot>,
 
     pub(crate) acp_settings: AcpSettingsState,
+    pub(crate) native_cli: crate::app::components::system_settings_acp::cli::State,
     pub(crate) mcp_settings: McpSettingsState,
 
     pub(crate) chat_view: desktop_chat_view::view_snapshot::SessionViewSnapshot<

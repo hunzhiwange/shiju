@@ -512,6 +512,7 @@ pub fn native_cli_status(
     }
     Ok(NativeCliStatus {
         entry,
+        workbench_installation: None,
         installations,
         managed_installation,
         environment: Env::Windows,

@@ -54,6 +54,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         crate::app::cli_workbench::recovery::endpoint_changed(app);
         app.agents_settings.gateway_changed();
         app.acp_settings.gateway_changed();
+        app.native_cli.gateway_changed();
         let archived = super::archived_chats::gateway_changed(app);
         app.session_state.last_llm_full_access = None;
         app.reset_draft_full_access();

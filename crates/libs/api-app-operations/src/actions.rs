@@ -75,6 +75,9 @@ pub struct NativeCliStatus {
     pub entry: vw_api_app_identity::AppCatalogEntry,
     pub installations: Vec<vw_api_app_identity::AppInstallation>,
     pub managed_installation: Option<AppInstallationId>,
+    /// Only the workbench launch resolver can identify its selected instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbench_installation: Option<AppInstallationId>,
     pub environment: AppInstallationEnvironment,
     pub version_mode: NativeCliVersionMode,
     pub can_install: bool,

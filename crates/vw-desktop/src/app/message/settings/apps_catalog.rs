@@ -6,6 +6,7 @@ use iced::Task;
 
 #[derive(Clone)]
 pub enum AppsCatalogMessage {
+    NativeCli(crate::app::components::system_settings_acp::cli::Event),
     Commands(crate::app::components::system_settings_apps::commands::Event),
     SelectApp(vw_api_app_identity::AppId),
     AgentWorkspaceTab(desktop_apps_ui::catalog_state::AgentWorkspaceTab),
@@ -65,6 +66,9 @@ impl std::fmt::Debug for AppsCatalogMessage {
 }
 pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task<Message> {
     match message {
+        AppsCatalogMessage::NativeCli(event) => {
+            return crate::app::components::system_settings_acp::cli::update(app, event);
+        }
         AppsCatalogMessage::BatchUpgrade => {
             if app.apps_catalog.loading || app.apps_catalog.updates.checking { return Task::none(); }
             let items = app.apps_catalog.updates.results.iter()

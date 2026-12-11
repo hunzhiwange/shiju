@@ -311,6 +311,20 @@ fn workbench_installation(
 }
 
 #[cfg(target_os = "macos")]
+pub(super) fn workbench_selection(
+    tenant: &TenantScope,
+    app: AppId,
+) -> Option<vw_api_app_identity::AppInstallationId> {
+    let authorization = workbench_authorization(tenant).ok()?;
+    authorize_native_login(&authorization, app).ok()?;
+    let host = &authorization.host;
+    let observed = discover_installations(
+        app, &host.id, &host.home, &host.native_cli_search_paths(app), host.applications.clone(),
+    ).ok()?;
+    workbench_installation(&observed).map(|installation| installation.id.clone())
+}
+
+#[cfg(target_os = "macos")]
 pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_workbench::CliWorkbenchNativeApp> {
     use vw_api_app_identity::AppRuntimeKind;
     use vw_api_types::cli_workbench::CliWorkbenchNativeApp;

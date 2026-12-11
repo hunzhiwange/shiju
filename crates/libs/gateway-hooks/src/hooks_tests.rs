@@ -236,3 +236,32 @@ async fn hook_audit_response_omits_sensitive_payloads() {
     assert!(body[0].get("output").is_none());
     assert!(body[0].get("error").is_none());
 }
+
+#[tokio::test]
+async fn hook_log_directory_requires_a_direct_local_connection() {
+    use axum::extract::ConnectInfo;
+    use std::net::SocketAddr;
+
+    let root = tempfile::tempdir().expect("temp dir");
+    let app = router().with_state(state(test_config(root.path(), vec![])));
+    for (peer, header_name, expected) in [
+        ("127.0.0.1:12345", None, StatusCode::OK),
+        ("192.0.2.1:12345", None, StatusCode::FORBIDDEN),
+        ("127.0.0.1:12345", Some("origin"), StatusCode::FORBIDDEN),
+        ("127.0.0.1:12345", Some("x-forwarded-for"), StatusCode::FORBIDDEN),
+    ] {
+        let mut request = Request::get("/hooks/log-directory")
+            .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+        if let Some(name) = header_name {
+            request = request.header(name, "https://example.test");
+        }
+        let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), expected, "{peer} {header_name:?}");
+        if expected == StatusCode::OK {
+            let body = response_json(response).await;
+            let directory = Path::new(body.as_str().expect("log directory"));
+            assert!(directory.is_absolute());
+            assert!(directory.ends_with("runtime_log"));
+        }
+    }
+}

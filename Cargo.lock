@@ -9102,6 +9102,7 @@ dependencies = [
  "gateway-desktop-settings",
  "gateway-types",
  "plugin-types",
+ "runtime-log",
  "tokio",
 ]
 

@@ -14,6 +14,7 @@ agent-plugins = { path = "../agent-plugins" }
 plugin-types = { path = "../plugin-types" }
 gateway-types = { path = "../gateway-types" }
 gateway-desktop-settings = { path = "../gateway-desktop-settings" }
+runtime-log = { path = "../runtime-log" }
 anyhow = "1"
 axum = { version = "0.8.8", features = ["json"] }
 tokio = { version = "1", features = ["rt"] }

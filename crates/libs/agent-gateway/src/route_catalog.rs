@@ -150,6 +150,7 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("POST", "/v1/hooks/trust", "trust current plugin hook"),
         client_route("POST", "/v1/hooks/revoke", "revoke current plugin hook"),
         client_route("GET", "/v1/hooks/audit", "bounded command audit"),
+        client_route("GET", "/v1/hooks/log-directory", "local runtime log directory"),
         client_route("GET", "/v1/global/health", "global health"),
         client_route("GET", "/v1/global/event", "global event stream"),
         client_route("GET", "/v1/global/config", "global config"),

@@ -45,4 +45,9 @@ impl GatewayDesktopSettingsClient {
     pub async fn hook_audit_get(&self) -> Result<Vec<HookAuditEntryDto>, String> {
         self.transport.get_json("/v1/hooks/audit", &[]).await
     }
+
+    /// Resolve the runtime log directory on the directly connected local gateway.
+    pub async fn hook_log_directory_get(&self) -> Result<String, String> {
+        self.transport.get_json("/v1/hooks/log-directory", &[]).await
+    }
 }

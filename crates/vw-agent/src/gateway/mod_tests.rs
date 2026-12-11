@@ -118,7 +118,7 @@ async fn bootstrap_hooks_routes_remain_behind_gateway_authentication() {
     let token = String::from("paired-token");
     let app = bootstrap_rest_app(auth_state(true, &[token]));
 
-    for path in ["/v1/hooks", "/v1/hooks/audit"] {
+    for path in ["/v1/hooks", "/v1/hooks/audit", "/v1/hooks/log-directory"] {
         let response = app.clone().oneshot(tenant_request(path)).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
     }

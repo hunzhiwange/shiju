@@ -6,9 +6,11 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use anyhow::{Context, Result, bail};
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use {gateway_desktop_settings::HookAuditEntryDto, gateway_desktop_settings::HookCatalogEntryDto, gateway_desktop_settings::HookMutationRequestDto, gateway_desktop_settings::HookMutationResponseDto};
 
@@ -38,6 +40,32 @@ where
         .route("/hooks/trust", post(trust_post::<S, C, H>))
         .route("/hooks/revoke", post(revoke_post::<S, C, H>))
         .route("/hooks/audit", get(audit_get::<S, C, H>))
+        .route("/hooks/log-directory", get(log_directory_get))
+}
+
+async fn log_directory_get(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Json<String>, ApiError> {
+    if !peer.ip().is_loopback()
+        || headers.contains_key(header::ORIGIN)
+        || headers.keys().any(|name| {
+            name.as_str() == "forwarded" || name.as_str().starts_with("x-forwarded-")
+        })
+    {
+        return Err(ApiError {
+            status: StatusCode::FORBIDDEN,
+            message: "日志目录仅可通过本机直连网关访问".into(),
+        });
+    }
+
+    let directory = std::path::absolute(runtime_log::default_runtime_log_dir())
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+    directory
+        .into_os_string()
+        .into_string()
+        .map(Json)
+        .map_err(|_| ApiError::internal("运行日志目录不是有效的 UTF-8 路径"))
 }
 
 async fn catalog_get<S, C, H>(

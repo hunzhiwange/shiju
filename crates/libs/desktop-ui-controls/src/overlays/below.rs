@@ -336,7 +336,8 @@ where
         let content_tree = children.next().unwrap();
         let toggle = self.toggle_on_click.then(|| tree.state.downcast_mut::<ToggleState>());
         let show = toggle.as_ref().map_or(self.show, |state| state.open);
-        let content = if self.toggle_on_click && show {
+        // The trigger's tooltip must give way to the popup, including externally opened menus.
+        let content = if show {
             None
         } else {
             self.content.as_widget_mut().overlay(

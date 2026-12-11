@@ -361,6 +361,30 @@ fn widget_overlay_preserves_content_overlay_when_outer_overlay_is_hidden() {
     assert!(overlay.is_some());
 }
 
+#[test]
+fn open_menu_hides_trigger_overlay_but_preserves_nested_menu_content() {
+    let viewport = Rectangle::with_size(Size::new(300.0, 200.0));
+    let trigger = BelowOverlay::new(fixed_el(32.0, 24.0), fixed_el(60.0, 20.0)).show(true);
+    let menu =
+        BelowOverlay::new(fixed_el(120.0, 64.0), fixed_el(90.0, 30.0)).within_window().show(true);
+    let mut outer = BelowOverlay::new(trigger, menu).show(true);
+    let mut tree = Tree::new(&outer as &dyn Widget<TestMessage, Theme, ()>);
+    let node = Widget::layout(
+        &mut outer,
+        &mut tree,
+        &(),
+        &layout::Limits::new(Size::ZERO, viewport.size()),
+    );
+    let mut popup =
+        Widget::overlay(&mut outer, &mut tree, Layout::new(&node), &(), &viewport, Vector::ZERO)
+            .unwrap();
+    let root = popup.as_overlay_mut().layout(&(), viewport.size());
+    let bounds = |y, width, height| Rectangle { x: 0.0, y, width, height };
+    assert!(!node_contains_bounds(&root, bounds(24.0, 60.0, 20.0)));
+    assert!(node_contains_bounds(&root, bounds(24.0, 120.0, 64.0)));
+    assert!(node_contains_bounds(&root, bounds(88.0, 90.0, 30.0)));
+}
+
 // --- BelowOverlayElement (Overlay impl) tests ---
 
 #[test]

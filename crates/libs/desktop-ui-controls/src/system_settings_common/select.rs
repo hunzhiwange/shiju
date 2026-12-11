@@ -19,7 +19,7 @@ use desktop_assets::assets::Icon;
 use iced::advanced::widget::operation::focusable::Focusable;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::keyboard::{Event as KeyEvent, Key, key::Named};
-use iced::widget::{button, container, row};
+use iced::widget::{Space, button, container, row, text, tooltip};
 use iced::{Alignment, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 use std::rc::Rc;
 
@@ -55,6 +55,7 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
     let values = Rc::clone(&options);
     SettingsSelect {
         trigger,
+        trigger_tooltip: None,
         options,
         labels,
         label,
@@ -85,6 +86,7 @@ enum OptionTooltips {
 
 pub struct SettingsSelect<'a, T, Message> {
     trigger: Element<'static, ()>,
+    trigger_tooltip: Option<Element<'a, Message>>,
     options: Rc<[T]>,
     labels: Vec<String>,
     label: Option<String>,
@@ -163,6 +165,22 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self.icon_only = true;
         self.menu_min_width = Some(menu_min_width);
         self.rebuild_trigger();
+        self
+    }
+
+    /// Show a hint on the trigger only while the menu is closed.
+    pub fn trigger_tooltip(mut self, label: &'a str, position: tooltip::Position) -> Self
+    where
+        Message: Clone + 'a,
+    {
+        // Use the trigger's bounds for the hint without wrapping the menu overlay.
+        self.trigger_tooltip = Some(
+            tooltip(Space::new(), text(label).size(12), position)
+                .gap(6)
+                .padding(7)
+                .style(crate::tooltip::tooltip_dark_style)
+                .into(),
+        );
         self
     }
 
@@ -389,11 +407,25 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State<T>>();
-        if !self.enabled || state.menu.open {
+        let cursor = if cursor.is_over(*viewport) { cursor } else { mouse::Cursor::Unavailable };
+        if !state.menu.open
+            && let Some(hint) = &mut self.trigger_tooltip
+        {
+            // The hint and menu share the second child. Opening the menu resets it.
+            let hint_tree = &mut tree.children[1];
+            if hint_tree.tag != hint.as_widget().tag() {
+                *hint_tree = widget::Tree::new(hint.as_widget());
+            }
+            hint.as_widget_mut()
+                .update(hint_tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        }
+        let redraw_trigger = self.icon_only
+            && matches!(event, Event::Window(iced::window::Event::RedrawRequested(_)));
+        if !self.enabled || (state.menu.open && !redraw_trigger) {
             return;
         }
 
-        let pointer_over = cursor.is_over(layout.bounds()) && cursor.is_over(*viewport);
+        let pointer_over = cursor.is_over(layout.bounds());
         let right_click = self.open_on_right_click
             && pointer_over
             && matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)));
@@ -423,7 +455,7 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             &mut tree.children[0],
             event,
             layout,
-            if cursor.is_over(*viewport) { cursor } else { mouse::Cursor::Unavailable },
+            cursor,
             renderer,
             clipboard,
             &mut local,
@@ -475,7 +507,7 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
         use iced::advanced::Renderer as _;
         let state = tree.state.downcast_ref::<State<T>>();
         let hovered = cursor.is_over(layout.bounds()) && cursor.is_over(*viewport);
-        if !self.icon_only || !hovered {
+        if !self.icon_only {
             let (border, background) = if self.toolbar_icon.is_some() {
                 styles::toolbar_trigger(theme, self.enabled, state.menu.open, state.focused, hovered)
             } else {
@@ -518,14 +550,23 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut widget::Tree,
-        layout: Layout<'_>,
-        _renderer: &Renderer,
+        layout: Layout<'b>,
+        renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let state = tree.state.downcast_mut::<State<T>>();
         if !state.menu.open {
-            return None;
+            let hint = self.trigger_tooltip.as_mut()?;
+            let hint_tree = &mut tree.children[1];
+            hint_tree.diff(hint.as_widget());
+            return hint.as_widget_mut().overlay(
+                hint_tree,
+                layout,
+                renderer,
+                viewport,
+                translation,
+            );
         }
         let anchor = layout.bounds() + translation;
         if self.roomy_menu && anchor.intersection(viewport).is_none() {

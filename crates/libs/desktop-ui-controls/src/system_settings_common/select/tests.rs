@@ -113,6 +113,51 @@ fn open(
 }
 
 #[tokio::test]
+async fn icon_hint_gives_way_to_menu_until_dismissed() {
+    let renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let mut select = settings_select(["one".to_owned()], None, selected)
+        .menu_icon(Icon::ChevronDown, 180.0)
+        .trigger_tooltip("More", tooltip::Position::Bottom)
+        .width(28);
+    let mut tree = widget::Tree::new(&select as &dyn Widget<Message, Theme, Renderer>);
+    let viewport = Rectangle::with_size(Size::new(360.0, 220.0));
+    let node =
+        select.layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, viewport.size()));
+    let position = node.bounds().center();
+    let cursor = mouse::Cursor::Available(position);
+    let check_hint = |select: &mut SettingsSelect<'_, String, Message>, tree: &mut widget::Tree| {
+        let hover = Event::Mouse(mouse::Event::CursorMoved { position });
+        dispatch(select, tree, &renderer, &node, viewport, hover, cursor);
+        assert!(!tree.state.downcast_ref::<State<String>>().menu.open);
+        assert!(
+            select.overlay(tree, Layout::new(&node), &renderer, &viewport, Vector::ZERO).is_some()
+        );
+    };
+    check_hint(&mut select, &mut tree);
+    open(&mut select, &mut tree, &renderer, &node, viewport);
+    {
+        let mut popup = select
+            .overlay(&mut tree, Layout::new(&node), &renderer, &viewport, Vector::ZERO)
+            .unwrap();
+        let menu = popup.as_overlay_mut().layout(&renderer, viewport.size());
+        // A tooltip group would occupy the whole viewport instead of just the menu.
+        assert_eq!(menu.bounds().width, 180.0);
+        let mut messages = Vec::new();
+        popup.as_overlay_mut().update(
+            &key_press(Named::Escape),
+            Layout::new(&menu),
+            cursor,
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+        );
+        assert!(messages.is_empty());
+    }
+    check_hint(&mut select, &mut tree);
+}
+
+#[tokio::test]
 async fn select_menu_hover_survives_overlay_recreation_and_clears_on_exit() {
     let viewport = Rectangle::with_size(Size::new(480.0, 420.0));
     for (theme, theme_name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {

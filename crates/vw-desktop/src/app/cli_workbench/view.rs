@@ -424,6 +424,7 @@ fn sidebar_agents<'a>(
     })
     .format_labels(move |grouped| ui.label(if *grouped { "按项目分组" } else { "按优先级排序" }).into())
     .menu_icon(if grouped { Icon::FolderClosed } else { Icon::Clock }, 176.0)
+    .trigger_tooltip(ui.label("智能体排序"), tooltip::Position::Bottom)
     .width(30)
     .height(26.0);
     let refreshing = state.refreshing || state.discovering;
@@ -433,9 +434,7 @@ fn sidebar_agents<'a>(
         TOOLBAR_BUTTON_INSET,
         (!refreshing).then_some(ui.msg(Action::RefreshAgentStatus)),
     );
-    let mut actions = row![refresh, toolbar_tooltip(sort.into(), ui.label("智能体排序"))]
-        .spacing(3)
-        .align_y(Alignment::Center);
+    let mut actions = row![refresh, sort].spacing(3).align_y(Alignment::Center);
     if grouped && state.disconnected_agents().next().is_some() {
         actions = actions.push(clear_disconnected_agents_button(ui));
     }
@@ -811,11 +810,11 @@ fn launch_menu<'a>(
 ) -> Element<'a, Message> {
     let launch = settings_select(choices, None, on_selected)
         .menu_icon(Icon::Plus, 220.0)
+        .trigger_tooltip(i18n.__("新建会话"), tooltip::Position::Bottom)
         .width(TAB_TOOLBAR_BUTTON_WIDTH - 2.0 * TOOLBAR_BUTTON_INSET)
         .height(TAB_HEIGHT - 2.0 * TOOLBAR_BUTTON_INSET)
         .disabled(disabled);
-    let launch = container(launch).center_x(TAB_TOOLBAR_BUTTON_WIDTH).center_y(TAB_HEIGHT);
-    toolbar_tooltip(launch.into(), i18n.__("新建会话"))
+    container(launch).center_x(TAB_TOOLBAR_BUTTON_WIDTH).center_y(TAB_HEIGHT).into()
 }
 
 fn workspace<'a>(

@@ -58,21 +58,18 @@ fn menu<M: Clone + 'static>(i18n: desktop_i18n::I18n,
     enabled: bool,
 ) -> Element<'static, M> {
     let labels = items.iter().map(|(label, _)| *label).collect::<Vec<_>>();
-    let select = settings_select(labels, None, move |choice| {
+    settings_select(labels, None, move |choice| {
         let (_, event) = items.iter().find(|(label, _)| *label == choice).expect("menu option");
         event.clone()
     })
     .format_labels(|label| i18n.__(label).to_owned())
     .menu_icon(Icon::DotsThreeVertical, 184.0)
+    .trigger_tooltip(i18n.__(label), tooltip::Position::Bottom)
     .placeholder(i18n.__(label))
     .width(36)
     .height(34.0)
-    .disabled(!enabled);
-
-    tooltip(select, container(text(i18n.__(label)).size(12)).padding([6, 8]), tooltip::Position::Bottom)
-        .style(settings_panel_style)
-        .snap_within_viewport(true)
-        .into()
+    .disabled(!enabled)
+    .into()
 }
 
 fn selected(value: &ProviderSelection, provider_id: &str) -> bool {

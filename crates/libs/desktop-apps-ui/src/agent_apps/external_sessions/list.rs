@@ -389,12 +389,12 @@ impl std::fmt::Display for Action {
     }
 }
 pub fn action_menu<'a>(i18n: desktop_i18n::I18n, actions: Vec<Action>, placeholder: &'a str, on_select: impl Fn(Action) -> Event + 'a) -> Element<'a, Event> {
-    iced::widget::tooltip(
-        settings_select(actions, None::<Action>, on_select)
-            .format_labels(|action| i18n.__(&action.to_string()).to_owned())
-            .menu_icon(Icon::DotsThreeVertical, 218.0).width(Length::Fixed(30.0)),
-        text(placeholder).size(12), iced::widget::tooltip::Position::Top,
-    ).into()
+    settings_select(actions, None::<Action>, on_select)
+        .format_labels(|action| i18n.__(&action.to_string()).to_owned())
+        .menu_icon(Icon::DotsThreeVertical, 218.0)
+        .trigger_tooltip(placeholder, iced::widget::tooltip::Position::Top)
+        .width(Length::Fixed(30.0))
+        .into()
 }
 pub(super) fn relative_time(i18n: desktop_i18n::I18n, session: &SessionMeta) -> String {
     let Some(ms) = session.last_active_at.or(session.created_at) else { return i18n.__("时间未知").into(); };

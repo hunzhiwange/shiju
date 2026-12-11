@@ -119,14 +119,10 @@ pub fn view_with_updates<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     )
     .format_labels(|source| i18n.__(source).to_owned())
     .menu_icon(Icon::DotsThreeVertical, 168.0)
+    .trigger_tooltip(i18n.__("更多应用操作"), tooltip::Position::Bottom)
     .width(34)
     .height(34.0)
     .disabled(!ready);
-    let more = tooltip(
-        more,
-        container(text(i18n.__("更多应用操作")).size(12)).padding([6, 8]).style(settings_panel_style),
-        tooltip::Position::Bottom,
-    );
     let update_buttons = row![
         button(
             container(text(if checking { i18n.__("检查中…") } else { i18n.__("检查更新") }).size(13))

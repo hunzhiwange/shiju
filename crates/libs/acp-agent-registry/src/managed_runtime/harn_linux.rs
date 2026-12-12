@@ -1,4 +1,4 @@
-use super::super::{
+use crate::managed_runtime::{
     self as runtime,
     linux_profiles::{Profile, Reviewed},
 };

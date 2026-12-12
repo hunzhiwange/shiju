@@ -2048,7 +2048,8 @@ fn coding_request_can_search_builtins_without_mcp() {
         }
         assert!(ids[1].iter().any(|id| id == "file_edit"));
         assert!(!ids[1].iter().any(|id| id == "file_write"));
-        assert!(ids.iter().flatten().all(|id| id != "move_workflow_step" && id != "batch"));
+        assert!(ids.iter().all(|round| round.iter().any(|id| id == "batch")));
+        assert!(ids.iter().flatten().all(|id| id != "move_workflow_step"));
     });
 }
 
@@ -2057,7 +2058,6 @@ fn codex_discovery_processor_same_round_search_cannot_authorize_batch_inner_call
     with_discovery_processor_test(|workspace, _| {
         let req = discovery_request(workspace.path());
         let session = req.session.clone();
-        discovery_stream(&[("load-batch", "tool_search", serde_json::json!({"query":"batch","limit":1}))]);
         discovery_stream(&[
             ("search", "tool_search", serde_json::json!({"query":"alpha"})),
             (
@@ -2074,9 +2074,10 @@ fn codex_discovery_processor_same_round_search_cannot_authorize_batch_inner_call
         discovery_stream(&[]);
         super::run(req, |_| true);
         let requests = super::llm_runner::take_test_llm_messages(&session);
-        assert!(requests[2].messages.iter().any(|m| m["tool_call_id"] == "batch"
+        assert_eq!(requests.len(), 3);
+        assert!(requests[1].messages.iter().any(|m| m["tool_call_id"] == "batch"
             && m["content"].as_str().is_some_and(|s| s.contains("not exposed"))));
-        assert!(requests[3].messages.iter().any(|m| m["tool_call_id"] == "later"
+        assert!(requests[2].messages.iter().any(|m| m["tool_call_id"] == "later"
             && m["content"].as_str().is_some_and(|s| s.contains("local fixture completed"))));
         assert!(workspace.path().join("alpha").exists());
     });

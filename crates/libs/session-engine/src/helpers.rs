@@ -60,11 +60,11 @@ pub fn allowed_tool_ids_for_request_from_specs(
         .map(ToOwned::to_owned)
         .collect::<HashSet<_>>();
 
-    // 内置必需工具始终注册；其余工具必须同时存在于请求清单和当前注册表中。
+    // 显式会话白名单仍可关闭搜索与批处理。
     let mut allowed: HashSet<_> = base
         .into_iter()
         .filter(|tool| {
-            requested.contains(tool) || config_tools::is_builtin_required_tool_id(tool)
+            requested.contains(tool) || config_tools::is_required_in_restricted_request(tool)
         })
         .collect();
 

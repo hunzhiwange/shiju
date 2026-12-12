@@ -306,12 +306,11 @@ fn default_tools_wrapper_uses_native_runtime() {
 
     assert!(names.contains(&"file_read"));
     assert!(names.contains(&"batch"));
-    assert_eq!(names.iter().filter(|name| **name == TOOL_SEARCH_ID).count(), 1);
+    // The minimal file and shell registry no longer has any deferred entries.
+    assert!(!names.contains(&TOOL_SEARCH_ID));
     let session = crate::tool_search::ToolDiscoverySession::new(
         tools.iter().map(|tool| tool.spec()).collect(),
     );
-    assert!(!session.exposed_specs().iter().any(|spec| spec.id == "batch"));
-    session.search(json!({"query": "批量调用"})).unwrap();
     assert!(session.exposed_specs().iter().any(|spec| spec.id == "batch"));
 }
 
@@ -542,19 +541,21 @@ fn codex_discovery_tool_factory_can_find_builtins_without_mcp() {
         .collect::<Vec<_>>();
     let discovery = crate::tool_search::ToolDiscoverySession::new(selected.clone());
     let first = discovery.exposed_specs();
-    assert_eq!(first.len(), 1);
-    assert_eq!(first[0].id, TOOL_SEARCH_ID);
-    assert!(first[0].description.contains("create_thread"));
-    assert!(!first[0].description.contains("memory_store"));
+    assert_eq!(first.len(), 2);
+    assert!(first.iter().any(|spec| spec.id == "batch"));
+    let search = first.iter().find(|spec| spec.id == TOOL_SEARCH_ID).unwrap();
+    assert!(search.description.contains("create_thread"));
+    assert!(!search.description.contains("memory_store"));
     discovery.search(json!({"query": "create_thread", "limit": 1})).unwrap();
     let refreshed = discovery.rebase(selected.clone());
     let next = refreshed.exposed_specs();
     assert!(next.iter().any(|spec| spec.id == "create_thread"));
-    assert!(!next.iter().any(|spec| spec.id == "batch"));
+    assert!(next.iter().any(|spec| spec.id == "batch"));
     let revoked =
         refreshed.rebase(selected.into_iter().filter(|spec| spec.id != "create_thread").collect());
     assert!(!revoked.authorizes("create_thread"));
-    assert!(!revoked.exposed_specs()[0].description.contains("create_thread"));
+    assert_eq!(revoked.exposed_specs().len(), 1);
+    assert_eq!(revoked.exposed_specs()[0].id, "batch");
 }
 
 #[test]

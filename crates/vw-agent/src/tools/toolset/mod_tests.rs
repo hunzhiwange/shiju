@@ -98,15 +98,15 @@ fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
     let dir = tempfile::tempdir().unwrap();
     let ctx =
         ToolRuntimeContext::new("parent-session", Some(dir.path().to_string_lossy().to_string()));
-    let mut config = test_config(dir.path());
-    config.browser.enabled = false;
-    config.http_request.enabled = false;
-    config.web_fetch.enabled = false;
-    config.web_search.enabled = false;
+    let config = test_config(dir.path());
     let (tools, context) = execution_environment_for_config(&ctx, Arc::new(config));
     let exposure = tool_assembly::exposure::TurnToolExposure::new(context.as_ref(), "");
     let specs = exposure.apply(tools.iter().map(|tool| tool.spec()).collect());
-    let deferred = [
+    let mut deferred = vec![
+        "Browser",
+        "BrowserOpen",
+        "WebSearch",
+        "http_request",
         "create_thread",
         "fork_thread",
         "list_threads",
@@ -127,7 +127,6 @@ fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
         "Config",
         "McpStatus",
         "Sleep",
-        "batch",
         "glob",
         "grep",
         "file_edit",
@@ -136,7 +135,10 @@ fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
     for id in ["SessionTool", "handoff_thread", "move_workflow_step"] {
         assert!(!specs.iter().any(|spec| spec.id == id));
     }
-    // Ordinary coding selection, with optional network and desktop integrations off.
+    // The native desktop tool depends on the platform and service availability.
+    if specs.iter().any(|spec| spec.id == config_tools::COMPUTER_CONTROL_TOOL_ID) {
+        deferred.push(config_tools::COMPUTER_CONTROL_TOOL_ID);
+    }
     let direct = [
         "bash",
         "bash_wait",
@@ -149,23 +151,19 @@ fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
         "TodoWrite",
         "AgentTool",
         "tool_search",
+        "batch",
     ];
-    let selection = config_tools::DEFAULT_ENABLED_TOOL_IDS
-        .iter()
-        .copied()
-        .filter(|id| *id != config_tools::COMPUTER_CONTROL_TOOL_ID)
-        .collect::<Vec<_>>();
     let allowed = crate::session::processor::allowed_tool_ids_for_request_from_specs(
         &specs,
-        &json!({"allowed_tools": selection}),
+        &json!({"allowed_tools": config_tools::DEFAULT_ENABLED_TOOL_IDS}),
     );
     let mut authorized =
         specs.iter().filter(|spec| allowed.contains(&spec.id)).cloned().collect::<Vec<_>>();
     exposure.defer_coding_tools(&mut authorized, context.as_ref(), context.security());
     let discovery = tool_assembly::tool_search::ToolDiscoverySession::new(authorized);
     let first = discovery.exposed_specs();
-    assert_eq!(discovery.authorized_specs().len(), 11 + 25);
-    assert_eq!(first.len(), 11);
+    assert_eq!(discovery.authorized_specs().len(), direct.len() + deferred.len());
+    assert_eq!(first.len(), 12);
     for id in direct {
         assert!(first.iter().any(|spec| spec.id == id), "missing {id}");
     }

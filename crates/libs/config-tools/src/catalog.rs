@@ -25,6 +25,8 @@ pub const BUILTIN_REQUIRED_TOOL_IDS: &[&str] = &[
     "AskUserQuestion",
     "TodoRead",
     "TodoWrite",
+    "tool_search",
+    "batch",
 ];
 
 /// 新智能体的初始工具选择；定时任务默认关闭，已保存的可选选择不得自动补回。
@@ -88,6 +90,12 @@ const BUILTIN_REQUIRED_TOOL_ALIASES: &[&str] =
 /// 判断工具是否为必需能力或其兼容入口。
 pub fn is_builtin_required_tool_id(tool_id: &str) -> bool {
     BUILTIN_REQUIRED_TOOL_IDS.contains(&tool_id) || BUILTIN_REQUIRED_TOOL_ALIASES.contains(&tool_id)
+}
+
+/// 配置界面默认包含搜索与批处理。请求或委派已限定工具范围时，
+/// 这两个入口仍须在白名单中，不能借内置清单绕过会话限制。
+pub fn is_required_in_restricted_request(tool_id: &str) -> bool {
+    !matches!(tool_id, "tool_search" | "batch") && is_builtin_required_tool_id(tool_id)
 }
 
 /// 判断工具 ID 是否为 MCP 动态工具（形如 `mcp__{server}__{tool}`）。

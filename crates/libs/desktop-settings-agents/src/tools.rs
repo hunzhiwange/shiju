@@ -605,6 +605,21 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "触发远端任务或环境动作；稳定后端未接入时会显式报错。",
             group: ToolGroup::Integration,
         },
+        "McpResource" => ToolMeta {
+            name: "MCP 资源",
+            description: "列出 MCP 服务器上的资源、资源模板和提示词，读取资源内容或获取提示词。",
+            group: ToolGroup::Other,
+        },
+        "media_status" => ToolMeta {
+            name: "查询媒体任务",
+            description: "查看当前会话中一个或多个媒体任务的进度，或等待并获取结果。",
+            group: ToolGroup::Other,
+        },
+        "media_submit" => ToolMeta {
+            name: "提交媒体任务",
+            description: "提交任务以生成或编辑图片、生成视频或语音、转写音频，或分析图片和视频。",
+            group: ToolGroup::Other,
+        },
         "invalid" => ToolMeta {
             name: "无效调用",
             description: "工具错误回退入口，用于报告无效或未识别的工具请求。",

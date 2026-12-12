@@ -116,6 +116,13 @@ fn runtime_capability_instructions(available_tool_ids: &[String], recursive_poli
         );
     }
 
+    if has_tool(&tool_ids, &["tool_search"]) {
+        sections.push(
+            "## Tool Discovery\n- If a needed capability is missing, use `tool_search` before concluding it is unavailable. Search related tool IDs together and call the returned tools in the next round."
+                .to_string(),
+        );
+    }
+
     if has_tool(&tool_ids, &["batch"]) {
         sections.push(
             "## Parallel Tool Calls\n- Use `batch` only to combine calls that are independent, concurrency-safe, and do not contend for the same state. Run calls separately when they have sequential dependencies, approval requirements, or write conflicts."

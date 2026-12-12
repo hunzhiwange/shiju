@@ -391,8 +391,10 @@ pub fn run<H: RunnerHost>(
     } else {
         req.query.as_str()
     };
-    let exposure = tool_assembly::exposure::TurnToolExposure::new(ctx.tool_use_context().as_ref(), query);
     let tool_security = (use_tool_catalog && !is_acp).then(|| ctx.path_security_policy());
+    let exposure = tool_assembly::exposure::TurnToolExposure::new(ctx.tool_use_context().as_ref(), query)
+        .with_media_operation(req.options[vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION].is_string())
+        .with_session_security(tool_security.as_deref());
     let available_tool_specs = catalog_snapshot
         .as_ref()
         .map(|snapshot| snapshot.specs())

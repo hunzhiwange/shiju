@@ -619,3 +619,19 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
         super::merged_agent_configs(&std::collections::HashMap::from([("main".into(), restored)]));
     assert_eq!(merged["main"].allowed_tools, selected.allowed_tools);
 }
+
+#[test]
+fn builtin_discovery_selection_respects_saved_omissions_and_role_permissions() {
+    for spec in super::BUILTIN_AGENT_SPECS {
+        if spec.kind == super::BuiltinAgentKind::Butler {
+            continue; // The Butler inherits the live registry.
+        }
+        let mut agent = super::builtin_agent_config(spec.key).unwrap();
+        assert!(agent.allowed_tools.iter().any(|id| id == "tool_search"), "{}", spec.key);
+        agent.allowed_tools.retain(|id| !matches!(id.as_str(), "tool_search" | "batch"));
+        let configured = std::collections::HashMap::from([(spec.key.to_string(), agent.clone())]);
+        let merged = super::merged_agent_configs(&configured);
+        assert_eq!(merged[spec.key].allowed_tools, agent.allowed_tools, "{}", spec.key);
+        assert_eq!(merged[spec.key].permission, agent.permission);
+    }
+}

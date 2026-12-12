@@ -12,6 +12,32 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
 
 #[test]
+fn batch_cannot_dispatch_a_visible_tool_when_batch_itself_is_hidden() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = Some(workspace.path().to_string_lossy().into_owned());
+    std::fs::write(workspace.path().join("visible.txt"), "BATCH_MUST_NOT_RUN").unwrap();
+    let ctx = ToolRuntimeContext::new("hidden-batch", root.clone())
+        .with_test_config(crate::config::Config::default())
+        .with_tool_use_context(
+            ToolUseContext::new("hidden-batch", root)
+                .with_tool_exposure_snapshot(["file_read".to_string()]),
+        );
+    let mut session = Session::new("hidden-batch".to_string());
+    let output = super::run_tool_and_record(
+        &mut session,
+        "batch",
+        &json!({"tool_calls":[{"tool":"file_read","args":{"path":"visible.txt"}}]}).to_string(),
+        &ctx,
+        false,
+        &mut |_| true,
+        &mut Default::default(),
+    )
+    .unwrap();
+    assert!(output.contains("not exposed"), "{output}");
+    assert!(!output.contains("BATCH_MUST_NOT_RUN"));
+}
+
+#[test]
 fn codex_discovery_processor_batch_inner_call_respects_request_snapshot() {
     let workspace = tempfile::tempdir().unwrap();
     let file = workspace.path().join("private.txt");

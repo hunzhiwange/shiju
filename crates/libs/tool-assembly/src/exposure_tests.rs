@@ -6,6 +6,13 @@ fn spec(id: &str) -> ToolSpec {
     ToolSpec::new(id, id, json!({"type": "object"}))
 }
 
+fn role(key: &str) -> TurnToolExposure {
+    TurnToolExposure {
+        agent: Some(config_agent::builtin_agent_spec(key).unwrap()),
+        ..Default::default()
+    }
+}
+
 fn first(turn: TurnToolExposure, ids: &[&str]) -> Vec<String> {
     let specs = ids.iter().map(|id| spec(id)).collect();
     ToolDiscoverySession::new(turn.apply(specs))
@@ -38,7 +45,7 @@ fn context_does_not_override_hidden_or_client_tools() {
     let mut client = spec("pdf_read");
     client.source = ToolSource::Client;
     client.exposure = ToolExposure::Deferred;
-    let turn = TurnToolExposure { butler: true, pdf: true, ..Default::default() };
+    let turn = TurnToolExposure { pdf: true, ..role(config_agent::SHIJU_BUTLER_AGENT_KEY) };
     let specs = turn.apply(vec![hidden, client]);
     assert_eq!(specs[0].exposure, ToolExposure::Hidden);
     assert_eq!(specs[1].exposure, ToolExposure::Deferred);
@@ -50,5 +57,140 @@ fn denied_search_falls_back_only_to_available_tools() {
     assert_eq!(
         first(turn, &["tool_search", "memory_recall", "manage_task_board"]),
         ["memory_recall"]
+    );
+}
+
+#[test]
+fn general_sessions_discover_optional_integrations_without_loading_them_together() {
+    for key in ["main", SHIJU_NATIVE_AGENT_KEY] {
+        let specs = [
+            "tool_search",
+            "batch",
+            "file_read",
+            "WebSearch",
+            "WebFetch",
+            "Browser",
+            "BrowserOpen",
+            "http_request",
+            "computer_control",
+            "media_submit",
+            "media_status",
+            "schedule",
+            "cron_list",
+        ]
+        .map(spec);
+        let session = ToolDiscoverySession::new(role(key).apply(specs.to_vec()));
+        let visible =
+            || session.exposed_specs().into_iter().map(|spec| spec.id).collect::<Vec<_>>();
+        assert_eq!(visible(), ["batch", "file_read", "tool_search"]);
+        session.search(json!({"query":"联网搜索、读取网页"})).unwrap();
+        assert_eq!(visible(), ["WebFetch", "WebSearch", "batch", "file_read", "tool_search"]);
+        assert!(session.authorizes("computer_control"));
+        assert!(!session.authorizes("cron_add"));
+    }
+}
+
+#[test]
+fn focused_roles_prioritize_their_own_tools_in_a_shared_catalog() {
+    let ids = [
+        "file_read",
+        "glob",
+        "grep",
+        "file_write",
+        "file_edit",
+        "apply_patch",
+        "bash",
+        "bash_wait",
+        "bash_cancel",
+        "skill",
+        "TodoWrite",
+        "WebSearch",
+        "WebFetch",
+        "pdf_read",
+        "tool_search",
+        "computer_control",
+    ];
+    for key in ["reviewer", "explore"] {
+        assert_eq!(first(role(key), &ids), ["file_read", "glob", "grep", "tool_search"]);
+    }
+    assert_eq!(
+        first(role("researcher"), &ids),
+        ["WebFetch", "WebSearch", "file_read", "glob", "grep", "pdf_read", "tool_search"]
+    );
+    for key in ["office-ppt", "office-excel", "office-pdf", "mermaid-diagrams"] {
+        let mut expected = vec!["bash", "bash_cancel", "bash_wait", "file_read", "glob"];
+        if key == "office-pdf" {
+            expected.push("pdf_read");
+        }
+        expected.extend(["skill", "tool_search"]);
+        assert_eq!(first(role(key), &ids), expected, "{key}");
+    }
+    assert_eq!(
+        first(role("task-plan-master"), &ids),
+        [
+            "bash",
+            "bash_cancel",
+            "bash_wait",
+            "file_edit",
+            "file_read",
+            "file_write",
+            "glob",
+            "grep",
+            "skill",
+            "tool_search"
+        ]
+    );
+    assert_eq!(
+        first(role("coder"), &ids),
+        [
+            "apply_patch",
+            "bash",
+            "bash_cancel",
+            "bash_wait",
+            "file_edit",
+            "file_read",
+            "file_write",
+            "glob",
+            "grep",
+            "tool_search"
+        ]
+    );
+}
+
+#[test]
+fn butler_keeps_configuration_and_scheduling_but_can_discover_code_tools() {
+    let ids = [
+        "Config",
+        "McpStatus",
+        "cron_list",
+        "schedule",
+        "file_read",
+        "bash",
+        "file_edit",
+        "tool_search",
+    ];
+    let session = ToolDiscoverySession::new(
+        role(config_agent::SHIJU_BUTLER_AGENT_KEY).apply(ids.map(spec).to_vec()),
+    );
+    assert_eq!(
+        session.exposed_specs().into_iter().map(|spec| spec.id).collect::<Vec<_>>(),
+        ["Config", "McpStatus", "cron_list", "file_read", "schedule", "tool_search"]
+    );
+    session.search(json!({"query":"bash,file_edit"})).unwrap();
+    assert_eq!(session.exposed_specs().len(), ids.len());
+}
+
+#[test]
+fn role_priorities_respect_missing_search_and_current_media_requests() {
+    let ids = ["media_submit", "media_status", "tool_search", "memory_recall"];
+    assert_eq!(
+        first(role("main").with_media_operation(true), &ids),
+        ["media_status", "media_submit", "tool_search"]
+    );
+    let denied = TurnToolExposure { search_denied: true, ..role("office-pdf") };
+    assert_eq!(first(denied, &["tool_search", "grep", "file_read"]), ["file_read", "grep"]);
+    assert_eq!(
+        first(role("reviewer"), &["file_read", "glob", "grep"]),
+        ["file_read", "glob", "grep"]
     );
 }

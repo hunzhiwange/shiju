@@ -307,7 +307,10 @@ pub struct BuiltinAgentSpec {
     pub max_iterations: usize,
 }
 
-const READONLY_CODE_TOOLS: &[&str] = &["file_read", "glob", "grep", "computer_control"];
+// Select discovery in fresh presets. Permission rules and the parent session
+// still decide whether the entry can be used.
+const READONLY_CODE_TOOLS: &[&str] =
+    &["file_read", "glob", "grep", "computer_control", "tool_search"];
 const RESEARCHER_TOOLS: &[&str] = &[
     "file_read",
     "glob",
@@ -316,6 +319,7 @@ const RESEARCHER_TOOLS: &[&str] = &[
     "web_search_tool",
     "pdf_read",
     "computer_control",
+    "tool_search",
 ];
 const CODER_TOOLS: &[&str] = &[
     "file_read",
@@ -328,6 +332,7 @@ const CODER_TOOLS: &[&str] = &[
     "glob",
     "grep",
     "computer_control",
+    "tool_search",
 ];
 const MAIN_TOOLS: &[&str] = config_tools::DEFAULT_ENABLED_TOOL_IDS;
 const DOCUMENT_TOOLS: &[&str] = &[
@@ -338,6 +343,7 @@ const DOCUMENT_TOOLS: &[&str] = &[
     "bash_wait",
     "bash_cancel",
     "computer_control",
+    "tool_search",
 ];
 const PPT_SKILLS: &[&str] = &["officecli", "officecli-pptx"];
 const EXCEL_SKILLS: &[&str] = &["officecli", "officecli-xlsx"];
@@ -352,6 +358,7 @@ const TASK_PLAN_TOOLS: &[&str] = &[
     "bash_wait",
     "bash_cancel",
     "computer_control",
+    "tool_search",
 ];
 
 const READONLY_PERMISSION: &str = r#"{
@@ -723,6 +730,12 @@ pub fn merged_agent_configs(
                 builtin.allowed_tools.retain(|tool| {
                     value.allowed_tools.contains(tool)
                         || (bash_selected && matches!(tool.as_str(), "bash_wait" | "bash_cancel"))
+                });
+            }
+            // Preserve saved opt-outs without changing the specialist's other tools.
+            if spec.kind == BuiltinAgentKind::Specialist && !value.allowed_tools.is_empty() {
+                builtin.allowed_tools.retain(|id| {
+                    !matches!(id.as_str(), "tool_search" | "batch") || value.allowed_tools.contains(id)
                 });
             }
             if spec.kind == BuiltinAgentKind::Butler {

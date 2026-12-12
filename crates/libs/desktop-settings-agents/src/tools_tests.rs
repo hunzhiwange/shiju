@@ -238,6 +238,9 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("RemoteTrigger", "远端触发", ToolGroup::Integration),
         ("notebook_edit", "编辑笔记本", ToolGroup::Files),
         ("PowerShell", "PowerShell", ToolGroup::Execute),
+        ("McpResource", "MCP 资源", ToolGroup::Other),
+        ("media_status", "查询媒体任务", ToolGroup::Other),
+        ("media_submit", "提交媒体任务", ToolGroup::Other),
         ("invalid", "无效调用", ToolGroup::Other),
         ("batch", "批处理", ToolGroup::Integration),
     ];

@@ -13,6 +13,7 @@ fn unified_prompt_omits_unavailable_capability_instructions() {
     assert!(!prompt.contains("file_write"));
     assert!(!prompt.contains("`glob`"));
     assert!(!prompt.contains("`grep`"));
+    assert!(!prompt.contains("## Tool Discovery"));
     assert!(!prompt.contains("## Skills"));
     assert!(!prompt.contains("## Task Tracking"));
     assert!(!prompt.contains("## Subagents"));
@@ -33,6 +34,7 @@ fn coding_prompt_allows_shell_search_and_preserves_patch_guidance() {
         &["bash".into(), "file_read".into(), "apply_patch".into(), "tool_search".into()],
         "",
     );
+    assert!(prompt.contains("use `tool_search`"));
     assert!(prompt.contains("permitted shell commands"));
     assert!(prompt.contains("prefer `apply_patch`"));
     assert!(!prompt.contains("Use `glob`"));

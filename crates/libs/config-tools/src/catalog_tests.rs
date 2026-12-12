@@ -15,6 +15,8 @@ fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
         "AskUserQuestion",
         "TodoRead",
         "TodoWrite",
+        "tool_search",
+        "batch",
     ];
     assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS, expected_primary);
 
@@ -45,7 +47,7 @@ fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
 
 #[test]
 fn optional_tools_default_enabled_without_becoming_required() {
-    assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS.len(), 13);
+    assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS.len(), 15);
     for id in [
         "ls",
         "git_operations",
@@ -71,10 +73,8 @@ fn optional_tools_default_enabled_without_becoming_required() {
         "AgentTool",
         "create_thread",
         "memory_store",
-        "batch",
         "Browser",
         "Config",
-        "tool_search",
         "image_asset_read",
         "screenshot",
         "computer_control",

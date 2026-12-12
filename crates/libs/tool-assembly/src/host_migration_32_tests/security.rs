@@ -179,9 +179,75 @@ fn file_tools_stay_direct_without_permitted_path_and_content_search() {
     let readonly =
         SecurityPolicy { autonomy: AutonomyLevel::ReadOnly, ..SecurityPolicy::default() };
     direct(coding_specs(&context, &readonly, ""));
-    let butler = context.clone().with_agent_name(config_agent::SHIJU_BUTLER_AGENT_KEY);
-    direct(coding_specs(&butler, &SecurityPolicy::default(), ""));
+    let coder = context.clone().with_agent_name("coder");
+    direct(coding_specs(&coder, &readonly, ""));
+    let reviewer = context.clone().with_agent_name("reviewer");
+    let review = coding_specs(&reviewer, &readonly, "");
+    for id in ["file_read", "glob", "grep"] {
+        assert!(review.iter().any(|spec| spec.id == id && spec.exposure.is_direct()), "{id}");
+    }
+    for id in ["bash", "apply_patch", "file_edit", "file_write"] {
+        assert!(review.iter().any(|spec| spec.id == id && spec.exposure.is_deferred()), "{id}");
+    }
     direct(coding_specs(&context.as_task_reply(), &SecurityPolicy::default(), ""));
+}
+
+#[test]
+fn direct_batch_and_search_respect_readonly_delegation_and_native_denials() {
+    use crate::exposure::TurnToolExposure;
+    use crate::tool_search::ToolDiscoverySession;
+    use agent_defaults::{DefaultSelection, DefaultsContext};
+    use agent_security::{AutonomyLevel, SecurityPolicy};
+    use serde_json::json;
+
+    let first = |turn: TurnToolExposure| {
+        let specs = ["tool_search", "batch", "glob", "grep", "memory_recall"]
+            .map(|id| crate::ToolSpec::new(id, id, json!({})));
+        let mut ids = ToolDiscoverySession::new(turn.apply(specs.to_vec()))
+            .exposed_specs()
+            .into_iter()
+            .map(|spec| spec.id)
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    };
+    let main = ToolUseContext::new("main", None);
+    assert_eq!(
+        first(TurnToolExposure::new(&main, "")),
+        ["batch", "glob", "grep", "tool_search"]
+    );
+    let readonly = SecurityPolicy { autonomy: AutonomyLevel::ReadOnly, ..Default::default() };
+    let read_tools = ["glob", "grep", "tool_search"];
+    assert_eq!(
+        first(TurnToolExposure::new(&main, "").with_session_security(Some(&readonly))),
+        read_tools
+    );
+    let review = main.clone().with_security(std::sync::Arc::new(readonly));
+    assert_eq!(first(TurnToolExposure::new(&review, "")), read_tools);
+    let child = main.clone().for_child(
+        "child".into(),
+        ["tool_search", "batch", "glob", "grep", "memory_recall"].map(String::from).to_vec(),
+    );
+    assert_eq!(first(TurnToolExposure::new(&child, "")), read_tools);
+
+    let policy = agent_defaults::resolve(
+        &config_agent::builtin_agent_config("main").unwrap(),
+        &DefaultSelection {
+            permission: Some(json!({"*":"allow","tool_search":"deny","batch":"deny"})),
+            ..Default::default()
+        },
+        &DefaultSelection::default(),
+        &DefaultsContext {
+            permission_ceiling: permission_runtime::next::from_config(&json!({"*":"allow"})),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let denied = main.with_native_permission(std::sync::Arc::new(policy));
+    assert_eq!(
+        first(TurnToolExposure::new(&denied, "")),
+        ["glob", "grep", "memory_recall"]
+    );
 }
 
 #[test]

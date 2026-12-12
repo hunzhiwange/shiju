@@ -1065,10 +1065,16 @@ pub fn run_tool_and_record_with_protocol<H: ToolExecutionHost>(
     on_event: &mut impl FnMut(StreamEvent) -> bool,
     tool_state: &mut crate::runner_types::ToolSessionState,
 ) -> Option<ToolProtocolOutput> {
-    // batch 工具特殊处理：转发到批量执行函数
+    // 批量调度会直接执行子调用。外层需审批或不可见时，交由常规执行器校验。
     if name == "batch" {
-        let content = run_batch_tool_and_record(session, input, ctx, emit_ui, on_event, tool_state);
-        return Some(ToolProtocolOutput { content_for_model: content, ..Default::default() });
+        let context = ctx.tool_use_context();
+        if context.tool_is_exposed(name)
+            && context.native_permission_action(name, &[], "*") == permission_runtime::next::Action::Allow
+            && !H::needs_approval(&context, name)
+        {
+            let content = run_batch_tool_and_record(session, input, ctx, emit_ui, on_event, tool_state);
+            return Some(ToolProtocolOutput { content_for_model: content, ..Default::default() });
+        }
     }
 
     // 对 todowrite 工具进行特殊处理：当没有其他工具执行时，重写输入参数

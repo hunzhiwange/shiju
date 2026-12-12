@@ -308,6 +308,24 @@ fn request_filter_keeps_shell_lifecycle_but_does_not_restore_optional_tools() {
 }
 
 #[test]
+fn builtin_search_and_batch_respect_each_explicit_request_filter() {
+    let specs = ["tool_search", "batch", "file_read"]
+        .map(|id| tools::ToolSpec::new(id, id, json!({})));
+    for (options, expected) in [
+        (json!({}), vec!["tool_search", "batch", "file_read"]),
+        (json!({"allowed_tools":["batch"]}), vec!["batch", "file_read"]),
+        (json!({"allowed_tools":["tool_search"]}), vec!["tool_search", "file_read"]),
+        (json!({"allowed_tools":[]}), vec!["file_read"]),
+        (json!({"disable_tools":true}), vec![]),
+    ] {
+        assert_eq!(
+            allowed_tool_ids_for_request_from_specs(&specs, &options),
+            expected.into_iter().map(String::from).collect::<HashSet<_>>(),
+        );
+    }
+}
+
+#[test]
 fn workflow_search_requires_a_request_grant_and_permission() {
     use super::workflow_allowed_tool_ids;
     let mut deferred = tools::ToolSpec::new("memory_recall", "Recall", json!({}));

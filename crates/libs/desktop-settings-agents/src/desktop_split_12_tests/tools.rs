@@ -82,6 +82,8 @@ fn tools_view_splits_optional_and_builtin_tabs() {
     let entry = app.entries[0].clone();
     app.available_tools = vec![
         "bash".to_string(),
+        "tool_search".to_string(),
+        "batch".to_string(),
         "custom_optional".to_string(),
         "AgentTool".to_string(),
         "create_thread".to_string(),
@@ -106,7 +108,8 @@ fn tools_view_splits_optional_and_builtin_tabs() {
     app.active_tools_list_tab = AGENT_TOOLS_BUILTIN_TAB.to_string();
     let builtin_ids =
         crate::tools::tools_for_list_tab(&app.available_tools, &app.active_tools_list_tab);
-    assert_eq!(builtin_ids, vec!["bash"]);
+    assert_eq!(builtin_ids, vec!["bash", "tool_search", "batch"]);
+    assert!(builtin_ids.iter().all(|id| crate::tools::tool_card_is_locked(id)));
     assert!(builtin_ids.iter().all(|id| is_builtin_required_tool_id(id)));
 
     let builtin_view = super::tools_view(&app, &entry);

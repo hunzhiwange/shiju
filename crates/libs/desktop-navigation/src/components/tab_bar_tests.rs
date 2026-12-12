@@ -507,6 +507,33 @@ async fn overflow_button_only_paints_on_hover_even_when_active_tab_is_hidden() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn add_tab_button_draws_both_strokes_in_both_themes() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let app = test_app();
+    let size = Size::new(200, 80);
+    let bounds = Size::new(size.width as f32, size.height as f32);
+    let controls = row_bounds(&app, &renderer, bounds.width);
+    let center = controls.last().unwrap().center();
+    let (x, y) = (center.x as usize, center.y as usize);
+
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+        ui.draw(&mut renderer, &theme, &Default::default(), mouse::Cursor::Unavailable);
+        let pixels = renderer.screenshot(size, 1.0, Color::TRANSPARENT);
+        let pixels = pixels.as_chunks::<4>().0;
+        let pixel = |x, y| pixels[y * size.width as usize + x];
+        let foreground = pixel(x, y);
+        assert_ne!(foreground, pixel(x + 2, y + 2));
+        assert_ne!(foreground, pixel(x + 5, y));
+        assert_ne!(foreground, pixel(x, y + 5));
+        for (x, y) in [(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)] {
+            assert_eq!(pixel(x, y), foreground, "Missing stroke at ({x}, {y}) in {theme:?}");
+        }
+    }
+}
+
 #[test]
 fn tab_bar_style_uses_theme_border_on_pages_without_workspace_panels() {
     let dark = tab_bar_style(&Theme::Dark, Screen::Home);

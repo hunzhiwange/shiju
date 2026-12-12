@@ -1,5 +1,3 @@
-//! 代理循环的宿主能力绑定；共享历史、超时与迭代规则由 agent-loop 持有。
-
 mod constants;
 mod errors;
 mod history;

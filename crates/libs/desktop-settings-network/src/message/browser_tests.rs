@@ -1,5 +1,3 @@
-// 验证浏览器设置的列表解析、后端规范化与超时边界。
-
 use super::*;
 use crate::state::BrowserSettingsState;
 

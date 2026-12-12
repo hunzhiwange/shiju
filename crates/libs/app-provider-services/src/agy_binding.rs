@@ -1,4 +1,3 @@
-//! Official AGY card references. The native slot remains owned by the Keychain adapter.
 use super::*;
 use agent_app_services::auth_accounts::AuthAccountScope;
 use serde::{Deserialize, Serialize};
@@ -18,7 +17,6 @@ struct AgyBinding {
 }
 
 impl AppProviderStore {
-    /// The dispatcher supplies an independently authorized owner for the physical AGY slot.
     pub fn bind_agy_account(
         &self,
         scope: AuthAccountScope<'_>,
@@ -91,7 +89,6 @@ impl AppProviderStore {
         account(&row, scope)
     }
 
-    /// The callback runs under the same physical lock as binding, checkout, and native writes.
     pub fn with_agy_provider_unreferenced<T>(
         &self,
         scope: AuthAccountScope<'_>,

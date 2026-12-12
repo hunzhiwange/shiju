@@ -1,4 +1,3 @@
-//! macOS 权限调用隔离；查询不弹窗，申请只由显式用户动作调用。
 use anyhow::{Context, Result, bail};
 use block2::RcBlock;
 use objc2::{
@@ -15,12 +14,10 @@ unsafe extern "C" {
 }
 #[link(name = "Speech", kind = "framework")]
 unsafe extern "C" {
-    // A real class-symbol reference keeps Speech linked for runtime lookup.
     #[link_name = "OBJC_CLASS_$_SFSpeechRecognizer"]
     static SPEECH_RECOGNIZER: AnyClass;
 }
 pub fn speech_class() -> &'static AnyClass {
-    // SAFETY: macOS 10.15+ system class, linked above; process lifetime.
     unsafe { &SPEECH_RECOGNIZER }
 }
 #[link(name = "IOKit", kind = "framework")]
@@ -39,9 +36,6 @@ unsafe extern "C" {
 }
 
 pub(super) fn query(permission: Permission) -> PermissionStatus {
-    // SAFETY: Frameworks are linked above; these zero-pointer queries do not
-    // prompt. Signatures/constants follow the macOS SDK headers. NSString audio
-    // is a process-lifetime AVFoundation constant; the class is checked first.
     unsafe {
         match permission {
             Permission::SpeechRecognition => {
@@ -68,7 +62,6 @@ pub(super) fn query(permission: Permission) -> PermissionStatus {
                     _ => PermissionStatus::Unknown,
                 }
             }
-            // IOHIDRequestTypeListenEvent = 1; do not request event posting.
             Permission::InputMonitoring => match IOHIDCheckAccess(1) {
                 0 => PermissionStatus::Granted,
                 1 => PermissionStatus::Denied,
@@ -92,16 +85,12 @@ pub(super) fn query(permission: Permission) -> PermissionStatus {
     }
 }
 
-/// A missing/empty/non-string purpose must fail before a TCC request, which
-/// otherwise terminates development binaries. Shared by both permissions and ASR.
 pub fn has_usage_description(key: &str) -> bool {
     let (Some(bundle_class), Some(string_class)) =
         (AnyClass::get(c"NSBundle"), AnyClass::get(c"NSString"))
     else {
         return false;
     };
-    // SAFETY: Foundation selectors, process-owned bundle and dictionary values;
-    // verify the dynamic class before sending NSString's length selector.
     unsafe {
         let bundle: *mut AnyObject = msg_send![bundle_class, mainBundle];
         if bundle.is_null() {
@@ -122,9 +111,6 @@ pub fn has_usage_description(key: &str) -> bool {
 }
 
 pub(super) fn request(permission: Permission) -> Result<()> {
-    // SAFETY: Only the selected permission API is invoked. AVFoundation copies
-    // the heap block for its asynchronous callback; it captures no application
-    // data. No capture/listener/injection is started by these requests.
     unsafe {
         match permission {
             Permission::SpeechRecognition => {
@@ -139,8 +125,6 @@ pub(super) fn request(permission: Permission) -> Result<()> {
             Permission::Microphone => {
                 let class =
                     AnyClass::get(c"AVCaptureDevice").context("AVCaptureDevice unavailable")?;
-                // Without a usage description macOS terminates the process.
-                // Development CLI/harness binaries must fail clearly instead.
                 if !has_usage_description("NSMicrophoneUsageDescription") {
                     bail!(
                         "Microphone permission requires a bundled app with NSMicrophoneUsageDescription"
@@ -152,8 +136,6 @@ pub(super) fn request(permission: Permission) -> Result<()> {
             Permission::InputMonitoring => {
                 let _ = IOHIDRequestAccess(1);
             }
-            // AX has a boolean query only. Opening the specific settings pane
-            // lets the user grant access without starting an insertion operation.
             Permission::Accessibility => return open_settings(permission),
             Permission::ScreenRecording => {
                 let _ = CGRequestScreenCaptureAccess();

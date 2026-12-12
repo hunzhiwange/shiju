@@ -1,5 +1,3 @@
-// 覆盖底层环境标志解析的空值、边界值与非 UTF-8 输入。
-
 use super::{env_string, number, truthy};
 use std::sync::{Mutex, MutexGuard};
 
@@ -37,7 +35,6 @@ impl Drop for EnvGuard {
     }
 }
 
-// 这些用例会修改进程级环境变量，因此通过共享锁与守卫避免并发污染并恢复原值。
 #[test]
 fn missing_flags_are_false_and_absent_numbers_are_none() {
     let _lock = env_lock();

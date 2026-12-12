@@ -1,5 +1,3 @@
-//! 当前 Gateway 目录下的只读文件浏览与文本读取边界。
-
 use std::path::{Component, Path};
 
 use serde::Deserialize;

@@ -205,7 +205,6 @@ fn aggregation_t16_all_catalog_inputs_are_reserved_and_recovered() {
             .unwrap()
     );
     let mut guard = lock_app(AppId::Claude, f.home.path()).unwrap();
-    // Simulate a process dying after one database row settled.
     let raw = f.store.settings.0.get(tenant, NAMESPACE, "\"claude\":alpha").unwrap().unwrap();
     assert!(
         f.store

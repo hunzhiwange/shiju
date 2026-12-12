@@ -1,4 +1,3 @@
-//! Chat-input popover decisions; loading and persistence are explicit host effects.
 use crate::components::model_hover_tooltip::ModelPopoverHover;
 use desktop_chat_input::popovers::{self, Popover, Visibility};
 use std::collections::BTreeSet;

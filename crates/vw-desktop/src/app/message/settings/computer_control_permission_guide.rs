@@ -1,4 +1,3 @@
-//! A native file drag carries the installed application into System Settings.
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -53,7 +52,6 @@ pub(super) fn close() {
 }
 
 define_class!(
-    // SAFETY: The NSImageView subclass and its URL are only used on the AppKit main thread.
     #[unsafe(super(NSImageView))]
     #[thread_kind = MainThreadOnly]
     #[ivars = Vec<DragFile>]
@@ -77,7 +75,6 @@ define_class!(
                 );
                 let offset = index as f64 * 5.0;
                 let frame = NSRect::new(NSPoint::new(point.x - 20.0 + offset, point.y - 20.0 + offset), NSSize::new(40.0, 40.0));
-                // SAFETY: AppKit accepts an NSImage as the drag image contents.
                 unsafe { item.setDraggingFrame_contents(frame, Some(&file.image)) };
                 item
             }).collect();
@@ -170,7 +167,6 @@ fn show_panel(
     panel.setTitle(&NSString::from_str(i18n.__(title)));
     panel.setFloatingPanel(true);
     panel.setHidesOnDeactivate(false);
-    // SAFETY: GUIDE retains the panel until it is closed or replaced.
     unsafe { panel.setReleasedWhenClosed(false) };
     let content = panel.contentView().ok_or(i18n.__("无法显示授权窗口"))?;
 
@@ -179,7 +175,6 @@ fn show_panel(
         let icon_frame = NSRect::new(NSPoint::new(12.0, y + 12.0), NSSize::new(64.0, 64.0));
         let image = row.files[0].image.clone();
         let icon = ComputerUseDragIcon::alloc(mtm).set_ivars(row.files);
-        // SAFETY: The ivars are initialized and NSImageView implements initWithFrame:.
         let icon: Retained<ComputerUseDragIcon> =
             unsafe { msg_send![super(icon), initWithFrame: icon_frame] };
         icon.setImage(Some(&image));
@@ -219,7 +214,6 @@ fn origin_near_click(mtm: MainThreadMarker, click: NSPoint, panel_frame: NSRect)
     let width = panel_frame.size.width;
     let height = panel_frame.size.height;
     let gap = 8.0;
-    // AppKit uses a bottom-left origin. Prefer below the click, then try above.
     let below = click.y - gap - height;
     let y = if below >= visible.origin.y {
         below

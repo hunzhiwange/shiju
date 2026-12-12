@@ -1,4 +1,3 @@
-# Self-contained local MCP server; repository license. No network or credentials.
 import json, pathlib, sys
 for line in sys.stdin:
     r=json.loads(line)

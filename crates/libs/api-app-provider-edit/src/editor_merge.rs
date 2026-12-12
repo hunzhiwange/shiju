@@ -1,4 +1,3 @@
-//! Executor-retained editor context. Requests contain only explicit user edits, never a baseline.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]

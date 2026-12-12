@@ -1,5 +1,3 @@
-//! ACP 代理进程组清理和退出摘要。
-
 use super::*;
 #[cfg(unix)]
 use std::collections::{HashMap, HashSet};
@@ -32,8 +30,6 @@ impl AgentChild {
     }
 
     pub(super) fn release_auggie_stage(&mut self) {
-        // Callers reach this after wait(), but retain the lease if a future
-        // call site supplies only a signal or timeout instead of an exit receipt.
         let reaped =
             self.process.as_mut().is_some_and(|process| matches!(process.try_wait(), Ok(Some(_))));
         if reaped && let Some(mut stage) = self.auggie_stage.take() {
@@ -69,7 +65,6 @@ impl Drop for AgentChild {
                 return;
             }
             if let Some(pid) = process.id() {
-                // The Bubblewrap supervisor owns this session and PID namespace.
                 unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
                 let _ = process.start_kill();
             }
@@ -81,8 +76,6 @@ impl Drop for AgentChild {
                     drop(stage);
                 });
             }
-            // Without a runtime, kill_on_drop still requests termination, but
-            // no exit is confirmed here. History keeps DIRTY and refuses resume.
         }
     }
 }
@@ -181,10 +174,6 @@ pub(super) struct ProcessTableEntry {
     start_time: u64,
 }
 
-/// 捕获代理进程及其当前子孙进程的清理目标。
-///
-/// Linux 同时查找进程会话成员和当前子孙进程，并用 pidfd 固定目标身份。
-/// 其他 Unix 平台保留进程树和进程组的快照。
 #[cfg(not(windows))]
 pub(super) fn process_cleanup_targets(process_id: Option<u32>) -> ProcessCleanupTargets {
     let targets = ProcessCleanupTargets::from_root(process_id);
@@ -244,17 +233,16 @@ fn read_linux_process_entry(process_id: u32) -> Option<ProcessTableEntry> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn parse_linux_process_stat(process_id: u32, stat: &[u8]) -> Option<ProcessTableEntry> {
-    // The command name can contain spaces, closing parentheses or non-UTF-8 bytes.
     let command_end = stat.iter().rposition(|&byte| byte == b')')?;
     let fields = std::str::from_utf8(&stat[command_end + 1..]).ok()?;
     let mut fields = fields.split_ascii_whitespace();
-    fields.next()?; // state (field 3)
+    fields.next()?;
     Some(ProcessTableEntry {
         process_id,
         parent_process_id: fields.next()?.parse().ok()?,
         process_group_id: fields.next()?.parse().ok()?,
         session_id: fields.next()?.parse().ok()?,
-        start_time: fields.nth(15)?.parse().ok()?, // field 22
+        start_time: fields.nth(15)?.parse().ok()?,
     })
 }
 
@@ -265,14 +253,12 @@ fn open_process_handle(entry: &ProcessTableEntry) -> Option<OwnedFd> {
         return None;
     }
     let handle = unsafe { OwnedFd::from_raw_fd(raw as i32) };
-    // Only retain the handle if the process identified by the snapshot still exists.
     let current = read_linux_process_entry(entry.process_id)?;
     (current.start_time == entry.start_time).then_some(handle)
 }
 
 #[cfg(target_os = "linux")]
 pub(super) fn linux_child_has_exited(process_id: u32) -> std::io::Result<bool> {
-    // Keep the child's PID reserved until the session has been scanned and signaled.
     loop {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let result = unsafe {
@@ -373,10 +359,6 @@ pub(super) fn process_cleanup_targets_from_entries(
     targets
 }
 
-/// 清理代理进程树。
-///
-/// 调用方应尽量在开始关闭前捕获目标；即使父进程稍后退出导致孙进程被系统接管，
-/// 这里仍会按之前记录的 pid/pgid 做最后收敛。
 #[cfg(any(test, not(target_os = "linux")))]
 #[cfg(not(windows))]
 pub(super) async fn cleanup_process_targets(targets: ProcessCleanupTargets) {
@@ -428,16 +410,11 @@ fn signal_linux_processes(targets: &ProcessCleanupTargets, signal: i32) {
     }
 }
 
-/// 向 Unix 进程组发送 `SIGTERM`。
-///
-/// `process_group_id` 为 `None` 时不会执行任何操作；发送失败会被忽略，因为
-/// 进程可能已经退出。
 #[cfg(all(unix, any(test, not(target_os = "linux"))))]
 pub(super) fn send_terminate_signal_to_process_group(process_group_id: Option<u32>) {
     let _ = send_signal_to_process_group(process_group_id, libc::SIGTERM);
 }
 
-/// 非 Unix 平台的 `SIGTERM` 占位实现。
 #[cfg(not(any(unix, windows)))]
 pub(super) fn send_terminate_signal_to_process_group(_process_group_id: Option<u32>) {}
 
@@ -449,15 +426,11 @@ fn send_terminate_signal_to_process(process_id: Option<u32>) {
 #[cfg(not(any(unix, windows)))]
 fn send_terminate_signal_to_process(_process_id: Option<u32>) {}
 
-/// 向 Unix 进程组发送 `SIGKILL`。
-///
-/// 用于温和终止超时后的兜底清理，确保代理子进程不会继续持有工作区资源。
 #[cfg(all(unix, any(test, not(target_os = "linux"))))]
 pub(super) fn send_kill_signal_to_process_group(process_group_id: Option<u32>) {
     let _ = send_signal_to_process_group(process_group_id, libc::SIGKILL);
 }
 
-/// 非 Unix 平台的 `SIGKILL` 占位实现。
 #[cfg(not(any(unix, windows)))]
 pub(super) fn send_kill_signal_to_process_group(_process_group_id: Option<u32>) {}
 
@@ -499,9 +472,6 @@ fn send_signal_to_process(process_id: Option<u32>, signal: i32) -> bool {
     matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH))
 }
 
-/// 从子进程退出状态构造生命周期摘要。
-///
-/// 返回值包含退出码和 Unix 信号名；没有退出状态时字段为空。
 pub(super) fn child_exit_summary(status: Option<&ExitStatus>) -> ChildExitSummary {
     ChildExitSummary {
         exit_code: status.and_then(ExitStatus::code),

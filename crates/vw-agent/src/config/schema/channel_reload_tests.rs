@@ -1,4 +1,3 @@
-//! 宿主阻塞打开时捕获请求租户与数据库上下文。
 use super::*;
 use vw_api_transport::id::TenantScope;
 use tempfile::TempDir;

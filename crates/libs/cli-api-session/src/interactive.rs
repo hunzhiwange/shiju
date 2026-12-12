@@ -1,5 +1,3 @@
-//! 权限、问题与 PTY 远程交互命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result, bail};
@@ -13,32 +11,25 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// 权限、问题与 PTY 接口族。
 #[derive(Subcommand, Debug)]
 pub enum InteractiveCommands {
-    /// 查询或回复待处理权限请求。
     Permission {
         #[command(subcommand)]
         command: PermissionCommands,
     },
-    /// 查询、回复或拒绝待处理问题。
     Question {
         #[command(subcommand)]
         command: QuestionCommands,
     },
-    /// 管理并连接远程 PTY。
     Pty {
         #[command(subcommand)]
         command: PtyCommands,
     },
 }
 
-/// 权限请求操作。
 #[derive(Subcommand, Debug)]
 pub enum PermissionCommands {
-    /// 列出待处理权限请求。
     List,
-    /// 回复指定权限请求。
     Reply {
         #[arg(value_parser = parse_required_id)]
         request_id: String,
@@ -49,7 +40,6 @@ pub enum PermissionCommands {
     },
 }
 
-/// 权限回复选项。
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum PermissionReply {
     Once,
@@ -67,61 +57,47 @@ impl From<PermissionReply> for PendingPermissionReplyDto {
     }
 }
 
-/// 问题请求操作。
 #[derive(Subcommand, Debug)]
 pub enum QuestionCommands {
-    /// 列出待处理问题。
     List,
-    /// 从 JSON 输入提交分组回答。
     Reply {
         #[arg(value_parser = parse_required_id)]
         request_id: String,
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`；格式为字符串二维数组。
         #[arg(long, value_parser = parse_required_id)]
         input: String,
     },
-    /// 拒绝指定问题。
     Reject {
         #[arg(value_parser = parse_required_id)]
         request_id: String,
     },
 }
 
-/// PTY 生命周期和连接操作。
 #[derive(Subcommand, Debug)]
 pub enum PtyCommands {
-    /// 列出 PTY 会话。
     List,
-    /// 从 JSON 输入创建 PTY。
     Create {
         #[arg(long, value_parser = parse_required_id)]
         input: String,
     },
-    /// 查询 PTY 详情。
     Detail {
         #[arg(value_parser = parse_required_id)]
         pty_id: String,
     },
-    /// 从 JSON 输入更新 PTY。
     Update {
         #[arg(value_parser = parse_required_id)]
         pty_id: String,
         #[arg(long, value_parser = parse_required_id)]
         input: String,
     },
-    /// 删除 PTY。
     Delete {
         #[arg(value_parser = parse_required_id)]
         pty_id: String,
     },
-    /// 使用 WebSocket 连接 PTY。
     Connect {
         #[arg(value_parser = parse_required_id)]
         pty_id: String,
-        /// 从指定历史光标开始读取；不提供时由 Gateway 使用最新缓冲区。
         #[arg(long)]
         cursor: Option<i64>,
-        /// 连接后按顺序写入 PTY 的文本，可重复提供。
         #[arg(long = "send")]
         messages: Vec<String>,
     },

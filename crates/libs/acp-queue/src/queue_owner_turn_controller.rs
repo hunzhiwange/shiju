@@ -1,5 +1,3 @@
-//! 队列所有者对活动会话的控制接口定义。
-
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

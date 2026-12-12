@@ -1,9 +1,5 @@
 #![cfg(target_os = "macos")]
 
-//! Descriptor-relative workspace IO on the authorized macOS executor.
-//! Callers authorize tenant/project/action before constructing this boundary. Host
-//! identities and HOME come from authenticated dispatch, never request path data.
-//! Resolved workspace/application roots come from the native application resolver.
 use app_config_write::write_guard::{FilePrivacy, lock_directory};
 use app_config_paths as paths;
 use std::{
@@ -45,8 +41,6 @@ impl std::fmt::Display for PathError {
 }
 impl std::error::Error for PathError {}
 
-/// Retains directories rather than returning paths that callers can reopen unsafely.
-/// Filename allowlists and action permissions remain the owning domain's concern.
 #[derive(Debug)]
 pub struct WorkspaceDirectory {
     directory: File,
@@ -54,9 +48,6 @@ pub struct WorkspaceDirectory {
 }
 
 impl WorkspaceDirectory {
-    /// `resolved_root` is the resolved OpenClaw workspace, or Hermes application
-    /// directory. It must be below the authorized executor HOME. Creation is only
-    /// requested after write authorization; reads must pass `create = false`.
     pub fn open(
         authorized_host: &str,
         executor_host: &str,
@@ -85,7 +76,6 @@ impl WorkspaceDirectory {
                 if !create {
                     return Ok(None);
                 }
-                // SAFETY: live directory descriptor and a single validated component.
                 let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };
                 if result < 0
                     && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
@@ -105,8 +95,6 @@ impl WorkspaceDirectory {
         }))
     }
 
-    /// Open Finder on the held inode, using its descriptor as the child cwd.
-    /// No caller-controlled pathname is passed to the system opener.
     pub fn open_in_finder(&self) -> Result<(), PathError> {
         let status = std::process::Command::new("/usr/bin/open")
             .args(["-a", "Finder", "."])
@@ -120,14 +108,11 @@ impl WorkspaceDirectory {
         Ok(())
     }
 
-    /// Enumerates the held directory without reopening its path. A fresh open
-    /// description keeps repeated enumerations independent of directory offsets.
     pub fn filenames(&self) -> Result<Vec<String>, PathError> {
         let directory = open_child(&self.directory, &CString::new(".").unwrap(), true)
             .map_err(|_| PathError::Io)?;
         use std::os::fd::IntoRawFd;
         let fd = directory.into_raw_fd();
-        // SAFETY: fd is owned here; fdopendir takes ownership on success.
         let stream = unsafe { libc::fdopendir(fd) };
         if stream.is_null() {
             unsafe { libc::close(fd) };
@@ -136,15 +121,12 @@ impl WorkspaceDirectory {
         struct DirectoryStream(*mut libc::DIR);
         impl Drop for DirectoryStream {
             fn drop(&mut self) {
-                // SAFETY: this guard owns the live stream exactly once.
                 unsafe { libc::closedir(self.0) };
             }
         }
         let stream = DirectoryStream(stream);
         let mut names = Vec::new();
         loop {
-            // SAFETY: macOS thread-local errno and a live owned stream. Consume
-            // each name before the next readdir invalidates its storage.
             let entry = unsafe {
                 *libc::__error() = 0;
                 libc::readdir(stream.0)
@@ -165,8 +147,6 @@ impl WorkspaceDirectory {
         Ok(names)
     }
 
-    /// Skip links and special entries before opening; recheck the opened inode
-    /// through file() so a concurrent replacement cannot broaden access.
     pub fn regular_file(&self, name: &str) -> Result<Option<File>, PathError> {
         let name = filename(name)?;
         let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
@@ -179,7 +159,6 @@ impl WorkspaceDirectory {
         if result < 0 {
             return Err(PathError::Io);
         }
-        // SAFETY: successful fstatat initialized metadata.
         let metadata = unsafe { metadata.assume_init() };
         if metadata.st_mode & libc::S_IFMT != libc::S_IFREG || metadata.st_nlink != 1 {
             return Ok(None);
@@ -214,7 +193,6 @@ impl WorkspaceDirectory {
         if self.file(&name)?.is_none() {
             return Ok(());
         }
-        // SAFETY: unlink a single child without following links or reopening parents.
         let result = unsafe { libc::unlinkat(self.directory.as_raw_fd(), name.as_ptr(), 0) };
         if result < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::NotFound {
             return Err(PathError::Io);
@@ -257,12 +235,10 @@ fn open_child(parent: &File, name: &CString, directory: bool) -> std::io::Result
         | libc::O_CLOEXEC
         | libc::O_NONBLOCK
         | if directory { libc::O_DIRECTORY } else { 0 };
-    // SAFETY: parent owns a live descriptor and name is NUL-terminated.
     let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // SAFETY: newly opened descriptor transferred exactly once.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 

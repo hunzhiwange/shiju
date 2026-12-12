@@ -1,4 +1,3 @@
-//! Supplies host factory output and process flags to the registry policy.
 use crate::flag;
 pub fn specs(model: Option<&str>) -> Vec<super::ToolSpec> {
     tool_assembly::registry::specs(super::tool_specs_for_context(&super::ToolRuntimeContext::for_specs()), model, &flag::vibewindow_client(), *flag::VIBEWINDOW_ENABLE_EXA)

@@ -1,6 +1,5 @@
 use observer_types::{Observer, ObserverEvent, ObserverMetric};
 
-/// 空操作观察器
 pub struct NoopObserver;
 
 impl Observer for NoopObserver {

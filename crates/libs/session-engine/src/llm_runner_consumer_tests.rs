@@ -1,4 +1,3 @@
-//! Consumer rejection, abort signalling and timeout flush boundaries.
 use crate::message::AssistantError;
 use llm_runtime as llm;
 use session_port::ui_types as models;

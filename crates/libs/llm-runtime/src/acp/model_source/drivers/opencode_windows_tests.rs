@@ -137,7 +137,6 @@ fn windows_opencode_profile_rejects_policy_and_loader_overrides_before_material_
 fn windows_opencode_private_profile_binds_selected_model_and_revokes_request_material() {
     const CHILD: &str = "SHIJU_TEST_OPENCODE_PROFILE_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        // Isolate ProgramData without mutating the parallel test runner's env.
         let policy_root = fixture();
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("windows_opencode_private_profile_binds_selected_model_and_revokes_request_material")

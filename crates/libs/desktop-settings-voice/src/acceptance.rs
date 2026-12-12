@@ -1,4 +1,3 @@
-//! Rendering cases for the native voice acceptance entry.
 use config_voice::VoiceConfig;
 use desktop_voice::preferences::{Edit, Preferences};
 pub fn setup(state: &mut crate::State, case: usize) {

@@ -1,4 +1,3 @@
-//! Ordered file effects; the desktop injects its existing gateway executor.
 use vw_api_file::file::FileNodeKind;
 
 #[derive(Clone)]
@@ -23,7 +22,6 @@ pub struct Outcome {
     pub completed: Vec<String>,
     pub errors: Vec<String>,
 }
-/// Each effect is attempted once, in order, even after an earlier failure.
 pub async fn run<Execute, Pending>(operations: Vec<Operation>, mut execute: Execute) -> Outcome
 where
     Execute: FnMut(Operation) -> Pending,

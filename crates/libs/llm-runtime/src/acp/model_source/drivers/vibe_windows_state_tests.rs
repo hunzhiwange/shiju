@@ -21,7 +21,6 @@ fn windows_vibe_history_is_private_stable_and_session_scoped() {
 #[test]
 fn windows_vibe_history_does_not_repair_inherited_permissions() {
     let temp = PrivateTempDir::new_in(&std::env::temp_dir(), "vibe-state-test-").unwrap();
-    // Inheriting a private parent's ACL is not a protected state-directory DACL.
     std::fs::create_dir(temp.path().join("acp-vibe-state")).unwrap();
     assert!(history(temp.path(), &format!("vw-session-model:{}", "a".repeat(64))).is_err());
 }

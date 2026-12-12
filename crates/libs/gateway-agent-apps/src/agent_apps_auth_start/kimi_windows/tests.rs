@@ -47,7 +47,7 @@ async fn windows_kimi_terminal_cancel_clears_challenge_before_process_cleanup_ac
     let snapshot = sessions.get(&owner("alice"), "test-id").unwrap();
     assert!(snapshot.output.is_empty());
     assert!(snapshot.hide_output);
-    assert_eq!(snapshot.phase, Phase::Running); // Still waiting for the Job to be empty.
+    assert_eq!(snapshot.phase, Phase::Running);
     sessions.cancel(&owner("alice"), "test-id").unwrap();
 }
 

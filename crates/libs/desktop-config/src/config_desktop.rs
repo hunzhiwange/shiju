@@ -25,7 +25,6 @@ pub fn preferences_scope(endpoint: &GatewayEndpoint) -> PreferencesScope {
 }
 
 const REASONING_EFFORTS: &str = "session_reasoning_efforts";
-// These fields carry edits for individual sessions or projects, not a complete snapshot.
 const PARTIAL_MAPS: &[&str] = &[REASONING_EFFORTS, PROJECT_RESOURCE_TABS_PREF_KEY];
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -42,7 +41,6 @@ struct PreferencesPatch {
 
 #[derive(Default)]
 pub struct DesktopPreferencesPersistence {
-    // Each entry represents an in-flight PATCH and any edits that arrived after it started.
     in_flight: HashMap<(PreferencesScope, PatchTarget), Option<PreferencesPatch>>,
     pub edited_desktop_fields: HashMap<PreferencesScope, HashSet<String>>,
     pub edited_system_settings: HashMap<PreferencesScope, HashSet<SystemSettingsSection>>,
@@ -137,8 +135,6 @@ impl DesktopPreferencesPersistence {
                 let mut fields = patch.fields;
                 let mut reasoning_result = Ok(());
                 if let Some(Value::Object(edits)) = fields.get_mut(REASONING_EFFORTS) {
-                    // PATCH replaces this entire object. Preserve all other sessions, including
-                    // values this desktop cannot decode.
                     match gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_preferences_get().await {
                         Ok(mut current) => {
                             if let Some(Value::Object(mut saved)) =
@@ -241,7 +237,6 @@ impl DesktopPreferencesPersistence {
     ) -> (GatewayEndpoint, Task<Message>) {
         let endpoint = crate::config_gateway::gateway_client_endpoint_from_config(&config);
         let mut snapshot = serde_json::json!(config);
-        // Object merges must explicitly clear credentials omitted by serialization.
         for key in ["skey", "bearer_token", "username", "password"] {
             if snapshot.get(key).is_none() {
                 snapshot[key] = Value::Null;
@@ -299,22 +294,16 @@ impl DesktopPreferencesPersistence {
 
 use crate::access::run_gateway_call;
 impl crate::ConfigAccess {
-/// 公开函数，执行 load_app_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_app_config_async(&self) -> Result<serde_json::Value, String> {
     let client = self.gateway_client()?;
     let value = gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_preferences_get().await?;
     Ok(if value.is_object() { value } else { serde_json::json!({}) })
 }
-/// 公开函数，执行 save_app_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_app_config_async(&self, v: serde_json::Value) -> Result<(), String> {
     let patch = if v.is_object() { v } else { serde_json::json!({}) };
     let client = self.gateway_client()?;
     gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_preferences_patch(&patch).await.map(|_| ())
 }
-/// 公开函数，执行 update_agents_compat_registry_result_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn update_agents_compat_registry_result_async(&self,
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
 ) -> Result<(), String> {
@@ -339,8 +328,6 @@ pub async fn update_agents_compat_registry_result_async(&self,
     update(agent_map);
     self.save_app_config_async(cfg).await
 }
-/// 公开函数，执行 load_app_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_app_config(&self) -> serde_json::Value {
     let result = run_gateway_call(self.load_app_config_async());
     match result {
@@ -356,8 +343,6 @@ pub fn load_app_config(&self) -> serde_json::Value {
         }
     }
 }
-/// 公开函数，执行 save_app_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn save_app_config(&self, v: &serde_json::Value) {
     if let Err(err) = run_gateway_call(self.save_app_config_async(v.clone())) {
         if gateway_http::is_gateway_unavailable_error(&err) {
@@ -367,8 +352,6 @@ pub fn save_app_config(&self, v: &serde_json::Value) {
         }
     }
 }
-/// 公开函数，执行 set_config_field 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn set_config_field(&self, key: &str, value: serde_json::Value) {
     let mut cfg = self.load_app_config();
     if let Some(obj) = cfg.as_object_mut() {
@@ -378,16 +361,12 @@ pub fn set_config_field(&self, key: &str, value: serde_json::Value) {
     }
     self.save_app_config(&cfg);
 }
-/// 公开函数，执行 load_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_project_chat_preferences(&self,
     _project_path: &str,
 ) -> Option<(String, Option<String>)> {
     None
 }
-/// 公开函数，执行 save_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_project_chat_preferences(&self,
     _project_path: &str,
@@ -395,8 +374,6 @@ pub fn save_project_chat_preferences(&self,
     _acp_agent: Option<&str>,
 ) {
 }
-/// 公开函数，执行 load_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_project_chat_preferences(&self, project_path: &str) -> Option<(String, Option<String>)> {
     let result = run_gateway_call(async {
@@ -415,16 +392,12 @@ pub fn load_project_chat_preferences(&self, project_path: &str) -> Option<(Strin
         }
     }
 }
-/// 公开函数，执行 load_project_chat_preferences_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_project_chat_preferences_async(&self,
     project_path: &str,
 ) -> Result<Option<(String, Option<String>)>, String> {
     let client = self.gateway_client()?;
     gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_get(project_path).await
 }
-/// 公开函数，执行 save_project_chat_preferences 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_project_chat_preferences(&self,
     project_path: &str,
@@ -438,8 +411,6 @@ pub fn save_project_chat_preferences(&self,
         tracing::warn!(target: "vw_desktop", error = %err, project_path, "failed to save project chat preferences via gateway");
     }
 }
-/// 公开函数，执行 save_project_chat_preferences_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_project_chat_preferences_async(&self,
     project_path: &str,
     model: &str,
@@ -448,84 +419,54 @@ pub async fn save_project_chat_preferences_async(&self,
     let client = self.gateway_client()?;
     gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_project_preferences_put(project_path, model, acp_agent).await
 }
-/// 公开函数，执行 load_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_json_tool_content(&self) -> String {
     String::new()
 }
-/// 公开函数，执行 save_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_json_tool_content(&self, _content: &str) {}
-/// 公开函数，执行 load_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_sql_tool_content(&self) -> String {
     String::new()
 }
-/// 公开函数，执行 save_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_sql_tool_content(&self, _content: &str) {}
-/// 公开函数，执行 load_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn load_html_tool_content(&self) -> String {
     String::new()
 }
-/// 公开函数，执行 save_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(target_arch = "wasm32")]
 pub fn save_html_tool_content(&self, _content: &str) {}
-/// 公开函数，执行 load_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_json_tool_content(&self) -> String {
     self.load_tool_content("json")
 }
-/// 公开函数，执行 save_json_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_json_tool_content(&self, content: &str) {
     self.save_tool_content("json", content);
 }
-/// 公开函数，执行 save_json_tool_content_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_json_tool_content_async(&self, content: &str) -> Result<(), String> {
     self.save_tool_content_async("json", content).await
 }
-/// 公开函数，执行 load_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_sql_tool_content(&self) -> String {
     self.load_tool_content("sql")
 }
-/// 公开函数，执行 save_sql_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_sql_tool_content(&self, content: &str) {
     self.save_tool_content("sql", content);
 }
-/// 公开函数，执行 save_sql_tool_content_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_sql_tool_content_async(&self, content: &str) -> Result<(), String> {
     self.save_tool_content_async("sql", content).await
 }
-/// 公开函数，执行 load_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_html_tool_content(&self) -> String {
     self.load_tool_content("html")
 }
-/// 公开函数，执行 save_html_tool_content 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn save_html_tool_content(&self, content: &str) {
     self.save_tool_content("html", content);
 }
-/// 公开函数，执行 save_html_tool_content_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn save_html_tool_content_async(&self, content: &str) -> Result<(), String> {
     self.save_tool_content_async("html", content).await
 }
@@ -562,7 +503,6 @@ pub async fn save_tool_content_async(&self, tool_type: &str, content: &str) -> R
 }
 }
 
-/// 独立解码每个会话，避免未知值影响其它会话的偏好恢复。
 pub fn session_reasoning_efforts_from_config(
     cfg: &serde_json::Value,
 ) -> std::collections::HashMap<String, Option<vw_api_chat_identity::ReasoningEffortDto>>
@@ -577,7 +517,6 @@ pub fn session_reasoning_efforts_from_config(
         .collect()
 }
 
-/// Cross-domain feedback selected after the queued save has advanced.
 pub enum SystemSettingsSaveFeedback { None, GatewaySyncFailed, DialogueFlow, Failed }
 
 impl crate::ConfigAccess {

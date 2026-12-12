@@ -1,4 +1,3 @@
-//! Fixed Linux Kiro V3 entry for native sessions with a current full access grant.
 use super::super::{LINUX_GNU, Stage, installed_runtime_exists, publish_linux_runtime, root};
 use super::{Profile, Reviewed};
 use crate::install::InstallLog;

@@ -154,7 +154,6 @@ async fn cc_apps_wsl_lifecycle_target_process_side_effects_and_revalidation() {
     .unwrap();
     assert!(std::fs::symlink_metadata(&entry).is_err());
     assert!(survivor.exists());
-    // A nonzero OS boundary never falls back to a host installer or succeeds.
     executable(&wrapper, "#!/bin/sh\nexit 17\n");
     let preview = wsl::install(target("Ubuntu"), AppId::Codex).unwrap();
     let fresh = wsl::install(target("Ubuntu"), AppId::Codex).unwrap();

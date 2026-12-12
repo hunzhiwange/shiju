@@ -1,4 +1,3 @@
-//! 配置解码与租户加载；数据库后端由调用方注入。
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,6 @@ use super::config_io::{
 use super::config_secrets::{decrypt_config_secrets, encrypt_config_secrets};
 use super::config_validate::validate_config;
 
-/// 配置加载实际使用的存储操作；初始化必须维持原子竞争语义。
 #[cfg(not(target_arch = "wasm32"))]
 pub trait ConfigLoadStore: Clone + Send + 'static {
     fn get(&self, tenant: &TenantScope) -> Result<Option<String>>;
@@ -36,20 +34,10 @@ fn log_ignored_config_key(path: &str) {
     }
 }
 
-/// 返回当前配置目录下的 JSON 配置文件路径。
-///
-/// 参数 `vibewindow_dir` 是已经解析好的 VibeWindow 配置目录；函数只拼接文件名，不访问文件系统。
 pub fn config_json_path(vibewindow_dir: &Path) -> PathBuf {
     vibewindow_dir.join(config_runtime_paths::CONFIG_JSON_FILENAME)
 }
 
-/// 从旧 TOML 配置文件加载完整配置。
-///
-/// `config_path` 指向 TOML 文件，`workspace_dir` 和 `vibewindow_dir` 分别提供运行时 workspace 与密钥目录。
-/// 加载过程会归一化历史表名、记录未知键、解密密钥、应用环境变量覆盖并校验配置。
-///
-/// WASM 目标不支持本地 TOML 文件读取，会直接返回不支持错误；桌面/服务端目标上的读取、解析、解密或校验失败
-/// 都会返回带上下文的错误。
 pub async fn load_config_from_toml_path(
     config_path: &Path,
     workspace_dir: PathBuf,
@@ -73,7 +61,6 @@ pub async fn load_config_from_toml_path(
         let mut ignored_paths: Vec<String> = Vec::new();
         let deserializer = toml::Deserializer::parse(&normalized_contents)
             .context("Failed to prepare normalized config")?;
-        // 使用 serde_ignored 保持向后兼容：未知键不阻断启动，但必须记录，方便用户发现拼写错误。
         let mut config: Config = serde_ignored::deserialize(deserializer, |path| {
             ignored_paths.push(path.to_string());
         })
@@ -146,12 +133,6 @@ fn log_loaded_config(
     );
 }
 
-/// 从 JSON 根对象加载配置。
-///
-/// 返回 `Ok(None)` 表示配置文件不存在或为空，调用方可以继续初始化默认配置。返回 `Ok(Some(config))`
-/// 表示已经完成反序列化、旧别名归一化、密钥解密、环境变量覆盖和配置校验。
-///
-/// WASM 目标不读取本地文件，因此始终返回 `Ok(None)`；非 WASM 目标上，读取、解析、解密或校验失败会返回错误。
 pub async fn load_config_from_json_root(
     config_path: &Path,
     workspace_dir: PathBuf,
@@ -213,7 +194,6 @@ pub fn decode_tenant_config(
         let Some(override_object) = project_override.as_object_mut() else {
             bail!("tenant project config payload root must be an object");
         };
-        // Agent definitions belong to the tenant, never to a workspace.
         override_object.remove("agents");
         override_object.remove("worktree_settings");
         merge_config_payload(&mut merged_payload, project_override);
@@ -244,8 +224,6 @@ pub async fn load_config_for_tenant_from_store<S: ConfigLoadStore>(
         .transpose()?;
     let store = store.clone();
     let tenant = tenant.clone();
-    // Keep the synchronous config decode off the nested async request stack.
-    // Box the result so creating the blocking task does not reserve a Config on that stack.
     let (config, initialized) = tokio::task::spawn_blocking(move || {
         let config_path = config_json_path(&vibewindow_dir);
         let stored_payload = store.get(&tenant)?;

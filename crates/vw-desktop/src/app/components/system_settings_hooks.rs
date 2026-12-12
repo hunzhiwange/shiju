@@ -1,4 +1,3 @@
-//! 宿主输入装配与领域消息映射。
 use crate::app::{App, Message};
 use iced::Element;
 use desktop_settings_runtime::system_settings_hooks as domain;
@@ -25,7 +24,6 @@ pub(super) fn map_message(message: desktop_settings_runtime::Message) -> Message
  Local::None => Message::None, Local::CopyCode(text) => Message::CopyCode(text),
  Local::Settings(message) => Message::Settings(match message {
 S::Hooks(value) => Global::Hooks(value),
-S::Runtime(value) => Global::Runtime(value),
 S::Multimodal(value) => Global::Multimodal(value),
 S::QueryClassification(value) => Global::QueryClassification(value),
 S::ReliabilityProviderRetriesChanged(value) => Global::ReliabilityProviderRetriesChanged(value),

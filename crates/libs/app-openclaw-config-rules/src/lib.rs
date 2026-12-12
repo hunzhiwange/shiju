@@ -1,4 +1,3 @@
-//! Pure OpenClaw catalog and defaults rules; callers own authorization and publication.
 #![cfg(target_os = "macos")]
 
 pub mod catalog;

@@ -51,7 +51,6 @@ fn windows_grok_pins_every_python_loader_input_and_refuses_tampering() {
     use sha2::{Digest, Sha256};
     let root = private_root();
     let mut artifact = super::windows::artifact("x86_64").unwrap();
-    // Keep the audited file set, replacing only bytes at the external artifact boundary.
     for (name, digest) in &mut artifact.files {
         std::fs::write(root.path().join(name), name.as_bytes()).unwrap();
         *digest = hex::encode(Sha256::digest(name.as_bytes()));

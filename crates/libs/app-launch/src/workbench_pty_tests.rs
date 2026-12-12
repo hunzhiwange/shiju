@@ -57,7 +57,6 @@ fn read_exit(session: &WorkbenchPty, attachment: &mut PtyAttachment) -> PtyOutpu
 }
 
 fn assert_clean(root: &tempfile::TempDir, pid: u32) {
-    // Only the PID of our own fixture is probed; signal zero sends no signal.
     assert_eq!(unsafe { libc::kill(pid as libc::pid_t, 0) }, -1);
     assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
@@ -108,7 +107,6 @@ fn cli_workbench_pty_replays_bounded_tail_after_exit() {
     let root = tempfile::tempdir().unwrap();
     let script = format!("head -c {} /dev/zero | tr '\\000' x; printf 'tail'", REPLAY_CAPACITY * 2);
     let pty = WorkbenchPty::spawn(shell(&root, &script), root.path(), SIZE).unwrap();
-    // A detached terminal must continue draining even when nobody consumes output.
     let deadline = Instant::now() + DEADLINE;
     while pty.exit_status().unwrap().is_none() {
         assert!(Instant::now() < deadline, "detached PTY did not exit");

@@ -1,6 +1,3 @@
-//! 窗格布局及其标签归属。PTY 实例由 TerminalState 持有。
-
-
 use iced::widget::Id;
 use iced::widget::pane_grid::{Axis, Direction, Node, Pane, Region, ResizeEvent, State, Target};
 
@@ -133,7 +130,6 @@ impl TerminalPanes {
             return false;
         }
 
-        // Replace both slots in place so even a one-tab pane keeps its split and size.
         let source = self.grid.get_mut(from).expect("tab owner");
         if from == to {
             source.tabs.swap(i, j);
@@ -175,7 +171,6 @@ impl TerminalPanes {
             }
             pane
         } else {
-            // Isolate the tab in a leaf so Iced can dock it without moving its siblings.
             let state = TerminalPane { tabs: vec![tab], active_id: Some(tab) };
             let Some((new, _)) = candidate.split(Axis::Vertical, pane, state) else {
                 return false;
@@ -207,7 +202,6 @@ pub(crate) fn split_grid(grid: &mut State<TerminalPane>, pane: Pane, direction: 
     Some(new_pane)
 }
 
-// Re-docking a pane on its existing edge must preserve the user's split ratios.
 fn same_arrangement(first: &Node, second: &Node) -> bool {
     match (first, second) {
         (Node::Pane(first), Node::Pane(second)) => first == second,

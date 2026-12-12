@@ -1,5 +1,3 @@
-//! 工作流集成节点视图模块，负责知识库、工具、智能体和代码节点的配置面板。
-
 use super::*;
 use desktop_workflow_model::workflow_system_variables;
 use state::{WorkflowCodeVariableDraft, WorkflowCodeOutputDraft};

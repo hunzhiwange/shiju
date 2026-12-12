@@ -1,4 +1,3 @@
-//! Preserve the wire result before rmcp's older content types can discard metadata.
 use tool_types::{ToolCallResult, ToolCallTelemetry};
 use anyhow::{Context, Result, bail};
 use rmcp::model::CallToolResult;
@@ -171,8 +170,6 @@ fn text_content(content: &[Value]) -> String {
 fn model_result(content: &[Value], structured: Option<&Value>) -> Value {
     if content.is_empty() {
         return match structured {
-            // ToolCallResult uses JSON null for "unset"; keep an explicit null result from
-            // falling back to the host-only data/metadata in default_model_result().
             Some(Value::Null) => json!({"structuredContent":null}),
             Some(value) => value.clone(),
             None => json!([]),
@@ -185,7 +182,6 @@ fn model_result(content: &[Value], structured: Option<&Value>) -> Value {
         .iter()
         .cloned()
         .map(|mut block| {
-            // Protocol metadata is host-side data, not model instructions or content.
             if let Some(object) = block.as_object_mut() {
                 object.remove("_meta");
             }

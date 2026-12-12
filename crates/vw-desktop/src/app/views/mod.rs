@@ -1,5 +1,3 @@
-//! 桌面视图入口。
-
 pub mod apps;
 
 #[cfg(not(target_arch = "wasm32"))]

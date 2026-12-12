@@ -1,4 +1,3 @@
-//! 统一技能市场领域客户端与传输契约。
 #[derive(Debug, Clone)]
 pub struct GatewaySkillMarketClient {
     transport: gateway_http::GatewayTransport,

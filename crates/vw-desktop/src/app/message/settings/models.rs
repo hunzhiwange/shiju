@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use crate::app::components::input_panel::MODEL_POPOVER_SCROLL_ID;
 use crate::app::config;
 use crate::app::{App, Message};
@@ -28,7 +26,6 @@ fn persist_status_effect(
 #[path = "models_tests.rs"]
 mod models_tests;
 
-/// 模型目录使用当前会话的目录，草稿尚未分配目录时使用项目目录。
 pub(crate) fn model_catalog_directory(app: &App) -> Option<String> {
     let project = app.navigation_tabs.project_path.as_deref();
     let known = app

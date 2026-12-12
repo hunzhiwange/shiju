@@ -1,4 +1,3 @@
-//! 完整会话快照保存协调：合并、暂缓重试与永久失败隔离。
 use session_ui_types::ChatSession;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -129,7 +128,6 @@ pub static STREAM_SESSION_SAVE_COORDINATOR: LazyLock<StreamSessionSaveCoordinato
 #[cfg(test)]
 mod tests;
 
-/// 保存结果到壳通知的唯一映射。
 pub enum SaveNotification { Ack, None, Failed(String) }
 pub fn save_notification(completed: Option<StreamSessionSaveResult>) -> SaveNotification {
     match completed {

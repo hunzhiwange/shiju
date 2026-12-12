@@ -1,4 +1,3 @@
-//! Model configuration page layout; sibling page content is supplied by the host.
 use crate::state::ModelConfigTab;
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::help::settings_click_help;

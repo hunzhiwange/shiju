@@ -1,5 +1,3 @@
-//! Reuse a recent generated image as evidence for the next native chat turn.
-
 use agent_gateway::api::media::{MAX_MEDIA_TEXT_BYTES, MediaJobId, MediaModelSelection};
 use agent_multimodal::analysis::{
     RawImageAnalysis, bound_analysis_result, format_analysis_attachment_parts,
@@ -60,7 +58,6 @@ async fn describe(
     let tenant = identity.tenant.clone();
     let session = request.session.clone();
     let project_id = project.to_owned();
-    // Use the stored transcript instead of media IDs from caller-provided chat history.
     let job_ids = blocking(move || {
         let page = crate::session::ui_store::load_session_message_page_scoped_for_tenant(
             &tenant,

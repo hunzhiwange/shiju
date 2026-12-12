@@ -1,4 +1,3 @@
-//! Project instance host composition.
 use gateway_types::ApiError;
 use crate::project;
 #[cfg(any(test, target_arch = "wasm32"))]

@@ -1,6 +1,3 @@
-//! 验证聊天面板的阅读列布局、消息虚拟化与典型视觉场景构造。
-//! 多视口宽度和多主题场景用于守住共享阅读宽度、渲染窗口及单一状态所有权。
-
 use super::{rough_message_heights, view};
 use crate::app::components::chat_panel::virtualizer::ChatVirtualizer;
 use crate::app::models::{ChatMessage, ChatRole};
@@ -39,7 +36,6 @@ fn conversation_shell_borrows_runtime_once() {
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn conversation_shell_renders_visual_regression_scenarios_without_panic() {
-    // 场景覆盖内容规模、运行状态和权限失败；主题与皮肤在外层形成组合矩阵。
     #[derive(Clone, Copy)]
     enum Scenario {
         Empty,

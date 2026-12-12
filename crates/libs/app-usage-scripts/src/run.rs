@@ -1,5 +1,3 @@
-//! Runs the complete host-side script query under one cancellation signal.
-
 use std::fmt;
 
 use reqwest::Url;
@@ -28,9 +26,6 @@ impl fmt::Display for RunError {
 impl std::error::Error for RunError {}
 
 impl PreparedUsageScript<'_> {
-    /// Run a query using an operation dedicated to this request. Cancellation
-    /// waits for QuickJS workers to exit. The caller owns operation status and
-    /// coordinates any later cache commit with cancellation.
     pub async fn run(
         &self,
         timeout_secs: u64,

@@ -357,7 +357,6 @@ async fn ui_refresh_23_layout_and_interaction() {
     assert_centered(text, icon);
     assert_within(icon, 108);
 
-    // Start the picker at the origin, where there is enough room to open below.
     let mut picker = skey_date_picker(&app);
     let mut tree = iced::advanced::widget::Tree::new(&picker);
     let bounds = iced::advanced::layout::Limits::new(Size::ZERO, Size::new(640.0, 720.0));

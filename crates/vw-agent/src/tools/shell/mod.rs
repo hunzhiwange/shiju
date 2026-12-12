@@ -1,4 +1,3 @@
-//! Agent bindings for the tool-shell implementation.
 pub use tool_shell::shell::{ast, compound, path, permissions, readonly, security, sed};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod processes;

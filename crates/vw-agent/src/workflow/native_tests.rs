@@ -70,7 +70,6 @@ async fn native_workflow_provider_names_preserve_agent_restrictions() {
 
 fn action_runtime(root: &std::path::Path, allowed: Vec<&str>) -> (WorkflowRuntime, tempfile::TempDir) {
     let root = Some(root.to_string_lossy().into_owned());
-    // Keep audit storage outside the Git worktree, as in the application config directory.
     let config_dir = tempfile::tempdir().unwrap();
     let config = crate::config::Config {
         workspace_dir: root.as_ref().unwrap().into(),

@@ -1,4 +1,3 @@
-//! Catalog routes with real authorization, storage and tenant middleware.
 mod model_catalog {
     pub(super) fn router_with_policy(path: Option<std::path::PathBuf>) -> axum::Router {
         use gateway_agent_apps::host_context;

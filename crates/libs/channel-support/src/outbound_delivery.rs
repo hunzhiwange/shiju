@@ -1,8 +1,5 @@
-//! Confirmation progress for one channel send operation, without message content or credentials.
-
 use std::fmt;
 
-/// Whether the failed part was never submitted, explicitly rejected, or has an unknown outcome.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeliveryFailureKind {
     NotSent,
@@ -10,12 +7,10 @@ pub enum DeliveryFailureKind {
     Unknown,
 }
 
-/// A confirmed prefix belongs only to this send call; this is not cross-call deduplication.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChannelDeliveryError {
     pub confirmed_parts: usize,
     pub total_parts: usize,
-    /// Zero-based index of the part that could not be confirmed.
     pub failed_part_index: usize,
     pub kind: DeliveryFailureKind,
 }

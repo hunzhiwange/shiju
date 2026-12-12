@@ -296,8 +296,6 @@ fn official_native_cli_existing_native_omp() {
     fixture.apply(Fixture::request(app, OMP_NEW, None)).expect("official Oh My Pi install");
     let id = assert_managed(&fixture, app, "omp", OMP_NEW);
 
-    // The latest installer is the first to require the new signed build manifest.
-    // Verify the earlier vendor release against its published SHA256SUMS.txt.
     let entry = fixture.write.prefix.join("bin/omp");
     let old = fixture.root.path().join("older-omp");
     let (asset, expected) = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -348,8 +346,6 @@ fn official_native_cli_existing_native_antigravity() {
         .unwrap_or_else(|| panic!("Antigravity readback failed: {:?}", installed.runtime_status));
     let id = assert_managed(&fixture, app, "agy", &current);
 
-    // The current installer serves latest. Verify the old asset against the
-    // SHA-256 digest from the official GitHub release before probing it.
     let old = "1.5.2";
     assert_ne!(current, old);
     let (asset, expected) = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -417,8 +413,6 @@ fn official_native_cli_existing_native_hermes() {
     let fixture = hermes_fixture();
     let app = AppId::Hermes;
     assert_installable(&fixture, app, "hermes");
-    // Add the release commit only to the first installer's argv. The bootstrap,
-    // checkout, dependency resolution and command publication are all upstream.
     executable(
         &downloader(&fixture),
         &format!(

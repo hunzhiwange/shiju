@@ -1,5 +1,3 @@
-//! 处理项目会话打开流程，把用户选择映射为活动会话和加载任务。
-
 use super::common::reset_new_session_picker_state;
 use crate::app::message::project::ProjectMessage;
 use crate::app::message::project::helpers::{
@@ -593,9 +591,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
 #[path = "open_tests.rs"]
 mod open_tests;
 
-/// The gateway has validated this existing checkout before any UI state changes.
-/// Apply project identity through the ordinary open-completion handler before
-/// opening a blank draft; no worktree creation or initialization is involved.
 pub(crate) fn open_existing_checkout(
     app: &mut App,
     project: vw_api_project::ProjectDto,

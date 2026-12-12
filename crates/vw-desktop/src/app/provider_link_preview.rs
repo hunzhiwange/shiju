@@ -1,4 +1,3 @@
-//! Read-only handoff from the launch inbox. Never fetch config URLs or persist credentials.
 use crate::app::{
     Message,
     message::settings::{GeneralSettingsMessage, SettingsMessage},

@@ -1,9 +1,3 @@
-//! 会话 UI 快照相关的 Gateway HTTP 处理函数。
-//!
-//! 本模块负责把前端使用的会话视图模型读写到本地 `ui_store`，并按照实例目录
-//! 或显式 scope 隔离不同工作区的会话列表、归档状态和当前会话范围。文件系统
-//! 访问通过无 Tokio 上下文的数据库线程执行，兼容同步 PostgreSQL 客户端。
-
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::Query;
@@ -244,7 +238,6 @@ pub(super) fn session_message_delta_api_error(error: anyhow::Error) -> ApiError 
         Some(SessionMessageDeltaError::Invalid(_)) => ApiError::bad_request(error.to_string()),
         Some(SessionMessageDeltaError::Conflict(_)) => ApiError::conflict(error.to_string()),
         Some(SessionMessageDeltaError::NotFound) => ApiError::not_found(error.to_string()),
-        // 存储故障不能伪装成非法请求，否则客户端会停止重试并留下未保存消息。
         None => ApiError::internal(error.to_string()),
     }
 }
@@ -261,7 +254,6 @@ pub async fn session_ui_get<H: UiHost>(
         None,
     );
     let id = session_id.clone();
-    // `ui_store` 是同步文件存储接口；放入阻塞线程池可以让网关继续处理其他请求。
     let session =
         agent_database::run_isolated(move || -> std::io::Result<Option<SessionWithRaw>> {
             let scope = scope.clone();
@@ -424,7 +416,6 @@ pub async fn session_ui_save<H: UiHost>(
     Json(body): Json<ui_models::ChatSession>,
 ) -> Result<Json<bool>, ApiError> {
     let tenant = H::current_tenant_scope();
-    // URL 中的 session id 是路由授权和定位依据，保存前必须拒绝正文里伪造的 id。
     if body.id != session_id {
         return Err(ApiError::bad_request("body.id does not match session_id"));
     }
@@ -445,10 +436,7 @@ pub async fn session_ui_save<H: UiHost>(
         omitted_call_count = body.calls.len(),
         "gateway saving session ui content"
     );
-    // calls、steps 与 Raw 由会话运行时统一持久化；UI 接口只保存消息和元数据。
     let path = agent_database::run_isolated(move || {
-        // Preserve legacy UI snapshots. A new UI-only ID can store a draft but
-        // must pass the same publication boundary as a chat-created ID.
         if H::load_session_meta_scoped_for_tenant(&tenant, &body.id, Some(&scope))?.is_none() {
             H::reserve(&tenant, &scope, &body.id, &directory, body.created_ms)?;
         }
@@ -478,7 +466,6 @@ pub async fn session_ui_previews<H: UiHost>(
         Some(&H::resolve_directory(&query, &headers)),
         None,
     );
-    // 预览列表按 scope 读取，防止不同工作区的历史会话在 UI 中互相串见。
     let previews = agent_database::run_isolated(move || {
         H::load_sessions_scoped_for_tenant(&tenant, scope.as_deref())
     })
@@ -525,7 +512,6 @@ pub async fn session_archived_get<H: UiHost>(
         Some(&H::resolve_directory(&query, &headers)),
         None,
     );
-    // 归档集合在存储层使用集合语义，对外返回 Vec 便于 JSON 客户端消费。
     let ids = agent_database::run_isolated(move || {
         H::load_archived_session_ids_scoped_for_tenant(&tenant, scope.as_deref())
             .into_iter()
@@ -548,7 +534,6 @@ pub async fn session_archived_put<H: UiHost>(
         None,
     );
     agent_database::run_isolated(move || {
-        // 写入前去重，保持归档状态是集合而不是顺序敏感列表。
         let set: std::collections::HashSet<String> = body.into_iter().collect();
         H::save_archived_session_ids_scoped_for_tenant(&tenant, &set, scope.as_deref());
     })

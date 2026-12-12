@@ -1,5 +1,3 @@
-// 本文件验证消息提供者路由、模型分类、覆盖缓存与回退选择。
-
 use crate::routing::*;
 use crate::runtime_state::ChannelRuntimeContext;
 use crate::config::runtime_defaults_snapshot;
@@ -76,7 +74,6 @@ pub(super) fn context(workspace_dir: &Path) -> ChannelRuntimeContext {
     }
 }
 
-// The host and configuration caches are process-global; keep catalog tests isolated.
 #[cfg(not(target_arch = "wasm32"))]
 async fn provider_catalog_fixture(test: &str) -> bool {
     const CHILD: &str = "SHIJU_CHANNEL_ROUTING_TEST_CHILD";
@@ -130,7 +127,6 @@ async fn provider_catalog_fixture(test: &str) -> bool {
         current_tenant_scope: tenant,
         read_catalogs: |config| {
             Box::pin(async move {
-                // These providers use explicit models, with no native deployment binding.
                 agent_provider::model_catalog::read_with(&config, |_| {
                     Err(agent_config::runtime::Error::Invalid(
                         "routing fixture has no native model catalog binding".into(),
@@ -217,7 +213,6 @@ fn route_selection_defaults_to_runtime_defaults_and_removes_default_override() {
 }
 
 #[test]
-// 路由覆盖锁中毒时回退默认选择，不能阻断全部渠道。
 fn route_selection_recovers_from_poisoned_override_lock() {
     let temp = tempfile::tempdir().unwrap();
     let ctx = context(temp.path());

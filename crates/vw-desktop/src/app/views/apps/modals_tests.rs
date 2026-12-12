@@ -1,6 +1,3 @@
-//! 应用中心弹窗测试，覆盖书签新增编辑、激活优先级和提交条件。
-//! 选择索引失效时仍需安全构建界面，且 Cookie 示例必须展示必要字段契约。
-
 use crate::app::message::ViewMessage;
 use crate::app::{App, Message};
 use iced::advanced::renderer::{Headless, Style};
@@ -310,8 +307,6 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                 let pinned = render(&mut edit, &mut renderer, away);
                 assert!(pinned != idle, "Cookie help must stay pinned when the pointer leaves");
 
-                // The card is 300 px wide when space permits, and opens on the roomier side
-                // when neither side has that much room.
                 let left = trigger.x - 11.0 - 4.0;
                 let right = trigger.x + 11.0 + 4.0;
                 let space_right = viewport.width - right;
@@ -346,8 +341,6 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                     click(&mut edit, &mut renderer, copy, mouse::Button::Left).as_slice(),
                     [Message::CopyCode(value)] if value == &help && !value.contains(DRAFT)
                 ));
-                // Continue past the last line so wrapping in each locale cannot
-                // move the end of the example below the drag endpoint.
                 let end = Point::new(start.x + 65.0, viewport.height - 1.0);
                 for (point, event) in [
                     (start, mouse::Event::ButtonPressed(mouse::Button::Left)),

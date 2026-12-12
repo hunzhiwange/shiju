@@ -1,4 +1,3 @@
-//! Host instance and tenant context integration.
 use std::{future::Future, pin::Pin};
 use axum::http::HeaderMap;
 use gateway_types::ApiError;

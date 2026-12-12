@@ -1,4 +1,3 @@
-//! Validated protocol endpoints for an explicitly selected provider.
 use axum::http::StatusCode;
 
 pub const VERTEX_EXPRESS_GEMINI_BASE: &str =

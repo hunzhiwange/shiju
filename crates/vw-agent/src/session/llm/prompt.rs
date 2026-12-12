@@ -1,4 +1,3 @@
-//! Prompt entrypoint composition; algorithms are owned by llm-runtime.
 pub(crate) fn ensure_host() {
     crate::provider::provider::ensure_host();
     llm_runtime::host::install(llm_runtime::host::Host {

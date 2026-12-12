@@ -1,4 +1,3 @@
-// Pi directory intent and revision handling; the SDK owns all remote access.
 use iced::Task;
 use gateway_aggregation_native::AggregationApiError;
 use vw_gateway_client::GatewayClient;

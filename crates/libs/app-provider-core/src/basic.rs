@@ -1,4 +1,3 @@
-//! Basic fields preserve all opaque application configuration. No native activation.
 use serde_json::Value;
 use vw_api_app_provider_base::basic::ProviderBasic;
 use vw_api_app_provider_base::create::ProviderSecretWrite;
@@ -61,7 +60,6 @@ pub fn apply(
     }
     match secret {
         ProviderSecretWrite::Keep => {}
-        // Native credential variants are edited by their own application form/adapter.
         _ => {
             value = super::update::update(
                 app,
@@ -72,7 +70,6 @@ pub fn apply(
         }
     }
     value["name"] = fields.name.clone().into();
-    // Native summaries read their typed profile's name, while the catalog also stores a label.
     let profile_key = match app {
         AppId::Claude => "claude",
         AppId::ClaudeDesktop => "claude_desktop",

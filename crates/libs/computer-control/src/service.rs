@@ -1,11 +1,3 @@
-//! Private Unix listener for an already-authorized ControlHost. Ticket issuance
-//! belongs to the trusted launcher, never to a client of this socket.
-//!
-//! macOS starts the signed app through Launch Services. Both ends authenticate
-//! the peer before exchanging ServiceBootstrap or permission reports. Keep the
-//! channel open for the grant lease and close it on revocation or shutdown.
-//! A same-UID connection to control.sock still needs Hello.
-//! The binary dispatches native observation and input with session-scoped media.
 use crate::host::ControlHost;
 use std::{
     future::Future,
@@ -34,8 +26,6 @@ pub enum ApplicationApproval {
     TimedOut,
 }
 
-/// Owns a fresh directory: existing paths (including stale sockets and symlinks)
-/// are deliberately not reused or deleted. Drop removes only this instance's files.
 pub struct ControlService {
     listener: UnixListener,
     directory: PathBuf,
@@ -73,9 +63,6 @@ impl ControlService {
         &self.socket
     }
 
-    /// Serve connections until shutdown; all host futures are dropped on shutdown,
-    /// causing their SessionGuard to cancel in-flight effects. Native drag guards
-    /// synchronously release held buttons when these futures drop. No detached tasks.
     pub async fn run<F, Fut>(
         self,
         host: Arc<ControlHost>,
@@ -112,8 +99,6 @@ impl Drop for ControlService {
     }
 }
 
-/// Sent only over a launcher-created inherited socket, never the public listener.
-/// The launcher supplies its live policy snapshot and exact target after approval.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceBootstrap {
@@ -122,7 +107,6 @@ pub struct ServiceBootstrap {
     pub lifetime_seconds: u64,
 }
 
-/// Secret-bearing reply; intentionally does not implement Debug.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct ServiceReady {
     pub socket_path: PathBuf,
@@ -131,7 +115,6 @@ pub struct ServiceReady {
     pub permission_version: vw_api_computer_control::PermissionVersion,
 }
 
-/// Private launcher channel operations; this endpoint is never exposed to tools.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum ServiceCommand {
     Resolve { reference: vw_api_computer_control::ScreenshotReference, offset: usize },
@@ -141,7 +124,6 @@ pub struct ServiceImageChunk {
     pub data: String,
     pub done: bool,
 }
-/// Locate the independently installed controller. The enclosing ShiJu bundle is only the source.
 pub fn executable() -> io::Result<PathBuf> {
     let current = std::env::current_exe()?;
     let contents = current

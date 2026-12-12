@@ -15,7 +15,6 @@ fn target() -> ComputerControlTarget {
 }
 fn fixture() -> Arc<ControlHost> {
     let mut policy = ComputerControlPolicy::new(ComputerControlConfig::default());
-    // The OS identity is derived by the host; no wire field can override it.
     policy
         .set_enabled(
             &format!("uid:{}", unsafe { libc::geteuid() }),
@@ -23,7 +22,6 @@ fn fixture() -> Arc<ControlHost> {
             true,
         )
         .unwrap();
-    // Protocol tests supply lock evidence without depending on the host desktop.
     Arc::new(ControlHost::new_with_lock_state(
         Arc::new(RwLock::new(policy)),
         crate::native::locked_session::LockState::Unlocked,
@@ -258,7 +256,6 @@ async fn cc_control_04_ticket_cannot_attach_to_second_connection() {
 #[tokio::test]
 async fn cc_control_04_live_revocation_prevents_dispatch() {
     let mut policy = ComputerControlPolicy::new(ComputerControlConfig::default());
-    // SAFETY: geteuid has no preconditions.
     let user = format!("uid:{}", unsafe { libc::geteuid() });
     policy.set_enabled(&user, ControlFeature::NativeApps, true).unwrap();
     let policy = Arc::new(RwLock::new(policy));

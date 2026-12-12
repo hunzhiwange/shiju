@@ -1,6 +1,3 @@
-//! 渲染应用视图中的模态窗口。
-//! 本模块只描述模态内容和交互消息，不直接承担持久化策略。
-
 #[derive(Debug, Clone)]
 pub enum Event {
     PermissionReject,
@@ -42,8 +39,6 @@ fn permission_modal_queue(
     PermissionModalQueue { requests, current_index, previous_request_id, next_request_id }
 }
 
-/// 模块内可见函数，执行 with_permission_modal 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn with_permission_modal<'a, Message: Clone + 'static>(
     request: Option<&gateway_interaction::PendingPermissionRequestDto>,
     queued: &[gateway_interaction::PendingPermissionRequestDto],
@@ -54,7 +49,6 @@ pub fn with_permission_modal<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let Some(req): Option<gateway_interaction::PendingPermissionRequestDto> = request.cloned()
     else {
-        // Keep the base at the same widget-tree position as in settings_modal_overlay.
         return iced::widget::stack![root_content].into();
     };
 

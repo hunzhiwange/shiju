@@ -1,6 +1,3 @@
-//! 文件树菜单、重命名、拖放与文件操作的消息处理。
-//! 终端打开等本机操作仅在非 WASM 平台可用。
-
 use crate::app::message::project::helpers::{
     gateway_copy_path, gateway_delete_path, gateway_duplicate_path, gateway_move_path, now_ms,
     refresh_file_index, refresh_file_index_with_fallback, relative_to_project,
@@ -27,7 +24,6 @@ use vw_api_file::file::FileNodeKind;
 #[path = "file_tree_tests.rs"]
 mod file_tree_tests;
 
-/// 处理文件树交互；`None` 表示该消息交由其他处理器。
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     #[cfg(not(target_arch = "wasm32"))]
     if app.navigation_tabs.screen == Screen::GitWorkbench
@@ -142,7 +138,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(iced::Task::none())
         }
 
-        // 结束拖拽：将拖拽中的文件转移到待放置状态，清空拖拽状态
         ProjectMessage::FileTreeDragEnd => {
             if let Some(task) = move_drop::release(app) {
                 return Some(task);
@@ -348,18 +343,15 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         crate::app::message::PreviewMessage::Open(path),
                     )));
                 }
-                // 统一交由本机文件管理器入口检查网关路径。
                 FileTreeAction::RevealInFinder => {
                     return Some(iced::Task::done(Message::View(
                         crate::app::message::ViewMessage::OpenPathInFinder(path),
                     )));
                 }
-                // 该操作在 WASM 目标平台不可用
                 FileTreeAction::OpenInTerminal => {
                     #[cfg(not(target_arch = "wasm32"))]
                     {
                         let target = std::path::Path::new(&path);
-                        // 确定要打开终端的目录（如果是文件则使用其父目录）
                         let dir =
                             if on_root || target.is_dir() { Some(target) } else { target.parent() };
                         if let Some(dir) = dir {
@@ -432,7 +424,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         batch::top_level_paths(paths),
                     ));
                 }
-                // 粘贴到第一项对应目录，按快照处理整个剪贴板。
                 FileTreeAction::Paste => {
                     return Some(batch::paste(app, &path));
                 }
@@ -641,7 +632,6 @@ pub(crate) fn append_file_references(app: &mut App, references: String) -> iced:
     iced::widget::operation::focus(app.session_state.input_editor_id.clone())
 }
 
-/// Consume the same tree release used by the source widget and global subscription.
 pub(crate) fn release_tree_drop(app: &mut App) -> iced::Task<Message> {
     move_drop::release(app).unwrap_or_else(iced::Task::none)
 }

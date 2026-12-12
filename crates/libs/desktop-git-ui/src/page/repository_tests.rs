@@ -1,4 +1,3 @@
-//! 使用实际字体整形和绘制路径验证中文历史与明暗主题。
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn repository_history_renders_chinese_in_both_themes() {

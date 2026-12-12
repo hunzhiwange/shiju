@@ -1,8 +1,3 @@
-//! 验证 ACP 会话记录在磁盘序列化、反序列化与索引重建时保持兼容形状。
-//!
-//! 这些测试覆盖持久化边界：写入磁盘使用稳定的 snake_case 字段，
-//! 读取时恢复运行时结构，并从会话文件重新生成索引文件。
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -15,18 +10,11 @@ use vw_acp::{
     rebuild_session_index, serialize_session_record_for_disk,
 };
 
-/// 为单个测试生成临时目录路径。
-///
-/// 参数 `name` 用于标识调用场景，返回值尚未创建目录；调用方可按需创建并清理。
 fn temp_dir(name: &str) -> PathBuf {
     let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     std::env::temp_dir().join(format!("vw-acp-{name}-{}-{suffix}", std::process::id()))
 }
 
-/// 构造包含主要持久化字段的会话记录样本。
-///
-/// 返回值刻意包含消息、token 用量和 vwacp 扩展状态，确保序列化测试覆盖
-/// 会话恢复所需的嵌套结构。
 fn sample_record() -> SessionRecord {
     SessionRecord {
         schema: SESSION_RECORD_SCHEMA.to_string(),
@@ -193,7 +181,6 @@ async fn rebuild_session_index_reads_session_files() {
 
     let record = sample_record();
     let payload = serde_json::to_vec_pretty(&serialize_session_record_for_disk(&record)).unwrap();
-    // 真实会话文件通常以换行结尾；这里保留该形状，避免索引重建只适配紧凑 JSON。
     fs::write(session_dir.join("record-1.json"), [&payload[..], b"\n"].concat()).unwrap();
 
     let index = rebuild_session_index(&session_dir).await.unwrap();

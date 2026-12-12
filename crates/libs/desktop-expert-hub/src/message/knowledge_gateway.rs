@@ -1,4 +1,3 @@
-//! 知识库网关请求，保持每次请求的宿主客户端获取时机。
 use super::*;
 use gateway_knowledge::GatewayKnowledgeClient;
 

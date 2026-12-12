@@ -1,5 +1,3 @@
-//! Read the execution host's scoped authorization flow snapshot.
-
 use super::{
     agent_apps_auth_read::PolicyFile,
     agent_apps_auth_start::{FlowError, Runtime, ScopeQuery, authorize},
@@ -33,7 +31,6 @@ pub(super) async fn poll(
     let id = uuid::Uuid::parse_str(&id).map_err(|_| AuthErrorCode::NotFound)?;
     let id = AuthFlowId(id.to_string());
 
-    // A concurrent host commit can hold the flow lock while persisting the account.
     let snapshot = tokio::task::spawn_blocking(move || {
         runtime.flows.snapshot(execution.scope(), &id, Instant::now)
     })

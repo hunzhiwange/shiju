@@ -1,5 +1,3 @@
-//! PostgreSQL 旧入口的类型身份及无网络参数拒绝行为。
-
 #[test]
 fn memory_postgres_production_boundary() {
     use crate::memory::postgres::PostgresMemory;

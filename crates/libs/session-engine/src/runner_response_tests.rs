@@ -1,5 +1,3 @@
-//! 验证步骤错误与空响应重试的局部终止规则。
-
 fn unique_session_id(name: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

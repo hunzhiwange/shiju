@@ -1,4 +1,3 @@
-//! 会话交互的局部操作，不依赖桌面应用壳。
 pub mod message {
     pub mod chat {
         pub mod events;

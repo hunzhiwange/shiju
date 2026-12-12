@@ -1,5 +1,3 @@
-//! 会话协议 API 与路径查询构造。
-
 use serde::de::DeserializeOwned;
 
 use super::GatewaySessionClient;
@@ -19,9 +17,6 @@ use session_ui_types::{
 use todo_types::Todo;
 
 impl GatewaySessionClient {
-    /// 列出目录上下文下的会话集合。
-    ///
-    /// 该方法保持返回值泛型化，以兼容不同调用方对列表结构的反序列化需求。
     pub async fn session_list<T: DeserializeOwned>(
         &self,
         directory: Option<&str>,
@@ -29,7 +24,6 @@ impl GatewaySessionClient {
         self.transport.get_json("/v1/session", &directory_query(directory)).await
     }
 
-    /// 列出同一项目下各工作树中的会话。
     pub async fn session_list_for_project<T: DeserializeOwned>(
         &self,
         project_id: &vw_api_transport::ProjectId,
@@ -37,7 +31,6 @@ impl GatewaySessionClient {
         self.transport.get_json("/v1/session", &[("projectID".into(), project_id.0.clone())]).await
     }
 
-    /// 读取目录上下文下的会话运行状态表。
     pub async fn session_status<T: DeserializeOwned>(
         &self,
         directory: Option<&str>,
@@ -45,7 +38,6 @@ impl GatewaySessionClient {
         self.transport.get_json("/v1/session/status", &directory_query(directory)).await
     }
 
-    /// 读取单个会话详情。
     pub async fn session_get<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -54,7 +46,6 @@ impl GatewaySessionClient {
         self.transport.get_json(&session_path(session_id)?, &directory_query(directory)).await
     }
 
-    /// 读取指定会话的直接子会话。
     pub async fn session_children<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -67,7 +58,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// Read the native subagent roster for a parent session.
     pub async fn session_subagents(
         &self,
         parent_id: &str,
@@ -81,7 +71,6 @@ impl GatewaySessionClient {
             .await
     }
 
-    /// Read the persisted transcript of a descendant in a native subagent tree.
     pub async fn session_subagent_messages<T: DeserializeOwned>(
         &self,
         parent_id: &str,
@@ -119,7 +108,6 @@ impl GatewaySessionClient {
         ).await
     }
 
-    /// Read the summary and live controls of a native subagent descendant.
     pub async fn session_subagent(
         &self,
         parent_id: &str,
@@ -157,9 +145,6 @@ impl GatewaySessionClient {
         ).await
     }
 
-    /// 读取指定会话的消息列表，使用默认分页参数。
-    ///
-    /// 当前默认只透传目录，不显式设置 `limit`，由后端决定默认页大小。
     pub async fn session_messages<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -176,7 +161,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 读取不包含历史正文的会话摘要。
     pub async fn session_ui_summary(
         &self,
         session_id: &str,
@@ -189,7 +173,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 读取固定大小的会话消息页。
     pub async fn session_message_page(
         &self,
         session_id: &str,
@@ -202,7 +185,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 原子提交会话消息增量。
     pub async fn session_message_delta(
         &self,
         session_id: &str,
@@ -217,7 +199,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 按查询条件读取指定会话的消息列表。
     pub async fn session_messages_query<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -230,7 +211,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 读取单条会话消息及其片段。
     pub async fn session_message_get<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -248,7 +228,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 更新单个消息片段。
     pub async fn session_message_part_update<B: serde::Serialize, T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -265,7 +244,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 删除单个消息片段。
     pub async fn session_message_part_delete(
         &self,
         session_id: &str,
@@ -281,9 +259,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 创建新会话。
-    ///
-    /// `directory` 会作为查询参数传入，用于确定会话所属工作区上下文。
     pub async fn session_create<T: DeserializeOwned>(
         &self,
         directory: &str,
@@ -292,7 +267,6 @@ impl GatewaySessionClient {
         self.transport.post_json("/v1/session", &directory_query(Some(directory)), body).await
     }
 
-    /// 更新会话元数据或状态。
     pub async fn session_update<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -302,7 +276,6 @@ impl GatewaySessionClient {
         self.transport.patch_json(&session_path(session_id)?, &directory_query(directory), body).await
     }
 
-    /// 删除会话。
     pub async fn session_delete(
         &self,
         session_id: &str,
@@ -311,7 +284,6 @@ impl GatewaySessionClient {
         self.transport.delete_empty(&session_path(session_id)?, &directory_query(directory)).await
     }
 
-    /// Delete an archived root and its descendants, with server-side scope validation.
     pub async fn session_delete_archived(
         &self,
         session_id: &str,
@@ -325,7 +297,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 从现有会话派生一个新会话。
     pub async fn session_fork<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -337,7 +308,6 @@ impl GatewaySessionClient {
             .post(format!("{}{}", self.transport.endpoint().base_url(), path))
             .query(&directory_query(directory))
             .json(body);
-        // A worktree fork must complete initialization before publishing the session.
         #[cfg(not(target_arch = "wasm32"))]
         let builder = builder.timeout(std::time::Duration::from_secs(270));
         let response = gateway_http::apply_request_context(builder, self.transport.endpoint())
@@ -347,7 +317,6 @@ impl GatewaySessionClient {
         gateway_http::parse_json_response("POST", self.transport.endpoint(), &path, response).await
     }
 
-    /// 截断指定消息之后的会话历史。
     pub async fn session_reset<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -362,7 +331,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 为会话触发摘要生成。
     pub async fn session_summarize(
         &self,
         session_id: &str,
@@ -380,8 +348,6 @@ impl GatewaySessionClient {
             .post(format!("{}{}", self.transport.endpoint().base_url(), path))
             .query(&query)
             .json(body);
-        // Use the existing long-running model request transport budget. The server
-        // enforces the shared model idle timeout, cancellation and retry policy.
         #[cfg(not(target_arch = "wasm32"))]
         let request = request
             .timeout(std::time::Duration::from_secs(gateway_chat_stream::STREAM_REQUEST_TIMEOUT_SECS));
@@ -392,7 +358,6 @@ impl GatewaySessionClient {
         parse_json_response("POST", self.transport.endpoint(), &path, response).await
     }
 
-    /// 覆盖写入会话待办列表。
     pub async fn session_todo_update(
         &self,
         session_id: &str,
@@ -407,7 +372,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 获取会话待办列表。
     pub async fn session_todo_get(
         &self,
         session_id: &str,
@@ -418,7 +382,6 @@ impl GatewaySessionClient {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// 以阻塞方式获取会话待办列表。
     pub fn session_todo_get_blocking(
         &self,
         session_id: &str,
@@ -433,7 +396,6 @@ impl GatewaySessionClient {
         )
     }
 
-    /// 获取会话在指定消息节点上的差异数据。
     pub async fn session_diff<T: DeserializeOwned>(
         &self,
         session_id: &str,
@@ -443,9 +405,6 @@ impl GatewaySessionClient {
             .await
     }
 
-    /// 读取会话 UI 持久化数据，不存在时返回 None。
-    ///
-    /// 对 404 响应做了特殊处理，因此调用方无需把“未保存过 UI”视为错误。
     pub async fn session_ui_get(
         &self,
         session_id: &str,
@@ -455,7 +414,6 @@ impl GatewaySessionClient {
         Ok(with_raw.map(|loaded| loaded.session))
     }
 
-    /// 无目录限制地读取会话 UI 持久化数据。
     pub async fn session_ui_get_any(
         &self,
         session_id: &str,
@@ -464,7 +422,6 @@ impl GatewaySessionClient {
         Ok(with_raw.map(|loaded| loaded.session))
     }
 
-    /// 保存会话 UI 持久化数据。
     pub async fn session_ui_save(
         &self,
         session_id: &str,
@@ -479,7 +436,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 列出目录下会话 UI 预览元数据。
     pub async fn session_ui_previews(
         &self,
         directory: Option<&str>,
@@ -487,7 +443,6 @@ impl GatewaySessionClient {
         self.transport.get_json("/v1/session/ui-previews", &directory_query(directory)).await
     }
 
-    /// 获取单个会话的预览元数据。
     pub async fn session_preview_meta_get(
         &self,
         session_id: &str,
@@ -500,7 +455,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 获取会话对应的持久化路径。
     pub async fn session_path_get(
         &self,
         session_id: &str,
@@ -513,7 +467,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 读取指定会话步骤的原始 LLM 请求/响应载荷。
     pub async fn session_step_llm_raw_get(
         &self,
         session_id: &str,
@@ -538,7 +491,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 获取当前目录下被归档的会话 ID 列表。
     pub async fn session_archived_get(
         &self,
         directory: Option<&str>,
@@ -546,7 +498,6 @@ impl GatewaySessionClient {
         self.transport.get_json("/v1/session/archived", &directory_query(directory)).await
     }
 
-    /// 覆盖写入归档会话 ID 列表。
     pub async fn session_archived_put(
         &self,
         directory: Option<&str>,
@@ -556,9 +507,6 @@ impl GatewaySessionClient {
         self.transport.put_json("/v1/session/archived", &directory_query(directory), &body).await
     }
 
-    /// 读取当前全局会话作用域。
-    ///
-    /// 当前实现忽略目录与项目参数，始终读取网关维护的全局 scope 状态。
     pub async fn session_scope_get(
         &self,
         _directory: Option<&str>,
@@ -567,13 +515,11 @@ impl GatewaySessionClient {
         self.transport.get_json_with_404("/v1/session/scope", &[]).await
     }
 
-    /// 更新当前全局会话作用域。
     pub async fn session_scope_put(&self, scope: Option<&str>) -> Result<bool, String> {
         let body = GatewaySessionScopeBody { scope: scope.map(|s| s.to_string()) };
         self.transport.put_json("/v1/session/scope", &[], &body).await
     }
 
-    /// 基于会话内容生成候选标题。
     pub async fn session_title_generate(
         &self,
         session_id: &str,
@@ -582,7 +528,6 @@ impl GatewaySessionClient {
         self.session_title_generate_in_directory(session_id, None, body).await
     }
 
-    /// Generate a title using the session's project directory.
     pub async fn session_title_generate_in_directory(
         &self,
         session_id: &str,
@@ -629,7 +574,6 @@ fn session_part_path(session_id: &str, message_id: &str, part_id: &str) -> Resul
     ))
 }
 
-/// 将消息列表查询结构转换为网关接口使用的查询参数。
 fn session_message_list_query(query: &GatewaySessionMessageListQuery) -> Vec<(String, String)> {
     let mut pairs = directory_query(query.directory.as_deref());
     if let Some(limit) = query.limit {
@@ -658,7 +602,6 @@ fn session_message_page_query(query: &GatewaySessionMessagePageQuery) -> Vec<(St
     pairs
 }
 
-/// 将 diff 查询结构转换为网关接口使用的查询参数。
 fn session_diff_query(query: &GatewaySessionDiffQuery) -> Vec<(String, String)> {
     let mut pairs = directory_query(query.directory.as_deref());
     if let Some(message_id) = query.message_id.as_deref().filter(|value| !value.trim().is_empty()) {

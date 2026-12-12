@@ -1,14 +1,9 @@
-//! 委托能力策略归一化可信运行时输入，不从模型文本解析能力或权限。
-
 use std::collections::{BTreeMap, BTreeSet};
 use config_agent::DelegateCapabilityPolicy;
 
-/// 能力策略的解析结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapabilityPolicyResolution {
-    /// 模型实际可见的规范能力 ID。
     pub visible_ids: BTreeSet<String>,
-    /// 经访问策略验证的默认能力 ID。
     pub default_ids: BTreeSet<String>,
 }
 
@@ -34,13 +29,11 @@ impl CapabilityPolicyResolution {
     }
 }
 
-/// 归一化能力 ID，忽略空白和大小写差异。
 pub fn normalize_capability_id(id: &str) -> Option<String> {
     let id = id.trim();
     (!id.is_empty()).then(|| id.to_lowercase())
 }
 
-/// 用稳定技能 ID 解析委托技能能力。
 pub fn resolve_skill_capabilities<A, D, U, H, AS, DS, US, HS>(
     available: A,
     defaults: D,
@@ -67,7 +60,6 @@ where
     resolve_capabilities(aliases, defaults, trusted_user_selection, policy, hard_disabled)
 }
 
-/// Resolve the access boundary independently from the configured defaults.
 pub fn resolve_skill_defaults(
     available: &[String],
     boundary: &[String],
@@ -134,7 +126,6 @@ where
 #[path = "capability_policy_tests.rs"]
 mod tests;
 
-/// Resolved from trusted project configuration, never from model-generated options.
 pub struct NativeAgentDefaults {
     pub effective: std::sync::Arc<agent_defaults::EffectiveDefaults>,
     pub skills_fixed: bool,
@@ -208,7 +199,6 @@ pub async fn native_agent_defaults<H: NativeDefaultsHost + crate::admission_host
     }))
 }
 
-/// Only discovery and permission inputs used by native defaults resolution.
 pub trait NativeDefaultsHost {
     fn skills(workspace: &std::path::Path, config: &agent_config::runtime::Config) -> std::collections::HashMap<String,bool>;
     fn mcp(workspace: &std::path::Path, runtime: &config_agent_profile::AgentRuntime) -> impl Future<Output=anyhow::Result<std::collections::HashMap<String,bool>>> + Send;

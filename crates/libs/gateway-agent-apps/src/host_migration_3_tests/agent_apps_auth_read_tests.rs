@@ -252,7 +252,6 @@ async fn check_success(fixture: Fixture) -> anyhow::Result<()> {
 async fn check_denials(fixture: Fixture) -> anyhow::Result<()> {
     let app = HttpGateway::start(fixture.router(Some("secret"))).await?;
     let accounts = "/v1/agent-apps/auth/accounts";
-    // Gateway credentials authorize the request; legacy app tokens do not.
     for token in [None, Some(NO_READ), Some(READ_ONLY), Some(OTHER)] {
         let (status, body) = query(&app, accounts, QUERY, Some(BASIC), token, "c").await?;
         assert_eq!(status, StatusCode::OK);

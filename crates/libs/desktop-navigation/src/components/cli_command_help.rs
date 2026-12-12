@@ -1,4 +1,3 @@
-//! CLI 命令速查：仅展示与复制，不执行命令。
 use super::install_cli_modal::hash_copy_text;
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style,  settings_muted_text_style,
@@ -16,7 +15,6 @@ pub enum CliCommandsTab {
     All,
 }
 
-// 与 vw-cli 的 Commands / RootApiCommands 一级入口对应；子命令通过 --help 查看。
 const ALL_COMMANDS: &[(&str, &str)] = &[
     ("shiju acp --help", "本地 ACP Agent"),
     ("shiju agent --help", "终端交互界面（TUI）与单条消息"),

@@ -1,4 +1,3 @@
-//! Actual instance and tenant binding supplied by the host assembly.
 use axum::http::HeaderMap;
 use gateway_instance::host::{InstanceQuery, HostFuture};
 use gateway_types::ApiError;

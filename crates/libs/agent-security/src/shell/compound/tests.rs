@@ -1,5 +1,3 @@
-//! 复合命令权限测试，覆盖串联、管道和路径限制对审批结果的影响。
-
 use std::path::PathBuf;
 
 use crate::policy::AutonomyLevel;

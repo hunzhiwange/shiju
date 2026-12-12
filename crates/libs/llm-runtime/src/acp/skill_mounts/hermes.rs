@@ -1,4 +1,3 @@
-//! Bind the reviewed Hermes scanner and restrict its native skill read roots.
 use agent_config::schema::AcpAgentConfig;
 
 const ROOT_ENV: &str = "SHIJU_HERMES_SKILL_ROOT";
@@ -20,7 +19,6 @@ pub(super) fn configure(
             .map_err(super::super::to_api_error)?;
         view.0.root().to_string_lossy().into_owned()
     } else {
-        // Keep workspace-native discovery when no ShiJu view is selected.
         String::new()
     };
     config.env.insert(ROOT_ENV.into(), root);
@@ -61,7 +59,6 @@ pub(in crate::acp) fn sandbox(
                 reference.len() == 64 && reference.bytes().all(|b| b.is_ascii_hexdigit())
             })
             .ok_or_else(|| anyhow::anyhow!("Missing private Hermes history reference"))?;
-        // Match the vendor's existing state location so managed history remains resumable.
         let mut history = std::env::temp_dir().canonicalize()?;
         let uid = unsafe { libc::geteuid() };
         for component in [format!("shiju-hermes-state-{uid}").as_str(), reference] {

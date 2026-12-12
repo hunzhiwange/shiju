@@ -18,7 +18,6 @@ pub struct BalanceLine {
     pub tone: QuotaTone,
 }
 
-/// Keep the signed amount. Only a known, positive total defines a progress bar.
 pub fn balance_line(
     remaining: Option<UsageNumber>,
     total: Option<UsageNumber>,
@@ -45,7 +44,6 @@ pub struct ScriptPackageLine<'a> {
     pub status: ScriptPackageStatus<'a>,
 }
 
-/// Keep the reported status of each package, including mixed success and expiry.
 pub fn script_package_lines(packages: &[UsageScriptPackage]) -> Vec<ScriptPackageLine<'_>> {
     packages
         .iter()
@@ -63,7 +61,6 @@ pub fn script_package_lines(packages: &[UsageScriptPackage]) -> Vec<ScriptPackag
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryStatusLine<'a> {
-    /// Query time of the displayed snapshot, including the original time for stale data.
     pub queried_at: Option<TimestampMs>,
     pub stale: bool,
     pub failure: Option<&'a UsageQueryError>,
@@ -71,7 +68,6 @@ pub struct QueryStatusLine<'a> {
     pub credential_message: Option<&'a str>,
 }
 
-/// Keep refresh failure and credential status visible even when displaying a cached success.
 pub fn query_status(result: &UsageCacheResult) -> QueryStatusLine<'_> {
     let (displayed, latest, stale) = match result {
         UsageCacheResult::Current(current) => (current, current, false),

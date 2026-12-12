@@ -1,5 +1,3 @@
-// 验证沙箱与一次性密码安全选项的规范化约束。
-
 use super::*;
 use crate::security_state::{SecurityListKind, SecuritySettingsTab};
 use config_security::SecurityConfig;

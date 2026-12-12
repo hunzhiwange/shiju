@@ -1,4 +1,3 @@
-//! Frozen native auth classification; not an OAuth/token validation service.
 use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CodexResolvedAuthMode {
@@ -8,9 +7,6 @@ enum CodexResolvedAuthMode {
     Headers,
     AgentIdentity,
     PersonalAccessToken,
-    /// An `auth_mode` string Codex's serde rejects (`rename_all =
-    /// "lowercase"` plus explicit camelCase renames, exact match): the whole
-    /// file fails to load, which Codex reports as signed out.
     Unrecognized,
 }
 
@@ -47,8 +43,6 @@ pub(super) fn codex_auth_has_login_material(auth: &Value) -> bool {
 fn codex_auth_resolved_mode(auth: &serde_json::Map<String, Value>) -> CodexResolvedAuthMode {
     let present = |key: &str| auth.get(key).is_some_and(|value| !value.is_null());
 
-    // `auth_mode: null` deserializes to `None` (serde default) and falls
-    // through to the implicit precedence below.
     if let Some(mode) = auth.get("auth_mode").filter(|value| !value.is_null()) {
         return match mode.as_str() {
             Some("apikey") => CodexResolvedAuthMode::ApiKey,
@@ -63,7 +57,6 @@ fn codex_auth_resolved_mode(auth: &serde_json::Map<String, Value>) -> CodexResol
     if present("personal_access_token") {
         return CodexResolvedAuthMode::PersonalAccessToken;
     }
-    // A stale OpenAI key must not take precedence over a retired native auth mode.
     if present("bedrock_api_key") || present("bedrock_access_keys") {
         return CodexResolvedAuthMode::Unrecognized;
     }

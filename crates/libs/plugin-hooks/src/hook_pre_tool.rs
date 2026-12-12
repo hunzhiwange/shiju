@@ -1,4 +1,3 @@
-//! PreToolUse updates remain subject to the host permission pipeline.
 use anyhow::{Result, ensure};
 use serde_json::Value;
 

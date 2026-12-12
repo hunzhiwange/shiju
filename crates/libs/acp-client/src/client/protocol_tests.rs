@@ -1,7 +1,3 @@
-//! 验证 ACP 初始化、新建会话、超时包装与协议错误映射。
-//!
-//! 协议连接、回调和通道 fixture 用于隔离验证客户端边界，不替代生产实现。
-
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex as StdMutex, MutexGuard};
@@ -289,7 +285,6 @@ async fn with_connection<R>(
         .await
 }
 
-// 下列行为用例覆盖有效响应、无效状态以及协议或通道失败路径。
 #[tokio::test]
 async fn autohand_initialize_delegates_workspace_setup_to_host() {
     with_connection(TestAgent::new(), async |conn, agent| {
@@ -698,7 +693,6 @@ async fn acp_model_source_claude_sdk_settings_reach_new_load_and_resume_only_whe
 
 #[test]
 fn acp_model_source_codebuddy_boolean_session_options_preserve_select_and_toggle() {
-    // CodeBuddy 2.179.3 advertises this toggle even without client boolean opt-in.
     let options = json!([
         {"type":"select", "id":"model", "name":"Model", "currentValue":"selected",
          "options":[{"value":"selected", "name":"Selected"}]},
@@ -770,7 +764,6 @@ async fn acp_skill_mount_codex_rejects_adapter_without_native_capability() {
             .unwrap_err();
         assert!(error.to_string().contains("no confirmed native skill mount capability"));
         assert!(agent.state.lock().new_session_requests.is_empty());
-        // Empty selection keeps existing native CLI sessions usable.
         AcpClient::new("codex", client("codex-acp", &[]).config)
             .initialize_connection(&conn)
             .await

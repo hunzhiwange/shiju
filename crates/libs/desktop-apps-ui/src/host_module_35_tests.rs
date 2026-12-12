@@ -1,4 +1,3 @@
-//! Migrated account-scoped application lifecycle assertions.
 use crate::shiju_apps::ShijuAppsMessage;
 use desktop_account::{
     AccountIdentity, AccountOrigin, AccountRepository, SecretSkey, VerifiedAccount,
@@ -140,7 +139,6 @@ fn app_ready_for_launch() -> Fixture {
         account: repository("account-secret", "company-1"),
         ..Default::default()
     };
-    // Lifecycle requests are scoped to the stored account, not its company ID.
     app.shiju_apps.account_id = app.account.active_account_id().map(str::to_owned);
     app.shiju_apps.mine = ShijuAppsLoadState::Loaded(ShijuAppListDto { apps: vec![ready_app()] });
     app
@@ -173,8 +171,6 @@ fn open_shiju_app_checks_binding_before_launch() {
     assert_eq!(app.shiju_apps.generation, generation);
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
 #[test]
 fn configured_binding_continues_existing_launch() {
     let mut app = app_ready_for_launch();
@@ -305,8 +301,6 @@ fn unconfigured_binding_rejects_read_only_or_missing_enabled_keys() {
     assert!(app.active_toast.as_ref().is_some_and(|toast| toast.message.contains("绑定检查失败")));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn binding_save_rejects_missing_or_disabled_selection() {
     let mut app = app_ready_for_launch();
@@ -442,8 +436,6 @@ fn binding_failures_preserve_selection_and_close_detail_cancels_stale_work() {
     assert!(matches!(app.shiju_apps.launch, ShijuAppLaunchState::Idle));
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn stale_or_wrong_account_launch_is_ignored() {
     let mut app = app_ready_for_launch();

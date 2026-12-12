@@ -1,4 +1,3 @@
-//! Real storage coverage for handoff idempotency and stale execution fencing.
 use crate::{
     domain::{AgentRunStatus, RunId, TaskId},
     runner::local::*,
@@ -152,7 +151,6 @@ fn local_runner_explicit_step_action_is_fenced_and_uses_configured_target() -> R
     let dir = tempfile::tempdir()?;
     let (store, id) = setup(dir.path())?;
     move_to(&store, dir.path(), &id, "agent")?;
-    // Claim a real run so runtime ownership and project storage are exercised.
     let run_id = RunId::new("explicit-action")?;
     store
         .claim_ready_task_run(

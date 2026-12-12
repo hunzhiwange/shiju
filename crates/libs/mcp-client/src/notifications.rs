@@ -1,4 +1,3 @@
-//! Connection-local catalog invalidation. Notifications never grant subscriptions or permissions.
 use anyhow::{Result, bail};
 use rmcp::{Peer, RoleClient, model::Tool};
 use std::{
@@ -63,7 +62,6 @@ impl<T> Catalog<T> {
                     return Ok(listed.value.clone());
                 }
             }
-            // Never publish a mix of pages fetched on either side of a notification.
             for _ in 0..2 {
                 let revision = self.revision.load(Ordering::Acquire);
                 let value = tokio::select! {

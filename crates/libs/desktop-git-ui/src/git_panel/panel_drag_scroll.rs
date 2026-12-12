@@ -84,7 +84,6 @@ impl<Message> Widget<Message, Theme, Renderer> for DragScroll<'_, Message> {
         };
 
         if let Some((point, delta)) = edge {
-            // Rows keep extending the selection as they move under a stationary pointer.
             cursor = mouse::Cursor::Available(point);
             if let Event::Window(window::Event::RedrawRequested(now)) = event {
                 let next_frame = state.last_frame.map(|previous| previous + FRAME_INTERVAL);

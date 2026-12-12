@@ -1,5 +1,3 @@
-//! 宿主工具循环与指令集成测试；纯解析和策略测试由 agent-loop 注册。
-
 use super::*;
 
 use crate::app::agent::approval::{ApprovalManager, ApprovalResponse};

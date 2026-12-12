@@ -1,4 +1,3 @@
-//! Workspace settings state, reducers and views.
 pub mod state;
 pub mod messages;
 pub mod worktrees;
@@ -20,5 +19,4 @@ mod host_module_27_tests;
 #[cfg(test)]
 mod host_module_36_tests;
 
-/// Explicit native acceptance fixtures.
 pub mod acceptance;

@@ -412,7 +412,6 @@ async fn cc04_codex_catalog_missing_write_grant_and_managed_rows_are_rejected() 
         return;
     }
     let f = Fixture::new().await;
-    // Pairing owns write authentication now. An unpaired client must not create a record.
     let before = std::fs::read(f.file()).unwrap();
     let denied = f.client_with_key("invalid-token")
         .codex_provider_save("denied", &f.request(true, ClaudeActivation::Switch), TOKEN)
@@ -536,7 +535,6 @@ use vw_api_app_provider_base::basic::ProviderBasic;
     assert_eq!(std::fs::read_to_string(f.file()).unwrap(), native);
     assert_eq!(f.state()["pointer"]["id"], "one");
 
-    // Start the first-provider scenario with fresh native state within this child.
     let home = f.root.clone();
     let transactions = f.transaction_dir();
     drop(f);

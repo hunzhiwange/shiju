@@ -72,7 +72,6 @@ async fn windows_mimo_code_rejects_both_sources_before_executing_an_override() {
                 env,
             },
         );
-        // No desktop context: the production artifact gate must still apply.
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             client.create_session(root.path()),
@@ -85,8 +84,6 @@ async fn windows_mimo_code_rejects_both_sources_before_executing_an_override() {
     }
 }
 
-// This peer stands in for MiMo on hosts that permit explicit fixture commands
-// under a built-in key. Windows requires the reviewed PE for that key.
 #[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};

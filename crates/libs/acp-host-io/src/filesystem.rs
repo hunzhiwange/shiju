@@ -1,11 +1,3 @@
-//! 文件系统工具请求的处理与回调桥接。
-//!
-//! 本模块负责把工具层发出的文件系统请求转换为受控的本地文件操作，
-//! 并在必要时接入确认回调或权限检查逻辑。
-//!
-//! 这里重点处理路径边界、写入前确认、返回值转换等胶水工作，
-//! 以确保上层运行时不需要直接依赖具体的文件系统细节。
-
 #[cfg(windows)]
 pub(crate) mod windows_workspace;
 mod workspace_write;
@@ -79,7 +71,6 @@ impl FileSystemHandlers {
         }
     }
 
-    /// Scoped mount sources permit reads only; writes and terminal policy stay unchanged.
     pub fn with_skill_read_roots(mut self, roots: Vec<PathBuf>) -> Self {
         #[cfg(not(windows))]
         {

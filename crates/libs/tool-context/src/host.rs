@@ -1,4 +1,3 @@
-//! Typed host capabilities retained by a tool context. No erased payloads or duplicate state.
 use crate::{context::ToolUseContext, PermissionDecision};
 use std::{path::{Path, PathBuf}, sync::Arc};
 use tool_types::{Tool, ToolResult};

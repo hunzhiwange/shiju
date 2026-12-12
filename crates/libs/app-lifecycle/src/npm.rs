@@ -40,10 +40,6 @@ pub(super) fn fixed_install_args(
     Ok(args)
 }
 
-/// Fixed npm argv for the authorized executor, never a shell command.
-/// No caller-supplied package, version, script or extra argument is accepted.
-/// The executor must pass these as separate arguments to its authorized npm
-/// executable, including on Windows/WSL; do not join them into shell source.
 pub fn install_args(app: AppId) -> Result<&'static [&'static str], &'static str> {
     use AppId::*;
     let args: &'static [&'static str] = match app {
@@ -92,8 +88,6 @@ pub fn install_args(app: AppId) -> Result<&'static [&'static str], &'static str>
     Ok(args)
 }
 
-/// Selectable npm releases are stable versions. The gateway still checks the
-/// package identity and installed manifest again during preflight.
 pub fn is_newer_cli_version(candidate: &str, installed: &str) -> bool {
     let source = NpmReleaseSource { package: "", minimum_major: 0 };
     matches!(

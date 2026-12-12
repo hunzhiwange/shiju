@@ -1,5 +1,3 @@
-//! Bounded Gemini token exchange without account storage orchestration.
-
 use app_auth_core::response::{read_body_limited, send};
 use reqwest::{Client, Request, StatusCode};
 use serde::Deserialize;
@@ -57,8 +55,6 @@ impl GeminiOAuth {
         if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
             return Err(AuthErrorCode::UpstreamFailure);
         }
-        // Only a fully received malformed 400 is a Gemini rejection. A truncated,
-        // oversized or unreadable response remains an upstream failure.
         let body = read_body_limited(response, MAX_RESPONSE_BYTES).await?;
         let payload: Value = serde_json::from_slice(&body).map_err(|_| {
             if status == StatusCode::BAD_REQUEST {

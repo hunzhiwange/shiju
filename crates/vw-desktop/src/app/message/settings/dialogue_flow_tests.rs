@@ -1,5 +1,3 @@
-// 验证对话流程权限配置的读取、重置与错误边界。
-
 use super::*;
 use crate::app::App;
 

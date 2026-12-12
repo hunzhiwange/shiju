@@ -1,4 +1,3 @@
-//! Native Kimi login terminal. No executable, arguments, environment or model token is accepted.
 use crate::AuthRegion;
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +18,6 @@ pub enum KimiWindowsLoginPhase {
     CleanupFailed,
 }
 
-/// The output contains the user's device challenge. Keep it out of logs/history.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KimiWindowsLoginTerminal {

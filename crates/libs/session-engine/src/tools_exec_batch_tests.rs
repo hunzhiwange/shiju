@@ -1,5 +1,3 @@
-//! 批量结果汇总、错误与调用参数描述的局部契约。
-
 use serde_json::{Value, json};
 
 fn computed_success(tool: &str, output: Option<&str>) -> super::BatchComputed {

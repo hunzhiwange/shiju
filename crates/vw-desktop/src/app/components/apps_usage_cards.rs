@@ -1,4 +1,3 @@
-//! Desktop wiring for usage cards and the provider settings editor.
 use gateway_endpoint::GatewayEndpoint;
 use iced::{Element, Task};
 

@@ -1,18 +1,13 @@
-//! Read-only Hermes model metadata fill suggestions.
-
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use vw_api_model_catalog::{ModelMetadataDto, ModelMetadataField, ModelMetadataProvenance};
 
-/// Hermes model keys to merge into the draft, with sources for the changed fields.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HermesModelFill {
     pub changes: Map<String, Value>,
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// Compare a native `HermesProfile::declaration.models` row with metadata resolved for
-/// this Hermes deployment and model.
 pub fn fill_hermes_model(
     model: &Map<String, Value>,
     resolved: &ModelMetadataDto,
@@ -34,7 +29,6 @@ pub fn fill_hermes_model(
         add("context_length", ContextWindow, window.into());
     }
 
-    // Preserve explicit settings. Hermes can infer support when the key is absent.
     if !model.contains_key("supports_vision")
         && resolved
             .input_modalities

@@ -303,7 +303,6 @@ fn tool_detail_history_restores_paste_cut_and_delete_and_clears_redo_on_edit() {
     assert_eq!(app.tool_detail_dialog.as_ref().unwrap().editor.text(), "");
     super::handle_tool_detail_undo(&mut app);
 
-    // 选择、复制和没有选区的删除均不应清空可重做的历史。
     super::handle_tool_detail_editor_action(
         &mut app,
         Action::Move(iced::widget::text_editor::Motion::End),

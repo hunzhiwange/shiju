@@ -1,4 +1,3 @@
-//! Authorization route behavior owned by this crate; real host assembly stays in vw-agent.
 use crate::agent_apps_auth_start;
 
 pub(crate) fn build_router_with_auth(cors: Vec<String>, auth: axum::Router) -> axum::Router {

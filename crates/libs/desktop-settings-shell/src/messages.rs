@@ -1,4 +1,3 @@
-//! Aggregate settings events; the host supplies only its navigation and cross-domain envelopes.
 use crate::SystemTab;
 use config_security::{AutonomyLevel, ShellRedirectPolicy};
 use desktop_settings_agents::dialogue_flow_message::{
@@ -7,7 +6,6 @@ use desktop_settings_agents::dialogue_flow_message::{
 use desktop_settings_cron::state::{
     CronAddJobType, CronAddScheduleKind, CronEditorPickerAction, CronEditorTab, CronFrequency, CronListFilter, CronSettingsTab,
 };
-/// Embedding 路由设置页消息。
 pub use desktop_settings_providers::embedding_view_message::EmbeddingRoutesMessage;
 use desktop_settings_providers::provider_state::{
     CustomProviderModelFilter, CustomProviderTab, ModelCatalogEntry,
@@ -24,61 +22,44 @@ use iced::widget::text_editor;
 
 pub use desktop_settings_security::security_message::{BashPolicyCheck, BashValidatorCheck};
 
-/// 模型路由设置页消息。
 pub use desktop_settings_providers::settings_message::ModelRoutesMessage;
 
-/// 存储设置页消息。
 pub use desktop_settings_memory::messages::StorageMessage;
 
-/// 模型配置内的子标签切换消息。
 pub use desktop_settings_providers::settings_message::ModelConfigTabMessage;
 
-/// 智能体配置内的子标签切换消息。
 pub use desktop_settings_agents::agents_update_message::AgentConfigTabMessage;
 
-/// 浏览器工具设置页消息。
 pub use desktop_settings_network::messages::BrowserMessage;
 
-/// 网页搜索工具设置页消息。
 pub use desktop_settings_network::messages::WebSearchMessage;
 
-/// 记忆系统设置页消息。
 pub use desktop_settings_memory::messages::MemoryMessage;
 
-/// HTTP 请求工具设置页消息。
 pub use desktop_settings_network::messages::HttpRequestMessage;
 
-/// 渠道设置页消息。
 pub use desktop_settings_channels::messages::ChannelsMessage;
 
-/// 本地网关设置页消息。
 pub use desktop_settings_network::messages::GatewayMessage;
 
-/// 网关客户端设置页消息。
 pub use desktop_settings_network::messages::GatewayClientMessage;
 
-/// ACP 设置页消息。
 pub use desktop_settings_agents::acp_update_message::AcpMessage;
 
-/// MCP 设置页消息。
 pub use desktop_settings_mcp::settings_message::McpMessage;
 
-/// 隧道设置页消息。
 pub use desktop_settings_network::messages::TunnelMessage;
 
 pub use desktop_settings_appearance::system_settings_themes::messages::{
     ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
 };
 
-/// Agent 设置页消息。
 pub use desktop_settings_agents::message::AgentsMessage;
 
 pub use desktop_settings_appearance::quick_messages_update::QuickMessagesMessage;
 
-/// 系统设置页顶层消息。
 pub use desktop_settings_appearance::general_message::GeneralSettingsMessage;
 
-/// 系统设置页顶层消息。
 #[derive(Debug, Clone)]
 pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     #[cfg(not(target_arch = "wasm32"))]

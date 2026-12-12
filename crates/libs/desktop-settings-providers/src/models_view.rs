@@ -26,7 +26,6 @@ fn matches_capability(model: &ModelSummary, filter: ModelCapabilityFilter) -> bo
     let input = &model.detail["capabilities"]["input"];
     let output = &model.detail["capabilities"]["output"];
     let has = |io: &serde_json::Value, kind: &str| io[kind].as_bool() == Some(true);
-    // The catalog can report text output for embeddings and has no vector output field.
     let embedding = [Some(model.id.as_str()), model.detail["api"]["id"].as_str()]
         .into_iter()
         .flatten()
@@ -48,7 +47,6 @@ fn matches_capability(model: &ModelSummary, filter: ModelCapabilityFilter) -> bo
     }) && input.as_object().is_some_and(|fields| {
         fields.values().any(|enabled| enabled.as_bool() == Some(true))
     }) {
-        // Models with no declared output, such as rerankers, are only shown under All.
         return false;
     } else if ["image", "video", "pdf"].iter().any(|kind| has(input, kind)) {
         Vision
@@ -434,30 +432,6 @@ pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'
     content.into()
 }
 
-/// 渲染模型设置视图的覆盖层
-///
-/// 该函数用于渲染模型设置页面上方的弹窗层，目前支持：
-/// - 模型详情弹窗
-///
-/// # 参数
-///
-/// * `app` - 应用状态引用，从中读取 `model_settings.detail_modal` 数据
-/// * `dialog` - 基础对话框元素，覆盖层将在此之上渲染
-///
-/// # 返回值
-///
-/// 返回一个 `Element`，包含基础对话框和可能的覆盖层
-///
-/// # 模型详情弹窗结构
-///
-/// 弹窗包含：
-/// - 固定标题栏：弹窗标题、切换按钮（字段列表/原始 JSON）、关闭按钮
-/// - 滚动内容区：模型和提供商标识，以及字段列表或原始 JSON
-///
-/// # UI 交互
-///
-/// - 关闭按钮：触发 `SettingsMessage::ModelDetailClose` 消息
-/// - 切换按钮：触发 `SettingsMessage::ModelDetailToggleRaw` 消息
 pub fn detail_card<'a>(mm: &'a crate::state::ModelDetailModalState, style: ViewStyle<'a>) -> (Message, Element<'a, Message>) {
     let locale = style.locale;
     let close_message = Message::Settings(SettingsMessage::ModelDetailClose);
@@ -507,7 +481,6 @@ pub fn detail_card<'a>(mm: &'a crate::state::ModelDetailModalState, style: ViewS
     let card = settings_modal_layout(header, body, None)
         .style(|theme| {
             let mut style = settings_modal_card_style(theme);
-            // Keep catalog text from showing through the detail card.
             if let Some(Background::Color(color)) = &mut style.background {
                 color.a = 1.0;
             }

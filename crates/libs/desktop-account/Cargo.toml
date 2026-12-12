@@ -8,7 +8,6 @@ license = "MIT"
 doctest = false
 
 [features]
-# Existing desktop integration tests construct verified fixtures without a gateway.
 test-support = []
 
 [dependencies]

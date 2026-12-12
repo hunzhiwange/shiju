@@ -1,5 +1,3 @@
-//! TUI Workflow 流请求、归属数据与阻塞传输边界。
-
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -18,14 +16,12 @@ use cli_interaction_model::snapshots::OrchestrationSnapshot;
 use cli_interaction_model::{UiRuntimeEvent, UiRuntimeTerminalEvent};
 use cli_gateway_transport::stream_adapter::adapt_gateway_workflow_stream_event;
 
-/// 已通过当前 Workflow snapshot 校验的运行请求。
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnedWorkflowRunRequest {
     pub uuid: String,
     pub body: GatewayWorkflowStreamRequest,
 }
 
-/// 构造仅指向当前目录已加载 Workflow 的流式请求。
 pub fn workflow_run_request(
     snapshot: &OrchestrationSnapshot,
     session_id: Option<&str>,
@@ -57,7 +53,6 @@ pub fn workflow_run_request(
     })
 }
 
-/// 在后台线程中运行真实 Workflow SSE，并保留调用方提前停止语义。
 pub fn stream_workflow_run_blocking(
     runtime: &GatewayUiRuntime,
     request: &OwnedWorkflowRunRequest,
@@ -81,7 +76,6 @@ pub fn stream_workflow_run_blocking(
     })
 }
 
-/// 使用原始 pause token 恢复同一个 Workflow run；请求体不会进入 UI 状态。
 pub fn resume_workflow_run_blocking(
     runtime: &GatewayUiRuntime,
     request: &WorkflowResumeRequest,
@@ -89,7 +83,6 @@ pub fn resume_workflow_run_blocking(
     block_on_gateway(async { gateway_workflow::GatewayWorkflowClient::new(runtime.client().transport().clone()).workflow_resume(request).await })
 }
 
-/// 独立于 chat/plan-run 的 Workflow 请求、运行、会话与暂停归属。
 #[derive(Clone, PartialEq)]
 pub struct WorkflowRunOwnership {
     request_id: String,
@@ -142,7 +135,6 @@ impl WorkflowRunOwnership {
         }
     }
 
-    /// 更新稳定归属字段，并保证一个 Workflow stream 只投影一个终态。
     pub fn project_event(
         &mut self,
         event: GatewayWorkflowStreamEvent,
@@ -233,7 +225,6 @@ impl WorkflowRunOwnership {
         Some(format!("workflow-pause-{}-{}", self.request_id, self.pause_generation))
     }
 
-    /// 返回仅含表单展示信息的 pause question，不复制恢复 token。
     pub fn pause_question(&self) -> Result<Option<UiQuestionOverlay>, String> {
         let Some(pause) = self.pause.as_ref() else {
             return Ok(None);
@@ -247,7 +238,6 @@ impl WorkflowRunOwnership {
         Ok(Some(UiQuestionOverlay::from_workflow_pause(request_id, self.session_id.clone(), pause)))
     }
 
-    /// 只允许当前会话对当前 pause 生成一次精确恢复请求。
     pub fn resume_request(
         &self,
         current_session_id: Option<&str>,
@@ -293,7 +283,6 @@ impl WorkflowRunOwnership {
         })
     }
 
-    /// 原子投影 resume 响应：完成/失败清理 pause，再次暂停则替换其所有权。
     pub fn project_resume_response(
         &mut self,
         response: WorkflowRunResponse,

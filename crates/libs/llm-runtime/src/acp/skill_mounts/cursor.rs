@@ -1,4 +1,3 @@
-//! Cursor's reviewed Agent Store scanner accepts one request-owned skill root.
 use agent_config::schema::AcpAgentConfig;
 
 pub(super) const ROOT_ENV: &str = "SHIJU_ACP_CURSOR_SKILL_ROOT";

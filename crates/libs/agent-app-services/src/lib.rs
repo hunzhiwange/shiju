@@ -1,4 +1,3 @@
-//! Application account ownership and authorized import orchestration.
 pub mod auth_accounts;
 
 pub mod mcp;

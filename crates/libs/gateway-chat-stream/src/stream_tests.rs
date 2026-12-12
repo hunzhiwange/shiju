@@ -1,7 +1,3 @@
-//! 验证聊天 SSE 的解析、事件规整、恢复游标和终止判定。
-//!
-//! 原生平台用例还覆盖异步与阻塞传输、空闲超时、租户请求头及回调主动停止。
-
 use serde_json::json;
 use super::sse::{event_name, parse_stream_event};
 
@@ -408,7 +404,6 @@ fn normalize_chat_tool_event() {
     let delta = event.legacy_delta();
     let mut lines = delta.split('\n');
     assert_eq!(lines.next(), Some("tool shell"));
-    // JSON object order depends on the unified serde_json/preserve_order feature.
     let payload: serde_json::Value =
         serde_json::from_str(lines.next().expect("tool payload line")).expect("valid JSON");
     assert_eq!(payload, json!({"output": "done", "status": "completed"}));

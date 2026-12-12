@@ -1,6 +1,3 @@
-//! 终端状态测试，覆盖平台 Shell、UTF-8 安全截断、标签管理和尺寸恢复。
-//! 尾部保留按字节限制时不能留下残缺字符，未知终端操作应保持无副作用。
-
 #[test]
 fn unix_shell_identifiers_and_labels_are_stable() {
     assert_eq!(<&'static str>::from(crate::Shell::Bash), "/bin/bash");

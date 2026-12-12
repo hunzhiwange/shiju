@@ -1,5 +1,3 @@
-//! HTTP 请求节点的安全可视化编辑面板。
-
 use super::*;
 use desktop_ui_controls::system_settings_common::{settings_group_card, settings_toggle};
 use iced::widget::{column, row};

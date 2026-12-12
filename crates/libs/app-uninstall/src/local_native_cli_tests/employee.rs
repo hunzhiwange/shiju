@@ -58,7 +58,6 @@ async fn native_cli_employee_resolves_authenticated_host_executable_and_release(
     let decoy = fixture.write.prefix.join("bin/shiju");
     executable(&decoy, "#!/bin/sh\nprintf 'shiju 99.0.0\\n'\nexit 66\n");
 
-    // The public capability entry must never fall back to the search paths.
     let unavailable = fixture.status(AppId::ShiJu);
     assert!(unavailable.installations.is_empty());
     assert_eq!(unavailable.manual_guidance[0].action, AppLifecycleAction::Install);
@@ -165,7 +164,6 @@ async fn official_native_cli_employee_updates_only_an_isolated_host_copy() {
             .unwrap()
             .expect("official platform CLI release");
 
-    // Reject an external (potentially running) executable and alias before downloading.
     let production = fs::metadata(&source).unwrap();
     assert!(release.update_isolated_copy(&isolated, &source).await.is_err());
     let linked_root = tempfile::tempdir_in(fixture.root.path()).unwrap();

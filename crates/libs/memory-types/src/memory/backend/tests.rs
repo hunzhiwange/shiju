@@ -1,18 +1,5 @@
-//! 内存后端分类与配置测试模块
-//!
-//! 本模块提供针对内存后端识别和配置分析功能的单元测试。
-//! 测试覆盖已知后端类型的正确分类、未知后端的可扩展性处理，
-//! 以及各种后端配置属性的验证。
-
 use super::*;
 
-/// 测试已知内存后端类型的分类功能
-///
-/// 验证 `classify_memory_backend` 函数能够正确识别以下已知后端类型：
-/// - `sqlite`: SQLite 数据库后端
-/// - `postgres`: PostgreSQL 数据库后端
-/// - `markdown`: Markdown 文件存储后端
-/// - `none`: 无持久化后端
 #[test]
 fn classify_known_backends() {
     assert_eq!(classify_memory_backend("sqlite"), MemoryBackendKind::Sqlite);
@@ -21,11 +8,6 @@ fn classify_known_backends() {
     assert_eq!(classify_memory_backend("none"), MemoryBackendKind::None);
 }
 
-/// 测试未知内存后端类型的分类处理
-///
-/// 验证当传入未注册的后端标识符（如 "redis"）时，
-/// `classify_memory_backend` 函数返回 `MemoryBackendKind::Unknown`，
-/// 确保系统具备良好的可扩展性。
 #[test]
 fn classify_unknown_backend() {
     assert_eq!(classify_memory_backend("redis"), MemoryBackendKind::Unknown);
@@ -54,14 +36,6 @@ fn selectable_backends_are_stable_user_facing_choices() {
     assert_eq!(keys, vec!["sqlite", "markdown", "none"]);
 }
 
-/// 测试未知后端配置的默认值与可扩展性
-///
-/// 验证 `memory_backend_profile` 函数针对自定义后端（如 "custom-memory"）返回的配置：
-/// - `key`: 提取自后端名称前缀（"custom"）
-/// - `auto_save_default`: true（默认启用自动保存）
-/// - `uses_sqlite_hygiene`: false（不使用 SQLite 卫生规范）
-///
-/// 这确保了系统对未知后端提供合理的默认行为，同时保持可扩展性。
 #[test]
 fn unknown_profile_preserves_extensibility_defaults() {
     let profile = memory_backend_profile("custom-memory");

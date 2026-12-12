@@ -1,11 +1,8 @@
-//! Shared wire types and input rules for usage settings.
-
 use serde::{Deserialize, Serialize};
 use uuid::{Uuid, Variant, Version};
 
 pub const MAX_REFRESH_INTERVAL_MINUTES: u16 = 24 * 60;
 
-/// An opaque reference issued for a host-managed credential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct UsageCredentialId(Uuid);
@@ -29,7 +26,6 @@ impl From<UsageCredentialId> for String {
     }
 }
 
-/// Explicit overrides for Coding Plan detection. An absent override uses automatic detection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",

@@ -1,8 +1,3 @@
-//! 基于 Bash AST 的命令信息提取。
-//!
-//! 本模块在启用 `shell-ast` 特性时使用 tree-sitter 节点结构直接识别命令、管道、
-//! 重定向和替换表达式。相比字符串扫描，AST 路径能更可靠地区分语法节点边界。
-
 use super::super::nodes::{CommandInfo, CompoundOp, PipeSegment, Redirect, RedirectKind};
 use super::super::parser::{BashAst, BashNode};
 use super::MAX_SUBCOMMAND_DEPTH;
@@ -23,7 +18,6 @@ fn build_command_info_from_node(
     depth: usize,
 ) -> Option<CommandInfo> {
     if depth > MAX_SUBCOMMAND_DEPTH {
-        // 命令替换可以递归嵌套；深度上限让分析保持有界，避免恶意输入拖垮工具调用。
         return None;
     }
 
@@ -56,7 +50,6 @@ fn build_pipeline(ast: &BashAst, node: BashNode<'_>, depth: usize) -> Option<Com
     let mut info = segments.first()?.info.clone();
     info.pipes = segments.clone();
     info.compound_operator = Some(CompoundOp::Pipe);
-    // 管道整体以首段命令为主命令，同时汇总各段的安全相关特征，供上层策略一次判断。
     info.redirects = segments.iter().flat_map(|segment| segment.info.redirects.clone()).collect();
     info.subcommands =
         segments.iter().flat_map(|segment| segment.info.subcommands.clone()).collect();
@@ -179,7 +172,6 @@ fn analyze_node_features(
         "command_substitution" => {
             has_command_substitution = true;
             if depth <= MAX_SUBCOMMAND_DEPTH {
-                // 子命令会影响实际执行面，保留它们便于安全策略看到嵌套调用。
                 if let Some(info) = first_named_child(child)
                     .and_then(|stmt| build_command_info_from_node(ast, stmt, depth + 1))
                 {

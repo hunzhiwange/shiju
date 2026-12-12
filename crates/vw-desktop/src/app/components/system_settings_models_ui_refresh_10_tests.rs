@@ -1,4 +1,3 @@
-// 宿主契约：MODEL_TABS 路由、SettingsMessage 映射、目录消息更新与详情 overlay 装配；保留原绘制和状态断言。
 use super::{MODEL_TABS, view};
 use crate::app::message::settings::{self, ModelConfigTabMessage, SettingsMessage};
 use crate::app::state::{ModelConfigTab, ModelSummary, ProviderModelsSummary};
@@ -153,7 +152,6 @@ fn apply(app: &mut App, messages: Vec<Message>) {
     else {
         panic!("expected a settings message");
     };
-    // Apply synchronous UI changes only. The returned refresh tasks are never run.
     let _ = settings::update(app, message);
 }
 
@@ -161,7 +159,6 @@ fn apply(app: &mut App, messages: Vec<Message>) {
 async fn ui_refresh_10_layout_and_interaction() {
     let mut renderer = renderer().await;
     let mut app = fixture();
-    // At 420 px the English segments need a second line. All original routes remain clickable.
     app.general_settings.desktop_locale = DesktopLocale::English;
     for (index, descriptor) in MODEL_TABS.iter().enumerate() {
         let mut scene = Scene::new(view(&app), &mut renderer, Size::new(420, 760));

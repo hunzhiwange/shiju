@@ -1,5 +1,3 @@
-//! 从已启用插件的全部已审计技能根加载技能并保留来源诊断。
-
 use agent_config::runtime::Config;
 use agent_skills::types::{PluginSkillSource, Skill, SkillLoadMode};
 use agent_skills::loader::load_skill_directory;
@@ -25,7 +23,6 @@ pub struct PluginSkillInventory {
     pub diagnostics: Vec<PluginSkillDiagnostic>,
 }
 
-/// 运行时入口复用结构化清单；未能加载的技能与冲突不会静默消失。
 pub fn load_plugin_skills(
     workspace_dir: &Path,
     config: &Config,
@@ -81,7 +78,6 @@ pub fn load_plugin_skill_inventory(
     inventory
 }
 
-/// Read-only catalog projection, including disabled packages. Never materialize commands.
 pub fn catalog_skills(
     workspace: &Path,
     config: &Config,
@@ -136,7 +132,6 @@ fn load_plugin(
         }
     };
     let mut visited = HashSet::new();
-    // Use Codex's logical migration root for precedence, never the physical host cache path.
     let command_root = plugin.manifest.root.join(".codex-plugin/migrated-command-skills");
     let mut commands_loaded = false;
     for root in roots {
@@ -231,7 +226,6 @@ fn load_candidate(
     mode: SkillLoadMode,
     inventory: &mut PluginSkillInventory,
 ) -> anyhow::Result<Option<Skill>> {
-    // Reuse the manifest boundary for the actual entry, including every parent component.
     let entry = if format == SkillPackageFormat::Native && directory.join("SKILL.toml").exists() {
         directory.join("SKILL.toml")
     } else {
@@ -266,7 +260,6 @@ fn load_candidate(
         }
         if let Some(policy) = loaded.metadata.as_ref().and_then(|metadata| metadata.policy.as_ref())
         {
-            // There is no Codex/ChatGPT/Atlas product identity for this host.
             if !policy.products.is_empty() {
                 diagnostic(
                     inventory,

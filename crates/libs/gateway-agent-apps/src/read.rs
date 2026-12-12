@@ -1,4 +1,3 @@
-//! Authenticated, explicitly granted target-host reads.
 use super::access;
 use axum::{
     Extension, Json, Router,
@@ -28,7 +27,6 @@ pub fn router() -> Router {
     router_with_policy(std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from))
 }
 
-/// Same file-backed production path, with explicit path injection for embedding/testing.
 pub fn router_with_policy(path: Option<PathBuf>) -> Router {
     Router::new()
         .route("/agent-apps/catalog", get(catalog))

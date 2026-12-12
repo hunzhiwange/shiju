@@ -1,5 +1,3 @@
-//! 从 JSON-RPC 边界验证两种模型选择接口和实际提示使用的模型。
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

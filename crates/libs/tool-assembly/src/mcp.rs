@@ -1,4 +1,3 @@
-//! Dynamic MCP discovery, policy filtering and factory registration.
 use anyhow::Context;
 use std::sync::Arc;
 use tool_types::Tool;

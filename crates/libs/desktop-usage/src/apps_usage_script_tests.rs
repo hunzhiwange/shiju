@@ -175,7 +175,6 @@ async fn usage_usage_script_cancellation_disconnects_the_sdk_request() {
     .await
     .expect("cancelling must disconnect the SDK request");
 
-    // An event already queued when the modal cancels must have no effect.
     assert!(
         iced_runtime::task::into_stream(
             editor

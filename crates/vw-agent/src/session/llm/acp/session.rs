@@ -1,4 +1,3 @@
-//! Bind the runtime session owner to trusted host scope and fixtures.
 #[cfg(test)]
 use super::*;
 #[cfg(test)]

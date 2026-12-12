@@ -1,5 +1,3 @@
-//! 编辑器配置与编辑消息处理；已提交的设置异步保存到网关。
-
 use crate::app::{App, Message};
 use super::preview::tab::{active_document, all_documents_mut, document_slots};
 use iced::Task;
@@ -24,7 +22,6 @@ fn active_preview(app: &App) -> Option<&crate::app::PreviewTab> {
     active_document(app)
 }
 
-/// 更新编辑器状态，并调度剪贴板读取与配置保存任务。
 pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
     let read_only = active_preview(app).is_some_and(|tab| tab.read_only || tab.truncated);
     if !desktop_editor::message::editor::prepare_message(

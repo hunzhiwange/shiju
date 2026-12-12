@@ -1,4 +1,3 @@
-//! 配置监听器的宿主适配；重载循环与监听器状态归运行库。
 use super::*;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use channel_runtime::manager::reload::ChannelListeners;

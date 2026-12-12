@@ -1,7 +1,3 @@
-//! Cron 任务运行历史工具
-//!
-//! 查看定时任务的运行历史记录，包括开始时间、结束时间、状态和输出。
-
 use super::failure;
 use agent_config::runtime::Config;
 use agent_cron as cron;

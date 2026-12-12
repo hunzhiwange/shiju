@@ -1,5 +1,3 @@
-//! 构建识矩技能安装向导及多目标安装路径说明。
-
 use super::styles;
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
@@ -20,11 +18,9 @@ use iced::widget::{Space, button, column, container, progress_bar, row, scrollab
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Theme};
 use config_runtime_paths::HOME_CONFIG_DIR_NAME;
 
-/// 安装向导纵向滚动条的固定宽度。
 pub(crate) const SCROLLBAR_WIDTH: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 安装目标在向导中的名称、兼容性和路径说明。
 pub struct InstallTargetPresentation {
     pub target: SkillInstallTarget,
     pub name: &'static str,
@@ -67,7 +63,6 @@ pub fn target_root_label(target: SkillInstallTarget, scope: SkillInstallScope) -
     }
 }
 
-/// 根据当前范围和项目路径生成全部安装目标说明。
 pub fn install_target_presentations(
     scope: SkillInstallScope,
 ) -> Vec<InstallTargetPresentation> {
@@ -172,7 +167,6 @@ pub fn direct_install_button_label(
     }
 }
 
-/// 仅在向导空闲且存在目标选择时提供直接安装消息。
 pub(crate) fn direct_install_action_message(state: &ShijuInstallGuideState) -> Option<Message> {
     (state.current_package.is_some()
         && !state.selected_targets.is_empty()
@@ -194,7 +188,6 @@ pub(crate) fn direct_install_progress(state: &ShijuInstallGuideState) -> f32 {
     }
 }
 
-/// 仅在空闲且所选目标中存在安装时提供卸载确认消息。
 pub(crate) fn uninstall_action_message(state: &ShijuInstallGuideState) -> Option<Message> {
     (state.is_installed
         && matches!(
@@ -204,7 +197,6 @@ pub(crate) fn uninstall_action_message(state: &ShijuInstallGuideState) -> Option
     .then_some(Message::SkillHub(SkillHubMessage::UninstallShiju))
 }
 
-/// 仅在存在已安装目标且没有在途操作时提供密钥同步消息。
 pub(crate) fn sync_action_message(state: &ShijuInstallGuideState) -> Option<Message> {
     (state.is_installed
         && !state.login_sync_in_progress
@@ -241,7 +233,6 @@ fn sync_tooltip(i18n: desktop_i18n::I18n) -> Element<'static, Message> {
     .into()
 }
 
-/// 当服务端版本为有效且严格更新的数字版本时提示升级。
 pub(crate) fn upgrade_available(state: &ShijuInstallGuideState) -> bool {
     let Some(current) = state.installed_version.as_deref() else {
         return false;
@@ -807,7 +798,6 @@ fn manual_install_section(
     .into()
 }
 
-/// 构建安装范围、目标、直接安装与手动安装的完整向导。
 pub fn view<'a>(app: &InstallInput<'a>) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let state = app.state;
@@ -852,7 +842,6 @@ pub fn view<'a>(app: &InstallInput<'a>) -> Element<'a, Message> {
     .into()
 }
 
-/// 在用户请求卸载时为向导叠加确认对话框。
 pub fn uninstall_confirmation<'a>(
     app: &InstallInput<'a>,
 ) -> Option<(Message, Element<'a, Message>)> {
@@ -939,7 +928,6 @@ pub fn uninstall_confirmation<'a>(
     Some((cancel, container(card).padding(12).into()))
 }
 
-/// 安装视图实际借用的领域状态和项目选项。
 pub struct InstallInput<'a> {
  pub state: &'a ShijuInstallGuideState,
  pub desktop_locale: config_ui::DesktopLocale,

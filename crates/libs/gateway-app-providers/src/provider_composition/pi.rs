@@ -1,4 +1,3 @@
-//! Compose native Pi routes with the existing scoped aggregation owner.
 use axum::{Extension, Router, response::Response};
 use vw_api_transport::TenantScope;
 

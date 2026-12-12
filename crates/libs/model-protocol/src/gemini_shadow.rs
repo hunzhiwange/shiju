@@ -1,4 +1,3 @@
-//! Opaque Gemini receipts owned by an authorized route, never by client headers.
 use model_relay_state::ReferenceScope;
 use axum::http::StatusCode;
 use serde_json::Value;
@@ -29,14 +28,10 @@ pub struct Context {
     pub cancelled: tokio_util::sync::CancellationToken,
 }
 impl Context {
-    /// Each client-visible random call id is a session receipt, never an authority.
-    /// Exact call contents must match as well; names alone cannot select a receipt.
     pub fn replay(&self, body: &mut Value) -> Result<(), StatusCode> {
         self.restore(body, false)
     }
 
-    /// Older Chat turns can be replayed after the in-memory receipts expire.
-    /// The current tool turn still requires a receipt for every issued call.
     pub fn replay_chat(&self, body: &mut Value) -> Result<(), StatusCode> {
         self.restore(body, true)
     }
@@ -111,8 +106,6 @@ impl Context {
         Ok(())
     }
 
-    /// Strip opaque metadata on authorized conversion paths. Native and
-    /// legacy relay validation keep their existing strict field policy.
     pub fn capture(&self, body: &mut Value) -> Result<(), StatusCode> {
         let Some(parts) = body.pointer_mut("/candidates/0/content/parts").and_then(Value::as_array_mut) else { return Ok(()) };
         let mut pending = Vec::new();

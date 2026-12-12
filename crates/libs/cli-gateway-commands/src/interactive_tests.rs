@@ -1,5 +1,3 @@
-//! `interactive` 路由、输入校验与确认测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

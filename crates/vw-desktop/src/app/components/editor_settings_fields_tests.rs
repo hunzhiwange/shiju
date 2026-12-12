@@ -1,4 +1,3 @@
-// 保留宿主契约：共用设置表面接入 App 编辑消息、指标提交与模态关闭持久化；真实字体加载与绘制夹具归desktop-editor。
 use super::editor_settings_fields::map_message;
 use crate::app::message::PreviewMessage;
 use crate::app::message::editor::{self, EditorMessage};

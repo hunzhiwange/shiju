@@ -1,5 +1,3 @@
-//! 收起工作侧栏后显示的图标导航。
-
 use iced::advanced::{Layout, Widget, layout, mouse, renderer, widget};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position, Tooltip};
@@ -132,7 +130,6 @@ fn more_menu(i18n: I18n) -> Element<'static, Message> {
         more_menu_rows(i18n, Length::Fill),
     ]
     .width(Length::Shrink)
-    // The right inset also keeps the floating scrollbar clear of the rows.
     .padding([0, 14]);
     let scroll = scrollable(items).direction(Direction::Vertical(
         Scrollbar::new()
@@ -184,7 +181,6 @@ fn more_menu_rows(i18n: I18n, width: Length) -> Column<'static, Message> {
     content.push(more_menu_divider()).push(more_menu_items(i18n, width)).spacing(3).width(width)
 }
 
-// Give the fill-width buttons the natural width of the widest localized row.
 struct MenuWidth(Column<'static, Message>);
 
 impl Widget<Message, Theme, Renderer> for MenuWidth {

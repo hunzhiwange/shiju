@@ -1,4 +1,3 @@
-//! 快捷消息设置的宿主借用与动作映射。
 use crate::app::{App, Message, message::{SettingsMessage, settings::QuickMessagesMessage}};
 use desktop_settings_appearance::quick_messages as domain;
 use iced::Element;

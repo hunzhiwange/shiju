@@ -164,7 +164,6 @@ async fn config_patch_stateful_rejects_invalid_global_patch_without_mutating_run
     assert_eq!(state.config.lock().default_provider, expected_provider);
 }
 
-// 项目补丁只保存相对基础配置的差异，避免复制密钥或未来继承字段。
 #[tokio::test]
 async fn project_config_patch_writes_only_database_override() {
     let _env_lock = global_async_env_lock().lock().await;

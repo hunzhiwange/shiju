@@ -44,7 +44,6 @@ pub fn validate_routes(input: &[ModelRoute]) -> Result<Vec<ModelRouteConfig>, Fe
 #[path = "model_routes_tests.rs"]
 mod model_routes_tests;
 
-/// 保存所需的有效路由与跨页查询分类投影。
 pub struct RouteProjection {
     pub rules: Vec<config_routing::ClassificationRule>,
     pub patch: serde_json::Value,
@@ -161,7 +160,6 @@ pub fn loaded_routes(
     (routes, error)
 }
 
-/// Validate the current draft and prepare the shared persistence projection.
 pub fn prepare_routes(
     state: &mut crate::state::ModelRoutesSettingsState,
 ) -> Option<RouteProjection> {
@@ -176,7 +174,6 @@ pub fn prepare_routes(
     Some(project_routes(&state.routes))
 }
 
-/// Apply one route edit, mark its revision, and expose only a valid persistence projection.
 pub fn edit_draft(
     state: &mut crate::state::ModelRoutesSettingsState,
     message: crate::view_message::ModelRoutesMessage,

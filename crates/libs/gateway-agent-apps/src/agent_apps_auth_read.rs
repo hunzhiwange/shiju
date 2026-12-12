@@ -1,5 +1,3 @@
-//! The versioned, management-only view of scoped authorization accounts.
-
 use super::{
     auth_access::{AuthAccountHost, authorize_auth_account_read},
     agent_apps_auth_start::{Runtime, routes},
@@ -50,8 +48,6 @@ use {
 #[derive(Clone)]
 pub(super) struct PolicyFile(pub(super) Option<PathBuf>);
 
-/// The host must apply its authenticated user middleware before these routes.
-/// Keep this separate from the legacy company-only tenant middleware below.
 #[cfg(windows)]
 pub fn kimi_windows_router(policy: Option<PathBuf>) -> Router {
     super::agent_apps_auth_start::kimi_windows::routes()
@@ -225,7 +221,6 @@ fn query_resource(
             bindings: read_bindings(host, scope, database, account_id)?,
         });
     }
-    // These services have no default. A capabilities query does not need their credentials.
     let accounts_view = if resource == Resource::Status
         && matches!(scope.service, AuthService::ClaudeOfficial | AuthService::DshAccount)
     {
@@ -242,7 +237,6 @@ fn query_resource(
             .into_iter()
             .find(|account| account.is_default)
             .map(|account| account.account_id),
-        // Each mutation capability requires its own grant.
         capabilities: AuthCapabilities {
             login_methods: Vec::new(),
             can_set_default: host.can_set_default
@@ -467,5 +461,4 @@ use app_provider_services::account_access::require_binding_account;
 #[cfg(target_os = "macos")]
 use app_provider_services::account_access::{native_transactions, provider_binding};
 
-/// Existing host Basic authentication, preserving its response and challenge.
 pub type BasicAuth = fn(Request, Next, Option<&'static str>, &'static str) -> futures_util::future::BoxFuture<'static, Response>;

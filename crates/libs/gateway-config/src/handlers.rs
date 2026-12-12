@@ -1,6 +1,3 @@
-//! 配置读取与更新处理器。
-//! 所有端点需要认证；读取掩码敏感字段，更新水合现有敏感值并在保存前验证。
-
 use super::host::{ConfigHost, InstanceQuery};
 use axum::{
     Json, Router,
@@ -34,7 +31,6 @@ pub fn stateful_router<H: ConfigHost>() -> Router<H::State> {
         .route("/config/providers", get(config_providers::<H>))
 }
 
-// Keep runtime credentials intact; only redact the public response copy.
 fn public_config_value<H: ConfigHost>(config: &config::Config) -> Result<Value, serde_json::Error> {
     let mut public = config.clone();
     let masked = H::mask_sensitive_fields(config);
@@ -184,46 +180,15 @@ pub async fn config_providers<H: ConfigHost>(
     Ok(Json(result))
 }
 
-/// 处理配置获取请求 (GET /api/config)
-///
-/// 返回当前运行时配置的 TOML 表示。敏感字段（如 API 密钥、令牌等）
-/// 将自动被掩码替换，以防止在日志或响应中泄露敏感信息。
-///
-/// # 参数
-///
-/// - `State(state)` - 应用共享状态，包含当前配置的引用
-/// - `headers` - HTTP 请求头，用于身份验证
-///
-/// # 返回值
-///
-/// 成功时返回 JSON 响应，包含：
-/// - `format`: 字符串 "toml"，表示配置格式
-/// - `content`: TOML 格式的配置内容（敏感字段已掩码）
-///
-/// # 错误
-///
-/// - `401 Unauthorized` - 身份验证失败
-/// - `500 Internal Server Error` - 配置序列化失败
-///
-/// # 示例响应
-///
-/// ```json
-/// {
-///   "format": "toml",
-///   "content": "[agent]\nname = \"my-agent\"\napi_key = \"***MASKED***\"\n"
-/// }
-/// ```
 pub async fn handle_api_config_get<H: ConfigHost>(
     State(state): State<H::State>,
     Extension(tenant): Extension<TenantScope>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    // 验证请求身份，失败则直接返回认证错误响应
     if let Err(e) = H::require_auth(&state, &headers) {
         return e.into_response();
     }
 
-    // 获取当前配置的克隆副本，避免长时间持有锁
     let mut config = H::config(&state).lock().clone();
     config.gateway.skeys = match config::load_gateway_skeys_for_tenant(&tenant).await {
         Ok(skeys) => skeys,
@@ -238,14 +203,11 @@ pub async fn handle_api_config_get<H: ConfigHost>(
         }
     };
 
-    // 对敏感字段进行掩码处理，防止密钥泄露
     let masked_config = H::mask_sensitive_fields(&config);
 
-    // 将配置序列化为 TOML 格式字符串
     let toml_str = match toml::to_string_pretty(&masked_config) {
         Ok(s) => s,
         Err(e) => {
-            // 序列化失败，返回内部服务器错误
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({"error": format!("Failed to serialize config: {e}")})),
@@ -254,7 +216,6 @@ pub async fn handle_api_config_get<H: ConfigHost>(
         }
     };
 
-    // 返回 TOML 格式的配置内容
     Json(serde_json::json!({
         "format": "toml",
         "content": toml_str,
@@ -262,60 +223,19 @@ pub async fn handle_api_config_get<H: ConfigHost>(
     .into_response()
 }
 
-/// 处理配置更新请求 (PUT /api/config)
-///
-/// 接收 TOML 格式的新配置，进行验证后保存。对于请求中未包含或使用占位符
-/// 的敏感字段，将自动从当前配置中水合（继承）其值，确保敏感信息不会丢失。
-///
-/// # 参数
-///
-/// - `State(state)` - 应用共享状态，包含当前配置的引用
-/// - `headers` - HTTP 请求头，用于身份验证
-/// - `body` - 请求体，TOML 格式的新配置内容
-///
-/// # 返回值
-///
-/// 成功时返回 JSON 响应：
-/// ```json
-/// { "status": "ok" }
-/// ```
-///
-/// # 错误
-///
-/// - `401 Unauthorized` - 身份验证失败
-/// - `400 Bad Request` - TOML 格式无效或配置验证失败
-/// - `500 Internal Server Error` - 配置保存失败
-///
-/// # 处理流程
-///
-/// 1. 验证请求身份
-/// 2. 解析 TOML 格式的请求体
-/// 3. 规范化配置结构（处理仪表板特定的配置格式）
-/// 4. 从当前配置水合敏感字段
-/// 5. 验证新配置的完整性和正确性
-/// 6. 持久化保存配置到文件
-/// 7. 更新内存中的运行时配置
-///
-/// # 安全特性
-///
-/// - 敏感字段自动水合：如果新配置中缺少或使用占位符表示敏感字段，
-///   将自动从当前配置中继承，避免因配置更新导致密钥丢失
 pub async fn handle_api_config_put<H: ConfigHost>(
     State(state): State<H::State>,
     Extension(tenant): Extension<TenantScope>,
     headers: HeaderMap,
     body: String,
 ) -> impl IntoResponse {
-    // 验证请求身份，失败则直接返回认证错误响应
     if let Err(e) = H::require_auth(&state, &headers) {
         return e.into_response();
     }
 
-    // 解析 TOML 格式的请求体为通用 TOML 值
     let incoming_toml: toml::Value = match toml::from_str(&body) {
         Ok(v) => v,
         Err(e) => {
-            // TOML 解析失败，返回请求格式错误
             return (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({"error": format!("Invalid TOML: {e}")})),
@@ -324,11 +244,9 @@ pub async fn handle_api_config_put<H: ConfigHost>(
         }
     };
 
-    // 将 TOML 值转换为强类型的 Config 结构
     let incoming: config::Config = match incoming_toml.try_into() {
         Ok(c) => c,
         Err(e) => {
-            // 转换失败，说明配置结构与预期不符
             return (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({"error": format!("Invalid TOML: {e}")})),
@@ -337,10 +255,8 @@ pub async fn handle_api_config_put<H: ConfigHost>(
         }
     };
 
-    // 获取当前配置，用于水合敏感字段
     let current_config = H::config(&state).lock().clone();
 
-    // 水合敏感字段：从当前配置中继承新配置中缺失或占位的敏感值
     let mut new_config = H::hydrate_config_for_save(incoming, &current_config);
     let runtime_auth_enabled = new_config.gateway.auth_enabled;
 
@@ -352,7 +268,6 @@ pub async fn handle_api_config_put<H: ConfigHost>(
             .into_response();
     }
 
-    // Full replacement must not erase already saved builtin profiles.
     for key in current_config.agents.keys() {
         let builtin = config_agent::builtin_agent_spec(key).is_some()
             || acp_agent_registry::agent_registry::built_in_backend_for_profile(key).is_some();
@@ -367,7 +282,6 @@ pub async fn handle_api_config_put<H: ConfigHost>(
         }
     }
 
-    // 验证新配置的完整性和正确性
     if let Err(e) = validate_config(&new_config) {
         return (
             StatusCode::BAD_REQUEST,
@@ -406,7 +320,6 @@ pub async fn handle_api_config_put<H: ConfigHost>(
     };
     let runtime_skeys = new_config.gateway.skeys.clone();
 
-    // 持久化保存配置到文件系统
     if let Err(e) = save_config(&new_config).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -415,12 +328,10 @@ pub async fn handle_api_config_put<H: ConfigHost>(
             .into_response();
     }
 
-    // 候选已完整构建且配置已持久化，此后一次发布运行时状态并失效旧会话装配。
     H::publish_hook_candidate(&state, hook_candidate);
     *H::config(&state).lock() = new_config;
     H::invalidate_session_query_engines(&state).await;
     H::pairing(&state).update_from_skeys(runtime_auth_enabled, &runtime_skeys);
 
-    // 返回成功响应
     Json(serde_json::json!({"status": "ok"})).into_response()
 }

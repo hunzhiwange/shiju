@@ -63,7 +63,6 @@ impl ProjectStore {
                 let (platform, company, project) = scope_params(scope);
                 let mut connection = store.database.connect_postgres()?;
                 let mut transaction = connection.transaction()?;
-                // Lock the project even when its properties have never been edited.
                 let project_row = transaction.query_opt(
                     "SELECT project_id FROM projects
                      WHERE platform_id = $1 AND company_id = $2 AND project_id = $3 FOR UPDATE",

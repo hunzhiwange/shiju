@@ -1,4 +1,3 @@
-//! 当前用户连接器账号绑定与授权契约；敏感载荷不参与调试输出。
 use super::GatewayShijuConnectorClient;
 use gateway_shiju_account::{GatewayShijuAccountClient, ShijuCredential};
 use serde::{Deserialize, Serialize};

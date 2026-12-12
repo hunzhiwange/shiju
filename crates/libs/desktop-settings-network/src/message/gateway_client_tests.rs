@@ -1,5 +1,3 @@
-// 验证网关客户端服务器与租户配置的增删选改行为。
-
 use super::*;
 type App = GatewayClientSettingsState;
 

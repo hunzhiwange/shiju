@@ -69,7 +69,6 @@ fn configure_script(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::R
     )]))
 }
 
-/// Configuration boundary is exercised separately from supplier artifact identity.
 #[doc(hidden)]
 pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     #[cfg(windows)]
@@ -100,7 +99,6 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     let root = profile.state_root.as_deref().unwrap_or(profile.directory());
     anyhow::ensure!(root.is_absolute() && root.is_dir(), "invalid Pi state root");
     let identity = profile.binding.identity();
-    // Model rotation retains native history, while other sources/sessions never share it.
     let reference = hex::encode(Sha256::digest(serde_json::to_vec(&json!({
         "tenant": identity.tenant, "project": identity.project, "session": identity.session,
     }))?));
@@ -125,7 +123,6 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
         ("PI_SKIP_VERSION_CHECK".into(), "1".into()),
         ("BUN_OPTIONS".into(), String::new()),
     ]);
-    // Pi's built-in providers must not discover an ambient account alongside our model.
     for key in [
         "OPENAI_API_KEY",
         "AZURE_OPENAI_API_KEY",
@@ -195,8 +192,6 @@ pub fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
     Ok(())
 }
 
-// This is the installation identity, independent of capability publication.
-// Both model-source flags stay disabled until Windows isolation is accepted.
 #[cfg(windows)]
 fn verify_windows_entry(command: &str, args: &[String]) -> anyhow::Result<()> {
     acp_agent_registry::verify_windows_acp_installation("pi", command, args)
@@ -238,8 +233,6 @@ fn conflicting_environment(key: &str) -> bool {
                 || matches!(key.as_str(), "APPDATA" | "LOCALAPPDATA" | "TEMP" | "TMP")))
 }
 
-// The Windows bundle binds HOME/USERPROFILE to native before opening state.
-// Additional supplier lookup paths also stay in the request's private directory.
 #[cfg(windows)]
 fn windows_private_environment(native: &Path) -> anyhow::Result<HashMap<String, String>> {
     use config_runtime_paths::windows_private_dir::DirectoryGuard;

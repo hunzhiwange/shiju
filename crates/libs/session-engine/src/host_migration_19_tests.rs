@@ -1,4 +1,3 @@
-//! Request, handoff and per-turn delivery contracts owned by session-engine.
 use serde_json::json;
 
 #[test]
@@ -19,7 +18,6 @@ fn child_agent_stream_request_keeps_complete_model_reference() {
 }
 
 #[test]
-// 子代理继承显式工具集合与技能策略，但不获得额外能力。
 fn child_agent_stream_request_registers_configured_tools_and_preserves_skill_policy() {
     let request = crate::child_agent::run::stream_request(
         "child-session",
@@ -80,7 +78,6 @@ fn child_agent_handoff_execution_returns_last_visible_result() {
 }
 
 #[test]
-// 交接结果移除思考别名块，只向父代理暴露可见内容。
 fn child_agent_handoff_strips_thinking_alias_blocks() {
     let output = concat!(
         "<thinking>inspect implementation details</thinking>\n",

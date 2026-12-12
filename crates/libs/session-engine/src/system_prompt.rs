@@ -1,4 +1,3 @@
-//! Unified prompt rendering and capability decisions.
 use std::collections::BTreeSet;
 use agent_project::instance;
 const PROMPT_UNIFIED: &str = include_str!("prompt/unified.txt");
@@ -254,18 +253,15 @@ pub fn render_unified_prompt_from_ref_with_modes(
 }
 
 pub fn resolve_cwd(root: Option<&str>) -> String {
-    // 优先使用传入的 root 参数（过滤空白字符串）
     if let Some(root) = root.filter(|s| !s.trim().is_empty()) {
         return root.trim().to_string();
     }
 
-    // 尝试从项目实例获取目录
     let cwd = instance::directory();
     if !cwd.trim().is_empty() {
         return cwd;
     }
 
-    // 回退到系统当前目录
     std::env::current_dir().ok().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
 }
 

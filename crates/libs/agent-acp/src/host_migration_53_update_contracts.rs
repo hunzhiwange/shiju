@@ -1,4 +1,3 @@
-//! Production backend, filesystem skills and actual stdio MCP subprocesses.
 use crate::protocol::{VibeWindowBackend, Host};
 use crate::mcp::SessionToolset;
 use agent_skills::session_sources::SessionSkillSources;

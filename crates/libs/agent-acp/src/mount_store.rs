@@ -1,4 +1,3 @@
-//! Versioned, scope-bound mount references. Resolved MCP configuration stays in memory.
 use session_port::SessionScope;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -77,7 +76,6 @@ fn decode_record(
     Ok(Some(record))
 }
 
-/// Persist a validated mount generation; the host validates its live skill lease first.
 pub async fn save(
     scope: &SessionScope,
     session: &str,
@@ -97,8 +95,6 @@ pub async fn save(
         mcp_names,
         mcp_catalog,
     };
-    // Rename is the recovery commit point: before it the old record is authoritative;
-    // after it a restarted backend must prepare the complete new revision again.
     agent_storage::write_atomic(&["acp_session_mounts", &binding], &record)
         .await
         .map_err(|_| BackendError::Internal("failed to persist session mounts".into()))

@@ -13,7 +13,6 @@ struct PathGuard {
 impl PathGuard {
     fn without_git() -> Self {
         let old = std::env::var_os("PATH");
-        // 清空 PATH，使外部 `git` 不可用，同时保留 git2 发现路径可测。
         unsafe { std::env::set_var("PATH", "") };
         Self { old }
     }

@@ -17,7 +17,6 @@ async fn cli_workbench_child_access_restricts_project_identity_and_routes() {
     let access = ChildAccess::start(&scope, session_id).await.unwrap();
     let credential: CliWorkbenchChildContext = serde_json::from_str(access.context()).unwrap();
 
-    // Keep the fixture's launch binding alive only for the life of this test.
     struct Cleanup;
     impl Drop for Cleanup {
         fn drop(&mut self) {

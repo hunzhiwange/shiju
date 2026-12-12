@@ -1,4 +1,3 @@
-//! Host configuration adapter for the skill-market routes.
 use std::sync::Arc;
 use axum::Router;
 use gateway_skill_market::routes::SkillMarketConfig;

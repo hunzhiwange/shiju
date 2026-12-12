@@ -1,5 +1,3 @@
-//! 跨平台时间读取与活动区间计时。
-
 mod time;
 #[cfg(feature = "named-time-zones")]
 pub mod zones;

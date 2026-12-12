@@ -1,4 +1,3 @@
-//! 任务生命周期状态目录和有序步骤的跨网关协议。
 use serde::{Deserialize, Serialize};
 
 use crate::step_workflow::StepWorkflow;
@@ -8,7 +7,6 @@ pub use crate::step_workflow::{
     WorkflowStepHandoff as TaskLifecycleStepHandoffDto,
 };
 
-/// 状态目录与步骤分开保存；步骤只通过稳定 key 引用目录条目。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskLifecycleWorkflowDto {
@@ -35,7 +33,6 @@ impl TaskLifecycleWorkflowDto {
         self.step_workflow().validate(&self.statuses)
     }
 
-    /// 缺省完成目标取有序步骤的下一项，不跳过停用状态。
     pub fn completion_status_key(&self, status_key: &str) -> Option<&str> {
         let index = self.steps.iter().position(|step| step.status_key == status_key)?;
         let TaskLifecycleStepHandoffDto::Agent { completion_status_key, .. } =

@@ -1,4 +1,3 @@
-//! ACP 宿主装配：配置入口、启动编辑标记与 toast 映射。
 use crate::app::{App, Message};
 use super::messages::{SettingsMessage};
 use desktop_settings_agents::{acp_update, acp_update_message::{Message as Local, Toast}};

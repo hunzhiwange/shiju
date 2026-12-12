@@ -155,7 +155,6 @@ pub(super) fn update(app: &mut App, event: ListEvent) -> Task<Message> {
             {
                 return Task::none();
             }
-            // Refresh the task form options because an employee may have just become available.
             app.digital_employees.tasks.directory = None;
             let page = super::select_page(app, Page::Tasks);
             let draft = tasks::update(app, tasks::CenterEvent::New(tasks::Trigger::Now, id));

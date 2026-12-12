@@ -1,4 +1,3 @@
-//! Local reads restricted to search roots selected by the execution-host administrator.
 use super::{
     claude_desktop::{self, DesktopPlatform},
     report, version,
@@ -43,8 +42,6 @@ fn cli_entries<'a>(
     env: &'a LocalReadEnvironment,
     include_applications: bool,
 ) -> impl Iterator<Item = io::Result<PathBuf>> + 'a {
-    // A desktop-launched gateway does not inherit the shell's application bundle PATH.
-    // Only use fixed Codex locations under the authorized Applications root.
     let bundles = [
         "Codex.app/Contents/Resources",
         "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
@@ -63,7 +60,6 @@ fn cli_entries<'a>(
     })
 }
 
-/// Resolve the path-default CLI without a version subprocess or ambient PATH.
 #[cfg(target_os = "macos")]
 pub fn locate_cli(app: AppId, env: &LocalReadEnvironment) -> io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
@@ -81,7 +77,6 @@ pub fn locate_cli(app: AppId, env: &LocalReadEnvironment) -> io::Result<PathBuf>
     Ok(path)
 }
 
-/// Revalidate an installation from the authorized search roots without running its CLI.
 #[cfg(target_os = "macos")]
 pub fn resolve_cli_installation(
     app: AppId,
@@ -106,7 +101,6 @@ pub fn resolve_cli_installation(
     Ok(false)
 }
 
-/// Blocking host IO. Caller must authenticate and authorize this exact environment first.
 pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppReadResponse> {
     validate_roots(env)?;
     if app == AppId::ClaudeDesktop {
@@ -142,11 +136,8 @@ pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppReadRespons
 }
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-/// Harn's first Intel launch can spend over 20 seconds in Rosetta translation.
 pub const HARN_INTEL_PROBE_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// Copilot starts a native dependency through its npm launcher. Cold starts
-/// can exceed the default discovery and install deadlines on x64 hosts.
 pub fn copilot_probe_timeout(app: AppId) -> Option<Duration> {
     if app != AppId::Copilot || !cfg!(target_arch = "x86_64") {
         return None;
@@ -158,8 +149,6 @@ pub fn copilot_probe_timeout(app: AppId) -> Option<Duration> {
     }
 }
 
-/// Use the same bounded window for discovery and staged/activated binaries.
-/// MiMo on x64 already exceeds the default even on repeated warm starts.
 pub fn vendor_probe_timeout(app: AppId) -> Option<Duration> {
     match app {
         AppId::MiMoCode | AppId::CortexCode | AppId::Amp => {
@@ -169,8 +158,6 @@ pub fn vendor_probe_timeout(app: AppId) -> Option<Duration> {
     }
 }
 
-/// Snowflake's Intel launcher checks for Rosetta with the system sysctl.
-/// This changes the probe subprocess only, never the CLI discovery roots.
 pub fn native_cli_probe_path(
     app: AppId,
     directories: &[PathBuf],
@@ -181,7 +168,6 @@ pub fn native_cli_probe_path(
     std::env::join_paths(sysctl.into_iter().chain(directories.iter().map(PathBuf::as_path)))
 }
 
-/// Allow Cursor's bundled runtime to start on Intel Rosetta and Linux x64 guests.
 pub const fn cursor_probe_timeout() -> Option<Duration> {
     if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
         Some(Duration::from_secs(45))
@@ -192,7 +178,6 @@ pub const fn cursor_probe_timeout() -> Option<Duration> {
     }
 }
 
-/// Resolve only the reviewed native executable, never the ACP launch command.
 pub fn read_native_cli(
     entry: &vw_api_app_identity::AppCatalogEntry,
     env: &LocalReadEnvironment,
@@ -202,7 +187,6 @@ pub fn read_native_cli(
     read_native_cli_where(entry, env, probe_path, include_applications, |_| true)
 }
 
-/// Apply a product identity check to each candidate before starting its version subprocess.
 pub fn read_native_cli_where(
     entry: &vw_api_app_identity::AppCatalogEntry,
     env: &LocalReadEnvironment,
@@ -223,7 +207,6 @@ pub fn read_native_cli_where(
         {
             version::probe_host_version(path, timeout, &env.home, &paths)
         } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-            // First launch of a large Intel executable can include Rosetta translation.
             let timeout = match entry.id {
                 AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
                 AppId::Aionrs
@@ -244,7 +227,6 @@ pub fn read_native_cli_where(
     })
 }
 
-/// Keep root and entry validation identical for products with a reviewed protocol probe.
 pub fn read_native_cli_with_probe(
     entry: &vw_api_app_identity::AppCatalogEntry,
     env: &LocalReadEnvironment,

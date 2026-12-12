@@ -1,4 +1,3 @@
-//! Real stdio fixture and ACP workspace configuration shared by host acceptance.
 use std::path::{Path, PathBuf};
 use serde_json::json;
 fn write_mcp_toolset_server(tmp: &Path) -> PathBuf {

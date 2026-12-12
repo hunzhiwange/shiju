@@ -1,4 +1,3 @@
-//! Bounded, sequence-aware PCM history. Repeated summaries decay to silence.
 use std::collections::VecDeque;
 
 #[derive(Default)]

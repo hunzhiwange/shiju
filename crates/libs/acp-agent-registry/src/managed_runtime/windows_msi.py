@@ -13,7 +13,6 @@ U32, U16, PTR = C.c_uint32, C.c_uint16, C.c_void_p
 
 
 def dll(name):
-    # Resolve system libraries without consulting the current directory or PATH.
     return C.WinDLL(name, use_last_error=True, winmode=0x800)
 
 
@@ -78,13 +77,13 @@ def verify_signature(path, handle):
     file = FileInfo(C.sizeof(FileInfo), str(path), handle, None)
     data = TrustData()
     data.size, data.ui, data.revocation, data.choice = C.sizeof(TrustData), 2, 1, 1
-    data.file, data.action = C.pointer(file), 1  # WTD_STATEACTION_VERIFY
+    data.file, data.action = C.pointer(file), 1
     verify = bind(dll('wintrust.dll'), 'WinVerifyTrust', [PTR, PTR, C.POINTER(TrustData)], C.c_int32)
     try:
         if verify(C.c_void_p(-1), C.byref(action), C.byref(data)) != 0:
             raise RuntimeError('Windows ACP MSI Authenticode trust verification failed')
     finally:
-        data.action = 2  # WTD_STATEACTION_CLOSE, also release failed verification state.
+        data.action = 2
         verify(C.c_void_p(-1), C.byref(action), C.byref(data))
 
 
@@ -106,7 +105,6 @@ class Database:
                                 [U32, U32, C.POINTER(U32), C.POINTER(C.c_int32), PTR,
                                  C.c_wchar_p, C.POINTER(U32)])
         self.handle = U32()
-        # MSIDBOPEN_READONLY = 0. No database writes and no installation session.
         checked(self.open(str(path), None, C.byref(self.handle)))
 
     def __enter__(self):
@@ -126,7 +124,7 @@ class Database:
                 while True:
                     record = U32()
                     status = self.fetch(view, C.byref(record))
-                    if status == 259:  # ERROR_NO_MORE_ITEMS
+                    if status == 259:
                         return
                     checked(status)
                     try:
@@ -150,7 +148,6 @@ class Database:
                     if kind is int:
                         row.append(self.integer(record, column))
                     else:
-                        # All queried identity fields are short, fixed MSI names.
                         buffer, size = C.create_unicode_buffer(1024), U32(1024)
                         checked(self.string(record, column, buffer, C.byref(size)))
                         row.append(buffer.value)
@@ -164,17 +161,15 @@ class Database:
         checked(self.summary_open(self.handle, None, 0, C.byref(handle)))
         try:
             buffer, size, kind, integer = C.create_unicode_buffer(128), U32(128), U32(), C.c_int32()
-            # PID_TEMPLATE = 7. A zero update count keeps summary data read-only.
             checked(self.summary_get(handle, 7, C.byref(kind), C.byref(integer), None,
                                      buffer, C.byref(size)))
-            if kind.value != 30:  # VT_LPSTR, converted by the W API.
+            if kind.value != 30:
                 raise RuntimeError('Windows ACP MSI template type mismatch')
             return buffer.value
         finally:
             self.close(handle)
 
     def cabinet(self, name, output, expected_size):
-        # The caller has validated this identifier; never follow external media.
         query = "SELECT `Data` FROM `_Streams` WHERE `Name` = '" + name + "'"
         with self.records(query) as records:
             record = next(records, None)
@@ -234,27 +229,26 @@ def extract_cabinet(cabinet, destination, recipe):
 
     def notify(_context, notification, param1, _param2):
         try:
-            if notification == 0x10:  # SPFILENOTIFY_CABINETINFO
+            if notification == 0x10:
                 return 0
-            if notification == 0x11:  # SPFILENOTIFY_FILEINCABINET
+            if notification == 0x11:
                 info = C.cast(param1, C.POINTER(CabinetFile)).contents
                 if (seen or info.name != recipe['member'] or info.size != recipe['file_size']
                         or info.error or info.attributes != 0x20):
                     raise RuntimeError('Windows ACP MSI extraction member mismatch')
                 seen.append(info.name)
                 info.target = str(destination)
-                return 1  # FILEOP_DOIT, using only our fixed private target.
-            if notification == 0x13:  # SPFILENOTIFY_FILEEXTRACTED
+                return 1
+            if notification == 0x13:
                 info = C.cast(param1, C.POINTER(FilePaths)).contents
                 if not seen or completed or info.error or info.target != str(destination):
                     raise RuntimeError('Windows ACP MSI extraction result mismatch')
                 completed.append(True)
                 return 0
-            # In particular reject SPFILENOTIFY_NEEDNEWCABINET, no external paths.
             raise RuntimeError('Windows ACP MSI unexpected cabinet notification')
         except Exception as error:
             failures.append(error)
-            return 0 if notification == 0x11 else 13  # FILEOP_ABORT / ERROR_INVALID_DATA
+            return 0 if notification == 0x11 else 13
 
     callback_type = C.WINFUNCTYPE(U32, PTR, U32, C.c_size_t, C.c_size_t)
     callback = callback_type(notify)
@@ -285,7 +279,6 @@ def verify_pe(path, architecture):
 
 def extract(archive, runtime, contract, architecture):
     recipe = contract['msi']
-    # These are literal database/member names, never install paths or SQL fragments.
     for name in (recipe['cabinet'], recipe['member'], contract['bin']):
         if not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*', name) or name.endswith('.'):
             raise RuntimeError('Windows ACP MSI identity name is invalid')

@@ -1,4 +1,3 @@
-//! AionRS GNU/Linux reviewed Chat binding. Mounts remain independently gated.
 use super::LinuxDriver;
 
 pub(super) fn driver() -> Option<LinuxDriver> {
@@ -34,9 +33,6 @@ fn verify_configuration(config: &agent_config::schema::AcpAgentConfig) -> anyhow
     Ok(())
 }
 
-/// Availability only: the caller constructs this config from this invocation's
-/// reviewed registry discovery, with no user-supplied command or environment.
-/// This does not authorize a launch or replace its active-lease verification.
 pub(super) fn verify_discovered_entry(
     config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<()> {

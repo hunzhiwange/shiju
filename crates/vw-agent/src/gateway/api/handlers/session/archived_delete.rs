@@ -1,4 +1,3 @@
-//! Typed archived deletion route assembly.
 use axum::{Json, extract::{Path, Query, State}, http::HeaderMap};
 use crate::gateway::{ApiError, AppState, instance::InstanceQuery};
 use vw_api_session::session::ArchivedChatDeleteResponse;

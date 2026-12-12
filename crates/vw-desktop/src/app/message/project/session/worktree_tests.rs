@@ -1,4 +1,3 @@
-// Cross-domain draft installation and host message classification.
 fn app() -> crate::app::App {
     crate::app::App::new().0
 }

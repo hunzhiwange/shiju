@@ -83,7 +83,6 @@ fn cc_route_057_rejects_unsupported_media_and_preserves_session_policy() {
     let body = json!({"model":"fixture","input":[{"role":"assistant","content":"history"}]});
     let (chat, _) = super::responses::to_chat(&body, false).unwrap();
     assert_eq!(chat["messages"][0]["role"], "assistant");
-    // The resident bridge accepts ordinary streaming requests as well as compaction.
     let request = super::responses_compaction::Request::from_responses_anthropic(
         json!({"model":"fixture","stream":true,"input":"hello"}),
     )

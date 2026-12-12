@@ -1,12 +1,9 @@
-//! 当前项目可见任务的独立工具入口。
-
 use crate::session_tool::SessionTool;
 use crate::ports::{SessionHost, SessionStreamExecutor};
 use tool_types::{Tool, ToolResult};
 use session_port::{SessionScope, SessionSnapshot};
 use std::sync::Arc;
 
-/// Metadata operations used by visible thread tools. Session execution stays in SessionHost.
 #[async_trait::async_trait]
 pub trait ThreadHost: SessionHost {
     async fn fork(scope: SessionScope, parent: &str, source: &str, message: Option<&str>) -> anyhow::Result<session_info::Info>;
@@ -21,7 +18,6 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use vw_api_transport::id::TenantScope;
 
-/// 在当前项目中创建用户可见的 thread。
 pub struct CreateThreadTool<H: ThreadHost> {
     parent_id: Option<String>,
     directory: PathBuf,
@@ -119,7 +115,6 @@ impl<H: ThreadHost> Tool for CreateThreadTool<H> {
     }
 }
 
-/// Continue an idle visible child thread of the current thread.
 pub struct SendMessageToThreadTool<H: ThreadHost> {
     parent_id: Option<String>,
     directory: PathBuf,

@@ -200,7 +200,6 @@ async fn auth6_sdk_flow_rejects_invalid_or_stale_input() {
     assert_eq!(decode, AgentAppsAuthFlowError::Decode);
     assert_redacted(&format!("{decode:?} {decode}"));
 
-    // A successful HTTP status alone is insufficient to confirm local cancellation.
     assert_eq!(
         client.agent_apps_auth_cancel(HOST, CLAUDE, &CREDENTIALS, &flow_id).await,
         Err(AgentAppsAuthFlowError::Http { status: 200, code: None, correlation_id: None })

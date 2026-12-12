@@ -1,4 +1,3 @@
-//! File and compatibility contracts owned by the tool domain.
 mod host;
 use host::Host;
 #[cfg(test)]

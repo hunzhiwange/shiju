@@ -1,5 +1,3 @@
-//! Byte-oriented SSE lines. Invalid UTF-8 is rejected rather than repaired in JSON.
-/// Shared framing and protocol observation failure.
 #[derive(Debug)]
 pub enum InvalidStream {
     Malformed,
@@ -51,8 +49,6 @@ impl Lines {
     }
 }
 
-/// Resident routing accepts a final SSE block without its blank delimiter.
-/// Session relays retain their explicit terminal/delimiter validation policy.
 pub fn resident_body(body: axum::body::Body) -> axum::body::Body {
     use futures_util::StreamExt;
     axum::body::Body::from_stream(futures_util::stream::unfold(

@@ -1,4 +1,3 @@
-//! 聊天块展开状态的局部更新，不触碰窗口或测量缓存。
 use std::collections::HashSet;
 
 pub fn toggle_think(expanded: &mut HashSet<u64>, collapsed: &mut HashSet<u64>, message_index: usize, think_index: usize, default_expanded: bool) -> bool {
@@ -30,7 +29,6 @@ pub fn toggle_tool_block(expanded: &mut HashSet<u64>, message_index: usize, tool
     }
 }
 
-/// Returns whether another animation frame is needed.
 pub fn toggle_todo_panel(expanded: &mut bool, animation: &mut f32) -> bool {
     *expanded = !*expanded;
     let target = if *expanded { 1.0 } else { 0.0 };

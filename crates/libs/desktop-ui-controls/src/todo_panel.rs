@@ -1,4 +1,3 @@
-/// Todo 面板在会话界面中的承载位置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TodoPanelPlacement {
     InputBottom,

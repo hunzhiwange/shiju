@@ -417,7 +417,6 @@ async fn ui_refresh_06_preserves_values_and_disabled_states() {
 
     drop(scene);
     state.drag = Default::default();
-    // Legacy connection state must not expose a separate credentials form.
     state.connection_open = true;
     for (size, theme) in
         [(Size::new(420.0, 960.0), Theme::Dark), (Size::new(960.0, 640.0), Theme::Light)]

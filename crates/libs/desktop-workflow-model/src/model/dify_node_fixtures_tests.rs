@@ -1,5 +1,3 @@
-//! Dify 节点契约 fixture，冻结计划覆盖节点的最小字段与未知键保留行为。
-
 use super::*;
 
 struct DifyNodeFixture {

@@ -33,7 +33,6 @@ fn fork_acp_delivery_persists_uncertainty_and_success_with_exact_anchor() {
         )
         .unwrap()
     };
-    // A failure, cancellation or process exit before complete leaves durable uncertainty.
     assert!(!read().completed);
     record.acp_session_id = "changed".into();
     assert!(state.complete(&record).is_err());

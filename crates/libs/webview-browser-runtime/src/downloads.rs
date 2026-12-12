@@ -1,5 +1,3 @@
-//! The trusted downloads tab uses a separate WebView in the current browser window.
-
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;
 use serde_json::{Value, json};

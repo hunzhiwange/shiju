@@ -1,4 +1,3 @@
-//! Desktop effects for computer control.
 use crate::app::{App, Message};
 use crate::app::message::SettingsMessage;
 use crate::app::state::ToastKind;

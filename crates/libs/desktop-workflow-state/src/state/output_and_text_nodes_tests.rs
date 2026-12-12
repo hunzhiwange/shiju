@@ -1,5 +1,3 @@
-//! 输出与文本节点的导入、可视化编辑、校验和无损 YAML 合并回归测试。
-
 use super::*;
 
 fn yaml_value(text: &str) -> Value {

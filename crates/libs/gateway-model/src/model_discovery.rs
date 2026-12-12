@@ -1,4 +1,3 @@
-//! Scoped model discovery tasks. Cancellation is ordered against result publication.
 use super::model_catalog::registered_instance;
 use crate::Authorization;
 use agent_database::GlobalDatabase;
@@ -123,8 +122,6 @@ impl Task {
         {
             let state = self.state();
             if active(&state) {
-                // The same lock guards terminal publication, so a winning cancellation
-                // cannot be followed by a completed or failed result.
                 self.cancellation.cancel();
             }
         }

@@ -1,4 +1,3 @@
-//! Panel rendering tests use local borrowed inputs and the shared rendering fixture.
 mod global_status_tests;
 mod message_view_tests;
 mod status_fixture;

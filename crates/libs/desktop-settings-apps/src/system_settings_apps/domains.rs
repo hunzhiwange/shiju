@@ -1,4 +1,3 @@
-//! Domain shortcuts reuse the settings navigation dispatcher and its refresh behavior.
 #[derive(Clone, Copy)]
 pub enum Target { Mcp, Skills, Plugins, General, #[cfg(not(target_arch = "wasm32"))] Auth }
 use desktop_ui_controls::system_settings_common::*;

@@ -281,7 +281,6 @@ fn cc_mcp_t10_store_commit_failure_recovers_published_file() {
     HOOK.with_borrow_mut(|hook| {
         *hook = Some(Box::new(move |_, _, phase| {
             if phase == Phase::Published {
-                // Real filesystem failure at the transaction's state store.
                 fs::create_dir(&obstructed).unwrap();
             }
             Ok(())

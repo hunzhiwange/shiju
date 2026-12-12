@@ -1,6 +1,3 @@
-//! Discovery for the ACP isolation supervisor. The normal shell sandbox has
-//! its own discovery and does not use this minimum version.
-
 use std::ffi::CString;
 use std::fs;
 use std::io;

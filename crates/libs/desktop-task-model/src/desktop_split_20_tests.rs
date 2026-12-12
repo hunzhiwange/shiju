@@ -1,4 +1,3 @@
-//! Local activity identity preservation; the gateway DTO and settings adapters remain host contracts.
 use crate::agent_activity::{ActivitySlot, AgentEntry, project_activity};
 
 #[test]

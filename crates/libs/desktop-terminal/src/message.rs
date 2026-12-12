@@ -37,7 +37,6 @@ impl TabCloseScope {
 }
 
 #[derive(Debug, Clone)]
-/// 描述 TerminalMessage 支持的离散状态或消息分支。
 pub enum TerminalMessage {
     ThemeSelected(TerminalTheme),
     FontSelected(String),
@@ -68,7 +67,6 @@ pub enum TerminalMessage {
     Select(u64),
     Close(u64),
     CloseTabs(u64, TabCloseScope),
-    /// Drop terminals retired after iced cancelled their subscriptions.
     ReapRetired,
     #[cfg(not(target_arch = "wasm32"))]
     CheckpointWorkspace,

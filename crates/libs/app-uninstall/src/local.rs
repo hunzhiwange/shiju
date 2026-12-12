@@ -1,4 +1,3 @@
-//! Local lifecycle adapter restricted to an administrator-approved installation prefix.
 use vw_api_app_operations::{AppActionPreviewRequest, AppActionTarget, AppLifecycleAction, OpenCodeCliStatus};
 use app_lifecycle::{npm, process, update};
 use app_discovery::{read::{self, LocalReadEnvironment}, report};
@@ -75,7 +74,6 @@ pub fn open_code_cli_status(
     })
 }
 
-/// Read using administrator-supplied package ownership anchors, without granting writes.
 pub fn scoped_discover(
     app: AppId,
     env: &LocalReadEnvironment,
@@ -86,7 +84,6 @@ pub fn scoped_discover(
             .map_err(str::to_owned);
     }
     let mut report = discover(app, env)?;
-    // Source requires the exact reviewed package manifest and resolved ownership.
     if let Ok(args) = npm::install_args(app) {
         let package = args[2].trim_end_matches("@latest");
         let directory = write.prefix.join("lib/node_modules").join(package);
@@ -160,7 +157,6 @@ fn preview_with_node(
             if !report.installations.is_empty() {
                 return Err("installation already exists".into());
             }
-            // Source is the administrator-approved installer target, not PATH inference.
             (AppInstallationSource::System, Action::Install)
         }
         (AppLifecycleAction::Update, AppActionTarget::Installation { installation_id }) => {
@@ -181,8 +177,6 @@ fn preview_with_node(
     };
     Ok(Plan { request, source, action })
 }
-/// Runs inside Operation::start's existing host lock. Rebuilds the whole plan
-/// immediately before execution; HTTP display strings never become commands.
 pub fn run(plan: Plan, env: LocalReadEnvironment, write: WriteEnvironment) -> Result<(), String> {
     let fresh = preview(plan.request.clone(), &env, &write)?;
     if fresh != plan {
@@ -232,7 +226,6 @@ pub fn run(plan: Plan, env: LocalReadEnvironment, write: WriteEnvironment) -> Re
     }
     Ok(())
 }
-/// Uninstall owns its coordinator; do not nest it under a second write lock.
 pub async fn uninstall<G>(
     plan: Plan,
     env: LocalReadEnvironment,

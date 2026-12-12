@@ -1,8 +1,3 @@
-//! MCP 远端工具规格映射。
-//!
-//! 本模块负责把 MCP `tools/list` 返回的工具定义转换为本地 [`ToolSpec`]，并提供单个
-//! 动态 MCP 工具的执行路径。工具集注册和策略应用由后续批次接入。
-
 use crate::McpToolHost;
 use mcp_client::{
     find_server_by_name, server_name,
@@ -30,10 +25,6 @@ type McpToolCallFuture =
     Pin<Box<dyn Future<Output = anyhow::Result<CallToolResult>> + Send + 'static>>;
 type McpToolCallHandler = Arc<dyn Fn(String, JsonObject) -> McpToolCallFuture + Send + Sync>;
 
-/// 单个动态 MCP 远端工具。
-///
-/// 实例持有发现阶段生成的本地规格，以及执行 `tools/call` 所需的 server/tool 稳定名称。
-/// 默认执行器从 ACP 配置查找 server；会话绑定的工具复用所属会话的活动 peer。
 #[derive(Clone)]
 pub struct McpTool<H: McpToolHost> {
     host: std::marker::PhantomData<H>,
@@ -44,11 +35,6 @@ pub struct McpTool<H: McpToolHost> {
 }
 
 impl<H: McpToolHost> McpTool<H> {
-    /// 通过 MCP 工具定义创建动态工具。
-    ///
-    /// # 错误
-    ///
-    /// 当 server 或 tool 名称无法规范化成本地工具 ID 时返回错误。
     pub fn new(
         server_name: impl Into<String>,
         tool: McpToolDefinition,
@@ -63,7 +49,6 @@ impl<H: McpToolHost> McpTool<H> {
         Ok(Self::from_spec(server_name, tool_name, spec))
     }
 
-    /// 通过已发现的本地规格创建动态工具。
     pub fn from_spec(
         server_name: impl Into<String>,
         tool_name: impl Into<String>,
@@ -73,9 +58,6 @@ impl<H: McpToolHost> McpTool<H> {
         Self::with_call_fn(server_name.clone(), tool_name, spec, default_call_handler::<H>(server_name))
     }
 
-    /// 通过已解析 server 配置创建动态工具。
-    ///
-    /// 工具执行时复用发现阶段的 server 定义，不再依赖进程当前目录重新查找配置。
     pub fn from_configured_server(
         server: McpServer,
         tool_name: impl Into<String>,
@@ -196,11 +178,6 @@ impl<H: McpToolHost> Tool for McpTool<H> {
     }
 }
 
-/// 将 MCP server 和 tool 名称构造成稳定动态工具 ID。
-///
-/// # 错误
-///
-/// 当 server 或 tool 名称无法规范化为非空 ID 片段时返回错误。
 pub fn mcp_tool_id(server_name: &str, tool_name: &str) -> anyhow::Result<String> {
     let server = normalize_mcp_name_segment(server_name)
         .with_context(|| format!("invalid MCP server name '{server_name}'"))?;
@@ -220,11 +197,6 @@ pub fn mcp_tool_id(server_name: &str, tool_name: &str) -> anyhow::Result<String>
     Ok(id)
 }
 
-/// 发现指定 peer 的远端工具并转换为本地工具规格。
-///
-/// # 错误
-///
-/// 当 `tools/list` 请求失败，或返回工具名称与已有工具 ID 冲突时返回错误。
 pub async fn discover_mcp_tool_specs(
     peer: &Peer<RoleClient>,
     server_name: &str,
@@ -236,14 +208,6 @@ pub async fn discover_mcp_tool_specs(
     mcp_tools_to_specs(server_name, server_instructions, &tools, existing_tool_ids)
 }
 
-/// 将 MCP `tools/list` 返回的工具定义转换为本地工具规格。
-///
-/// `existing_tool_ids` 用于防止动态 MCP 工具覆盖内置工具或已注册工具。
-///
-/// # 错误
-///
-/// 当 server/tool 名称无法规范化，原始工具重复或哈希后的 ID 冲突，或与已有工具 ID 冲突时
-/// 返回错误。
 pub fn mcp_tools_to_specs(
     server_name: &str,
     server_instructions: Option<&str>,
@@ -385,7 +349,6 @@ async fn call_configured_remote_mcp_tool<H: McpToolHost>(
                     }
                 };
                 if !admitted {
-                    // Admission failure does not close a healthy connection or invalidate new bindings.
                     return Ok(Err(anyhow::anyhow!(
                         "MCP tool catalog changed; refresh the tool binding before calling"
                     )));

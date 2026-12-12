@@ -1,4 +1,3 @@
-//! Tool cards use real domain renderers and the real Git diff injection.
 use desktop_chat_tools::{card_input::CardInput, tool_text_support::ToolTextState};
 use iced::{Element, widget::text_editor};
 use std::collections::{HashMap, HashSet};

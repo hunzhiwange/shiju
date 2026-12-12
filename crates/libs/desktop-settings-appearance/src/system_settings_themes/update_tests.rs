@@ -488,7 +488,6 @@ fn themes_editor_rejects_invalid_palette_hex() {
     });
 }
 
-/// 最小合法 1×1 PNG。
 fn minimal_png_bytes() -> &'static [u8] {
     &[
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
@@ -931,7 +930,6 @@ fn themes_editor_manual_hex_input_updates_draft() {
 #[test]
 fn themes_gallery_page_clamps_on_refresh_after_shrink() {
     with_temp_themes_root(|store| {
-        // 额外自定义主题把总数推过一页，方便切到末页后再缩回。
         for index in 0..6 {
             let mut theme = sample_custom_theme();
             theme.id = format!("extra-{index}");
@@ -952,7 +950,6 @@ fn themes_gallery_page_clamps_on_refresh_after_shrink() {
         app.themes_settings.page_index = last_page;
         assert!(app.themes_settings.page_index > 0);
 
-        // 删掉所有自定义主题后刷新，页码应夹紧回 0（仅剩内置一页内）。
         for index in 0..6 {
             store.delete(&format!("extra-{index}")).expect("delete");
         }

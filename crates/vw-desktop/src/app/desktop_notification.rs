@@ -1,4 +1,3 @@
-//! Iced task/result assembly for native notifications.
 use crate::app::message::{GeneralSettingsMessage, SettingsMessage};
 use crate::app::{App, Message};
 use config_ui::DesktopLocale;

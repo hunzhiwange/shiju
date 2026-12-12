@@ -1,5 +1,4 @@
 use super::*;
-// 验证 `stale_file_search_results_are_ignored` 场景的触发条件与预期结果。
 #[test]
 fn stale_file_search_results_are_ignored() {
     let mut popup = FileSearchPopup::new();
@@ -14,7 +13,6 @@ fn stale_file_search_results_are_ignored() {
     );
     assert!(popup.selected_match().is_none());
 }
-// 验证 `file_search_selection_emits_only_an_action` 场景的触发条件与预期结果。
 #[test]
 fn file_search_selection_emits_only_an_action() {
     let mut popup = FileSearchPopup::new();

@@ -93,7 +93,6 @@ fn help_menu_actions_include_about() {
 
 #[test]
 fn native_menu_registers_window_and_help_with_nsapp() {
-    // 回归：setWindowsMenu / setHelpMenu 才会让系统注入填充、居中、平铺等项。
     let src = include_str!("edit_menu.rs");
     assert!(src.contains("setWindowsMenu"));
     assert!(src.contains("setHelpMenu"));

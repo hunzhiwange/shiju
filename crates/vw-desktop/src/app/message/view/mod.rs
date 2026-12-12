@@ -1,5 +1,3 @@
-//! 视图消息入口，协调面板、布局、主题及伙伴窗口交互。
-
 use crate::app::{
     App, Message,
     state::{
@@ -20,7 +18,6 @@ pub mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_task_board::task_pet::window::task_pet_window_settings;
 
-/// 仅由加载和显式显示操作同步窗口；保存响应不改变窗口生命周期。
 pub(crate) fn sync_task_pet_window(app: &mut App) -> Task<Message> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -56,7 +53,6 @@ fn open_task_pet_session(app: &mut App, session_id: String) -> Task<Message> {
 
 pub use desktop_navigation::components::top_bar::menus::MenuType;
 
-/// 由 [`update`] 分发的界面交互与异步结果。
 #[derive(Debug, Clone)]
 pub enum ViewMessage {
     NavigateHistory(HistoryDirection, Option<iced::window::Id>),
@@ -70,9 +66,7 @@ pub enum ViewMessage {
     MobileProjectSelected(String),
     MobileSessionSelected(String, String),
     MobileNewSession(String),
-    /// 切换设置面板的显示/隐藏状态
     ToggleSettingsPanel,
-    /// 创建新的会话
     ProjectFileNewSession,
     NewSessionWorkspaceResolved {
         gateway_user_generation: u64,
@@ -80,40 +74,21 @@ pub enum ViewMessage {
         screen: crate::app::Screen,
         result: Result<String, String>,
     },
-    /// 创建新的项目
     ProjectFileNewProject,
-    /// 显示会话列表
     ProjectFileShowSessions,
-    /// 显示项目列表
     ProjectFileShowProjects,
-    /// 保存所有打开的文件
     ProjectFileSaveAll,
-    /// 切换系统设置面板
     ToggleSystemSettings,
-    /// 打开 ACP 设置。
     OpenAcpSettings,
     OpenAgentManagement(Option<desktop_ui_controls::settings_navigation::AgentManagementPage>),
     OpenCron,
     OpenProjects,
     OpenSystemSettingsTab(crate::app::components::system_settings::SystemTab),
     OpenSystemSettingsTarget(desktop_settings_shell::search::SystemSettingsSearchTarget),
-    /// 打开系统设置中的模型详情页
-    ///
-    /// # 参数
-    /// - 第一个 String: 模型提供商标识
-    /// - 第二个 String: 模型标识
     OpenSystemSettingsModelDetail(String, String),
-    /// 切换"关于"弹窗的显示/隐藏状态
     ToggleAboutModal,
-    /// 请求重启应用程序
     RestartApp,
-    /// 应用程序重启完成
-    ///
-    /// # 参数
-    /// - `Ok(())`: 重启成功
-    /// - `Err(String)`: 重启失败，包含错误信息
     RestartAppFinished(Result<(), String>),
-    /// 请求安装 CLI 工具
     InstallCliTool,
     #[cfg(not(target_arch = "wasm32"))]
     WebInstall(crate::app::web_install::Event),
@@ -150,25 +125,14 @@ pub enum ViewMessage {
     RunAppUpdate,
     AppUpdateProgressTick,
     AppUpdateFinished(Result<String, String>),
-    /// CLI 工具安装完成
-    ///
-    /// # 参数
-    /// - `Ok(String)`: 安装成功，包含安装路径
-    /// - `Err(String)`: 安装失败，包含错误信息
     InstallCliToolFinished(Result<desktop_i18n::format::Message, desktop_update::cli_install::InstallError>),
-    /// 关闭 CLI 安装弹窗
     CloseInstallCliModal,
-    /// 打开使用量统计视图
     OpenUsage,
-    /// 推进通用状态动画帧
     ActivityAnimationTick,
     TaskPetMotionTick,
-    /// 开启或关闭独立小宠物窗口
     TaskPetToggleWindow,
-    /// 幂等显示或隐藏 Mini；关闭回调前保留窗口 ID。
     TaskPetShowWindow,
     TaskPetHideWindow,
-    /// 聚焦主窗口当前会话输入，不创建会话或发送内容。
     TaskPetWriteMessage,
     TaskPetDockHover(bool),
     TaskPetComposerChanged(String),
@@ -184,23 +148,14 @@ pub enum ViewMessage {
     TaskPetToggleReminders,
     TaskPetExpandReminders,
     TaskPetOpenReminder(u64),
-    /// 打开小宠物右键菜单
     TaskPetContextMenuOpened(f32, f32),
-    /// 关闭小宠物右键菜单
     TaskPetContextMenuClosed,
-    /// 切换小宠物任务面板收起状态
     TaskPetToggleCollapsed,
-    /// 开始拖拽小宠物任务面板
     TaskPetDragStarted,
-    /// 小宠物本体悬停状态改变
     TaskPetRobotHover(bool),
-    /// 切换小宠物形态
     TaskPetAvatarCycle,
-    /// 从 Mini 打开常规设置中的伙伴页面。
     TaskPetOpenSettings,
-    /// 选择伙伴头像，不改变 Mini 显示偏好。
     TaskPetAvatarSelected(crate::app::state::TaskPetAvatarKind),
-    /// 更新并保存伙伴比例。
     TaskPetScaleChanged(f32),
     TaskPetSizeOpen,
     TaskPetSizePreview(f32),
@@ -208,444 +163,187 @@ pub enum ViewMessage {
     TaskPetSizeCancel,
     TaskPetSizeSave,
     TaskPetSizeSaved(crate::app::config::PreferencesScope, Result<(), String>),
-    /// 点击小宠物任务条目
     TaskPetItemClicked(u64),
-    /// 主动删除小宠物任务条目
     TaskPetRemove(u64),
     TaskPetStop(u64),
     TaskPetRestoreReminder,
-    /// 小宠物任务条目悬停状态改变
     TaskPetHover(Option<u64>),
     TaskPetHoverExited(u64),
-    /// 展开小宠物任务回复输入
     TaskPetReplyPressed(u64),
-    /// 小宠物任务回复输入变化
     TaskPetReplyInputChanged(String),
-    /// 提交小宠物任务回复
     TaskPetReplySubmit,
     TaskPetReplyClose,
-    /// 切换指定菜单的展开/折叠状态
-    ///
-    /// # 参数
-    /// - `Some(MenuType)`: 展开指定菜单
-    /// - `None`: 关闭所有菜单
     ToggleMenu(Option<MenuType>),
-    /// 执行菜单项对应的操作
-    ///
-    /// # 参数
-    /// - 内部消息，封装了具体要执行的操作
     MenuAction(Box<Message>),
-    /// 切换模型选择弹窗
     ToggleModelPopover,
-    /// 切换输入面板模型提供商分组的折叠状态。
     ToggleInputModelProvider(String),
-    /// 切换模式选择弹窗
     ToggleModePopover,
-    /// 切换代码/工作界面模式弹窗
     ToggleWorkspaceModePopover,
-    /// 关闭代码/工作界面模式弹窗
     CloseWorkspaceModePopover,
-    /// 选择代码/工作界面模式
     WorkspaceModeSelected(WorkspaceMode),
-    /// 选择工作模式右侧资源区的呈现模式
     WorkResourceModeSelected(WorkResourceMode),
     ResourceTab(crate::app::resource_tabs::Event),
     Subagents(crate::app::subagents::Event),
-    /// 隐藏或展示工作模式右侧工作空间模块
-    /// 收起或展开工作模式左栏
     WorkSidebarToggled,
-    /// 返回当前项目的工作模式起始页。
     WorkProjectHome,
-    /// 打开或关闭工作模式左栏过滤弹层
     WorkSidebarFilterToggled,
-    /// 关闭工作模式左栏过滤弹层
     WorkSidebarFilterClosed,
-    /// 打开工作模式左栏“更多”应用菜单
     WorkSidebarMoreOpened,
-    /// 关闭工作模式左栏“更多”应用菜单
     WorkSidebarMoreClosed,
-    /// 悬停或离开工作模式左栏“项目”导航项
     WorkSidebarProjectNavHovered(bool),
-    /// 选择工作模式左栏的项目范围过滤
     WorkSidebarFilterScopeSelected(WorkSidebarFilterScope),
-    /// 选择工作模式左栏的会话运行状态过滤
     WorkSidebarFilterStatusSelected(WorkSidebarFilterStatus),
-    /// 选择工作模式左栏的更新时间过滤
     WorkSidebarFilterTimeSelected(WorkSidebarFilterTime),
-    /// 重置工作模式左栏过滤条件
     WorkSidebarFilterReset,
-    /// 切换工作模式左栏的任务/空间标签
     WorkSidebarTabSelected(WorkSidebarTab),
-    /// 为当前工作模式左栏标签加载更多项目
     WorkSidebarLoadMorePressed,
-    /// 为指定空间加载更多任务
     WorkSidebarSpaceTasksLoadMorePressed(String),
-    /// 打开或关闭输入区空间选择器
     WorkSpacePickerToggled,
-    /// 关闭输入区空间选择器
     WorkSpacePickerClosed,
     WorkSpacePickerQueryChanged(String),
-    /// 更新工作模式对话区占可用内容宽度的比例
     WorkSplitRatioChanged(f32),
-    /// 开始拖动工作模式左栏宽度
     WorkSidebarDragStarted,
-    /// 开始拖动工作模式聊天/资源分割条
     WorkSplitDragStarted,
-    /// 开始横向拖动分隔线
     HorizontalPaneDragStarted {
         pane: desktop_navigation::view_layout::drag::HorizontalPane,
         width: f32,
         min_width: f32,
         max_width: f32,
     },
-    /// 切换工作模式资源区全屏
     WorkResourceFullscreenToggled,
-    /// 切换工作模式资源区半屏
     WorkResourceHalfFullscreenToggled,
-    /// 按真实项目路径切换工作模式空间展开状态
     WorkSpaceToggled(String),
-    /// 更新停靠浏览器地址输入
     WorkBrowserAddressChanged(String),
-    /// 导航停靠浏览器到当前地址
     WorkBrowserNavigate,
-    /// 停靠浏览器后退
     WorkBrowserBack,
-    /// 停靠浏览器前进
     WorkBrowserForward,
-    /// 刷新停靠浏览器
     WorkBrowserReload,
     OpenWebviewDownloads,
     #[cfg(not(target_arch = "wasm32"))]
     WebviewDownloads(crate::app::webview_runtime::download_tab::Event),
-    /// 关闭当前停靠浏览并进入空白态
     WorkBrowserClose,
-    /// 接收停靠 WebView 回传的最新导航地址
     WorkBrowserRuntimeTick,
     WorkBrowserViewportChanged(iced::Rectangle),
     DynamicWorkBrowser(u64, desktop_web_runtime::work_browser::Message),
-    /// 切换发送模式弹窗
     ToggleSendModePopover,
-    /// 切换文件选择弹窗
     ToggleFilePopover,
     SelectFileMenuSection(Option<desktop_chat_input::popovers::FileMenuSection>),
-    /// 切换 ACP 选择弹窗
     ToggleAcpPopover,
-    /// 切换使用量详情弹窗
     ToggleUsagePopover,
-    /// 切换会话操作弹窗
     ToggleSessionActionsPopover,
-    /// 切换执行器选择弹窗
     ToggleExecutorPopover,
-    /// 关闭所有弹窗
     ClosePopovers,
-    /// 关闭模型选择弹窗
     CloseModelPopover,
-    /// 关闭模式选择弹窗
     CloseModePopover,
-    /// 关闭发送模式弹窗
     CloseSendModePopover,
-    /// 关闭文件选择弹窗
     CloseFilePopover,
-    /// 关闭 ACP 选择弹窗
     CloseAcpPopover,
-    /// 关闭使用量详情弹窗
     CloseUsagePopover,
-    /// 关闭执行器选择弹窗
     CloseExecutorPopover,
-    /// 模型选择弹窗中的悬停状态改变
-    ///
-    /// # 参数
-    /// - 当前悬停的模型项，None 表示无悬停
     ModelPopoverHoverChanged(Option<ModelPopoverHover>),
-    /// 选择发送模式
     SelectChatSendBehavior(ChatSendBehavior),
-    /// 切换右侧工作空间的显示/隐藏
     ToggleWorkspacePanel,
-    /// 切换 Git 差异摘要面板的显示/隐藏
     ToggleGitDiffSummary,
-    /// 切换终端面板的显示/隐藏
     ToggleTerminalPanel,
-    /// 首页应用栏滚动位置改变
-    ///
-    /// # 参数
-    /// - 新的滚动偏移量
     HomeAppsBarScrollChanged(f32),
     HomeRecentProjectSearchToggled,
     HomeRecentProjectSearchChanged(String),
     HomeRecentProjectMenu(desktop_navigation::views::home::recent::ProjectMenuMessage),
-    /// 首页应用栏向左滚动（上一页）
     HomeAppsBarPrev,
-    /// 首页应用栏向右滚动（下一页）
     HomeAppsBarNext,
-    /// 自动最大化设置切换
-    ///
-    /// # 参数
-    /// - 新的自动最大化状态
     AutoMaxToggled(bool),
-    /// 全局鼠标释放事件（用于结束拖拽操作）
     GlobalMouseReleased,
-    /// 鼠标光标离开窗口区域
     GlobalCursorLeft,
-    /// 设置面板拖拽开始
     SettingsDragStarted,
-    /// 文件管理器面板拖拽开始
     FileManagerDragStarted,
-    /// 分割条拖拽开始
     SplitDragStarted,
-    /// 鼠标指针移动
-    ///
-    /// # 参数
-    /// - x 坐标
-    /// - y 坐标
     PointerMoved(f32, f32),
-    /// 系统拖入的文件悬停在窗口内
     HoveredFilePath(String),
-    /// 未由文件树消费的原生投递。
     DroppedFilePath(String),
-    /// 系统拖入的文件离开窗口
     HoveredFilesLeft,
-    /// 窗口大小改变
-    ///
-    /// # 参数
-    /// - 新的宽度
-    /// - 新的高度
     WindowResized(iced::window::Id, f32, f32),
     #[cfg(windows)]
     WindowsTitleBar(iced::window::Id, desktop_platform::windows_title_bar::Insets),
     #[cfg(windows)]
     WindowsTitleBarRescaled(iced::window::Id),
-    /// 窗口关闭完成
     WindowClosed(iced::window::Id),
-    /// 窗口获得焦点
     WindowFocused(iced::window::Id),
-    /// 窗口失去焦点
     WindowUnfocused(iced::window::Id),
-    /// 全屏布局稳定完成
     FullscreenLayoutSettled,
-    /// 窗口位置移动
-    ///
-    /// # 参数
-    /// - 新的 x 坐标
-    /// - 新的 y 坐标
     WindowMoved(iced::window::Id, f32, f32),
-    /// 全局未捕获键盘按下事件
     GlobalKeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers),
     CreateProjectTaskShortcut(iced::window::Id),
     TraverseFormFocus(iced::window::Id, bool),
-    /// 返回首页
     GoHome,
-    /// 选择应用主题
-    ///
-    /// # 参数
-    /// - 选中的主题实例
     AppThemeSelected(Theme),
-    /// 打开终端按钮按下
     OpenTerminalPressed,
-    /// 窗口拖拽区域按下（用于自定义标题栏拖拽）
     WindowDragPressed,
-    /// 选中指定标签页
-    ///
-    /// # 参数
-    /// - 标签页标识
     TabSelected(String),
-    /// 关闭指定标签页
-    ///
-    /// # 参数
-    /// - 标签页标识
     TabClosed(String),
     CloseTabs(String, desktop_navigation::panel::tabs::TabCloseScope),
     MoveTab(String, String),
     RenameTab(crate::app::main_tabs::Rename),
     MoveResourceTabToPanel(u64),
     TabContextMenu(Option<(String, iced::Point)>),
-    /// 菜单项悬停
-    ///
-    /// # 参数
-    /// - 悬停的菜单类型
     MenuHovered(MenuType),
-    /// 标签页悬停状态改变
-    ///
-    /// # 参数
-    /// - 悬停的标签页标识，None 表示无悬停
     TabHovered(Option<String>),
-    /// 打开应用中心
     OpenApps,
     #[cfg(not(target_arch = "wasm32"))]
     OpenFileEditor,
-    /// 打开知识库工作台
     OpenKnowledge,
-    /// 打开 Dify 工作流无限画布工具
     OpenWorkflowTool,
-    /// 打开任务工作流管理面板
     OpenWorkflowManager,
     OpenThirdPartyAgents,
-    /// 打开最近使用的应用
     AppsOpenMostRecent,
-    /// 应用中心搜索内容改变
-    ///
-    /// # 参数
-    /// - 新的搜索关键词
     AppsSearchChanged(String),
-    /// 在 Web 视图中打开指定 URL
-    ///
-    /// # 参数
-    /// - 要打开的 URL
     OpenWebUrl(String),
-    /// 在 Web 视图中打开指定 URL 并设置标题
-    ///
-    /// # 参数
-    /// - URL
-    /// - 页面标题
     OpenWebUrlWithTitle(String, String),
-    /// 在外部浏览器中打开指定 URL
-    ///
-    /// # 参数
-    /// - 要打开的 URL
     OpenUrlExternal(String),
-    /// 切换 Web 链接菜单的显示/隐藏
     ToggleWebLinksMenu,
-    /// 选择顶栏网关服务弹窗标签页
     GatewayServicesTabSelected(TopBarGatewayTab),
-    /// Web 书签标题输入改变
-    ///
-    /// # 参数
-    /// - 新的标题内容
     WebBookmarkTitleChanged(String),
-    /// Web 书签 URL 输入改变
-    ///
-    /// # 参数
-    /// - 新的 URL 内容
     WebBookmarkUrlChanged(String),
-    /// Web 书签宽度输入改变
-    ///
-    /// # 参数
-    /// - 新的宽度值（字符串形式）
     WebBookmarkWidthChanged(String),
-    /// Web 书签高度输入改变
-    ///
-    /// # 参数
-    /// - 新的高度值（字符串形式）
     WebBookmarkHeightChanged(String),
-    /// 保存新增的 Web 书签
     WebBookmarkAddSave,
-    /// 取消新增 Web 书签
     WebBookmarkAddCancel,
-    /// 开始编辑指定索引的 Web 书签
-    ///
-    /// # 参数
-    /// - 书签在列表中的索引
     WebBookmarkEditStart(usize),
-    /// 编辑中的 Web 书签标题改变
-    ///
-    /// # 参数
-    /// - 新的标题内容
     WebBookmarkEditTitleChanged(String),
-    /// 编辑中的 Web 书签 URL 改变
-    ///
-    /// # 参数
-    /// - 新的 URL 内容
     WebBookmarkEditUrlChanged(String),
-    /// 编辑中的 Web 书签宽度改变
-    ///
-    /// # 参数
-    /// - 新的宽度值（字符串形式）
     WebBookmarkEditWidthChanged(String),
-    /// 编辑中的 Web 书签高度改变
-    ///
-    /// # 参数
-    /// - 新的高度值（字符串形式）
     WebBookmarkEditHeightChanged(String),
-    /// 编辑中的 Web 书签 Cookie 配置改变
-    ///
-    /// # 参数
-    /// - 文本编辑器的操作动作
     WebBookmarkEditCookieConfigsChanged(iced::widget::text_editor::Action),
-    /// 向编辑中的 Web 书签 Cookie 配置编辑器插入示例内容
     WebBookmarkEditCookieConfigsInsertExample,
-    /// 保存编辑中的 Web 书签
     WebBookmarkEditSave,
-    /// 取消编辑 Web 书签
     WebBookmarkEditCancel,
-    /// 删除指定索引的 Web 书签
-    ///
-    /// # 参数
-    /// - 书签在列表中的索引
     WebBookmarkRemove(usize),
-    /// 在 Web 视图中打开 URL，并设置标题和窗口尺寸
-    ///
-    /// # 参数
-    /// - URL
-    /// - 页面标题
-    /// - 可选的窗口宽度
-    /// - 可选的窗口高度
     OpenWebUrlWithTitleAndSize(String, String, Option<i32>, Option<i32>),
-    /// 窗口关闭请求（用户点击关闭按钮）
     CloseRequested(iced::window::Id),
-    /// 有界关机清理已经完成或超时
     ShutdownFinished,
-    /// 使用量统计中的模型信息加载完成
-    ///
-    /// # 参数
-    /// - 加载的模型信息，None 表示加载失败或无数据
-    /// 使用量步骤展开/折叠切换
-    ///
-    /// # 参数
-    /// - 步骤索引
     UsageStepToggled(u32),
-    /// 按稳定 turn 身份展开或折叠使用量步骤。
     UsageTurnStepToggled(String, u32),
-    /// 使用量步骤原始 LLM 载荷加载完成
-    ///
-    /// # 参数
-    /// - 会话 ID
-    /// - 步骤索引
-    /// - 原始载荷读取结果
     UsageStepRawLoaded(String, u32, Result<Option<serde_json::Value>, String>),
-    /// 按稳定 turn 身份完成原始 LLM 载荷加载。
     UsageTurnStepRawLoaded(String, String, u32, Result<Option<serde_json::Value>, String>),
-    /// 打开使用量步骤原始记录弹窗
-    ///
-    /// # 参数
-    /// - 步骤索引
     UsageStepRawOpen(u32),
-    /// 按稳定 turn 身份打开使用量步骤原始记录弹窗。
     UsageTurnStepRawOpen(String, u32),
-    /// 关闭使用量步骤原始记录弹窗
     UsageStepRawClose,
     UsageCenter(crate::app::views::usage::center::Event),
-    /// 打开聊天中点击的绝对路径。
     OpenChatPath(String),
     ChatPathKindResolved {
         path: String,
         result: Result<vw_api_file::file::FileNodeKind, String>,
     },
-    /// 在系统文件管理器中打开指定路径
-    ///
-    /// # 参数
-    /// - 要打开的文件系统路径
     OpenPathInFinder(String),
-    /// 数据网关完成文件管理器定位。
     PathRevealFinished {
         path: String,
         result: Result<(), String>,
     },
-    /// 使用首选外部应用打开项目
     OpenProjectInExternalPreferred,
-    /// 使用指定外部应用打开项目
-    ///
-    /// # 参数
-    /// - 外部应用标识
     OpenProjectInExternalWith(ExternalOpenApp),
-    /// 复制项目路径到剪贴板
     CopyProjectPath,
-    /// 从快照重放会话
-    ///
-    /// # 参数
-    /// - 快照文件路径
     ReplaySessionFromSnapshot(String),
 }
 
-/// 处理视图交互，并将面板、布局和主题消息分发到对应子模块。
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if matches!(&message, ViewMessage::WindowResized(id, _, _) | ViewMessage::WindowUnfocused(id)
         if app.main_window_id == Some(*id))

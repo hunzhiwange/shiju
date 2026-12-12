@@ -1,4 +1,3 @@
-//! 智能体资料草稿弹窗；持久化成功前不修改列表快照。
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use crate::message::{AgentsMessage, Event as Message};
@@ -136,7 +135,6 @@ pub struct Input<'a> {
     pub active_detail_tab: &'a str,
 }
 
-/// Borrowed page context for the profile and its resource catalogs.
 pub struct PageInput<'a> {
     pub state: &'a crate::agents_state::AgentsSettingsState,
     pub locale: config_ui::DesktopLocale,

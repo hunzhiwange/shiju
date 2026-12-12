@@ -8,7 +8,6 @@ use iced::widget::text_editor::{Action, Content, Cursor, Edit, LineEnding, Motio
 const COLOR_OPEN: &str = "<span style=\"color:#";
 const COLOR_CLOSE: &str = "</span>";
 
-/// Formatting commands for a Markdown source editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkdownFormat {
     Bold,
@@ -44,13 +43,11 @@ impl MarkdownFormat {
         }
     }
 
-    /// Insert a task attachment image, using selected text as its description when available.
     pub fn insert_image(content: &mut Content, alt: &str, url: &str) {
         let (range, selected) = take_selection(content);
         let alt = if selected.trim().is_empty() { alt } else { &selected };
         let image = format!("![{}]({url})", escape_label(alt));
         let caret = image.len();
-        // Iced renders images as blocks. A separate paragraph keeps adjacent text out of the alt.
         replace_block(content, range, image, caret..caret);
     }
 
@@ -112,7 +109,6 @@ impl MarkdownFormat {
             }
             Self::Rule => {
                 let end = range.end;
-                // Asterisks are a rule even at the start of a document with YAML metadata enabled.
                 let rule = "***\n";
                 return replace_block(content, end..end, rule.to_owned(), rule.len()..rule.len());
             }
@@ -316,7 +312,6 @@ fn thematic_break(line: &str) -> bool {
 fn take_selection(content: &mut Content) -> (Range<Position>, String) {
     let selected = content.selection();
     if selected.is_some() {
-        // Use Iced's selection boundary, including mouse word and line selections.
         content.perform(Action::Move(Motion::Left));
     }
     let selected = selected.unwrap_or_default();

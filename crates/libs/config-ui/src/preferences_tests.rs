@@ -1,7 +1,6 @@
 use super::{DEFAULT_TIMEZONE, ModelRoute, PreviewAutoSaveMode, timezone_options};
 use std::collections::HashSet;
 
-// 显示标签属于用户界面文案契约，默认模式需避免未预期的频繁保存。
 #[test]
 fn preview_auto_save_modes_have_stable_labels_and_display_text() {
     let labels = PreviewAutoSaveMode::ALL.map(PreviewAutoSaveMode::label);
@@ -20,7 +19,6 @@ fn timezone_options_are_unique_and_include_default() {
     assert_eq!(unique.len(), options.len());
 }
 
-// 以下细粒度用例锁定公开枚举、默认实现和 serde 名称，便于定位兼容回归。
 #[test]
 fn preview_auto_save_mode_descriptions() {
     assert_eq!(PreviewAutoSaveMode::Off.description(), "不自动保存，需手动保存当前文件。");

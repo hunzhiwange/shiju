@@ -1,5 +1,3 @@
-//! 颜色选择器属性模块，负责颜色解析、格式转换和拾色控件渲染。
-
 use iced::widget::canvas::{Action, Event, Geometry, Program};
 use iced::{Color, Point, Rectangle, Theme, mouse, touch, window};
 
@@ -29,14 +27,12 @@ fn saturation_value_at(hsv: Hsv, position: Point, bounds: Rectangle) -> Hsv {
     Hsv { s, v, ..hsv }
 }
 
-/// SaturationValuePicker 状态结构，保存当前 UI 或导入流程需要跨消息传递的数据。
 pub struct SaturationValuePicker {
     pub hsv: Hsv,
     pub on_change: Box<dyn Fn(Hsv) -> Message>,
 }
 
 #[derive(Default)]
-/// SaturationValueState 状态结构，保存当前 UI 或导入流程需要跨消息传递的数据。
 pub struct SaturationValueState {
     pub is_dragging: bool,
 }
@@ -184,14 +180,12 @@ impl Program<Message> for SaturationValueCommitPicker {
     }
 }
 
-/// HuePicker 状态结构，保存当前 UI 或导入流程需要跨消息传递的数据。
 pub struct HuePicker {
     pub hsv: Hsv,
     pub on_change: Box<dyn Fn(Hsv) -> Message>,
 }
 
 #[derive(Default)]
-/// HueState 状态结构，保存当前 UI 或导入流程需要跨消息传递的数据。
 pub struct HueState {
     pub is_dragging: bool,
 }
@@ -248,7 +242,6 @@ impl Program<Message> for HuePicker {
     }
 }
 
-/// AlphaPicker 状态结构，保存当前 UI 或导入流程需要跨消息传递的数据。
 pub struct AlphaPicker {
     pub rgb: iced::Color,
     pub alpha: f32,
@@ -256,7 +249,6 @@ pub struct AlphaPicker {
 }
 
 #[derive(Default)]
-/// AlphaState 状态结构，保存当前 UI 或导入流程需要跨消息传递的数据。
 pub struct AlphaState {
     pub is_dragging: bool,
 }

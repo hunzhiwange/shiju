@@ -1,5 +1,3 @@
-//! Provider 认证、hook 信任和实例释放的线协议测试。
-
 use serde_json::json;
 
 use crate::client::test_support;

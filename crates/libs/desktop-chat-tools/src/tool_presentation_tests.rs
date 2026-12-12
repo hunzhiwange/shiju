@@ -33,7 +33,6 @@ fn unknown_tool_visual_state_is_neutral() {
     }
 }
 
-/// 生成 ls summary uses path，用于工具卡片或状态行的简短说明。
 #[test]
 fn ls_summary_uses_path() {
     let input = serde_json::json!({
@@ -44,8 +43,6 @@ fn ls_summary_uses_path() {
     assert_eq!(tool_inline_summary("ls", &input).as_deref(), Some("docs/agents"));
 }
 
-/// 生成 image info summary uses path，用于工具卡片或状态行的简短说明。
-/// 生成 file tool icons use activity semantics，用于工具卡片或状态行的简短说明。
 #[test]
 fn config_and_read_summaries_include_key_details() {
     let config_input = serde_json::json!({

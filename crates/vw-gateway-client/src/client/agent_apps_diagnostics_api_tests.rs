@@ -173,7 +173,6 @@ async fn diagnostic_sdk_preserves_job_identity() {
         );
         server.join();
     }
-    // A real local HTTP peer observes whether a redirect or lost acceptance replays a submission.
     assert_start_is_not_replayed(true).await;
     assert_start_is_not_replayed(false).await;
 }
@@ -194,7 +193,6 @@ async fn assert_start_is_not_replayed(redirect: bool) {
         while Instant::now() < deadline {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    // Accepted sockets may inherit the listener's nonblocking mode.
                     stream.set_nonblocking(false).unwrap();
                     stream.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
                     let mut reader = std::io::BufReader::new(&mut stream);
@@ -224,8 +222,6 @@ async fn assert_start_is_not_replayed(redirect: bool) {
                     } else if redirect {
                         write!(stream, "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                     }
-                    // Without a redirect, drop the connection after reading the complete POST.
-                    // The caller cannot know whether the host accepted it.
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     if first.is_some_and(|at: Instant| at.elapsed() > Duration::from_millis(350)) {
@@ -322,7 +318,6 @@ async fn diagnostic_endpoints_sdk_uses_scoped_body() {
         let response_body = body.to_string();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        // Observe every connection, including unexpected save/probe/retry requests.
         let handle = std::thread::spawn(move || {
             listener.set_nonblocking(true).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);

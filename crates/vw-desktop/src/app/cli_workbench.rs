@@ -1,4 +1,3 @@
-//! The desktop owns workbench views, while the gateway owns their sessions.
 use std::collections::{BTreeMap, HashSet};
 
 use desktop_session::message::chat::input::popovers::WorkbenchTaskMode;
@@ -694,7 +693,6 @@ impl Project {
         tab.view_id = old.view_id;
         tab.name.clone_from(&old.name);
         tab.terminal.fresh = tab.session.capabilities.terminal;
-        // Polling may have already added the new session. Remove that extra placement.
         let session_id = tab.session.id.clone();
         if session_id != id {
             self.hide(&session_id);
@@ -929,7 +927,6 @@ impl Workbench {
                 && closed.peek().is_none()
                 && terminal.groups().all(|(id, _)| id != 1)
             {
-                // Legacy SSH sessions were all saved under layout 1.
                 if project.selected_gateway_layouts.remove(&1) {
                     project.selected_gateway_layouts.insert(group);
                 }
@@ -940,7 +937,6 @@ impl Workbench {
                 project.select_layout(group);
             }
         }
-        // Both menus can be opened before the user has focused either terminal.
         for id in [terminal.dock_group, terminal.resource_group()].into_iter().flatten() {
             if id != group && terminal.group_panes(id).is_some() {
                 project.ensure_parked_layout(id);
@@ -1055,7 +1051,6 @@ impl Workbench {
                         .as_ref()
                         .is_none_or(|old| snapshot.revision >= old.revision) =>
             {
-                // The turn gives us the timing. The gateway session snapshot owns process state.
                 let refresh_status = latest && !tab.hidden && !tab.missing && !tab.stopping
                     && matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
                     && turn.snapshot.as_ref().is_none_or(|old| old.state != snapshot.state)

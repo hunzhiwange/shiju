@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! External history uses the gateway's tenant and trusted execution-host policy.
 mod catalog;
 pub use catalog::router;
 

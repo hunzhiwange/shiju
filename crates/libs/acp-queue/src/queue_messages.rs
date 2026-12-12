@@ -1,5 +1,3 @@
-//! 队列 IPC 请求与响应消息结构定义。
-
 use agent_client_protocol::SetSessionConfigOptionResponse;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

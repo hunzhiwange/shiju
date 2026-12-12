@@ -1,25 +1,9 @@
-//! SQLite 记忆后端的检索实现。
-//!
-//! 本文件提供 FTS5 关键词检索、内存内向量相似度检索，以及重建索引的维护入口。
-//! 检索函数只返回 ID 和分数，完整记录组装由 `memory_impl` 负责。
-
 use super::SqliteMemory;
 use memory_algorithms::vector;
 use rusqlite::{Connection, params};
 use std::fmt::Write as _;
 
 impl SqliteMemory {
-    /// 使用 FTS5 按关键词检索候选记忆。
-    ///
-    /// # 参数
-    ///
-    /// - `conn`: SQLite 连接。
-    /// - `query`: 原始查询文本，会按空白切分并组合为 FTS 查询。
-    /// - `limit`: 最大候选条数。
-    ///
-    /// # 错误
-    ///
-    /// 当 FTS 查询准备、执行或结果读取失败时返回错误。
     pub(super) fn fts5_search(
         conn: &Connection,
         query: &str,
@@ -48,7 +32,6 @@ impl SqliteMemory {
         let rows = stmt.query_map(params![fts_query, limit_i64], |row| {
             let id: String = row.get(0)?;
             let score: f64 = row.get(1)?;
-            // bm25 分数越小相关性越高，转成正向分数便于后续混合排序。
             #[allow(clippy::cast_possible_truncation)]
             Ok((id, (-score) as f32))
         })?;
@@ -60,19 +43,6 @@ impl SqliteMemory {
         Ok(results)
     }
 
-    /// 使用余弦相似度按向量检索候选记忆。
-    ///
-    /// # 参数
-    ///
-    /// - `conn`: SQLite 连接。
-    /// - `query_embedding`: 查询文本的嵌入向量。
-    /// - `limit`: 最大候选条数。
-    /// - `category`: 可选分类过滤。
-    /// - `session_id`: 可选会话过滤。
-    ///
-    /// # 错误
-    ///
-    /// 当 SQL 准备、记录读取或向量反序列化相关操作失败时返回错误。
     pub(super) fn vector_search(
         conn: &Connection,
         query_embedding: &[f32],
@@ -109,7 +79,6 @@ impl SqliteMemory {
             let emb = vector::bytes_to_vec(&blob);
             let sim = vector::cosine_similarity(query_embedding, &emb);
             if sim > 0.0 {
-                // 负相似度通常表示语义方向相反，保留它会污染混合排序。
                 scored.push((id, sim));
             }
         }
@@ -119,15 +88,6 @@ impl SqliteMemory {
         Ok(scored)
     }
 
-    /// 重建 FTS 索引，并为缺失向量的记录补齐嵌入。
-    ///
-    /// # 返回值
-    ///
-    /// 返回成功写入嵌入向量的记录数；嵌入器不可用时返回 0。
-    ///
-    /// # 错误
-    ///
-    /// 当 FTS 重建、记录读取、嵌入写入或阻塞任务调度失败时返回错误。
     #[allow(dead_code)]
     pub async fn reindex(&self) -> anyhow::Result<usize> {
         {
@@ -141,7 +101,6 @@ impl SqliteMemory {
         }
 
         if self.embedder.dimensions() == 0 {
-            // 没有可用嵌入器时仍已完成 FTS 重建，向量补齐部分显式跳过。
             return Ok(0);
         }
 

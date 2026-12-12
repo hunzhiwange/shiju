@@ -1,4 +1,3 @@
-//! Explicit isolated archive acceptance; never launches the user's bootstrap tasks.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 #[path = "app/components/archived_chats_window_tests.rs"]
 mod acceptance;

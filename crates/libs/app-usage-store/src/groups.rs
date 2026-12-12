@@ -1,6 +1,3 @@
-//! Provider/model statistics over the canonical ledger and retained rollups.
-//! Performance keeps legacy means alongside replica medians and weighted speeds. Pruned
-//! records have no retained performance samples and never enter those denominators.
 use std::{collections::BTreeMap, str::FromStr};
 
 use rusqlite::Connection;
@@ -30,8 +27,6 @@ impl MetricSamples {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PerformanceStats {
-    /// Replica sample rules: successful relay TTFT median, native estimated TTFT
-    /// median, and weighted generation speed. Legacy means remain independent.
     #[serde(default)]
     pub first_token_median_ms: Option<f64>,
     #[serde(default)]
@@ -50,8 +45,6 @@ pub struct PerformanceStats {
     pub output_tokens_per_second: MetricSamples,
 }
 
-/// Token buckets preserve missing fields and fresh/total and reasoning semantics.
-/// Cache creation 1h is a subset, never added again to cache creation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenStats {
     pub requests: u64,
@@ -72,10 +65,8 @@ pub struct GroupStats {
     pub failed: u64,
     pub cancelled: u64,
     pub unknown_status: u64,
-    /// Missing-status requests are excluded from the success-rate denominator.
     pub success_rate: Option<f64>,
     pub tokens: Vec<TokenStats>,
-    /// Unknown costs are counted in counts, never represented as a zero amount.
     pub costs: Vec<CostStats>,
     pub measured: PerformanceStats,
     pub estimated: PerformanceStats,
@@ -113,7 +104,6 @@ pub struct ProviderStats {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelStats {
-    /// Pricing model, falling back to response then request model; None is unknown.
     pub model: Option<String>,
     pub stats: GroupStats,
 }
@@ -204,7 +194,6 @@ fn grouped(
     {
         return Err("invalid usage group scope or range".into());
     }
-    // Snapshot prevents a concurrent prune from dropping or duplicating requests.
     let snapshot = connection.unchecked_transaction().map_err(|_| "usage snapshot unavailable")?;
     let key = serde_json::to_string(&(scope, host)).map_err(|_| "invalid usage scope")?;
     let mut statement = snapshot
@@ -224,7 +213,6 @@ fn grouped(
         load_daily_rollups(&snapshot, scope, host).map_err(|_| "usage rollups unavailable")?
     {
         let d = rollup.dimensions;
-        // Legacy daily buckets cannot satisfy exact filters safely.
         let timestamp =
             d.started_at_unix_seconds.ok_or("legacy rollup lacks exact request time")?;
         let record = UsageRecord {
@@ -414,7 +402,6 @@ fn accumulate_group(
             stats.tokens.push(TokenStats { requests: count, tokens: tokens.clone() });
         }
     }
-    // Archives intentionally carry no performance samples.
     let relay = r.sources.iter().any(|s| s.kind == UsageSourceKind::Relay);
     let expected =
         if relay { UsageMeasurementKind::Measured } else { UsageMeasurementKind::Estimated };

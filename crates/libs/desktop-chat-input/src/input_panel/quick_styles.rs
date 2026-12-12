@@ -4,7 +4,6 @@ fn is_dark_theme(theme: &Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
 }
 
-/// 快捷消息条中的紧凑按钮样式。
 pub fn quick_message_button_style(
     theme: &Theme,
     status: button::Status,
@@ -15,7 +14,6 @@ pub fn quick_message_button_style(
     style
 }
 
-/// 快捷消息分组入口样式。
 pub fn quick_message_group_button_style(
     theme: &Theme,
     status: button::Status,
@@ -30,7 +28,6 @@ pub fn quick_message_group_button_style(
 
 pub use super::styles::selectable_list_button_style as shiju_skill_button_style;
 
-/// 识矩版本差异导航按钮样式。
 pub fn shiju_upgrade_button_style(
     theme: &Theme,
     status: button::Status,
@@ -73,7 +70,6 @@ pub fn shiju_upgrade_button_style(
 
 pub use super::styles::popover_style as quick_message_menu_style;
 
-/// 创建新会话动作标记。
 pub fn quick_message_action_badge_style(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
     container::Style {

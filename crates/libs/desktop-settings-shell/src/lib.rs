@@ -1,4 +1,3 @@
-//! Settings navigation and layout, independent of desktop application state.
 mod tabs;
 pub use tabs::*;
 mod field_scroll;

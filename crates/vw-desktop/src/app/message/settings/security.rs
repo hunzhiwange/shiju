@@ -1,4 +1,3 @@
-//! 安全设置消息映射与持久化委派。
 use crate::app::{App, Message};
 use crate::app::config::update_security_config_async;
 use super::messages::SettingsMessage;

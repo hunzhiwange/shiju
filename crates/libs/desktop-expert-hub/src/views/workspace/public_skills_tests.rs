@@ -1,4 +1,3 @@
-//! 桌面组合测试复用的渲染交互工具。领域断言位于 desktop-expert-hub。
 use config_ui::DesktopLocale;
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::{Focusable, Operation, Scrollable};
@@ -182,7 +181,6 @@ impl<'a> SkillControls<'a> {
         let opened = self.draw(renderer, theme, mouse::Cursor::Unavailable);
         let menu = self.menu_bounds(renderer, name);
 
-        // Menu rows are 36px high with 2px between them.
         let first_y = (menu.y + 18.0) as usize;
         let second = Point::new(menu.center().x, menu.y + 56.0);
         let width = self.size.width as usize;

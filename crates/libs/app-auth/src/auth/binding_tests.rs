@@ -41,7 +41,6 @@ async fn auth6_binding_commits_expected_scoped_result() {
 
     let auth = KimiDeviceAuth::new().unwrap();
     let (url, sent) = oauth_server("200 OK", "", json!({"user_id":41})).await;
-    // The connection has changed after the caller obtained the committed account ID.
     let changed = CONFIG.replace("/coding/v1", "/coding/v1/");
     fs::write(fixture.config(), &changed).unwrap();
     assert_eq!(
@@ -121,7 +120,6 @@ async fn auth6_binding_rejects_invalid_or_stale_input() {
             Err(AuthErrorCode::Unsupported)
         );
     }
-    // A usable account alone cannot stand in for an explicit binding.
     let (url, _sent) = oauth_server("200 OK", "", json!({"user_id":41})).await;
     assert_eq!(
         auth.select_account(

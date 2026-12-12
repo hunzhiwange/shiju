@@ -1,11 +1,9 @@
-//! Kimi committed main-agent history on the selected execution host.
 use std::{fs, path::{Path, PathBuf}};
 use serde_json::Value;
 use vw_api_external_session::*;
 use app_session_core::{blocks, utils};
 use super::kimi_requests::RequestIndex;
 
-/// Trusted instance resolution supplies KIMI_CODE_HOME, never the gateway's HOME.
 pub fn session_roots(data_dir: &Path) -> Vec<PathBuf> { vec![data_dir.join("sessions")] }
 
 fn regular_file(path: &Path) -> bool {
@@ -64,7 +62,6 @@ pub fn scan_sessions(data_dir: &Path, identity: &ExternalSessionIdentity) -> Res
     Ok(sessions)
 }
 
-/// Resolve branch switches before projecting messages, so undone/forked turns stay hidden.
 struct BranchSegment {
     start: usize,
     end: usize,
@@ -147,7 +144,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut lines = app_session_core::pi_jsonl::LineSpans::new(std::io::BufReader::new(file));
     while let Some(line) = lines.next_line().map_err(|error| error.to_string())? {
-        // Keep physical line positions for agent.switched base.line, including malformed tails.
         records.push((
             line.span,
             serde_json::from_slice::<Value>(line.bytes).unwrap_or(Value::Null),
@@ -158,7 +154,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     for index in &active {
         requests.observe(&records[*index].1);
     }
-    // Newer files include the committed human projection. Prefer it to the old context stream.
     let has_human = active.iter().any(|index| {
         matches!(
             records[*index].1["type"].as_str(),

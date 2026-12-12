@@ -1,5 +1,3 @@
-//! 旧项目 JSON 注册表到共享 SQLite 的迁移。
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};

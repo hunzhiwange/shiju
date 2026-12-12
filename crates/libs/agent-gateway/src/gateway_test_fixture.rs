@@ -1,5 +1,3 @@
-//! Shared gateway integration fixture; uses the existing gateway-types state contract.
-//! Callers retain their real session, channel and hook types. No host definition is copied.
 use agent_config::runtime as config;
 use gateway_types::{AppState, GatewayRateLimiter, IdempotencyStore};
 use gateway_pairing::pairing::PairingGuard;

@@ -1,4 +1,3 @@
-//! Computer tools use the shared capability library.
 pub use tool_computer::{NativeBackend, NativeControlRuntime};
 pub type ComputerControlTool = tool_computer::ComputerControlTool<super::context::AgentContextHost>;
 

@@ -262,7 +262,6 @@ pub(super) fn scope_checked(
         }
         Some(ChatIntent::Bind(selection)) => {
             app.digital_employees.chat_picker = None;
-            // A project resolution for a previous first send must not use a new target.
             app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
             bind_selection(app, selection);
             return Task::none();

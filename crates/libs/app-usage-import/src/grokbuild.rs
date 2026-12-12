@@ -1,5 +1,3 @@
-//! GrokBuild turn-completed usage from host-authorized files.
-//! Counters accumulate within a prompt, never across distinct prompts.
 use std::{collections::BTreeMap, fs::{self, File}, io::{BufRead, BufReader, Read, Seek, SeekFrom}, path::{Path, PathBuf}};
 
 use rusqlite::{Connection, TransactionBehavior, params};
@@ -19,8 +17,6 @@ const SETTLE_SECONDS: i64 = 60;
 fn invalid() -> UsageCursorError { UsageCursorError::InvalidRecord }
 fn storage(_: rusqlite::Error) -> UsageCursorError { UsageStoreError::StorageUnavailable.into() }
 
-/// `root` must be selected by the host application registry, never a query path.
-/// Only sessions and archived_sessions are traversed; symlinks are not followed.
 pub fn collect_grokbuild_session_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     fn directory(path: &Path) -> std::io::Result<()> {
         let meta = fs::symlink_metadata(path)?;
@@ -81,8 +77,6 @@ pub struct GrokBuildScanOutcome {
     pub history_changed: bool,
 }
 
-// Stream oversized payloads without retaining them. An incomplete tail, including
-// an oversized one, is retried from its beginning rather than losing its boundary.
 fn line(reader: &mut impl BufRead) -> std::io::Result<(Vec<u8>, u64, bool)> {
     let mut bytes = Vec::new();
     let mut consumed = 0u64;
@@ -106,12 +100,6 @@ fn fingerprint(file: &mut File, end: u64) -> Result<Vec<u8>, UsageCursorError> {
     Ok(Sha256::digest(bytes).to_vec())
 }
 
-/// The host supplies scope, stable logical session identity (also across archive
-/// moves), and an already-open authorized file. No arbitrary path is opened here.
-/// `now` is UTC Unix seconds. Initialize ledger and cursor schemas beforehand.
-/// A young event leaves the cursor at its line start, even if mtime never changes.
-/// Rewrites pin history without replay; counters and ledger commit atomically.
-/// Pricing errors abort, and partial native costs are never presented as exact.
 pub fn scan_grokbuild_file(
     connection: &mut Connection, scope: &ProjectScope, source: &UsageCursorKey,
     file: &mut File, now: i64,

@@ -1,4 +1,3 @@
-//! Domain-owned voice session state and local cleanup.
 use super::{voice_draft::{Draft, Scope}, voice_dictation::{self as dictation, Device}, voice_local_chat as local_chat};
 use gateway_endpoint::GatewayEndpoint;
 use iced::widget::text_editor;
@@ -313,7 +312,6 @@ pub enum Event {
     Completed(u64, Result<String, String>),
     Tick(u64),
 }
-// Do not log transcripts, endpoint credentials or capture payloads through Message::Debug.
 impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -339,7 +337,6 @@ impl std::fmt::Debug for Event {
     }
 }
 
-/// Insert into the caller-selected editor; session selection remains a host boundary.
 pub fn paste(editor: &mut text_editor::Content, cursor: Option<text_editor::Cursor>, text: String) {
     if let Some(cursor) = cursor {
         editor.move_to(cursor);

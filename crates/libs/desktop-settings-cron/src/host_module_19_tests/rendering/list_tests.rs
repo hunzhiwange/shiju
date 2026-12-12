@@ -1,4 +1,3 @@
-//! List acceptance uses the shared isolated tiny-skia harness and real mouse events.
 use super::*;
 use crate::message::ListMessage;
 use crate::state::{CronDeleteTarget, CronListFilter, CronListMenu};

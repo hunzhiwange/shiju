@@ -78,7 +78,6 @@ async fn worktree_management_deletion_requires_valid_confirmation() {
     assert_eq!(status, StatusCode::OK, "{list}");
     assert_eq!(list["items"][0]["worktree"]["id"], record.id);
     assert_eq!(list["items"][0]["worktree"]["created_at_ms"], record.created_at_ms);
-    // Same registry ID and project ID never authorize another tenant or another project.
     let foreign = TenantScope::new("foreign", "tenant").unwrap();
     for (method, path) in [
         ("GET", base.clone()),
@@ -101,7 +100,6 @@ async fn worktree_management_deletion_requires_valid_confirmation() {
         other_project.id, record.id
     );
     assert!(!call(Some(tenant.clone()), "POST", &other, json!({})).await.0.is_success());
-    // Encoded filesystem paths and primary paths are not managed IDs.
     for id in ["external", "primary"] {
         assert!(
             !call(
@@ -138,7 +136,6 @@ async fn worktree_management_deletion_requires_valid_confirmation() {
             .is_success()
     );
     assert!(secondary.exists());
-    // Error and Creating come from checkout initialization metadata; retry uses saved commands.
     let environment = record.git_dir.join("shiju-environment.json");
     for (state, expected) in [("Pending", "creating"), ("Running", "creating"), ("Error", "error")]
     {

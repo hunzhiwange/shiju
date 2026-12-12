@@ -77,8 +77,6 @@ impl ModelsCache {
     ) -> Arc<ModelsSnapshot> {
         let current = self.snapshot().await;
         if !disabled && (refresh || current.cache_is_stale() != Some(false)) {
-            // The same gate as v1 coalesces downloads. A failed background retry gets a
-            // short delay so repeated selector reads do not continuously probe a down mirror.
             let recently_failed = self.state.lock().unwrap().last_refresh.as_ref().is_some_and(
                 |(attempted_at, result)| {
                     result.status == ModelsRefreshStatus::Failed
@@ -134,7 +132,6 @@ impl ModelsCache {
             .expect("model snapshot reader panicked");
 
             let mut state = self.state.lock().unwrap();
-            // A refresh or explicit invalidation may have superseded the disk read.
             if state.snapshot_revision == revision {
                 return Arc::clone(state.snapshot.get_or_insert_with(|| Arc::new(snapshot)));
             }
@@ -177,7 +174,6 @@ impl ModelsCache {
 
         let cache = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
-            // Once the atomic commit starts, keep the gate even if its caller is cancelled.
             let _gate = gate;
             let (result, snapshot) = match install_snapshot(&cache.path, &body, cache.subscription)
             {
@@ -241,7 +237,6 @@ fn read_snapshot(
     let fetched_at = if custom {
         None
     } else {
-        // Read metadata from the same inode as the JSON, even if the path was replaced.
         file.metadata().and_then(|metadata| metadata.modified()).ok()
     };
     Some(ModelsSnapshot {
@@ -362,8 +357,6 @@ fn subscription_model(id: &str, model: &Value) -> Option<Model> {
                 && let Some(tiers) = capabilities["service_tier"].as_array()
                 && tiers.contains(tier)
             {
-                // Only the public tier is a variant. Endpoints and arbitrary wire body
-                // fields belong to the trusted gateway connection adapter.
                 variants.insert(name, json!({ "service_tier": tier }));
             }
         }
@@ -402,7 +395,6 @@ fn replace_snapshot(path: &Path, body: &[u8]) -> io::Result<SystemTime> {
 }
 
 async fn download(api_url: &str) -> Result<Vec<u8>, String> {
-    // A configured URL can contain credentials. Keep redirects on its original origin.
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)

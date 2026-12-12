@@ -1,5 +1,3 @@
-//! 工作流节点消息处理，负责节点属性、连接和运行配置更新。
-
 use super::*;
 use desktop_workflow_state::state::WorkflowState;
 use iced::Task;

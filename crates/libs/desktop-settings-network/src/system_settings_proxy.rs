@@ -1,22 +1,3 @@
-//! 系统设置 - 代理配置视图模块
-//!
-//! 本模块提供代理配置设置的用户界面组件，用于配置 VibeWindow 的网络代理。
-//!
-//! # 功能特性
-//!
-//! - 支持启用/禁用代理配置
-//! - 配置 HTTP、HTTPS、ALL 三种代理地址
-//! - 设置代理排除列表（NO_PROXY）
-//! - 选择代理生效范围（environment/vibewindow/services）
-//! - 为特定服务选择器配置代理
-//! - 显示帮助模态窗口
-//!
-//! # 配置作用域
-//!
-//! - `environment`: 仅使用系统环境变量
-//! - `vibewindow`: 所有 VibeWindow 管理的 HTTP 流量
-//! - `services`: 仅对指定服务选择器生效
-
 use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};

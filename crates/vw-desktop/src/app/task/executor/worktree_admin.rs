@@ -1,5 +1,3 @@
-//! Desktop configuration adapter for worktree operations.
-
 use super::*;
 
 pub fn assign_task_execution_worktree(

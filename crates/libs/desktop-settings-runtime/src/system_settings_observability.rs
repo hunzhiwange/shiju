@@ -1,27 +1,5 @@
 use crate::state::*;
 use crate::help::*;
-// 可观测性配置设置界面组件
-//
-// 本模块提供可观测性（Observability）配置的可视化设置界面，用于配置
-// VibeWindow 运行时的观测后端和追踪存储行为。配置通过 Gateway 保存到
-// 共享数据库的 `observability` 字段。
-//
-// # 主要功能
-//
-// - **后端选择**：支持 none、log、prometheus、otel 四种观测后端
-// - **OTEL 配置**：配置 OpenTelemetry 的端点和服务名
-// - **运行时追踪**：支持 none、rolling、full 三种追踪模式
-// - **追踪参数**：配置追踪文件路径和最大条目数
-// - **帮助文档**：提供详细的配置说明模态框
-//
-// # 配置字段说明
-//
-// - `backend`：观测后端类型
-// - `otel_endpoint`：OTLP 采集端点（仅 otel 模式）
-// - `otel_service_name`：OTel 服务名（仅 otel 模式）
-// - `runtime_trace_mode`：运行时追踪模式
-// - `runtime_trace_path`：追踪文件路径
-// - `runtime_trace_max_entries`：rolling 模式下保留的最大条目数
 
 use desktop_ui_controls::system_settings_common::{
     settings_control_with_hint, settings_divider, settings_group_card, settings_help_button,
@@ -48,7 +26,6 @@ impl std::fmt::Display for LabeledOption {
 
 const CONTROL_WIDTH: f32 = 320.0;
 
-/// 渲染观测后端、OTel 连接与运行时追踪设置。
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let locale = app.desktop_locale;
     let s = &app.observability_settings;
@@ -221,7 +198,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     col.into()
 }
 
-/// 当前页面需要显示的帮助及关闭消息，交由宿主组合全局弹层。
 pub fn help(app: View<'_>) -> Option<(&'static str, String, Message)> {
     app.observability_settings.show_help_modal.then(|| (
         "可观测性配置帮助", desktop_i18n::settings_runtime::observability_help(app.desktop_locale).to_string(),

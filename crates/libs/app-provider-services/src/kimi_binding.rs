@@ -1,4 +1,3 @@
-//! Internal entry points for the authorized host dispatcher.
 use super::{AppProviderStore, NAMESPACE, kimi::kimi_key};
 use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::run_sync_database;
@@ -12,8 +11,6 @@ use {
 };
 
 impl AppProviderStore {
-    /// Commit an official Kimi provider binding and its native model selection.
-    /// Scope, native target and credential root must come from the same authorized host.
     pub async fn bind_kimi_account(
         &self,
         scope: AuthAccountScope<'_>,
@@ -53,7 +50,6 @@ impl AppProviderStore {
         native.unbind_account(scope, catalog_unchanged)
     }
 
-    /// Resolve only a committed binding for this authorized account owner.
     pub fn kimi_account_binding(
         &self,
         scope: AuthAccountScope<'_>,
@@ -71,7 +67,6 @@ impl AppProviderStore {
         Ok(Some(id))
     }
 
-    /// Use the committed binding through Kimi's native grant verification and selection.
     pub async fn use_kimi_account_binding(
         &self,
         scope: AuthAccountScope<'_>,
@@ -89,7 +84,6 @@ impl AppProviderStore {
             .await
     }
 
-    /// Share the account lease with binding and use while checking every host-local reference.
     pub fn with_kimi_provider_unreferenced<T>(
         &self,
         scope: AuthAccountScope<'_>,

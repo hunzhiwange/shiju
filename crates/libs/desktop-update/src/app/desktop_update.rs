@@ -1,4 +1,3 @@
-//! Desktop update selection and the exact release snapshot used for download.
 use crate::automatic::{CONFIG_KEY, DownloadPolicy};
 use desktop_release::{DesktopRelease, UpdateSource};
 

@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: MIT
-# Synthetic URL elicitation over a real stdio MCP peer; no network or credentials.
 import json
 import sys
 

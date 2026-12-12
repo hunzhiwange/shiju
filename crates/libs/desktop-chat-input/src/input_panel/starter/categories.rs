@@ -1,5 +1,3 @@
-//! 场景下的任务分类与推荐草稿。
-
 use desktop_session::message::chat::input::popovers::ComposerScene;
 
 use super::Prompt;

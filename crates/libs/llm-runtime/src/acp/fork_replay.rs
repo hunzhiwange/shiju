@@ -1,5 +1,3 @@
-//! Durable delivery evidence for the first prompt of an explicit turn fork.
-//! The caller holds lifecycle::try_lock for the entire request, including persistence.
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use acp_types::SessionRecord;
@@ -24,7 +22,6 @@ pub struct ForkReplay {
 }
 
 impl ForkReplay {
-    /// The host must establish the project-scoped fork before opening this state.
     pub fn load(store: GatewaySettingsStore, tenant: vw_api_transport::TenantScope, session: &str, directory: &str) -> Result<Self> {
         let key = session_identity(&tenant, session, directory);
         let delivery: Option<Delivery> = store
@@ -69,7 +66,6 @@ impl ForkReplay {
         Ok(())
     }
 
-    /// Persist uncertainty before issuing any prompt. Cancellation/crash keeps this evidence.
     pub fn begin(&mut self, record: &SessionRecord) -> Result<()> {
         self.validate_record(record)?;
         if self.needs_history() {
@@ -82,7 +78,6 @@ impl ForkReplay {
         Ok(())
     }
 
-    /// Only called after a successful prompt and durable remote-session record write.
     pub fn complete(&mut self, record: &SessionRecord) -> Result<()> {
         self.validate_record(record)?;
         if let Some(delivery) = &self.delivery

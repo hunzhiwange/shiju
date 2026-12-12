@@ -1,5 +1,3 @@
-//! 保存回执在所属领域更新反馈状态；错误文本由配置边界规范化。
-
 pub fn model_routes_saved(
     error: &mut Option<desktop_i18n::settings_models::messages::Feedback>,
     raw_error: Option<String>,

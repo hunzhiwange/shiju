@@ -1,4 +1,3 @@
-//! Desktop management requests are sent once; errors retain HTTP status without raw payloads.
 use super::GatewayComputerControlClient;
 use serde::{Serialize, de::DeserializeOwned};
 use vw_api_computer_control::*;

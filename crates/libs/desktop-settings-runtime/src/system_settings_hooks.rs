@@ -1,9 +1,5 @@
 use crate::state::*;
 use crate::help::*;
-// 钩子配置设置界面组件
-//
-// 本模块提供 钩子配置的图形化设置入口，用于管理运行时 hooks 总开关、
-// 当前内置钩子、插件 hook 信任状态与安全审计记录。
 
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_checkbox_style,

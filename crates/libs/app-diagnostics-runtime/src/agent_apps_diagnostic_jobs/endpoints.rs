@@ -1,4 +1,3 @@
-//! Short-lived editor references share the diagnostic host lifetime, never provider storage.
 use super::{
     DiagnosticJobError, DiagnosticJobOwner, DiagnosticJobs, MAX_JOBS, MAX_PROBES_PER_JOB, RETENTION,
 };

@@ -1,4 +1,3 @@
-//! 权限路由的宿主上下文组合；业务实现由 gateway-permission 持有。
 use std::sync::Arc;
 use axum::{Router, http::HeaderMap};
 use gateway_permission::host::{HostFuture, InstanceQuery, PermissionHost};

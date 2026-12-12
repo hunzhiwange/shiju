@@ -1,4 +1,3 @@
-//! Host scan operations and recoverable snapshots over the existing JSON SSE transport.
 use super::GatewayUsageScanClient;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -26,7 +25,6 @@ pub struct UsageScanPreferences {
     pub enabled: bool,
     pub refresh_seconds: u32,
 }
-/// Both scanner and maintenance snapshots retain all host progress/error fields.
 #[derive(Debug, Clone, Deserialize)]
 pub struct UsageJobSnapshot {
     pub task_id: String,
@@ -43,8 +41,6 @@ pub struct UsageCacheRevision {
     pub provider_id: String,
     pub revision: String,
 }
-/// Invalidation snapshot, not a task completion notification. Requery the named
-/// job/settings/read APIs after recover=true or when revisions change.
 #[derive(Debug, Clone, Deserialize)]
 pub struct UsageRevisionEvent {
     #[serde(rename = "type")]
@@ -118,8 +114,6 @@ impl GatewayUsageScanClient {
             Some(json!({"active":active,"paused":paused}))).await?;
         Ok(())
     }
-    /// A new connection receives a recovery snapshot; progress is queried with
-    /// usage_job. HTTP/stream failures require reconnect and a fresh query.
     pub async fn stream_usage_revisions(&self, mut on_event: impl FnMut(Result<UsageRevisionEvent, UsageScanError>) -> bool) -> Result<gateway_chat_stream::GatewayStreamAttemptResult, UsageScanError> {
         self.transport.native_transport().map_err(UsageScanError::Transport)?;
         gateway_chat_stream::stream_json_sse(self.transport.endpoint(), "/v1/usage/events", &[], |event| {

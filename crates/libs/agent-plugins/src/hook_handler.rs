@@ -1,7 +1,3 @@
-//! 将受信任插件钩子声明接入 `HookRunner` 的运行时桥接层。
-//!
-//! 仅为通过信任校验的声明创建进程处理器，并约束执行超时和输入输出边界。
-
 use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -30,8 +26,6 @@ type AsyncHookOwners = std::sync::Arc<
 const DEFAULT_HOOK_TIMEOUT_SECS: u64 = 30;
 const MAX_DIAGNOSTIC_CHARS: usize = 512;
 
-/// HookRunner handler that executes one trusted plugin hook command.
-/// 将单个已信任命令钩子适配为统一钩子处理器。
 pub struct CommandPluginHookHandler<C: HookHost> {
     host: std::marker::PhantomData<C>,
     plugin_name: String,
@@ -510,9 +504,6 @@ impl<C: HookHost> HookHandler for CommandPluginHookHandler<C> {
     }
 }
 
-/// 发现插件钩子，仅为信任摘要仍匹配当前声明的钩子创建处理器。
-///
-/// 清单发生任何安全相关变化都会改变摘要，使钩子重新进入待审核状态。
 pub fn trusted_plugin_hook_handlers<C: HookHost>(config: &Config) -> Result<Vec<Box<dyn HookHandler>>> {
     if !config.hooks.enabled || !config.hooks.plugins.enabled {
         return Ok(Vec::new());
@@ -586,7 +577,6 @@ pub fn trusted_plugin_hook_handlers<C: HookHost>(config: &Config) -> Result<Vec<
     Ok(handlers)
 }
 
-/// 将当前所有受信任插件钩子注册到运行时。
 pub fn register_trusted_plugin_hooks<C: HookHost>(
     runner: &mut HookRunner,
     config: &Config,
@@ -783,7 +773,6 @@ fn truncate_for_diagnostic(text: &str) -> String {
     out
 }
 
-/// Admission compiles every matcher before creating any executable handler.
 pub fn codex_handlers<C: HookHost>(
     name: &str,
     root: &Path,
@@ -921,7 +910,6 @@ pub fn codex_handlers<C: HookHost>(
     })])
 }
 
-/// Keep declaration order even when the host broadcasts observer events concurrently.
 struct OrderedCodexHooks {
     name: String,
     handlers: Vec<Box<dyn HookHandler>>,

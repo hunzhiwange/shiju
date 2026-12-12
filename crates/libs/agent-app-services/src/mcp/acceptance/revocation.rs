@@ -1,4 +1,3 @@
-//! State matrices over the real catalog, Tool executors and shared connection pool.
 use std::{fs, path::Path, sync::Arc, time::Duration};
 use serde_json::json;
 use crate::mcp::McpCatalogStore;

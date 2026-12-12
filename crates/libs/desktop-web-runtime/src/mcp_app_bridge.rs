@@ -1,4 +1,3 @@
-//! MCP Apps RPC admission. Identity comes from the host, never from page parameters.
 use super::mcp_app_download::{Download, DownloadPrompt};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -43,7 +42,6 @@ fn resolve_link(
     approved: Option<bool>,
     open: impl FnOnce(&str) -> bool,
 ) -> Value {
-    // Check the clock even if a late approval won the timeout's final poll.
     if tokio::time::Instant::now() >= deadline || approved.is_none() {
         return action_error(id, "External link confirmation expired");
     }
@@ -58,7 +56,6 @@ fn resolve_link(
 }
 
 fn parse_link(raw: &str) -> Option<reqwest::Url> {
-    // A URL parser can normalize input such as backslashes and stripped controls.
     let authority = raw.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
     if raw.len() > 8192
         || authority.is_empty()
@@ -104,7 +101,6 @@ impl McpAppBridge {
         })
     }
 
-    /// The caller must resolve permission and execution using the bound session/server.
     pub fn receive<F>(
         &mut self,
         session: &str,
@@ -189,7 +185,6 @@ impl McpAppBridge {
                 if self.recent_links.contains(&id) {
                     return denied(id, "Duplicate external link request");
                 }
-                // Bound replay tracking for a long-running app.
                 if self.recent_links.len() == 32 {
                     self.recent_links.pop_front();
                 }
@@ -239,7 +234,6 @@ impl McpAppBridge {
     }
 }
 
-/// A dedicated child has no browser commands or persisted browser profile.
 pub struct McpAppProcess {
     child: std::process::Child,
     input: std::process::ChildStdin,
@@ -333,7 +327,6 @@ impl McpAppProcess {
                     break;
                 }
                 if let Some(message) = line.strip_prefix("mcp-app ") {
-                    // Never block the child pipe on an unresponsive UI consumer.
                     if send.try_send(message.to_owned()).is_err() {
                         break;
                     }
@@ -344,7 +337,6 @@ impl McpAppProcess {
         Ok(Self { child, input, events, document_active, bridge, session, server })
     }
 
-    /// Execution is supplied by the owning session's existing approval path, never the page.
     pub fn poll<F>(&mut self, mut execute: F) -> Result<usize>
     where
         F: FnMut(&str, &str, &str, &Value) -> Result<Value>,
@@ -378,7 +370,6 @@ impl McpAppProcess {
         Ok(count)
     }
 
-    /// Route tool calls through the session binding and user-facing actions through host dialogs.
     pub async fn poll_gateway<F, D>(
         &mut self,
         client: &vw_gateway_client::GatewayClient,
@@ -489,7 +480,6 @@ impl McpAppProcess {
         Ok(())
     }
 
-    /// Deliver only host-selected tool data after the handshake.
     pub fn tool_result(&mut self, arguments: Value, result: Value) -> Result<()> {
         use std::io::Write;
         if !self.bridge.ready || self.bridge.closed {
@@ -510,7 +500,6 @@ impl McpAppProcess {
         self.bridge.close();
         self.document_active.store(false, Ordering::Release);
         if self.child.try_wait()?.is_none() {
-            // Give the page a bounded opportunity to release its resources; never execute new calls during teardown.
             let _ = writeln!(self.input, "{}", json!({"jsonrpc":"2.0","id":"host-teardown","method":"ui/resource-teardown","params":{}})).and_then(|_| self.input.flush());
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(200);
             while let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) {

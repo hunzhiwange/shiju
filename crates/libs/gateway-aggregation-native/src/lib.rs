@@ -1,4 +1,3 @@
-//! Pi and OMP native directory gateway requests.
 #[derive(Debug, Clone)]
 pub struct GatewayAggregationNativeClient {
     transport: gateway_http::GatewayTransport,

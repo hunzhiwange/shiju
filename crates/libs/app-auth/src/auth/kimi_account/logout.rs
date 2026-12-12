@@ -7,7 +7,6 @@ use serde_json::Value;
 use toml_edit::DocumentMut;
 
 impl KimiNativeTarget<'_> {
-    /// Resolve the account behind the selected model in the trusted native profile.
     pub fn default_managed_account(
         &self,
         credentials: &CredentialFileStore,
@@ -43,7 +42,6 @@ impl KimiNativeTarget<'_> {
             return Ok(binding.account_id.clone());
         }
 
-        // An unbound CLI model can resolve a managed account only by an exact grant match.
         let mut matched = None;
         for id in account_ids {
             let Some(saved) = read_managed_grant(credentials, scope, id)? else { continue };
@@ -58,8 +56,6 @@ impl KimiNativeTarget<'_> {
         matched.ok_or(AuthErrorCode::NotFound)
     }
 
-    /// Clear a shared grant only after the private account proves it owns the exact tokens.
-    /// A separately signed-in CLI account has an independent credential owner.
     pub(in crate::auth) fn clear_matching_grant(
         &self,
         scope: AuthAccountScope<'_>,

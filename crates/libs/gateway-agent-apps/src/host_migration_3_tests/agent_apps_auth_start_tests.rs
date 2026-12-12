@@ -238,7 +238,6 @@ fn check_isolated_start(postgres: bool, rejects: bool) -> anyhow::Result<()> {
             }
         });
     }
-    // Runtime paths are initialized once: isolate HOME and PATH before the child starts.
     let home = tempfile::tempdir()?;
     let path = std::env::join_paths([
         home.path().to_path_buf(),
@@ -372,7 +371,6 @@ async fn check_rejections(home: &Path, database: GlobalDatabase) -> anyhow::Resu
         .await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Gateway execution uses the local host; browser callbacks still require a direct peer.
     let (status, body) = gateway
         .post_as(
             FLOWS,

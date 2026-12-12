@@ -1,4 +1,3 @@
-//! Discover only the fixed, unmodified Linux runtime for Cursor's native account flow.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;

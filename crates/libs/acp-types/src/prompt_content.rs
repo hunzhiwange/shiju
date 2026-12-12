@@ -1,5 +1,3 @@
-//! Prompt 内容块的解析、校验与归一化。
-
 use agent_client_protocol::{ContentBlock, ImageContent};
 use serde_json::{Map, Value, json};
 

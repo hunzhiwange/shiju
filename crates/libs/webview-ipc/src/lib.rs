@@ -1,5 +1,3 @@
-//! Pure encoding and decoding for WebView process control messages.
-
 #[cfg(not(target_arch = "wasm32"))]
 use webview_core::{events::{PageFindEvent, UserEvent}, navigation::is_safe_navigation_url};
 

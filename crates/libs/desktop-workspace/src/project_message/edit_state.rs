@@ -1,4 +1,3 @@
-//! 项目编辑草稿、局部事件与窄输入边界。
 use iced::widget::text_editor;
 use desktop_ui_controls::color_picker::ColorFormat;
 use desktop_task_model::TaskBoardSettings;
@@ -12,61 +11,38 @@ pub enum ProjectEditTab {
 }
 #[derive(Debug)]
 pub struct Editor {
-    /// 正在编辑的项目路径
     pub project_edit_path: Option<String>,
-    /// 项目设置当前选中的标签页
     pub project_edit_tab: ProjectEditTab,
-    /// 项目编辑名称输入
     pub project_edit_name: String,
     pub project_edit_task_prefix: String,
     pub project_edit_task_prefix_target: Option<(String, vw_api_project::ProjectScopeDto)>,
     pub project_edit_task_prefix_saving: bool,
     pub project_edit_task_prefix_error: Option<String>,
-    /// 项目图标标识符
     pub project_edit_icon: String,
-    /// 项目图标是否被悬停
     pub project_edit_icon_hovered: bool,
-    /// 项目图标颜色（十六进制）
     pub project_edit_icon_color: String,
-    /// 项目图标颜色选择器是否打开
     pub project_edit_icon_color_picker_open: bool,
-    /// 项目图标颜色格式
     pub project_edit_icon_color_format: ColorFormat,
-    /// 项目启动脚本
     pub project_edit_start_script: String,
-    /// 项目启动脚本编辑器内容
     pub project_edit_start_script_editor: text_editor::Content,
-    /// 项目是否启用 worktree
     pub project_edit_worktree_enabled: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub project_edit_worktree_dirty: bool,
-    /// 项目任务看板设置
     pub project_edit_task_board_settings: desktop_task_model::TaskBoardSettings,
     pub project_edit_workflow_generation: u64,
     pub project_edit_workflow_baseline: Option<Option<desktop_task_model::workflow::TaskPoolWorkflowSnapshotDto>>,
     pub project_edit_workflow_dirty: bool,
     pub project_edit_workflow_saving: bool,
-    /// 项目最大并发数输入
     pub project_edit_max_concurrent_input: String,
-    /// 项目任务看板自动刷新开关
     pub project_edit_task_board_auto_refresh: bool,
-    /// 项目会话自动刷新开关
     pub project_edit_session_auto_refresh: bool,
-    /// 项目会话自动刷新间隔秒数输入
     pub project_edit_session_refresh_interval_seconds_input: String,
-    /// 项目任务看板自动刷新间隔秒数输入
     pub project_edit_task_board_refresh_interval_seconds_input: String,
-    /// 项目任务调度 tick 间隔秒数输入
     pub project_edit_task_board_scheduler_tick_interval_seconds_input: String,
-    /// 项目任务池自动执行 tick 间隔秒数输入
     pub project_edit_task_board_auto_promote_tick_interval_seconds_input: String,
-    /// 项目失败重试分钟数输入
     pub project_edit_failed_retry_minutes_input: String,
-    /// 项目失败最大重试次数输入
     pub project_edit_failed_retry_max_attempts_input: String,
-    /// 项目运行超时分钟数输入
     pub project_edit_running_timeout_minutes_input: String,
-    /// 项目 PR 提交停滞超时秒数输入
     pub project_edit_pr_submitted_stall_timeout_seconds_input: String,
 }
 impl Default for Editor {
@@ -160,7 +136,6 @@ pub enum Event {
     RecentRemoveCanceled,
     RecentRemoveConfirmed(String),
 }
-/// 项目编辑实际使用的借用；编辑草稿由 Editor 唯一持有。
 pub struct State<'a> {
     pub editor: &'a mut Editor,
     pub hovered_recent_project: &'a mut Option<String>,

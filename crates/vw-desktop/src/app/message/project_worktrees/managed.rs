@@ -1,4 +1,3 @@
-//! Desktop mapping for workspace lifecycle effects.
 use crate::app::{App, Message};
 use super::WorktreeSettingsMessage;
 use iced::Task;

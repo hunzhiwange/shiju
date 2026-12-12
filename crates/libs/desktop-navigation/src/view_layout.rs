@@ -1,10 +1,8 @@
-//! Pointer geometry shared by desktop layout adapters.
 pub const MIN_WORK_SIDEBAR_WIDTH: f32 = 220.0;
 pub const MAX_WORK_SIDEBAR_WIDTH: f32 = 520.0;
 pub const MIN_WORK_SPLIT_RATIO: f32 = 0.25;
 pub const MAX_WORK_SPLIT_RATIO: f32 = 0.75;
 
-/// Capture the first pointer position; subsequent positions resize within the given bounds.
 pub fn drag_value(anchor: &mut Option<f32>, position: f32, start: f32, scale: f32, min: f32, max: f32) -> Option<f32> {
     let Some(origin) = *anchor else {
         *anchor = Some(position);
@@ -29,7 +27,6 @@ pub fn global_command(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modi
 #[path = "view_layout_tests.rs"]
 mod tests;
 
-/// Display a translated error over the current window contents.
 pub fn with_error<'a, M: Clone + 'static>(content: iced::Element<'a, M>, i18n: desktop_i18n::I18n, error: String, close: M) -> iced::Element<'a, M> {
             use desktop_ui_controls::system_settings_common::primary_action_btn_style;
             use iced::widget::{button, column, container, row, text};
@@ -96,7 +93,6 @@ pub fn with_error<'a, M: Clone + 'static>(content: iced::Element<'a, M>, i18n: d
 #[path = "view_layout_drag.rs"]
 pub mod drag;
 
-/// Keep notification placement independent of the current page.
 pub fn with_notifications<'a, M: Clone + 'static>(
     main_view: iced::Element<'a, M>,
     notifications: iced::Element<'a, M>,
@@ -113,7 +109,6 @@ pub fn with_notifications<'a, M: Clone + 'static>(
     .into()
 }
 
-/// Always mount the toast layer so changes preserve widget tree identity.
 pub fn with_toast<'a, M: Clone + 'static>(
     content: iced::Element<'a, M>,
     toast: iced::Element<'a, M>,
@@ -135,7 +130,6 @@ pub fn with_toast<'a, M: Clone + 'static>(
     iced::widget::stack![content, toast_layer].into()
 }
 
-/// Cover the window with the selected theme image behind its contents.
 pub fn with_wallpaper<'a, M: Clone + 'static>(
     content: iced::Element<'a, M>,
     path: Option<&std::path::PathBuf>,

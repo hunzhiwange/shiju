@@ -1,4 +1,3 @@
-//! KiloCode GNU model-only launch: private state, empty workspace and Unix relay.
 use super::LinuxDriver;
 
 pub(super) fn driver() -> Option<LinuxDriver> {
@@ -72,11 +71,8 @@ mod linux {
         settings["provider"][&provider]["options"]["baseURL"] = "http://127.0.0.1:1/v1".into();
         settings["provider"][&provider]["options"]["apiKey"] =
             profile.binding.bearer_token().into();
-        // This initial slice has no host workspace or projected tools. Native
-        // commands remain denied even when the desktop has a full-access grant.
         settings["permission"] = serde_json::json!({"*": "deny"});
         settings["plugin"] = serde_json::json!([]);
-        // The gateway owns chat titles; avoid unrequested auxiliary inference.
         settings["agent"] = serde_json::json!({"title": {"disable": true}});
         settings["autoupdate"] = false.into();
         let stage = profile.directory().join("linux");

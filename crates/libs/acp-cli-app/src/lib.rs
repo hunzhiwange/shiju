@@ -1,13 +1,3 @@
-//! ACP 命令行应用与命令分发。
-//!
-//! 本模块负责把进程启动参数接入到库层规划逻辑中，并根据运行模式决定：
-//! - 输出版本信息
-//! - 以前台 CLI 方式执行一次请求
-//! - 以队列所有者模式启动后台进程
-//!
-//! 它本身尽量保持薄入口，只负责环境读取、命令树注册和最终分发，
-//! 具体的参数解析、配置合并和会话执行逻辑下沉到库模块中实现。
-
 use acp_cli_commands::cli::{
     config_command::{ConfigCommand, handle_config_command},
     session_target::resolve_session_target,
@@ -131,7 +121,6 @@ fn resolve_cli_dispatch(matches: &ArgMatches, plan: &PublicCliPlan) -> CliDispat
     }
 }
 
-/// 使用原应用的版本来源执行命令行应用；运行时由调用方提供。
 pub async fn run(version_source: VersionSource) -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
     let current_dir = env::current_dir()?;

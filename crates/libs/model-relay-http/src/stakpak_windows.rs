@@ -1,7 +1,3 @@
-//! Host-owned Chat transport for the offline Stakpak Windows ACP process.
-//!
-//! This is a private stdio extension, not a network endpoint or capability ad.
-//! The owner must bind it to one LPAC launch and close it on prompt cancellation.
 use super::*;
 use futures_util::{Stream, StreamExt};
 use serde_json::{Value, json};
@@ -16,9 +12,6 @@ struct Active {
     remainder: Bytes,
 }
 
-/// Reuses the production HTTP handler in memory: no listener, URL, token or
-/// supplier credential crosses into the child. Its backend still revalidates
-/// connection revision, identity, authorization, routing and revocation.
 pub struct StakpakStdioRelay {
     state: Arc<ServerState>,
     active: Option<Active>,
@@ -72,14 +65,10 @@ impl StakpakStdioRelay {
         })
     }
 
-    /// Cancellation drops the response guard, cancelling the upstream stream.
-    /// This does not revoke a binding owned by the enclosing launch profile.
     pub fn cancel(&mut self) {
         self.active.take();
     }
 
-    /// Only the dedicated LPAC stdio dispatcher may call this method. Errors
-    /// contain fixed text, never a request body, response body or credentials.
     pub async fn request(&mut self, params: Value) -> Result<Value, StatusCode> {
         if !self
             .state
@@ -147,8 +136,6 @@ impl StakpakStdioRelay {
                     self.cancel();
                     return Ok(json!({"closed": true}));
                 }
-                // Take ownership across awaits: dropping a cancelled request
-                // future also drops the upstream response and its request guard.
                 let mut active = self.active.take().unwrap();
                 while active.remainder.is_empty() {
                     match active.stream.next().await {

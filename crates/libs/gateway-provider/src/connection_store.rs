@@ -1,5 +1,3 @@
-//! A scoped store for connection references and selections.
-
 use std::{collections::BTreeMap, path::Path};
 
 use agent_database::GlobalDatabase;
@@ -23,15 +21,12 @@ pub struct ConnectionStore {
     secrets: SecretStore,
 }
 
-/// The gateway resolves every member before opening the store.
 pub struct ConnectionOwner<'a> {
     pub tenant: &'a TenantScope,
     pub host: &'a str,
     pub directory: &'a str,
 }
 
-/// Internal reference held by the gateway. Managed credentials remain with their
-/// existing account service. The API key is encrypted before entering the database.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ConnectionCredential {
@@ -52,7 +47,6 @@ pub enum ConnectionCredential {
     VertexAdc { binding: VertexAdcBinding },
 }
 
-/// The user and resource authorized through the gateway's existing Azure CLI login.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AzureCliBinding {
     pub tenant_id: String,
@@ -62,7 +56,6 @@ pub struct AzureCliBinding {
     pub principal: String,
 }
 
-/// The gateway's selected Vertex resource and impersonated service account.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VertexAdcBinding {
     pub project: String,
@@ -70,14 +63,12 @@ pub struct VertexAdcBinding {
     pub service_account: String,
 }
 
-/// Where this key was authorized to be used when saved.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiKeyTarget {
     pub url: String,
     pub adapter: String,
 }
 
-/// Internal selection read atomically with its credential and revision.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SelectedConnection {
     pub summary: ProviderConnectionSummary,
@@ -101,10 +92,8 @@ struct Records {
     selections: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     selection_revisions: BTreeMap<String, BTreeMap<String, String>>,
-    // Default for this owner when a directory has no OpenAI selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     chatgpt_selection: Option<DefaultSelection>,
-    // Owner defaults for endpoint-bound API keys. Empty IDs preserve revocation.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     api_key_defaults: BTreeMap<String, DefaultSelection>,
 }
@@ -154,8 +143,6 @@ impl Records {
         if self.chatgpt_selection.is_some() {
             return;
         }
-        // Older stores only recorded directory selections. Restore a default when
-        // their OpenAI choices agree on a saved ChatGPT connection.
         let mut choices = self.selections.iter().filter_map(|(directory, providers)| {
             providers.get(OPENAI_PROVIDER_ID).map(|id| (directory, id))
         });
@@ -180,7 +167,6 @@ impl Records {
             if self.api_key_defaults.contains_key(&record.provider_id) {
                 continue;
             }
-            // A legacy selection can be inherited only if every explicit directory choice agrees.
             let mut choices = self.selections.iter().filter_map(|(directory, providers)| {
                 providers.get(&record.provider_id).map(|id| (directory, id))
             });
@@ -236,14 +222,12 @@ impl Records {
             if let Some(id) = providers.get_mut(&record.provider_id)
                 && *id == record.id
             {
-                // Keep an explicit revoked selection so a legacy credential cannot take over.
                 id.clear();
             }
         }
         if let Some(selection) = &mut self.chatgpt_selection
             && selection.id == record.id
         {
-            // Preserve revocation for directories that inherited this connection.
             selection.id.clear();
         }
         if let Some(selection) = self.api_key_defaults.get_mut(&record.provider_id)
@@ -255,7 +239,6 @@ impl Records {
 
     fn select(&mut self, directory: &str, position: usize) {
         let record = &self.connections[position];
-        // Keep a running relay valid when the desktop reapplies the same selection.
         let mut previous = self.selection(directory, &record.provider_id)
             .filter(|(id, _)| *id == record.id)
             .map(|(_, revision)| revision.to_owned());
@@ -264,8 +247,6 @@ impl Records {
             if self.chatgpt_selection.as_ref().is_none_or(|choice| choice.id != record.id) {
                 previous = None;
             }
-            // A fresh ChatGPT choice replaces earlier managed-account choices that
-            // could take over again when the desktop restores another directory.
             for (directory, providers) in &mut self.selections {
                 if let Some(id) = providers.get(OPENAI_PROVIDER_ID)
                     && self.connections.iter().any(|record| {
@@ -476,8 +457,6 @@ impl ConnectionStore {
         self.save(owner, provider_id, method_id, ConnectionCredential::AzureCli { binding }, select)
     }
 
-    /// The adapter must verify the reference in the existing credential owner's
-    /// account store before calling this method.
     pub fn save_managed(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -523,7 +502,6 @@ impl ConnectionStore {
         )
     }
 
-    /// Persist the rotated grant without changing the selected account's revision.
     pub fn rotate_digitalocean_oauth(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -563,7 +541,6 @@ impl ConnectionStore {
         )
     }
 
-    /// Replace only the grant that initiated refresh. Selection revisions stay stable.
     pub fn rotate_snowflake_oauth(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -622,7 +599,6 @@ impl ConnectionStore {
         )
     }
 
-    /// Replace a rotating grant without changing the account or resurrecting a removed connection.
     pub fn rotate_gitlab_oauth(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -739,7 +715,6 @@ impl ConnectionStore {
         })
     }
 
-    /// The legacy deletion route addresses the API-key slot by provider.
     pub fn remove_api_key(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -758,7 +733,6 @@ impl ConnectionStore {
         })
     }
 
-    /// Resolve a connection only through its exact gateway owner and provider.
     pub fn credential(
         &self,
         owner: &ConnectionOwner<'_>,
@@ -791,8 +765,6 @@ impl ConnectionStore {
         self.secrets.decrypt(encrypted).map_err(|_| unavailable())
     }
 
-    /// Admit a synchronous step while selection changes and key rotation are
-    /// excluded by the same transaction used by connection writers.
     pub fn with_current_selection<T>(
         &self,
         owner: &ConnectionOwner<'_>,

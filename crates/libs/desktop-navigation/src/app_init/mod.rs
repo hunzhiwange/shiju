@@ -1,4 +1,3 @@
-//! Navigation-owned initial states; the host only assembles domain states and native resources.
 use std::collections::{HashMap, HashSet};
 
 pub mod external_apps;
@@ -141,7 +140,6 @@ pub fn sidebar(cfg: &serde_json::Value) -> crate::panel::work_sidebar::State {
     }
 }
 
-/// Apply only navigation-owned preferences; omitted fields preserve in-flight local state.
 pub fn apply_preferences(
     navigation_panels: &mut crate::panel::settings::State,
     navigation_mode: &mut crate::panel::workspace_mode::State,

@@ -1,4 +1,3 @@
-//! Defaults form consumes the gateway section; configuration IO stays on the executor.
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error, success};
 use desktop_ui_controls::system_settings_common::*;
 use vw_api_openclaw_settings::*;
@@ -63,7 +62,6 @@ pub fn entry(i18n: desktop_i18n::I18n, ) -> Element<'static, Message> {
         .on_press(message(Event::Open))
         .into()
 }
-// Match the domain's form projection, including numeric legacy timeout fallback.
 fn project_fields(value: &OpenClawAgentsDefaults) -> [String; 4] {
     std::array::from_fn(|i| {
         let v = value.0.get(FIELDS[i].0);
@@ -99,7 +97,6 @@ fn candidate(
             }
         }
     }
-    // Clear only the known numeric alias; never migrate unrelated legacy data.
     if next.0.get("timeout").is_some_and(serde_json::Value::is_number) {
         next.0.remove("timeout");
     }

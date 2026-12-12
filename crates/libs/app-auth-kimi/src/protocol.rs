@@ -1,5 +1,3 @@
-//! Regional endpoints and bounded OAuth response fields.
-
 pub use app_auth_core::response::{read_json_limited, utc_now};
 use reqwest::{RequestBuilder, Url};
 use serde_json::Value;

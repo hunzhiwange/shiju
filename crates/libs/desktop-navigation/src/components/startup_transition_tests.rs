@@ -1,5 +1,3 @@
-//! 验证本地服务启动过渡页在各主题下都能构建。
-
 use super::startup_transition;
 use super::startup_transition::NativeStartupState;
 

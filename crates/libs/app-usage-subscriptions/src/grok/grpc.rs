@@ -1,5 +1,3 @@
-//! Compatibility path for the original Grok gRPC-web billing response.
-
 use chrono::{DateTime, SecondsFormat};
 use reqwest::{RequestBuilder, StatusCode};
 use {
@@ -126,9 +124,6 @@ struct Scan {
 }
 
 impl Scan {
-    // The legacy endpoint has no published descriptor in the pinned source.
-    // Preserve the shallowest usage candidate and known reset path. A nested
-    // field may be opaque bytes, so keep its candidates only if it parses.
     fn fields(
         &mut self,
         mut body: &[u8],

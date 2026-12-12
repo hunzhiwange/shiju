@@ -1,4 +1,3 @@
-//! 启动时的工具、技能与 hook 工厂，以及配置监听器的窄端口。
 use std::{path::Path, sync::Arc};
 use agent_config::runtime_schema::{AutonomyConfig, Config};
 use anyhow::Result;

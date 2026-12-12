@@ -1,14 +1,9 @@
-//! Pure differences over executor-authorized observations, never configuration writes.
 use std::collections::{BTreeMap, BTreeSet};
 
 use vw_api_project_profiles::{
     ProjectProfileCategory, ProjectProfilePayload, ProjectProfileScope,
 };
 
-/// Existing references and their observed effective enablement in one host/group.
-/// The executor must authorize and resolve each captured category before calling
-/// preview. Unreadable or unsupported state must return an error upstream, never
-/// an empty map. Skill keys are installation IDs, not directory names.
 #[derive(Debug, Default)]
 pub struct PreviewState {
     pub providers: BTreeMap<String, bool>,
@@ -18,7 +13,6 @@ pub struct PreviewState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PreviewAction {
-    /// Singleton domain operation; do not implement as independent toggles.
     Select,
     Enable,
     Disable,
@@ -39,10 +33,6 @@ pub struct ProfilePreview {
     pub items: Vec<PreviewItem>,
 }
 
-/// Read-only plan in provider, MCP, and skill order, then reference ID order.
-/// Missing references are diagnostic items, never executable operations. The
-/// caller must revalidate versions, authorization and observations before apply;
-/// this result grants no write permission and is not an execution token.
 pub fn preview(
     target: &ProjectProfilePayload,
     group: ProjectProfileScope,
@@ -73,7 +63,6 @@ fn plan_selection(
     current: &BTreeMap<String, bool>,
     items: &mut Vec<PreviewItem>,
 ) {
-    // A dangling singleton must not deactivate the currently working selection.
     let action = match current.get(id) {
         None => Some(PreviewAction::Missing),
         Some(false) => Some(PreviewAction::Select),

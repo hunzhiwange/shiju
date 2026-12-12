@@ -1,7 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-//! 任务看板弹窗的测试，覆盖设置及上下文菜单。
-//! 边界值 fixture 用于验证标签区分和分页。
 use crate::message::TaskBoardSettingsModalTab;
 use desktop_task_model::{Task, TaskStatus};
 use crate::slice_view_fixture::Fixture;

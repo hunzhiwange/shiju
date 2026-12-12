@@ -1,5 +1,3 @@
-//! 变量赋值、变量聚合与列表操作节点的可视化面板。
-
 #[cfg(test)]
 fn message(edit: WorkflowDataNodeEdit) -> Message {
     Message::WorkflowTool(crate::view::data_nodes::message(edit))

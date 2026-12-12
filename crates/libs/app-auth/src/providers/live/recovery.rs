@@ -1,5 +1,3 @@
-//! Durable intent recovery. Resource registrations originate only from an
-//! executor-authorized guard, never from pending paths or HTTP input.
 use super::{
     commit::{ProviderTransactions, apply_target, filename, validate_target},
     stage::digest,
@@ -22,7 +20,6 @@ use vw_api_app_identity::{AppId};
 pub enum RecoveryOutcome {
     Discarded,
     RolledForward,
-    /// Relative filenames only; callers must authorize before exposing these.
     RolledForwardExcept {
         names: Vec<Vec<u8>>,
     },
@@ -41,13 +38,10 @@ struct RegisteredDirectory {
 }
 
 impl ProviderTransactions {
-    /// Called by executor initialization. Each app failure retains its intent;
-    /// other registered applications can still recover independently.
     pub fn recover_on_startup(&self) -> Vec<(AppId, Result<RecoveryOutcome, WriteError>)> {
         let mut outcomes = Vec::new();
         for entry in crate::apps::catalog::catalog() {
             let app = entry.metadata.id;
-            // Lock order must match commit: physical guard, then host-state flock.
             let result = (|| {
                 if self.pending(app)?.is_none() {
                     return Ok(None);
@@ -87,7 +81,6 @@ impl ProviderTransactions {
         let mut records = Vec::new();
         for directory in guard.directories() {
             let mut path = [0u8; libc::PATH_MAX as usize];
-            // SAFETY: retained directory descriptor and writable PATH_MAX buffer.
             if unsafe { libc::fcntl(directory.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } < 0
             {
                 return Err(WriteError::InvalidResource);
@@ -179,8 +172,6 @@ impl ProviderTransactions {
         let current = self.state(app)?;
         super::project_binding::validate_recovery(&current, &pending)?;
         self.validate_claude_login(&pending.tenant, &pending.target)?;
-        // Validate all records before modifying any file. Targets and temporary
-        // names occupy disjoint namespaces; duplicates could corrupt cleanup.
         let mut targets = HashSet::new();
         let mut staged = HashSet::new();
         for file in &pending.files {
@@ -223,8 +214,6 @@ impl ProviderTransactions {
                     skipped.push(file.name.clone());
                     continue;
                 }
-                // Preserve the staged file's exact mode and use the original
-                // owner of descriptor-relative atomic file publication.
                 let write = super::write_guard::PreparedWrite {
                     directory: guard.directory_at(file.directory)?,
                     name: child(&file.name)?,
@@ -235,7 +224,6 @@ impl ProviderTransactions {
                 write.publish()?;
                 guard.directory_at(file.directory)?.sync_all().map_err(|_| WriteError::Io)?;
             }
-            // A joint record cannot settle against a partially recovered projection.
             if pending.provider_record.is_some() && !skipped.is_empty() {
                 return Err(WriteError::Conflict);
             }
@@ -243,7 +231,6 @@ impl ProviderTransactions {
                 participant.finish(change, true)?;
             }
             let mut state = self.state(app)?;
-            // A Kimi binding is contingent on publishing its native selection.
             if pending.target.kimi_binding.is_none() || skipped.is_empty() {
                 apply_target(&mut state, &pending.tenant, &pending.target);
                 self.save(app, "state", &state)?;
@@ -291,7 +278,6 @@ fn child(bytes: &[u8]) -> Result<CString, WriteError> {
 }
 fn unlink(directory: &File, bytes: &[u8]) -> Result<(), WriteError> {
     let name = child(bytes)?;
-    // SAFETY: validated direct child and retained descriptor. Never follows a link.
     if unsafe { libc::unlinkat(directory.as_raw_fd(), name.as_ptr(), 0) } != 0
         && std::io::Error::last_os_error().kind() != std::io::ErrorKind::NotFound
     {
@@ -299,8 +285,6 @@ fn unlink(directory: &File, bytes: &[u8]) -> Result<(), WriteError> {
     }
     Ok(())
 }
-/// Absolute physical paths only. Every component is opened without following
-/// symlinks; inode identity must additionally match the trusted registration.
 fn open_directory(path: &Path) -> Result<File, WriteError> {
     if !path.is_absolute() {
         return Err(WriteError::InvalidResource);
@@ -312,7 +296,6 @@ fn open_directory(path: &Path) -> Result<File, WriteError> {
             Component::Normal(name) => child(name.as_bytes())?,
             _ => return Err(WriteError::InvalidResource),
         };
-        // SAFETY: owned parent descriptor and validated component; owns returned fd.
         let fd = unsafe {
             libc::openat(
                 directory.as_raw_fd(),
@@ -323,7 +306,6 @@ fn open_directory(path: &Path) -> Result<File, WriteError> {
         if fd < 0 {
             return Err(WriteError::InvalidResource);
         }
-        // SAFETY: newly owned descriptor from openat.
         directory = unsafe { File::from_raw_fd(fd) };
     }
     Ok(directory)

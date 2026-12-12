@@ -1,4 +1,3 @@
-//! Read server-owned session metadata only when its sidebar details are requested.
 use crate::app::{App, Message};
 use iced::Task;
 

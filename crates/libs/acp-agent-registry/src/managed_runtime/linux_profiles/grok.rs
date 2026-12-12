@@ -1,4 +1,3 @@
-//! Fixed Grok Build native entry. Managed model and mount capabilities require separate evidence.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{Stage, installed_runtime_exists, publish_linux_runtime, root};
 use serde::Deserialize;

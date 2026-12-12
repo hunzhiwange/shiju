@@ -1,7 +1,3 @@
-//! 活动 TUI 的稳定命令目录与纯路由结果。
-//!
-//! 本模块只描述命令及其当前可用性，不持有 Gateway client，也不执行副作用。
-
 use session_ui_types::ChatSessionMeta;
 use vw_tui::V3SelectionItem;
 
@@ -333,7 +329,6 @@ pub(crate) fn route_selection(surface: &str, item_id: &str) -> Result<CommandRou
     }
 }
 
-/// 将 Gateway 会话摘要转为可搜索、只携带稳定 ID 的选择项。
 pub(crate) fn session_resume_items(previews: &[ChatSessionMeta]) -> Vec<V3SelectionItem> {
     previews
         .iter()

@@ -81,10 +81,10 @@ fn cc_mcp_t12_guarded_lifecycle_matches_golden_and_reads_back() {
     assert!(entry.enabled && entry.connection == updated);
     assert!(!fixture.bytes().contains("Bearer mcp-header"));
 
-    fixture.edit("http-server", CodexEdit::Remove).unwrap(); // disable
+    fixture.edit("http-server", CodexEdit::Remove).unwrap();
     assert!(fixture.read("http-server").unwrap().is_none());
     let disabled = fixture.bytes();
-    fixture.edit("http-server", CodexEdit::Remove).unwrap(); // delete
+    fixture.edit("http-server", CodexEdit::Remove).unwrap();
     assert_eq!(fixture.bytes(), disabled);
     assert!(disabled.starts_with(before));
     assert!(fixture.read("stdio-server").unwrap().is_some());

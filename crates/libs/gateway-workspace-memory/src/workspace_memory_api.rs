@@ -1,4 +1,3 @@
-//! Fixed workspace routes. Content never appears in diagnostic errors.
 use super::GatewayWorkspaceMemoryClient;
 use serde::{Deserialize, Serialize};
 use {
@@ -36,8 +35,6 @@ pub struct WorkspaceSearchResponse {
     pub results: Option<Vec<DailyMemorySearchResult>>,
 }
 
-/// Bound to the submitting client and scope. Keep this handle to release server
-/// results with cancel, including after completion. Dropping it does not send IO.
 pub struct WorkspaceSearch {
     client: GatewayWorkspaceMemoryClient,
     scope: WorkspaceMemoryScope,
@@ -50,8 +47,6 @@ impl WorkspaceSearch {
         self.client.workspace_request(reqwest::Method::GET, &format!("search/{}", self.id), &self.scope, token, None).await?
             .json().await.map_err(|_| WorkspaceMemoryError::Decode)
     }
-    /// Stop local result consumption before sending cancellation. Failure may be
-    /// retried with this handle; polling remains disabled even if DELETE fails.
     pub async fn cancel(&mut self, token: &str) -> Result<AppOperationStatus, WorkspaceMemoryError> {
         self.cancelled = true;
         let response: WorkspaceSearchResponse = self.client.workspace_request(reqwest::Method::DELETE, &format!("search/{}", self.id), &self.scope, token, None).await?
@@ -85,13 +80,9 @@ impl GatewayWorkspaceMemoryClient {
         self.workspace_request(reqwest::Method::DELETE, &format!("daily/{}", filename.as_str()), scope, token, None).await?;
         Ok(())
     }
-    /// Submission returns progress, never implies search completion. No hidden
-    /// polling or detached task continues after callers stop consuming the handle.
     pub async fn search_daily_memory_files(&self, scope: &WorkspaceMemoryScope, query: String, token: &str) -> Result<(WorkspaceSearch, WorkspaceSearchResponse), WorkspaceMemoryError> {
         let response: WorkspaceSearchResponse = self.workspace_request(reqwest::Method::POST, "search", scope, token, Some(serde_json::json!({"query":query}))).await?
             .json().await.map_err(|_| WorkspaceMemoryError::Decode)?;
-        // The server issues UUIDs. Reject path syntax instead of accepting an
-        // arbitrary resource path from an untrusted response.
         let id = response.progress.operation_id.as_ref().to_owned();
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             return Err(WorkspaceMemoryError::Decode);

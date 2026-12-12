@@ -1,7 +1,3 @@
-//! Read-only status data rendered above the copied composer.
-//! 本模块负责输入框上方状态栏的只读数据。
-//! ChatWidget 仅维护展示状态、历史、输入队列与覆盖层；运行时业务由外层系统负责。
-
 use tui_contracts::presentation::V3ChatStatus;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

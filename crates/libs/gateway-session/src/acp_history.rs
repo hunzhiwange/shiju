@@ -1,4 +1,3 @@
-//! Read the gateway-owned transcript before appending a request-owned ACP turn.
 use crate::stream_host::StreamHost;
 use gateway_types::ApiError;
 use serde_json::Value;
@@ -62,8 +61,6 @@ pub(super) async fn load<H: StreamHost>(
     .map_err(|_| ApiError::internal("ACP history unavailable"))?;
     let Some(info) = info else { return Ok((Vec::new(), Vec::new())) };
     validate_scope(&info, session, project, directory)?;
-    // This projection already locks persisted history, checks the current project
-    // and directory, and serializes completed tool results as context only.
     H::load_fork_history(&info)
         .await
         .map_err(|_| ApiError::bad_request("ACP persisted history unavailable"))

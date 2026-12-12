@@ -1,5 +1,3 @@
-//! Desktop workflow message mapping.
-
 #[cfg(test)]
 pub(super) fn build_variable_panel_modal(
     i18n: desktop_i18n::I18n,

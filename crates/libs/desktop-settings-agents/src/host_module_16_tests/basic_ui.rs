@@ -1,4 +1,3 @@
-//! Profile forms, catalog inputs and selectable help over local state.
 use super::profile_update::ProfileFixture;
 use super::{profile_inputs as inputs, profile_render as profile_modal};
 use crate::message::AgentsMessage as A;
@@ -271,7 +270,6 @@ impl<'a> Scene<'a> {
             )
             .is_empty()
         );
-        // UserInterface reacquires the overlay before drawing, just as the runtime does.
         self.ui.draw(renderer, theme, &Style { text_color: theme.palette().text }, cursor);
         let pixels = renderer.screenshot(self.size, 1.0, theme.palette().background);
         if let Some(directory) = std::env::var_os("SHIJU_UI_REFRESH_16_SCREENSHOTS") {
@@ -487,7 +485,7 @@ async fn ui_refresh_16_preserves_values_and_disabled_states() {
         );
         assert!(scene.key(&mut renderer, Named::Escape).is_empty());
         assert!(scene.geometry(&renderer).scrolls.is_empty());
-        assert!(scene.key(&mut renderer, Named::Enter).is_empty()); // focus survives Esc
+        assert!(scene.key(&mut renderer, Named::Enter).is_empty());
         assert!(scene.key(&mut renderer, Named::ArrowDown).is_empty());
         assert!(matches!(scene.key(&mut renderer, Named::Enter).as_slice(),
             [Message::Agents(A::ProfileModelChanged(AgentDefault::Fixed(model)))]

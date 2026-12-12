@@ -1,8 +1,3 @@
-//! 持久化子会话执行入口。
-//!
-//! 执行前为父子关系预留稳定会话 ID。首轮有效回复落盘后提交会话，
-//! 失败和取消仍保留原 ID 及运行诊断。
-
 use anyhow::Result;
 use std::future::Future;
 use vw_api_chat::chat::GatewayChatStreamRequest;
@@ -24,7 +19,6 @@ pub(crate) fn followup_request(prompt: String) -> session_port::child_agent::Chi
     #[cfg(target_arch = "wasm32")]
     ChildAgentFollowup { prompt, scope: None }
 }
-// Child history projection is owned by session-engine.
 pub use session_engine::child_agent::run::{ChildAgentRunInput, ChildAgentRunResult, ChildAgentTerminalState, ForkTurns};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(crate) use session_engine::child_agent::run::{task_summary, visible_answer_from_execution_output};

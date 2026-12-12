@@ -1,10 +1,3 @@
-//! ACP 客户端门面。
-//!
-//! 该模块提供面向上层调用方的 `AcpClient`，负责配置 ACP 代理进程、
-//! 管理后台 actor 线程、转发会话控制请求，并暴露提示词执行、取消、
-//! 权限统计和生命周期查询等能力。具体的 actor 循环、事件回调和辅助函数
-//! 拆分到 `client/*` 子模块中。
-
 use std::collections::{HashMap, HashSet};
 use std::error::Error as StdError;
 use std::path::{Path, PathBuf};
@@ -216,21 +209,15 @@ use self::state::*;
 
 const DEFAULT_ACTOR_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Lifetime ownership of a mounted skill view, retained until client shutdown.
 pub trait SkillMountLease: Send + Sync {}
 impl<T: Send + Sync> SkillMountLease for T {}
 
-/// Request-owned host paths for the managed Linux VT Code sandbox.
 #[derive(Clone)]
 pub struct VtcodeLinuxSandbox {
     pub relay_socket: PathBuf,
     pub model_config: PathBuf,
 }
 
-/// ACP 客户端的可复用句柄。
-///
-/// 该类型是上层与 ACP 代理交互的主要入口。它持有启动配置、权限策略、
-/// 回调和后台 actor 状态；克隆句柄会共享同一个 actor 状态和当前提示词控制。
 #[derive(Clone)]
 pub struct AcpClient {
     harn_linux: Arc<Mutex<Option<HarnLinuxSession>>>,

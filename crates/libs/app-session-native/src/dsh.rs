@@ -1,4 +1,3 @@
-//! Read-only DeepSeek Harness session browser; native Web UI owns resume/delete.
 use app_session_core::{blocks, utils};
 use vw_api_external_session::*;
 use serde_json::Value;
@@ -24,7 +23,6 @@ fn generation(path: &Path) -> Option<u64> {
         .ok()
 }
 
-/// Decompress complete independent frames; a partially appended final frame waits for the next scan.
 pub(crate) fn read_session(path: &Path) -> Result<Vec<u8>, String> {
     validate_file(path)?;
     let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
@@ -60,7 +58,6 @@ pub(crate) fn read_session(path: &Path) -> Result<Vec<u8>, String> {
 
 fn files(root: &Path) -> Vec<PathBuf> {
     let mut result = vec![];
-    // Native layout is <project>/<session>/session.vN.jsonl[.zstd]. Do not follow directory links.
     for project in fs::read_dir(root)
         .into_iter()
         .flatten()
@@ -95,7 +92,6 @@ fn files(root: &Path) -> Vec<PathBuf> {
     result
 }
 
-/// `data_dir` comes from the selected execution host's trusted DSH instance.
 pub fn scan_sessions(data_dir: &Path, identity: &ExternalSessionIdentity) -> Result<Vec<SessionMeta>, String> {
     if !data_dir.is_absolute() || identity.provider != SessionProvider::Dsh {
         return Err("Expected a DSH instance root and identity".into());
@@ -153,14 +149,11 @@ fn parse_messages(data: &[u8]) -> Result<Vec<SessionMessage>, String> {
     for line in data.split_inclusive(|byte| *byte == b'\n') {
         let start = offset;
         offset += line.len();
-        // An incomplete JSONL tail is still being written.
         if !line.ends_with(b"\n") {
             break;
         }
         let record: Value =
             serde_json::from_slice(line).map_err(|_| "Invalid DeepSeek Harness session JSONL")?;
-        // Replacement copies only alter the model-visible surface. The human
-        // transcript retains append-origin messages and full tool outputs.
         if record["surfaceOp"]["op"] == "replace" {
             continue;
         }

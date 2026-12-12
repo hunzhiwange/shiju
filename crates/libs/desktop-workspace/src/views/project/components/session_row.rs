@@ -1,5 +1,3 @@
-//! Shared session rows for the code and work sidebars.
-
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -26,7 +24,6 @@ const ROW_PADDING: f32 = 8.0;
 const STATUS_SIZE: f32 = 14.0;
 const RUNNING_RING_FRAMES: usize = 16;
 
-// Rotate the arc inside the SVG so its bounds stay fixed across frames.
 static RUNNING_RING_ICONS: LazyLock<[svg::Handle; RUNNING_RING_FRAMES]> = LazyLock::new(|| {
     std::array::from_fn(|frame| {
         let angle = frame as f32 * 360.0 / RUNNING_RING_FRAMES as f32;

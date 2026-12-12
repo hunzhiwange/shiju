@@ -1,4 +1,3 @@
-//! Session-scoped ACP controls. Reads never start an agent or send a prompt.
 use gateway_types::ApiError;
 use gateway_instance::host::InstanceQuery;
 use axum::{extract::Query, http::HeaderMap};

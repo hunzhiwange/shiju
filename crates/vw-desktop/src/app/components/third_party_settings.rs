@@ -1,4 +1,3 @@
-//! Final desktop composition for third-party resources and application details.
 use super::system_settings_common::{
     icon_btn, icon_svg, rounded_action_btn_style, settings_divider, settings_muted_text_style,
     settings_page_heading,
@@ -480,7 +479,6 @@ pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
     }
 }
 
-/// Invalidate transient UI and request generations without changing domain targets.
 pub(crate) fn invalidate(app: &mut App) {
     app.apps_catalog.commands.invalidate();
     let s = &mut app.apps_catalog;
@@ -501,7 +499,6 @@ pub(crate) fn invalidate(app: &mut App) {
     s.openclaw_defaults.invalidate();
     s.hermes_dashboard.invalidate();
     s.connection_open = false;
-    // Provider overlays retain their own request scope; dismiss their presentation.
     app.app_providers.scope = None;
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -517,7 +514,6 @@ mod tests;
 #[path = "third_party_settings_integration_tests.rs"]
 mod integration_tests;
 
-/// Main-page composition; all configuration dialogs stay attached to this page.
 pub(crate) fn standalone(app: &App) -> Element<'_, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     if usage::is_visible(app) {
@@ -592,7 +588,6 @@ pub(crate) fn ensure_agent_providers(app: &mut App) -> Task<Message> {
     list::update(app, ListMessage::Open(id))
 }
 
-/// Whether third-party resource operations currently belong to the visible page.
 pub(crate) fn is_visible(app: &App) -> bool {
     app.navigation_tabs.screen == crate::app::Screen::ThirdPartyAgents
         && !app.navigation_panels.show_system_settings

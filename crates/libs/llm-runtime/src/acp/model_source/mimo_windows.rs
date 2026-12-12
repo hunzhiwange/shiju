@@ -1,4 +1,3 @@
-//! Bind ordinary ACP scheduling to the reviewed, offline Windows model pipe.
 use super::{profile::AcpLaunchProfile, profile::REFERENCE_ENV};
 use std::sync::Arc;
 use acp_host_io::isolated_stdio::MimoToolChannel;
@@ -51,7 +50,6 @@ async fn run(
     revoked: tokio::sync::oneshot::Receiver<()>,
 ) -> std::io::Result<()> {
     let result = async {
-        // Repeat identity validation at the last point before LPAC.
         let executable = acp_agent_registry::verify_windows_acp_launch(
             "mimo-code",
             &config.command,
@@ -88,7 +86,6 @@ async fn run(
         outcome
     }
     .await;
-    // Completion and startup failure both retire this prompt's binding.
     binding.revoke();
     result
 }
@@ -151,8 +148,6 @@ fn validate(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
             && profile.model_supports_tool_call,
         "Invalid Windows Mimo model-only launch"
     );
-    // Official stock binaries on both architectures remain rejected by production
-    // contracts. Only a pinned, reviewed session-model artifact may reach LPAC.
     acp_agent_registry::verify_windows_acp_launch(
         "mimo-code",
         &profile.config().command,

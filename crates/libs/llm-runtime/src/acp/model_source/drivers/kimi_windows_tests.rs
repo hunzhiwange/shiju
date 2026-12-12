@@ -156,8 +156,6 @@ fn launch_profile(config: AcpAgentConfig) -> AcpLaunchProfile {
 #[test]
 fn windows_kimi_configure_rejects_path_lookup_and_foreign_exe_before_creating_state() {
     let root = private_root();
-    // None of these are the installed, digest-checked Kimi entry. In particular,
-    // the driver must not defer identity validation until after writing TOML.
     for command in [
         "kimi".to_owned(),
         "kimi.exe".to_owned(),

@@ -1,7 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-//! `task-pool` 路由、确认与内部 publish 排除测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

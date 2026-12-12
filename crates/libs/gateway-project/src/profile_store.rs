@@ -1,6 +1,3 @@
-//! Tenant-shared entities and host/group selection in one atomic settings record.
-//! Callers resolve project identity and authorize the execution host before entry.
-
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, ensure};
@@ -45,7 +42,6 @@ pub struct ProjectProfileStore {
 }
 
 impl ProjectProfileStore {
-    /// `execution_host_id` must come from executor identity, never a request body.
     pub fn new(database: GlobalDatabase, execution_host_id: String) -> Result<Self> {
         ensure!(!execution_host_id.trim().is_empty(), "empty execution host id");
         Ok(Self {
@@ -54,8 +50,6 @@ impl ProjectProfileStore {
         })
     }
 
-    /// One synchronous executor job owns the entire read/apply/save/select sequence.
-    /// Invoke from a blocking worker, after project/host/domain authorization.
     pub fn with_operation<T>(
         &self,
         tenant: &TenantScope,
@@ -66,8 +60,6 @@ impl ProjectProfileStore {
     }
 }
 
-/// Only constructed while the outer operation lock is held. Never send this
-/// borrowed context to another job or retain it across an await.
 pub struct ProfileOperation<'a> {
     store: &'a ProjectProfileStore,
     tenant: &'a TenantScope,
@@ -75,8 +67,6 @@ pub struct ProfileOperation<'a> {
 }
 
 impl ProfileOperation<'_> {
-    /// Called on the authorized executor with domain readers for the same scope.
-    /// Creation only inserts an entity; existing host/group pointers are preserved.
     pub fn create_from_current<P, M, S>(
         &self,
         name: &str,
@@ -98,8 +88,6 @@ impl ProfileOperation<'_> {
         ).map_err(|error| anyhow::anyhow!("{error}"))
     }
 
-    /// Capture on the authorized executor, then merge under the storage transaction.
-    /// Callers must authorize the project and all domain reads beforehand.
     pub fn resnapshot<P, M, S>(
         &self,
         id: &ProjectProfileId,
@@ -116,14 +104,12 @@ impl ProfileOperation<'_> {
     {
         ensure!(scope.project.tenant_scope() == self.tenant, "profile operation tenant mismatch");
         ensure!(scope.target_host_id == self.store.execution_host_id, "profile host requires executor dispatch");
-        // Reject corrupt storage, missing identities and stale requests before reads.
         let previous = self.get(scope.project.tenant_scope(), id)?
             .context("project profile not found")?;
         ensure!(previous.version == expected_version, "project profile version conflict");
         let snapshot = app_project_profiles::snapshot::snapshot_current(
             scope, read_provider, read_mcp, read_skills,
         )?;
-        // Native reads never run while holding the settings transaction/record lock.
         self.mutate(scope.project.tenant_scope(), |state| {
             let profile = state.profiles.get_mut(&id.0).context("project profile not found")?;
             app_project_profiles::resnapshot::merge_snapshot(
@@ -133,9 +119,6 @@ impl ProfileOperation<'_> {
         })
     }
 
-    /// Validate the target before autosaving the previous selection. Does not apply
-    /// configuration or move the pointer. The operation owner must serialize the
-    /// entire prepare/apply/select sequence for this authorized host/project/group.
     pub fn prepare_switch<P, M, S>(
         &self,
         target_id: &ProjectProfileId,
@@ -151,8 +134,6 @@ impl ProfileOperation<'_> {
     {
         ensure!(scope.project.tenant_scope() == self.tenant, "profile operation tenant mismatch");
         ensure!(scope.target_host_id == self.store.execution_host_id, "profile host requires executor dispatch");
-        // Decoding the complete stored state rejects malformed target payloads
-        // before any native reads or automatic writes can happen.
         let target = self.get(scope.project.tenant_scope(), target_id)?
             .context("target project profile not found")?;
         let current = self.current(scope.project, scope.target_host_id, scope.group)?;
@@ -167,7 +148,6 @@ impl ProfileOperation<'_> {
         )
     }
 
-    /// Stable ID ordering is independent of database provider or insertion order.
     pub fn list(&self, tenant: &TenantScope) -> Result<Vec<ProjectProfile>> {
         Ok(self.read(tenant)?.profiles.into_values().collect())
     }
@@ -180,8 +160,6 @@ impl ProfileOperation<'_> {
         Ok(self.read(tenant)?.profiles.remove(&id.0))
     }
 
-    /// None creates a new identity; updates require the exact prior version.
-    /// The owner supplies the version token, so clients cannot reset it.
     pub fn save(
         &self,
         tenant: &TenantScope,
@@ -204,8 +182,6 @@ impl ProfileOperation<'_> {
         })
     }
 
-    /// Delete a tenant-shared entity and every selection referring to it atomically.
-    /// Callers must authorize shared-entity deletion, including other host selections.
     pub fn delete(
         &self,
         tenant: &TenantScope,
@@ -222,8 +198,6 @@ impl ProfileOperation<'_> {
         })
     }
 
-    /// Rename the stored entity under the same transaction as the version check.
-    /// Loading here avoids overwriting a concurrently updated snapshot.
     pub fn rename(
         &self,
         tenant: &TenantScope,
@@ -240,8 +214,6 @@ impl ProfileOperation<'_> {
         })
     }
 
-    /// Selection records ownership of a host/group slot, not successful application.
-    /// A different project must explicitly release its slot before reassignment.
     pub fn select(
         &self,
         project: &ProjectScope,
@@ -273,8 +245,6 @@ impl ProfileOperation<'_> {
         })
     }
 
-    /// Consume prepare_switch's authorized target while this operation owns the
-    /// outer lock. Domain adapters run sequentially on the same blocking worker.
     pub fn apply_prepared<P, M, S>(
         &self,
         scope: &SnapshotScope<'_>,
@@ -299,8 +269,6 @@ impl ProfileOperation<'_> {
         )
     }
 
-    /// Callback for apply_prepared: the initial conservative record must commit
-    /// before any native write. Final metadata failure leaves no applied claim.
     pub fn record_application(
         &self,
         scope: &SnapshotScope<'_>,
@@ -339,9 +307,6 @@ impl ProfileOperation<'_> {
         ).and_then(|selection| selection.application))
     }
 
-    /// Clear only this authorized project's current group marker, including a
-    /// dangling reference. An absent marker succeeds; entities and native
-    /// configuration remain unchanged. Another project's slot is never released.
     pub fn clear(
         &self,
         project: &ProjectScope,
@@ -353,8 +318,6 @@ impl ProfileOperation<'_> {
             for selection in state.selections.iter().filter(|selection| {
                 selection.target_host_id == target_host_id && selection.group == group
             }) {
-                // Validate every matching record before removing any, even if
-                // persisted state contains duplicate host/group selections.
                 ensure!(selection.project_id == project.project_id().as_ref(), "profile slot owned by another project");
             }
             state.selections.retain(|selection| {

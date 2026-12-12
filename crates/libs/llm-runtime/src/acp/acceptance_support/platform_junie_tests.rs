@@ -133,7 +133,6 @@ async fn acp_platform_junie_contract_native() {
     client.close().await.unwrap();
     assert!(!created.unwrap().unwrap().session_id.is_empty());
 
-    // Tampering with a non-entry file must also invalidate the fixed install.
     fs::write(entry.parent().unwrap().join("../lib/app/junie.cfg"), "changed").unwrap();
     assert!(
         acp_agent_registry::verify_fixed_linux_cli_launch(

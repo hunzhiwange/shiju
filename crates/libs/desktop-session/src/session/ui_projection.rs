@@ -1,4 +1,3 @@
-//! Session projection state and pin persistence.
 use std::{cell::RefCell, collections::HashSet, sync::Arc};
 pub struct SessionUiProjection<Agent, Sidebar> {
     pub hover_details: std::collections::HashMap<String, super::hover_details::SessionHoverDetails>,
@@ -92,7 +91,6 @@ pub fn load_pins(projects: HashSet<String>) -> Result<HashSet<(String, String)>,
 #[path = "ui_projection_tests.rs"]
 mod tests;
 
-/// Host message classification determines which session projection became stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectionChange {
     Preserve,
@@ -100,7 +98,6 @@ pub enum ProjectionChange {
     All,
 }
 impl<Agent, Sidebar> SessionUiProjection<Agent, Sidebar> {
-    /// Returns whether a cached sidebar was discarded, for host diagnostics.
     pub fn prepare(&mut self, change: ProjectionChange) -> bool {
         match change {
             ProjectionChange::Preserve => false,

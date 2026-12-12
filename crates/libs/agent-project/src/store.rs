@@ -1,7 +1,3 @@
-//! 项目元数据的 SQLite 持久化实现与数据库无关入口。
-//!
-//! 所有读写均以租户和项目作用域为边界，PostgreSQL 操作委托给子模块。
-
 use std::collections::HashSet;
 use std::convert::TryFrom;
 
@@ -94,7 +90,6 @@ COMMIT;
 "#;
 
 #[derive(Debug, Clone)]
-/// 按数据库提供方分派、按完整项目作用域隔离的项目注册表。
 pub struct ProjectStore {
     provider: ProjectStoreProvider,
 }
@@ -106,7 +101,6 @@ enum ProjectStoreProvider {
 }
 
 impl ProjectStore {
-    /// 初始化项目表结构并创建存储实例。
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         let provider = match database.provider() {
             DatabaseProvider::Sqlite => {
@@ -128,7 +122,6 @@ impl ProjectStore {
         Ok(Self { provider })
     }
 
-    /// 在指定租户下创建项目；重复作用域返回数据库约束错误。
     pub fn create(&self, tenant: &TenantScope, info: &Info) -> Result<()> {
         let scope = ProjectScope::new(tenant.clone(), info.id.as_str().into())?;
         self.create_project(&scope, info, None)
@@ -167,7 +160,6 @@ impl ProjectStore {
         }
     }
 
-    /// 用精确注册表快照替换租户项目，并校验当前应保留的项目集合。
     pub(crate) fn import_exact_registry(
         &self,
         tenant: &TenantScope,
@@ -189,7 +181,6 @@ impl ProjectStore {
         }
     }
 
-    /// 按完整作用域读取单个项目。
     pub fn get(&self, scope: &ProjectScope) -> Result<Option<Info>> {
         if scope.project_id().as_ref() == vw_api_transport::LOCAL_PROJECT_ID {
             return Ok(Some(Info {
@@ -219,7 +210,6 @@ impl ProjectStore {
         }
     }
 
-    /// 按稳定更新时间顺序列出租户项目。
     pub fn list(&self, tenant: &TenantScope) -> Result<Vec<Info>> {
         match &self.provider {
             ProjectStoreProvider::Sqlite(database) => {
@@ -243,7 +233,6 @@ impl ProjectStore {
         }
     }
 
-    /// 更新项目元数据；作用域与载荷标识不一致时拒绝写入。
     pub fn update(&self, scope: &ProjectScope, info: &Info) -> Result<bool> {
         validate_matching_info(scope, info)?;
         match &self.provider {
@@ -276,7 +265,6 @@ impl ProjectStore {
         }
     }
 
-    /// 删除单个作用域项目，并报告是否实际删除。
     pub fn delete(&self, scope: &ProjectScope) -> Result<bool> {
         if self.get(scope)?.is_some_and(|project| {
             super::core::is_builtin_workspace_project(std::path::Path::new(&project.worktree))
@@ -297,7 +285,6 @@ impl ProjectStore {
         }
     }
 
-    /// 向项目沙箱集合添加一个去重后的名称。
     pub fn add_sandbox(&self, scope: &ProjectScope, sandbox: &str) -> Result<bool> {
         Ok(self
             .mutate(scope, |project| {
@@ -308,7 +295,6 @@ impl ProjectStore {
             .is_some())
     }
 
-    /// 从项目沙箱集合移除指定名称。
     pub fn remove_sandbox(&self, scope: &ProjectScope, sandbox: &str) -> Result<bool> {
         Ok(self
             .mutate(scope, |project| {
@@ -317,7 +303,6 @@ impl ProjectStore {
             .is_some())
     }
 
-    /// 在事务内加载、修改并写回项目，项目不存在时返回 `false`。
     pub(crate) fn mutate(
         &self,
         scope: &ProjectScope,

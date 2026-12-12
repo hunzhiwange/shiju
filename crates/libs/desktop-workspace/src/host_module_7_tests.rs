@@ -30,7 +30,6 @@ impl PickerFixture {
         self.clear_messages();
     }
 }
-// Picker 选择、消息与最后目录的组合不变量。
 #[test]
 fn clear_new_session_picker_messages_preserves_picker_selection() {
     let mut app = PickerFixture {

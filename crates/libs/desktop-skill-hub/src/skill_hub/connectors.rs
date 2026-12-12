@@ -1,4 +1,3 @@
-//! 连接器列表、个人绑定草稿与授权流程的账号范围状态。
 use super::LoadState;
 use std::{collections::BTreeMap, time::Instant};
 use vw_gateway_client::{

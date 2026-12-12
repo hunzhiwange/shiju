@@ -33,7 +33,6 @@ fn daily_list_preserves_metadata_skips_invalid_names_links_and_directories() {
     let memory = root.join("memory");
     fs::create_dir_all(&memory).unwrap();
     for name in ["2025-02-29.md", "1900-02-29.md", "0000-01-01.md", "notes.md", "2026-1-01.md"] {
-        // Invalid UTF-8 must never be read for rejected names.
         fs::write(memory.join(name), [0xff]).unwrap();
     }
     fs::create_dir(memory.join("2026-01-01.md")).unwrap();

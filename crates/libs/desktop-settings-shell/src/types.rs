@@ -1,5 +1,3 @@
-//! Domain-owned settings task results.
-
 pub use desktop_settings_providers::models::ModelStatusChange;
 
 pub use desktop_settings_providers::models::ModelsLoaded;

@@ -11,7 +11,6 @@ fn chat_message(role: ChatRole, content: &str) -> ModelChatMessage {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-// 同一会话保存进行中时只保留最新快照，防止旧写入在完成后覆盖新状态。
 fn stream_session_saves_coalesce_to_latest_snapshot_while_in_flight() {
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;

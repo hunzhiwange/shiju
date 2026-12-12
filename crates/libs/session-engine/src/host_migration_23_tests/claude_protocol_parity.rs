@@ -1,4 +1,3 @@
-//! Legacy and modern capability policy share the real domain implementations.
 use config_agent::{DelegateAgentConfig,DelegateCapabilityPolicy};
 use tool_types::{Tool,ToolResult};
 use crate::capability_policy::resolve_skill_capabilities;
@@ -30,7 +29,6 @@ impl Tool for DelegateParityTool {
 }
 
 #[test]
-// 委派策略在新旧入口保持一致，兼容层不能绕过能力限制。
 fn delegate_capability_policy_is_consistent_across_agenttool_gateway_and_legacy_adapter() {
     let parent_tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(DelegateParityTool { name: "file_read" }),
@@ -58,7 +56,6 @@ fn delegate_capability_policy_is_consistent_across_agenttool_gateway_and_legacy_
             &trusted_skills,
         );
         let legacy_names = legacy.iter().map(|tool| tool.name()).collect::<Vec<_>>();
-        // 必需命令能力保留兼容入口；未选择的可选能力与递归委派入口仍不可见。
         assert_eq!(legacy_names, vec!["file_read", "shell", "skill"]);
 
         let skill = legacy.iter().find(|tool| tool.name() == "skill").expect("skill tool");

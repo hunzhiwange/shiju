@@ -1,4 +1,3 @@
-//! Fixed workspace routes; authorization precedes all native filesystem access.
 use axum::{Extension, Json, Router, extract::{DefaultBodyLimit, Path, Query}, http::{HeaderMap, StatusCode}, routing::{get, post}};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}};
@@ -59,8 +58,6 @@ fn path_error(error: PathError) -> StatusCode {
         PathError::Io => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
-// Native source commands use this fixed application directory. It is derived
-// solely from the dispatcher's trusted executor HOME, never request paths.
 fn root(host: &crate::WorkspaceHost) -> PathBuf { host.home.join(".openclaw/workspace") }
 
 async fn read_file(Extension(state): Extension<State>, Extension(tenant): Extension<TenantScope>, headers: HeaderMap, Query(scope): Query<Scope>, Path(filename): Path<WorkspaceFilename>) -> Result<Json<WorkspaceFileContent>, StatusCode> {
@@ -112,7 +109,6 @@ async fn search(Extension(state): Extension<State>, Extension(tenant): Extension
     let output = result.clone();
     let id = uuid::Uuid::new_v4().to_string();
     let mut jobs = state.jobs.lock().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    // Retain results until explicit consumption/deletion; never evict live jobs.
     if jobs.len() >= 128 { return Err(StatusCode::TOO_MANY_REQUESTS); }
     let target = scope.target_host_id.clone();
     op.start_task(async move {

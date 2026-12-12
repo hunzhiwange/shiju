@@ -1,5 +1,3 @@
-//! Shell 命令解析器，负责在 tree-sitter AST 与回退解析之间提供统一的命令结构。
-
 use parking_lot::Mutex;
 #[cfg(not(feature = "shell-ast"))]
 use std::marker::PhantomData;
@@ -11,7 +9,6 @@ use tree_sitter::{Parser, Tree};
 static LAST_PARSED_COMMAND: LazyLock<Mutex<Option<(String, BashAst)>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// ParseQuality 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParseQuality {
     Full,
@@ -19,7 +16,6 @@ pub enum ParseQuality {
     Fallback,
 }
 
-/// BashAst 结构体保存当前模块对外暴露的数据。
 #[derive(Debug, Clone)]
 pub struct BashAst {
     source: Arc<str>,
@@ -28,11 +24,9 @@ pub struct BashAst {
     tree: Option<Arc<Tree>>,
 }
 
-/// BashNode 类型别名用于隐藏底层实现差异并统一调用点。
 #[cfg(feature = "shell-ast")]
 pub type BashNode<'tree> = tree_sitter::Node<'tree>;
 
-/// BashNode 结构体保存当前模块对外暴露的数据。
 #[cfg(not(feature = "shell-ast"))]
 #[derive(Debug, Clone, Copy)]
 pub struct BashNode<'tree>(PhantomData<&'tree ()>);
@@ -46,7 +40,6 @@ impl PartialEq for BashAst {
 impl Eq for BashAst {}
 
 impl BashAst {
-    /// 执行 parse 操作，并返回调用方需要的结果。
     pub fn parse(command: &str) -> (Self, ParseQuality) {
         let trimmed = command.trim();
         if trimmed.is_empty() || !has_supported_shell_shape(trimmed) {
@@ -64,17 +57,14 @@ impl BashAst {
         (ast.clone(), ast.quality())
     }
 
-    /// 执行 quality 操作，并返回调用方需要的结果。
     pub fn quality(&self) -> ParseQuality {
         self.quality
     }
 
-    /// 执行 source 操作，并返回调用方需要的结果。
     pub fn source(&self) -> &str {
         &self.source
     }
 
-    /// 执行 root_node 操作，并返回调用方需要的结果。
     pub fn root_node(&self) -> Option<BashNode<'_>> {
         #[cfg(feature = "shell-ast")]
         {

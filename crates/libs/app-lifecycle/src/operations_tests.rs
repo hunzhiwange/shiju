@@ -30,7 +30,6 @@ async fn cc_apps_operation_cancel_reaps_process_tree_and_recovers() {
             .unwrap_err(),
         "TOOL_ACTION_IN_PROGRESS"
     );
-    // No subscriber owns or can abort the worker.
     op.cancel();
     let mut events = op.subscribe();
     tokio::time::timeout(Duration::from_secs(5), async {

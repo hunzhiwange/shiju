@@ -1,16 +1,3 @@
-//! 自定义提供商配置模块
-//!
-//! 本模块提供自定义 AI 提供商配置界面的视图组件。
-//! 允许用户添加与 OpenAI 兼容的第三方提供商，
-//! 支持配置提供商 ID、显示名称、基础 URL、API 密钥、自定义请求头和模型列表。
-//!
-//! # 主要功能
-//!
-//! - 渲染自定义提供商配置模态对话框
-//! - 支持动态添加/移除自定义请求头
-//! - 支持动态添加/移除模型配置
-//! - 提供表单验证和错误提示
-
 use crate::view_style::ViewStyle;
 use super::custom_model_modal::{
     custom_modal_card_style, custom_segment_style, responsive_field_with_help, stacked_field_row,
@@ -68,12 +55,6 @@ fn model_matches_filter(enabled: bool, filter: CustomProviderModelFilter) -> boo
     }
 }
 
-/// 渲染自定义提供商配置模态对话框的叠加层视图
-///
-/// 此函数负责构建完整的自定义提供商配置界面，包括模态对话框、
-/// 表单字段、请求头列表、模型列表以及操作按钮。
-/// 当 `custom_provider_modal_open` 标志为 true 时，会在原有对话框之上
-/// 叠加显示配置模态框。
 pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: ViewStyle<'a>) -> Option<(Message, Element<'a, Message>)> {
     if s.custom_provider_modal_open {
         let is_editing = s.custom_editing_provider_id.is_some();

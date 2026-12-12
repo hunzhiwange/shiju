@@ -1,11 +1,7 @@
-//! Grok Build session-directory deletion on the authorized execution host.
 use std::{fs, io, io::Read, path::Path};
 use crate::{cache::TranscriptCache, source::{SourceRegistry, ValidatedSource}};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires gateway authorization and explicit confirmation. The caller holds
-/// its application lifecycle guard throughout; activity comes from trusted host
-/// runtime state and errors fail closed. Partial cleanup invalidates the cache.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -29,8 +25,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     verify(&current)?;
     if is_active(identity)? { return Err(active()); }
     cache.remove(identity).map_err(|_| io::Error::other("session cache unavailable"))?;
-    // Revalidate before cleanup. Keep summary until all sidecars have been
-    // removed so a partial failure still has its native session identity.
     registry.resolve(identity)?;
     verify(&source)?;
     check_tree(directory, 0)?;
@@ -48,7 +42,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
 fn verify(source: &ValidatedSource) -> io::Result<&Path> {
     let SessionSource::File { relative_path } = &source.identity().source else { return Err(forbidden()); };
     let parts: Vec<_> = Path::new(relative_path).components().collect();
-    // Discovery binds locators relative to the instance configuration root.
     if parts.len() < 3
         || !matches!(parts[0].as_os_str().to_str(), Some("sessions" | "archived_sessions"))
         || source.path().file_name().and_then(|s| s.to_str()) != Some("summary.json")

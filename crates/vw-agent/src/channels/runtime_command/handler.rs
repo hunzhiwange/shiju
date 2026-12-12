@@ -1,4 +1,3 @@
-//! 运行时命令的执行入口。
 use super::super::*;
 pub(crate) async fn handle_runtime_command_if_needed(
     ctx: &ChannelRuntimeContext,

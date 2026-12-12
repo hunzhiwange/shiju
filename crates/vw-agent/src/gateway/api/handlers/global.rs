@@ -1,5 +1,3 @@
-//! 全局路由组合；实现由 gateway-global 持有。
-
 pub(crate) use gateway_global::router;
 
 pub(crate) fn stateful_router() -> axum::Router<crate::gateway::AppState> {

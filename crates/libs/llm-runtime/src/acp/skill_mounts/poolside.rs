@@ -1,4 +1,3 @@
-//! Register a validated selection with the reviewed Poolside session-model launcher.
 use super::super::{host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error};
 use super::Error;
 

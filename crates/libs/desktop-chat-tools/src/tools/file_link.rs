@@ -1,5 +1,3 @@
-//! 聊天工具中的可点击文件名。
-
 use std::path::Path;
 
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};

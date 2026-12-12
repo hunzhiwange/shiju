@@ -1,4 +1,3 @@
-//! Keep only a short pre-roll until an on-device utterance begins.
 use std::collections::VecDeque;
 
 use audio_capture::{Capture, LiveCapture, LiveFrames, SAMPLE_RATE};
@@ -86,7 +85,6 @@ impl Turn {
         }
         if self.quiet >= PAUSE_SAMPLES || self.pcm.len() == MAX_TURN_SAMPLES {
             let result = self.finish();
-            // A click or other short transient never becomes a turn.
             self.started = false;
             self.voiced = 0;
             self.quiet = 0;

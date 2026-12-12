@@ -27,7 +27,6 @@ async fn cc_base_icon_sdk_read_preserves_headers_and_chinese_icons() {
     let client = test_support::client(endpoint).unwrap();
     let icons: Vec<CustomIconEntry> = client.custom_icons_list().await.unwrap();
     assert_eq!(icons, vec![icon]);
-    // Re-read after a disconnected HTTP connection observes the current list.
     assert!(client.custom_icons_list().await.unwrap().is_empty());
     for _ in 0..2 {
         let request = server.take_request();

@@ -1,6 +1,3 @@
-//! 渲染应用视图中的模态窗口。
-//! 本模块只描述模态内容和交互消息，不直接承担持久化策略。
-
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style, settings_field_label, settings_tab_button, settings_text_input,
 };

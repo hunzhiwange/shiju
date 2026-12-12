@@ -1,4 +1,3 @@
-//! Codex request timing inferred from rollout events, never wall-clock measurements.
 use chrono::DateTime;
 use serde_json::Value;
 use vw_api_usage::{UsageMeasurement, UsageMeasurementKind, UsagePerformance, UsageTokens};
@@ -51,13 +50,10 @@ fn timestamp(event: &Value) -> Option<i64> {
     DateTime::parse_from_rfc3339(event["timestamp"].as_str()?).ok().map(|t| t.timestamp_millis())
 }
 
-/// Milliseconds remain integers until conversion to the public performance DTO.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CodexTiming {
     pub latency_ms: Option<i64>,
-    /// Earliest model output, including reasoning, as in Codex item timing.
     pub first_token_ms: Option<i64>,
-    /// Message output only; excludes the preceding reasoning phase.
     pub output_duration_ms: Option<i64>,
 }
 
@@ -65,8 +61,6 @@ impl CodexTiming {
     pub fn performance(&self, tokens: &UsageTokens) -> UsagePerformance {
         let estimated = |value| UsageMeasurement { value, kind: UsageMeasurementKind::Estimated };
         let output = tokens.output.and_then(|output| {
-            // Codex output includes reasoning. Without its count we cannot
-            // attribute the numerator to the message generation interval.
             output.checked_sub(tokens.reasoning?)
         });
         UsagePerformance {
@@ -155,8 +149,6 @@ impl RequestTimer {
         }
     }
 
-    /// Called only for a nonduplicate billable snapshot. Consume all pending
-    /// request state even if its timing is unknown, so it cannot leak forward.
     pub(super) fn finish(&mut self, event: &Value, last: Option<&Counters>) -> CodexTiming {
         let count = timestamp(event);
         let current = std::mem::replace(
@@ -166,7 +158,6 @@ impl RequestTimer {
         if current.invalid || count.zip(current.last_seen).is_some_and(|(end, seen)| end < seen) {
             return CodexTiming::default();
         }
-        // A usage record is trustworthy only when its request counters match.
         let record = current
             .record
             .filter(|(_, usage)| last.is_some_and(|last| usage.matches_request(last)));

@@ -118,8 +118,6 @@ fn error_status(code: ExternalSessionErrorCode) -> StatusCode {
 }
 
 impl Snapshots {
-    /// A deletion attempt may partially mutate native metadata before returning
-    /// an error. Its invalidation event expires every affected directory cursor.
     pub(super) fn deletion_attempted(&self, identity: &ExternalSessionIdentity) -> Result<(), StatusCode> {
         self.0.lock().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.retain(|_, snapshot|
             !(snapshot.project == identity.scope && snapshot.host == identity.target_host

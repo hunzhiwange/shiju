@@ -1,11 +1,7 @@
-//! 轻量存储错误契约。
-
 use std::fmt;
 
 #[derive(Debug, Clone)]
-/// 表示指定存储资源不存在。
 pub struct NotFoundError {
-    /// 面向调用方的错误说明。
     pub message: String,
 }
 
@@ -18,15 +14,10 @@ impl fmt::Display for NotFoundError {
 impl std::error::Error for NotFoundError {}
 
 #[derive(Debug)]
-/// 存储层统一错误类型。
 pub enum Error {
-    /// key 对应的 JSON 资源不存在。
     NotFound(NotFoundError),
-    /// 文件系统读写错误。
     Io(std::io::Error),
-    /// JSON 序列化或反序列化错误。
     Json(serde_json::Error),
-    /// 阻塞任务 join 失败。
     Join(tokio::task::JoinError),
 }
 

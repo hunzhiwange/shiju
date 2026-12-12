@@ -103,8 +103,6 @@ int main(int argc, char **argv) {
             .unwrap()
             .success()
     );
-    // Replace only the official downloader boundary. The production command,
-    // bash installer argv, child environment, discovery and removal all run.
     let downloader = write.prefix.join("bin/curl");
     std::fs::write(&downloader, format!(r##"#!/bin/sh
 [ "$1" = '-fsSL' ] && [ "$2" = 'https://antigravity.google/cli/install.sh' ] && [ "$3" = '-o' ] || exit 77
@@ -229,6 +227,5 @@ async fn cc_apps_agy_managed_cancel_reaps_installer_without_source_receipt() {
     op.cancel_and_wait().await;
     assert_eq!(op.snapshot().phase, Phase::Terminal);
     assert!(!directory.join(".shiju-agy/receipt").exists());
-    // SAFETY: signal zero checks only the observed disposable installer process.
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
 }

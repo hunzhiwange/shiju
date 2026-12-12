@@ -1,22 +1,3 @@
-//! Markdown 编辑器组件
-//!
-//! 本模块提供用于编辑和预览 Markdown 内容的 UI 组件与布局函数。
-//!
-//! 主要功能包括：
-//! - 支持三种查看模式：编辑模式、预览模式和分屏模式
-//! - 提供模式切换控件
-//! - 集成代码高亮与滚动预览
-//!
-//! # 示例
-//!
-//! ```ignore
-//! use desktop_editor::components::markdown_editor::{MarkdownViewMode, view, mode_switch};
-//!
-//! // 在应用中根据模式渲染视图
-//! let element = view(&editor_content, &preview_content, &theme, &viewer, MarkdownViewMode::Edit, on_action);
-//! let switch = mode_switch(current_mode, on_change);
-//! ```
-
 use desktop_ui_controls::system_settings_common::settings_text_editor;
 use iced::widget::scrollable::Direction;
 use iced::widget::{TextEditor, button, container, markdown, row, scrollable, text, text_editor};
@@ -35,19 +16,10 @@ pub fn is_markdown_extension(extension: &str) -> bool {
     extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
 }
 
-/// Markdown 查看模式
-///
-/// 定义了编辑器内容的三种展示方式：
-/// - `Edit`: 纯编辑模式，仅显示文本编辑器
-/// - `Preview`: 纯预览模式，仅显示渲染后的 Markdown
-/// - `Split`: 分屏模式，同时显示编辑器和预览
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkdownViewMode {
-    /// 编辑模式：仅显示文本编辑器
     Edit,
-    /// 预览模式：仅显示渲染后的 Markdown
     Preview,
-    /// 分屏模式：同时显示编辑器和预览
     Split,
 }
 
@@ -55,7 +27,6 @@ fn is_dark_theme(theme: &Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
 }
 
-/// 使用系统表单样式和支持中文的高亮字体构建 Markdown 源码输入框。
 pub fn source_editor<'a, Message: Clone + 'a>(
     content: &'a text_editor::Content,
     theme: &Theme,
@@ -167,38 +138,17 @@ fn mode_button_style(
     }
 }
 
-/// 构建模式切换控件
-///
-/// 创建一个水平排列的按钮组，用于在编辑、预览和分屏三种模式间切换。
-///
-/// # 类型参数
-/// - `Message`: 应用程序消息类型，必须实现 `Clone` 和 `'a`
-///
-/// # 参数
-/// - `mode`: 当前激活的视图模式
-/// - `on_change`: 回调函数，用于将新的模式转换为应用程序消息
-///
-/// # 返回值
-/// 返回包含三个模式切换按钮的 UI 元素
-///
-/// # 示例
-/// ```ignore
-/// let switch = mode_switch(MarkdownViewMode::Edit, |m| Message::ChangeMode(m));
-/// ```
 pub fn mode_switch<'a, Message: Clone + 'static>(
     i18n: desktop_i18n::I18n,
     mode: MarkdownViewMode,
     on_change: fn(MarkdownViewMode) -> Message,
 ) -> Element<'a, Message> {
-    // 内部辅助函数，用于创建单个模式切换按钮
     let btn = |label: &'static str, target: MarkdownViewMode| {
         let selected = mode == target;
         let b = button(text(i18n.__(label)).size(12)).padding([6, 12]);
         if selected {
-            // 当前选中的模式使用主要样式，不可点击
             b.style(move |theme, status| mode_button_style(theme, status, selected))
         } else {
-            // 非选中模式使用次要样式，点击触发模式切换
             b.style(move |theme, status| mode_button_style(theme, status, selected))
                 .on_press(on_change(target))
         }
@@ -213,39 +163,6 @@ pub fn mode_switch<'a, Message: Clone + 'static>(
     .into()
 }
 
-/// 渲染 Markdown 编辑器与预览视图
-///
-/// 根据指定的查看模式构建相应的 UI 布局：
-/// - 编辑模式：仅显示代码编辑器
-/// - 预览模式：仅显示渲染后的 Markdown 内容
-/// - 分屏模式：左侧编辑器，右侧预览
-///
-/// # 类型参数
-/// - `Message`: 应用程序消息类型
-/// - `Viewer`: Markdown 渲染器类型，用于自定义渲染逻辑
-///
-/// # 参数
-/// - `editor_content`: 编辑器内容引用
-/// - `preview_content`: 预览内容引用
-/// - `theme`: 当前主题引用
-/// - `viewer`: Markdown 渲染器实例
-/// - `mode`: 当前视图模式
-/// - `on_editor_action`: 编辑器动作回调，用于将编辑器操作转换为应用程序消息
-///
-/// # 返回值
-/// 返回对应模式的 UI 元素
-///
-/// # 示例
-/// ```ignore
-/// let element = view(
-///     &editor_content,
-///     &preview_content,
-///     &theme,
-///     &viewer,
-///     MarkdownViewMode::Split,
-///     |action| Message::EditorAction(action),
-/// );
-/// ```
 pub fn view<'a, Message, Viewer>(
     editor_content: &'a text_editor::Content,
     preview_content: &'a markdown::Content,
@@ -261,7 +178,6 @@ where
     let editor =
         source_editor(editor_content, theme, None).on_action(on_editor_action).height(Length::Fill);
 
-    // 创建 Markdown 预览区域
     let preview = markdown::view_with(preview_content.items(), preview_settings(theme), viewer);
     let preview = scrollable(preview)
         .direction(Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)))
@@ -269,7 +185,6 @@ where
         .width(Length::Fill)
         .height(Length::Fill);
 
-    // 定义面板样式：背景色、边框宽度和颜色、圆角
     let panel_style = |theme: &Theme| iced::widget::container::Style {
         background: Some(theme.extended_palette().background.base.color.into()),
         border: Border {
@@ -281,18 +196,15 @@ where
     };
 
     match mode {
-        // 编辑模式：仅包含编辑器
         MarkdownViewMode::Edit => {
             container(editor).width(Length::Fill).height(Length::Fill).style(panel_style).into()
         }
-        // 预览模式：仅包含预览区域
         MarkdownViewMode::Preview => container(preview)
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(10)
             .style(panel_style)
             .into(),
-        // 分屏模式：左侧编辑器，右侧预览
         MarkdownViewMode::Split => row![
             container(editor).width(Length::Fill).height(Length::Fill).style(panel_style),
             container(preview)

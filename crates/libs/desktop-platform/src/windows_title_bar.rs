@@ -1,5 +1,3 @@
-//! Integrates the Win32 caption buttons into the client area of the main window.
-
 use iced::window::{Window, raw_window_handle::RawWindowHandle};
 use std::ptr::null_mut;
 use windows_sys::Win32::{
@@ -39,10 +37,8 @@ pub struct Insets {
     pub button_height: f32,
 }
 
-/// Call from `iced::window::run` on the thread that owns the window.
 pub fn install(window: &dyn Window) -> Result<(), &'static str> {
     let hwnd = hwnd(window).ok_or("主窗口没有可用的 Win32 句柄")?;
-    // SAFETY: The Iced window callback runs on the owning UI thread. The subclass has no userdata.
     unsafe {
         let mut data = 0;
         if GetWindowSubclass(hwnd, Some(window_proc), SUBCLASS_ID, &mut data) != 0 {
@@ -65,10 +61,8 @@ pub fn install(window: &dyn Window) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Return Iced logical units. Minimized windows have undefined DWM caption bounds.
 pub fn insets(window: &dyn Window) -> Option<Insets> {
     let hwnd = hwnd(window)?;
-    // SAFETY: Iced owns the handle for the duration of this UI-thread callback.
     unsafe {
         let mut data = 0;
         if GetWindowSubclass(hwnd, Some(window_proc), SUBCLASS_ID, &mut data) == 0
@@ -96,8 +90,6 @@ pub fn insets(window: &dyn Window) -> Option<Insets> {
             return None;
         }
         let top = if IsZoomed(hwnd) != 0 {
-            // The maximized window's invisible frame extends past the screen. The top stays in
-            // the client area so DWM can hit-test the caption buttons there.
             let visible_top = dwm_rect(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS)
                 .map_or(outer.top + resize_border(hwnd), |bounds| bounds.top);
             (visible_top - origin.y).max(0) as f32 / scale
@@ -183,19 +175,15 @@ unsafe extern "system" fn window_proc(
     id: usize,
     _data: usize,
 ) -> LRESULT {
-    // SAFETY: Windows supplies a live HWND and message-specific parameters to the subclass.
     unsafe {
         match message {
             WM_NCDESTROY => {
                 RemoveWindowSubclass(hwnd, Some(window_proc), id);
             }
             WM_NCACTIVATE if has_caption(hwnd) => {
-                // Keep Winit's activation handling while suppressing a legacy caption repaint.
                 return DefSubclassProc(hwnd, message, wparam, -1);
             }
             WM_NCCALCSIZE if lparam != 0 && has_caption(hwnd) => {
-                // Both forms start with the proposed client RECT. Keep the normal side and
-                // bottom borders, and give their entire top counterpart to Iced.
                 let rect = lparam as *mut RECT;
                 let top = (*rect).top;
                 DefSubclassProc(hwnd, message, wparam, lparam);
@@ -235,7 +223,6 @@ unsafe fn hit_test(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0
             && GetWindowRect(hwnd, &mut outer) != 0
         {
-            // WM_NCHITTEST packs signed screen coordinates, including for secondary displays.
             let x = lparam as i16 as i32;
             let y = (lparam >> 16) as i16 as i32;
             let border = resize_border(hwnd);
@@ -251,7 +238,6 @@ unsafe fn hit_test(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         }
 
         let hit = DefSubclassProc(hwnd, WM_NCHITTEST, wparam, lparam);
-        // The old title and icon area now contains interactive Iced menus and drag spacers.
         match hit as u32 {
             HTCAPTION | HTSYSMENU => HTCLIENT as LRESULT,
             _ => hit,

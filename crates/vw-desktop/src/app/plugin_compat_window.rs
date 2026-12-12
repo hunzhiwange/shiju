@@ -1,4 +1,3 @@
-//! Real Iced window, real authenticated gateway data, screenshots and clean shutdown.
 use crate::app::{App, Message as AppMessage, message::SettingsMessage, state::SkillsSettingsTab};
 use iced::{Element, Subscription, Task, Theme, window};
 use std::{

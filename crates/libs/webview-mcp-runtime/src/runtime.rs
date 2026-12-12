@@ -1,4 +1,3 @@
-//! Dedicated ephemeral MCP Apps surface; ordinary browser navigation is never enabled.
 use crate::document::{Document, read_document, revoke_document};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -28,7 +27,6 @@ pub(crate) enum AppEvent {
     Close,
 }
 
-/// Load host supplied HTML from the pipe, without granting a local-directory protocol.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let i18n = desktop_i18n::I18n::new(webview_launch::launch_locale(&std::env::args().collect::<Vec<_>>()));
     let dialog_i18n = Rc::new(Cell::new(i18n));
@@ -144,14 +142,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = stdout.flush();
             }
         });
-    // Install the native form policy before any application HTML can run.
     let builder = if form_enabled {
         builder.with_download_started_handler(|_, _| false)
     } else {
         let frame_domains = policy.frame_domains.clone();
         builder.with_url(WRAPPER_URL).with_navigation_handler(move |url| {
             internal_navigation_allowed(&url)
-                // The wrapper's CSP only permits internal direct children.
                 || (!cfg!(target_os = "windows") && frame_origin_allowed(&frame_domains, &url))
         })
     };
@@ -183,7 +179,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             Event::UserEvent(AppEvent::Deliver(value))
                 if active.load(Ordering::Acquire) && !submitted.get() =>
             {
-                // JSON is encoded as a JS string, then parsed: no page text becomes source.
                 if let Ok(encoded) = serde_json::to_string(&value.to_string()) {
                     let _ = webview
                         .evaluate_script(&format!("window.__mcpDeliver?.(JSON.parse({encoded}))"));

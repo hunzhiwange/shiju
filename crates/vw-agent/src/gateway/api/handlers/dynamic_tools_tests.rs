@@ -1,4 +1,3 @@
-//! Real session storage, HTTP/SSE and ordinary tool execution; only the model is scripted.
 use crate::session::runtime::{
     CreateSessionInput, SessionScope, create_session, dynamic_hosts::SessionHost,
 };

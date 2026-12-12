@@ -1,5 +1,3 @@
-//! 网关客户端测试模块，覆盖端点拼接、SSE 分帧和流式事件归一化行为。
-
 use serde_json::json;
 
 use crate::endpoint::GatewayEndpoint;

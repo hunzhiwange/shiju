@@ -1,8 +1,3 @@
-//! agent 配置的运行时校验规则。
-//!
-//! 校验逻辑集中在这里，负责拒绝空字段、越界数值、无效 provider/profile、错误代理配置和不安全安全策略。
-//! 这些检查在配置加载和显式校验时执行，确保调用方不会在无效配置上继续启动运行时。
-
 use anyhow::{Context, Result};
 
 use config_aggregate::Config;
@@ -26,9 +21,6 @@ pub(crate) fn validate_builtin_mcp_servers_retained(
     Ok(())
 }
 
-/// 将用户配置的 wire API 名称归一化为内部稳定标识。
-///
-/// 支持 Responses API 与 Chat Completions API 的常见拼写。未知值返回 `None`，由调用方决定是否报错。
 pub fn normalize_wire_api(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "responses" => Some("responses"),
@@ -64,14 +56,6 @@ fn has_ollama_cloud_credential(config_api_key: Option<&str>) -> bool {
         .any(|name| std::env::var(name).ok().is_some_and(|value| !value.trim().is_empty()))
 }
 
-/// 校验配置对象是否满足运行时约束。
-///
-/// 返回 `Ok(())` 表示配置可以继续用于启动 agent。任何必填字段为空、数值为零或越界、fallback key 与
-/// fallback provider 不匹配、provider profile 不完整、Ollama cloud 配置缺少远端地址或凭据、安全域规则无效、
-/// 代理配置无效等情况都会返回错误。
-///
-/// 该函数只读取配置和必要的环境变量，不修改配置对象。安全相关字段默认采用显式拒绝策略，避免无效配置被
-/// 解释成更宽松的运行时行为。
 pub fn validate_config(config: &Config) -> Result<()> {
     config.worktree_settings.validate().map_err(anyhow::Error::msg)?;
     use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_CREDENTIAL_ENV};
@@ -220,7 +204,6 @@ pub fn validate_config(config: &Config) -> Result<()> {
             profile.base_url.as_deref().map(str::trim).is_some_and(|value| !value.is_empty());
 
         if !has_name && !has_base_url {
-            // profile 至少要能指向已知 provider 名称或自定义地址，否则后续解析没有确定目标。
             anyhow::bail!(
                 "model_providers.{profile_name} must define at least one of `name` or `base_url`"
             );
@@ -252,7 +235,6 @@ pub fn validate_config(config: &Config) -> Result<()> {
         .is_some_and(|provider| provider.trim().eq_ignore_ascii_case("ollama"))
         && config.default_model.as_deref().is_some_and(|model| model.trim().ends_with(":cloud"))
     {
-        // Ollama cloud 模型不能落到本地默认端点，否则用户以为在调用云模型，实际却请求了本地服务。
         if is_local_ollama_endpoint(config.api_url.as_deref()) {
             anyhow::bail!(
                 "default_model uses ':cloud' with provider 'ollama', but api_url is local or unset. Set api_url to a remote Ollama endpoint (for example https://ollama.com)."
@@ -271,7 +253,6 @@ pub fn validate_config(config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// Reject mutations before merge erases an explicit deletion request.
 pub fn validate_agent_profile_patch(patch: &serde_json::Value) -> Result<()> {
     use config_agent_profile::AgentRuntime;
 
@@ -361,7 +342,6 @@ fn validate_agent_profiles(config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// Seed only newly edited definitions so partial profile patches have real catalog defaults.
 pub fn seed_agent_profile_patch(
     current: &Config,
     patch: &mut serde_json::Value,
@@ -374,13 +354,11 @@ pub fn seed_agent_profile_patch(
         if !value.is_object() {
             continue;
         }
-        // Native runtime has no backend. Remove the old ACP field when merging the patch.
         if let Some(runtime) = value.get_mut("runtime").and_then(serde_json::Value::as_object_mut)
             && runtime.get("kind").and_then(serde_json::Value::as_str) == Some("native")
         {
             runtime.entry("backend").or_insert(serde_json::Value::Null);
         }
-        // Inherit removes a previous fixed value through the existing merge-patch semantics.
         if let Some(defaults) = value.get_mut("defaults").and_then(serde_json::Value::as_object_mut)
         {
             for field in defaults.values_mut() {

@@ -1,5 +1,3 @@
-//! 处理模型提供商设置子模块的目录、认证和连接状态。
-
 use desktop_i18n::settings_models::messages::Feedback;
 use crate::provider_state::*;
 use crate::state::{CustomProviderModelModalState, CustomProviderModelTab, ModelSettingsState};

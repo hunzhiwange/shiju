@@ -1,4 +1,3 @@
-//! Local page inputs; no gateway, application lifecycle, or global state.
 pub use crate::Message;
 use crate::state::{HooksSettingsState, ReliabilitySettingsState};
 pub use iced::{Element, Length, widget::container};

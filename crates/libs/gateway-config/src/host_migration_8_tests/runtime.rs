@@ -317,7 +317,6 @@ async fn worktree_settings_patch_round_trips_and_rejects_project_override() {
         assert!(err.message.contains("worktree_settings"));
     }
     assert_eq!(store.get_project(&tenant, project.to_str().unwrap()).unwrap(), None);
-    // Even a directly stored project payload cannot override host settings on load.
     store
         .upsert_project(
             &tenant,

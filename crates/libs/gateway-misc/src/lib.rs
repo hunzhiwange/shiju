@@ -1,4 +1,3 @@
-//! 杂项路由模块
 #![cfg(not(target_arch = "wasm32"))]
 
 use axum::Json;
@@ -114,7 +113,6 @@ pub async fn agent_copy<H: MiscHost>(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<AgentInfo>, ApiError> {
-    // Directory remains accepted for API compatibility, but never selects storage.
     let _ = (query, headers);
     let config = H::get_global(tenant.clone())
         .await

@@ -1,4 +1,3 @@
-//! 智能体目录、配置与局部更新。跨域操作由壳处理。
 use crate::state::*;
 use desktop_i18n::settings_models::messages::Feedback;
 use iced::{Task, widget::text_editor};
@@ -93,8 +92,6 @@ pub(crate) fn refresh_task(access: desktop_config::ConfigAccess, client: Client)
     Task::batch([refresh_providers_task(access.clone(), client.clone()), refresh_tools_task(access.clone(), client.clone())])
 }
 
-// Load independently: provider failures must not hide tools, and WASM cannot use
-// the legacy synchronous gateway shim (which returns an empty default).
 fn refresh_tools_task(_access: desktop_config::ConfigAccess, client: Client) -> Task<Message> {
     Task::perform(async move { gateway_interaction::GatewayInteractionClient::new(client.clone()?.transport().clone()).tools_list().await }, |result| {
         Message::Settings(SettingsMessage::Agents(AgentsMessage::ToolsLoaded(result)))
@@ -206,7 +203,6 @@ fn parse_catalog_profiles(value: serde_json::Value) -> Result<Vec<CatalogAgent>,
 
 fn merge_catalog_definitions(config: &mut config_aggregate::Config, catalog: Vec<CatalogAgent>) {
     for mut agent in catalog {
-        // The server owns official identities and backend bindings, including disabled presets.
         if let Some(original) = config.agents.get(&agent.key) {
             agent.definition.options = original.options.clone();
         }
@@ -339,7 +335,6 @@ fn edit_allowed_tools(
             return Task::none();
         };
         if agent_key == config_agent::SHIJU_BUTLER_AGENT_KEY {
-            // Preserve MCP permissions when the ordinary tool selection becomes explicit.
             if tools.is_empty() {
                 tools.extend(
                     config_tools::BUILTIN_REQUIRED_TOOL_IDS.iter().map(|tool| (*tool).into()),
@@ -768,7 +763,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             refresh_catalog_task(access, client, app.state.refresh_generation, !app.state.catalog_cached)
         }
         AgentsMessage::Loaded(res) => {
-            // Catalog normalization is part of loading, not a user edit.
             match res {
                 Ok((providers, provider_models, available_tools)) => {
                     app.state.providers = providers;
@@ -904,7 +898,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             Task::none()
         }
         AgentsMessage::ProjectChanged(_) => {
-            // Application workspace changes never reload or retarget global definitions.
             app.state.project_path = None;
             Task::none()
         }

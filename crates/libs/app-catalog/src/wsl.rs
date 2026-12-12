@@ -1,4 +1,3 @@
-//! WSL target rules; no host probing or process execution.
 use std::io;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -13,7 +12,6 @@ pub struct WslTarget {
     pub shell: WslShell,
 }
 
-/// Resolve on the actual execution host; never fall back to a local shell.
 pub fn resolve_target(
     root: &str,
     shell: Option<&str>,
@@ -28,7 +26,6 @@ pub fn resolve_target(
     parse_target(root, shell, flag)
 }
 
-/// Parse an authorized Windows host configuration snapshot on any platform.
 pub fn parse_target(root: &str, shell: Option<&str>, flag: Option<&str>) -> io::Result<WslTarget> {
     let invalid = || {
         io::Error::new(
@@ -61,7 +58,6 @@ pub fn parse_target(root: &str, shell: Option<&str>, flag: Option<&str>) -> io::
     let shell = match shell {
         None => WslShell::Auto { flag: flag.map(str::to_owned) },
         Some(path) => {
-            // Only a bare approved name or a clean absolute POSIX path is accepted.
             if path.contains('/')
                 && (!path.starts_with('/')
                     || path.split('/').skip(1).any(|part| {
@@ -82,7 +78,6 @@ pub fn parse_target(root: &str, shell: Option<&str>, flag: Option<&str>) -> io::
                 "bash" | "zsh" => "-lic",
                 _ => return Err(invalid()),
             };
-            // Execute the approved basename inside the selected distro, never a host path.
             WslShell::Explicit { shell: name.to_owned(), flag: flag.unwrap_or(default).to_owned() }
         }
     };

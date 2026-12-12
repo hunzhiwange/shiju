@@ -287,7 +287,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     Task::batch([task, effect, activate])
 }
 
-// Closing the active tab also selects a page, which may still be a restored placeholder.
 fn activate_page(app: &mut App, project_changed: bool) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     use crate::app::{cli_workbench, digital_employees, webview_runtime::download_tab};

@@ -1,4 +1,3 @@
-//! Complete authorization transition controller with explicit host effects.
 use super::{
     binding::{self, Effects, Origin},
     state::{State, Usage},
@@ -8,7 +7,6 @@ use crate::Notice;
 use desktop_settings_account::types::{Connection, LoginPhase, Scope, now};
 use iced::Task;
 
-/// Native resources remain owned by the desktop process.
 pub trait Ports {
     fn store_preference(&self, open: bool) -> Result<(), &'static str>;
     fn deliver(&self, action: browser::LinkAction, url: &reqwest::Url) -> Result<(), &'static str>;

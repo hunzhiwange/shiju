@@ -1,17 +1,13 @@
-//! Scoped authorization account selection and removal.
-
 use super::{
     credential_file::{AccountCredential, CredentialFileStore},
     credential_lease::CredentialLease,
     flow::AuthAccountScope,
 };
 
-/// Remove a managed OAuth file while the caller holds its reference guard.
 pub fn remove_managed_oauth_file(lease: &CredentialLease) -> Result<(), AuthErrorCode> {
     lease.remove_oauth_file().map_err(credential_error)
 }
 
-/// Delete the private Claude directory and its scoped keychain item under its lease.
 #[cfg(target_os = "macos")]
 pub fn remove_managed_claude(
     lease: &CredentialLease,
@@ -23,7 +19,6 @@ use vw_api_app_auth::AuthErrorCode;
 use vw_api_app_auth::AuthService;
 use vw_api_app_identity::{AppId};
 
-/// Tenant platform and company are supplied separately to the settings store.
 pub fn managed_default_key(scope: AuthAccountScope<'_>) -> Result<String, AuthErrorCode> {
     scope.validate()?;
     match scope.service {
@@ -35,8 +30,6 @@ pub fn managed_default_key(scope: AuthAccountScope<'_>) -> Result<String, AuthEr
     }
 }
 
-/// Hold the account's existing credential lease until the host has atomically
-/// published the default. The publisher verifies the managed account metadata.
 pub fn set_managed_default(
     credentials: &CredentialFileStore,
     scope: AuthAccountScope<'_>,

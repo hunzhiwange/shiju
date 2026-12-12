@@ -1,9 +1,7 @@
-//! 拖放、筛选、草稿和编辑器的局部消息更新。
 use crate::message::{TaskBoardDetailTab, TaskBoardMessage, TaskBoardSettingsModalTab};
 use iced::widget::text_editor;
 use std::collections::{HashMap, HashSet};
 
-/// 本地交互更新借用的看板字段；不包含应用或跨域状态。
 pub struct LocalState<'a> {
     pub project_path: Option<&'a str>,
     pub clear_prompt_after_create: &'a mut bool,
@@ -39,7 +37,6 @@ pub struct LocalState<'a> {
     pub sort_by_priority: &'a mut bool,
 }
 
-/// 日志编辑器同步由既有日志状态入口完成。
 pub enum LocalEffect {
     None,
     OpenDetail(desktop_task_model::Task),
@@ -58,7 +55,6 @@ pub enum LocalEffect {
     ClearSuccess(bool),
 }
 
-/// 未消费的跨域消息交回桌面编排层。
 pub fn update_local(
     mut state: LocalState<'_>,
     message: TaskBoardMessage,
@@ -428,7 +424,6 @@ fn reset_draft(state: &mut LocalState<'_>) {
     );
 }
 
-/// 关闭看板时清除暂态选择；路由和窗口归宿主所有。
 pub fn close_board(
     loading: &mut bool,
     active: &mut Option<desktop_task_model::TaskStatus>,

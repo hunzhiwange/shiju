@@ -1,4 +1,3 @@
-//! 已验证的生命周期声明；包只能声明设置，不能提供宿主连接或执行环境。
 use super::mcp_legacy::{PluginMcpDeclaration, PluginMcpParseOutcome};
 use agent_client_protocol::McpServer;
 use anyhow::{Context, Result, bail};

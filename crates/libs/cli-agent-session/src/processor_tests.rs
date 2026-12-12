@@ -1,6 +1,3 @@
-//! 验证 CLI processor 的请求桥接、终态规整与 delta 转发行为。
-//! 测试只使用纯转换、内存 channel 与未发起请求的 runtime。
-
 use vw_agent::session::processor as legacy_processor;
 use cli_gateway_transport::gateway::GatewaySessionSeed;
 use session_ui_types as models;

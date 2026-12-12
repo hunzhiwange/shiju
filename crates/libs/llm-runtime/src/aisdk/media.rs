@@ -1,5 +1,3 @@
-//! Media execution against an already authorized provider and wire protocol.
-
 use std::time::Duration;
 
 use aisdk::{
@@ -166,7 +164,6 @@ fn dashscope_host(provider: &str, host: &str) -> bool {
             .is_some_and(|workspace| workspace.starts_with("llm-") && !workspace.contains('.'))
 }
 
-/// Only a matching Model Studio pay-as-you-go deployment supplies built-in media routes.
 pub fn is_dashscope_compatible(provider: &str, url: &Url) -> bool {
     url.scheme() == "https"
         && url.port().is_none()
@@ -196,7 +193,6 @@ fn endpoint_path(protocol: MediaProtocol, base: &mut Url) -> &'static str {
         MediaProtocol::DashScopeImage => "api/v1/services/aigc/image-generation/generation",
         MediaProtocol::DashScopeVideo => "api/v1/services/aigc/video-generation/video-synthesis",
         MediaProtocol::Video => "videos",
-        // The SDK resolves the audio paths from the selected base and protocol.
         MediaProtocol::Speech | MediaProtocol::CosyVoice | MediaProtocol::Transcription => "",
     }
 }
@@ -369,7 +365,6 @@ impl MediaEndpoint {
         if bytes.is_empty() || bytes.len() > MAX_IMAGE {
             return Err(MediaFailure::Upstream);
         }
-        // Image MIME is detected from bytes before publishing to the session registry.
         Ok(file_output("image/", bytes))
     }
 
@@ -407,7 +402,6 @@ impl MediaEndpoint {
         request.body = self.vision_body(native_video);
         request.max_output_tokens = Some(2048);
         let options = std::ops::Deref::deref(&request).clone();
-        // Use the direct SDK stream. The buffered SDK path retries POST requests.
         let mut stream = request
             .model
             .stream_text(options)
@@ -460,7 +454,6 @@ impl MediaEndpoint {
         if self.model.contains("-omni-") {
             body.insert("modalities".into(), serde_json::json!(["text"]));
         }
-        // The video-description output limit is shared by reasoning and the answer.
         if native_video && matches!(
             self.model.as_str(),
             "qwen3.5-flash" | "qwen3.5-plus" | "qwen3.6-flash" | "qwen3.6-plus"

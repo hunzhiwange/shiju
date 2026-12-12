@@ -1,4 +1,3 @@
-//! MCP settings views, state, and authorized gateway operations.
 use config_ui::DesktopLocale;
 use desktop_i18n::settings_extensions::text as tr;
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;

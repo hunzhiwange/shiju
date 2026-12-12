@@ -1,6 +1,3 @@
-//! LLM 会话入口，组合消息构建、提示词请求、流式响应及工具调用适配。
-//! ACP 与 AI SDK 后端仅在非 WASM 平台启用。
-
 mod logging;
 mod messages;
 mod options;

@@ -1,5 +1,3 @@
-//! 生命周期快照与状态对齐逻辑的单元测试。
-
 use std::collections::HashMap;
 
 use serde_json::Value;

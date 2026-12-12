@@ -62,8 +62,6 @@ fn check_isolated_poll(postgres: bool) -> anyhow::Result<()> {
         };
         return tokio::runtime::Runtime::new()?.block_on(check_poll(&home, database));
     }
-    // Gateway execution uses runtime paths and PATH, rather than legacy policy hosts.
-    // Set these before process initialization without mutating parallel tests' environment.
     let home = tempfile::tempdir()?;
     let path = std::env::join_paths(
         std::iter::once(home.path().to_path_buf())

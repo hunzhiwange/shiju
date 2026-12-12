@@ -1,4 +1,3 @@
-//! Product error templates retain opaque causes until the current view renders them.
 use desktop_i18n::{I18n, format::Message};
 use std::{error::Error, fmt};
 

@@ -1,4 +1,3 @@
-//! Confirmation and cleanup suggestions use only the gateway's managed lifecycle endpoints.
 use crate::lifecycle::Effect;
 use crate::{
     messages::{CleanupMessage, ManagedMessage, WorktreeSettingsMessage},
@@ -11,7 +10,6 @@ use vw_api_worktree::DeleteManagedWorktreeRequest;
 fn message(event: CleanupMessage) -> WorktreeSettingsMessage {
     WorktreeSettingsMessage::Cleanup(event)
 }
-/// A navigation boundary revokes confirmations and ignores all outstanding responses.
 pub fn invalidate(settings: &mut WorktreeSettingsState) {
     let state = &mut *settings;
     state.cleanup = crate::state::WorktreeCleanupState {
@@ -136,7 +134,6 @@ pub fn update(
             state.cleanup.pending = None;
             state.cleanup.error = result.as_ref().err().cloned();
             state.cleanup.outcomes.push((target.0, target.1, result));
-            // A failed deletion also consumes the local confirmation: always re-preflight.
             state.managed.preflight = None;
             state.managed.preflight_target = None;
             state.cleanup.ignored_acknowledged = false;

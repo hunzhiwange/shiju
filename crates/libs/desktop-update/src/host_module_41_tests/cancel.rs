@@ -1,5 +1,4 @@
 use super::*;
-// Cancellation invalidates in-flight results and leaves the release retryable.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn desktop_integration_49_preserves_expected_behavior() {
@@ -50,7 +49,6 @@ fn desktop_integration_49_preserves_expected_behavior() {
     assert!(!app.desktop_update.busy);
     assert!(app.desktop_update.download_abort.is_none());
     assert!(app.update_panel.cli_install_modal_show_install_action);
-    // Cancellation cannot interrupt an installer once download preparation has ended.
     app.desktop_update.busy = true;
     let _ = app.update(ViewMessage::CancelAppUpdate);
     assert!(app.desktop_update.busy);

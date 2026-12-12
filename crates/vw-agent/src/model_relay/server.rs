@@ -1,4 +1,3 @@
-//! Application context adapter for the independent HTTP service.
 use super::{RelayBinding, RelayIdentity, generation::GenerationProtocol};
 use super::transport::{ConnectionBackend, ModelRelayBackend};
 use axum::{http::StatusCode, response::{IntoResponse, Response}};

@@ -1,7 +1,3 @@
-//! 桌面应用配置模块的分层导出与平台差异说明。
-//!
-//! 本模块集中处理配置读取、保存、归一化和跨平台回退边界。
-
 #![cfg_attr(
     target_arch = "wasm32",
     doc = "On WASM targets, config saves have moved to `spawn_gateway_task`; remaining synchronous loads degrade through `run_gateway_call` by returning defaults."
@@ -44,7 +40,7 @@ pub(in crate::app) use system_settings::config_access;
 mod config_tests;
 
 #[cfg(test)]
-#[allow(unused_imports)] // 仅自定义窗口测试目标调用，常规 libtest 不启动窗口。
+#[allow(unused_imports)]
 pub(crate) use system_settings::install_window_test_bootstrap;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

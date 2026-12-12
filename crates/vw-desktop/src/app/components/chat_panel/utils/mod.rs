@@ -1,7 +1,3 @@
-//! 聊天面板工具函数模块
-//!
-//! 本模块按职责拆分聊天面板辅助函数。
-
 mod app_state;
 mod path;
 mod text;

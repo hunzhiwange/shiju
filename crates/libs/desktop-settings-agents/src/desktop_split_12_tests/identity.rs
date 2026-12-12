@@ -1,5 +1,3 @@
-//! 智能体系统提示词编辑器。
-
 use super::identity_view as view;
 
 #[test]

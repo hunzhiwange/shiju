@@ -10,7 +10,6 @@ use tokio::{
 };
 
 pub fn failure(_: impl std::fmt::Display) -> BackendError {
-    // Do not echo upstream diagnostics, credentials, tool arguments or model payloads.
     BackendError::Internal(
         "aionrs transport or protocol failure; check the installed CLI revision".into(),
     )
@@ -19,7 +18,6 @@ fn decode_frame(bytes: &[u8]) -> Result<Frame, BackendError> {
     serde_json::from_slice(bytes).map_err(|_| protocol_failure(Reason::InvalidFrame))
 }
 
-/// State and snapshot roots must be private at creation, regardless of umask.
 pub(super) fn private_directory_in(parent: Option<&Path>) -> std::io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
@@ -47,7 +45,6 @@ fn prepare_home_config(home: &Path) -> std::io::Result<()> {
         options.open(path)?.write_all(config.as_bytes())
     };
     write(&home.join(".aionrs.toml"))?;
-    // dirs::config_dir differs on Linux, macOS and Windows. Populate all three.
     for relative in
         [".config/aionrs", "Library/Application Support/aionrs", "AppData/Roaming/aionrs"]
     {
@@ -92,8 +89,6 @@ pub struct Process {
 impl Process {
     pub async fn spawn(cwd: &Path) -> Result<Self, BackendError> {
         let managed = std::env::var_os("SHIJU_AIONRS_SANDBOX");
-        // Linux installation is reviewed only for the private selected-model path.
-        // Never start the installed engine through the unrestricted native fallback.
         if cfg!(target_os = "linux") && managed.is_none() {
             return Err(failure("Linux aionrs requires a managed model binding"));
         }
@@ -275,7 +270,6 @@ impl Process {
     }
     pub async fn read(&mut self) -> Result<Frame, BackendError> {
         tokio::time::timeout(Duration::from_secs(180), async {
-            // Bound each NDJSON frame without allowing read_line to allocate without limit.
             loop {
                 let available = self.output.fill_buf().await
                     .map_err(|_| protocol_failure(Reason::Read))?;
@@ -369,7 +363,6 @@ impl Process {
     fn kill_tree(&mut self) {
         if let Some(id) = self.child.id() {
             #[cfg(unix)]
-            // The child leads its own process group; never signal the host group.
             unsafe {
                 libc::kill(-(id as i32), libc::SIGKILL);
             }

@@ -1,5 +1,3 @@
-//! Desktop facade for domain dictation execution.
-
 #[cfg(test)]
 #[path = "voice_dictation_tests.rs"]
 mod tests;

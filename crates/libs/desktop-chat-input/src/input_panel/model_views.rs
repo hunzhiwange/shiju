@@ -1,15 +1,3 @@
-//! # 模型选择弹出框模块
-//!
-//! 本模块提供模型选择相关的 UI 组件，包括：
-//! - 模型切换按钮：显示当前选中的模型，点击后弹出选择面板
-//! - 模型弹出框内容：包含模型搜索、列表展示和模型切换
-//!
-//! ## 主要功能
-//!
-//! - **模型展示**：显示当前选中的模型名称和图标
-//! - **模型搜索**：支持按 provider 或 model 的 id/name 搜索
-//! - **模型切换**：点击模型项切换当前使用的模型
-
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 use std::collections::BTreeSet;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -123,7 +111,6 @@ fn model_control<Message: Clone + 'static>(
     const LEVEL_LABEL_MAX_WIDTH: f32 = 64.0;
     const CHEVRON_SIZE: f32 = 11.0;
     const GAP: f32 = 6.0;
-    // 模型名的字形在行框内偏上，居中时用顶部内边距补偿。
     let model_name = container(
         SingleLineLabel::new(label, 12.0)
             .font(selector_label_font())
@@ -523,7 +510,6 @@ fn catalog_target<'a, M: Clone + 'a>(
     }
 }
 
-/// 模型选择必须服从后端能力与当前请求状态。
 pub fn can_select_model(runtime: &super::acp_options::OptionsState<'_>, started: bool) -> bool {
     use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
     !started && !runtime.is_requesting && !runtime.acp_options_pending && !runtime.source_pending

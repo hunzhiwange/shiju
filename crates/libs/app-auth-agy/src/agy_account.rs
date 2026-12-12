@@ -1,5 +1,3 @@
-//! Host-owned AGY native account selection.
-
 use super::flow::AuthAccountScope;
 use std::path::Path;
 use vw_api_app_auth::AuthErrorCode;
@@ -11,14 +9,12 @@ pub use logout::{logout_accounts, read_accounts, require_account};
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use logout::{logout_accounts_in, read_accounts_in};
 
-/// The execution host's trusted policy for the one physical AGY login slot.
 #[derive(Clone, Copy)]
 pub struct AgyNativeTarget<'a> {
     pub home: &'a Path,
     pub exclusive_owner: Option<AuthAccountScope<'a>>,
 }
 
-/// Read only the selected managed account's unexpired access token.
 #[cfg(target_os = "macos")]
 pub fn query_access_token(
     scope: AuthAccountScope<'_>,
@@ -43,7 +39,6 @@ pub fn query_access_token(
         .map(str::to_owned))
 }
 
-/// Reserve the authorized native login for a read-only CLI query.
 #[cfg(target_os = "macos")]
 pub fn lock_native_usage(
     scope: AuthAccountScope<'_>,
@@ -53,9 +48,6 @@ pub fn lock_native_usage(
     macos::lock_keychain_directory(&home, libc::LOCK_SH | libc::LOCK_NB)
 }
 
-/// Activate the managed account in the authorized execution user's native AGY slot.
-/// The host adapter must resolve the account ID and slot owner from scoped policy.
-/// Run this blocking operation off the async runtime.
 pub fn switch_default_account(
     scope: AuthAccountScope<'_>,
     account_id: &str,
@@ -73,7 +65,6 @@ pub fn switch_default_account(
     }
 }
 
-/// Check the managed record and run a catalog operation under the native slot lock.
 #[cfg(target_os = "macos")]
 pub fn with_provider_account<T>(
     scope: AuthAccountScope<'_>,
@@ -86,7 +77,6 @@ pub fn with_provider_account<T>(
     macos::with_provider_account_in(scope, account_id, native, &entry, check_live, operation)
 }
 
-/// Delete only an unreferenced managed copy under the same lock as provider checkout.
 #[cfg(target_os = "macos")]
 pub fn remove_managed_account(
     scope: AuthAccountScope<'_>,
@@ -101,8 +91,6 @@ pub fn remove_managed_account(
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use macos::remove_managed_account_in;
 
-/// Hold the physical slot through the provider process so another checkout
-/// cannot replace its account between preparation and execution.
 #[cfg(target_os = "macos")]
 pub fn checkout_provider_account(
     scope: AuthAccountScope<'_>,
@@ -122,7 +110,6 @@ pub fn checkout_provider_account(
     })
 }
 
-/// Whether AGY is running and may write its old credentials back after a switch.
 pub fn agy_account_is_running() -> bool {
     #[cfg(unix)]
     {
@@ -253,8 +240,6 @@ mod macos {
                     Err(AuthErrorCode::Conflict)
                 };
             }
-            // An external subject can be shared by different scopes. Preserve a
-            // rotation only when the live grant belongs to this managed account.
             let (mut previous, item, _) =
                 managed(&keychain, scope, &live_id).map_err(|error| match error {
                     AuthErrorCode::NotFound | AuthErrorCode::ReauthRequired => {
@@ -356,8 +341,6 @@ mod macos {
         Ok((lock, keychain))
     }
 
-    // Shared by sign-in and switching. All logical scopes using the same local
-    // keychain user contend on the same physical directory, even across processes.
     pub(crate) fn lock_keychain(home: &Path) -> Result<File, AuthErrorCode> {
         lock_keychain_directory(home, libc::LOCK_EX)
     }
@@ -376,11 +359,9 @@ mod macos {
         let directory = open_beneath(home, &home.join("Library/Keychains"), true)
             .map_err(|_| AuthErrorCode::KeychainUnavailable)?;
         let metadata = directory.metadata().map_err(|_| AuthErrorCode::KeychainUnavailable)?;
-        // SAFETY: geteuid has no preconditions. The descriptor remains owned by directory.
         if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o022 != 0 {
             return Err(AuthErrorCode::KeychainUnavailable);
         }
-        // SAFETY: flock borrows the open descriptor. Dropping directory releases the lock.
         if unsafe { libc::flock(directory.as_raw_fd(), operation) } != 0 {
             return if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
                 Err(AuthErrorCode::AccountInUse)

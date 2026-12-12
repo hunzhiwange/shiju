@@ -1,6 +1,5 @@
 use super::AcpLaunchProfile;
 
-// Built-in auxiliary consumers in the pinned hermes-agent 0.19.0 release.
 #[cfg(not(windows))]
 const AUXILIARY_TASKS: &[&str] = &[
     "vision",
@@ -25,8 +24,6 @@ const AUXILIARY_TASKS: &[&str] = &[
 
 #[cfg(windows)]
 pub fn configure(_profile: &mut AcpLaunchProfile, _endpoint: &str) -> anyhow::Result<()> {
-    // A private launch directory alone cannot protect the vendor's persistent
-    // history or provide its reviewed runtime and process isolation boundary.
     anyhow::bail!(
         "Hermes session_model requires a reviewed Windows runtime and private state isolation"
     )
@@ -69,8 +66,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             && relay.fragment().is_none(),
         "Hermes requires a loopback relay root"
     );
-    // Hermes applies machine-managed settings after its private config. Never
-    // bypass that policy or silently route through its account instead.
     anyhow::ensure!(
         std::env::var_os("HERMES_MANAGED_DIR").is_none()
             && !std::path::Path::new("/etc/hermes").exists(),
@@ -127,10 +122,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         ("CUSTOM_BASE_URL".into(), base_url),
     ]))?;
     profile.write_config("config.yaml", &serde_json::to_vec(&config)?)?;
-    // Suppress the installed project's .env override semantics without changing
-    // HOME; inline credentials above remain owned by this request profile.
     profile.write_config(".env", b"")?;
-    // Unpatched 0.19.0 rejects the flag instead of advertising broken restore.
     profile.append_arguments(&["--session-model-binding".into()])?;
     Ok(())
 }

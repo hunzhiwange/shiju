@@ -32,7 +32,6 @@ impl Channel for PanicOnceChannel {
 }
 
 #[tokio::test]
-// 仓库 macOS 链接参数禁用 compact unwind，panic 无法展开，改由下面的 abort 用例验证析构。
 #[cfg(not(target_os = "macos"))]
 async fn channel_worker_panic_releases_busy_state_and_allows_retry() {
     for name in ["lark", "feishu", "qq", "qq", "discord", "slack", "dingtalk", "wecom"] {
@@ -41,7 +40,6 @@ async fn channel_worker_panic_releases_busy_state_and_allows_retry() {
             panicked: AtomicBool::new(false),
             sends: AtomicU64::new(0),
         });
-        // 不可用项目会在持有执行锁后发送错误，稳定触发通道发送 panic。
         let ctx =
             Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
         let mut msg = message("first", name, "sender", "room");
@@ -59,7 +57,6 @@ async fn channel_worker_panic_releases_busy_state_and_allows_retry() {
     }
 }
 
-// Hold real runtime feedback open so caller cancellation can be observed before cleanup.
 struct BlockingFeedbackChannel {
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
@@ -107,7 +104,6 @@ async fn channel_worker_abort_releases_busy_state_and_notifies_stop() {
         worker.abort();
         assert!(worker.await.unwrap_err().is_cancelled());
         assert!(cancellation.is_cancelled(), "{name}");
-        // Feedback still owns the execution gate until it actually exits.
         assert!(active_channel_task(&ctx, &msg).is_some(), "{name}");
         assert!(channel_chat_gate(&ctx, &msg).try_write().is_err(), "{name}");
         channel.release.notify_one();

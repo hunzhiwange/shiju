@@ -1,25 +1,14 @@
-//! Ordered pricing aliases, independent of the model metadata catalog.
-//!
-//! Adapted from cc-switch services/usage_stats.rs. Consumers must exhaust exact
-//! candidate lookups before attempting the restricted family-prefix fallback.
-//! This module never rewrites the original request or response model identity.
-
-/// Placeholder identities must never select a price (including zero-cost rows).
 pub fn is_placeholder_pricing_model(model_id: &str) -> bool {
     let normalized = model_id.trim().to_ascii_lowercase();
     normalized.is_empty() || matches!(normalized.as_str(), "unknown" | "null" | "none")
 }
 
-/// Return unique, case-normalized identities in pricing lookup order.
-/// Full names precede the upstream namespace, date, effort and Bedrock fallbacks.
 pub fn model_pricing_candidates(model_id: &str) -> Vec<String> {
     let cleaned = clean_model_id_for_pricing(model_id);
     if is_placeholder_pricing_model(&cleaned) {
         return Vec::new();
     }
 
-    // Keep the full identity ahead of lossy namespace/version normalization.
-    // Callers retain request/response names and store the candidate actually priced.
     let mut candidates = Vec::new();
     let exact = model_id.trim().to_ascii_lowercase();
     if exact != cleaned {
@@ -177,13 +166,9 @@ fn strip_model_date_suffix(model_id: &str) -> Option<String> {
     if base.is_empty() || !suffix.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    // 8 位 YYYYMMDD（如 -20250615；OpenAI / Claude / 通义千问等）。
     if suffix.len() == 8 {
         return Some(base.to_string());
     }
-    // 6 位 YYMMDD（如 -260628；火山方舟 doubao-seed-*、部分国产厂商）。
-    // 6 位比 8 位更易误伤非日期尾巴（如 -123456 的版本号），故额外校验
-    // 月 01-12、日 01-31 才剥离；剥不动时退回 None 由上层精确匹配兜底。
     if suffix.len() == 6 {
         let month: u32 = suffix[2..4].parse().unwrap_or(0);
         let day: u32 = suffix[4..6].parse().unwrap_or(0);
@@ -205,8 +190,6 @@ fn strip_reasoning_effort_suffix(model_id: &str) -> Option<String> {
     None
 }
 
-/// Whether an alias is specific enough for a final `alias-` family lookup.
-/// Only use this after all exact candidates miss; this is not a catalog alias.
 pub fn should_try_pricing_prefix_match(model_id: &str) -> bool {
     let dash_count = model_id.matches('-').count();
 

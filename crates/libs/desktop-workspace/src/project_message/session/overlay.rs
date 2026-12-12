@@ -1,4 +1,3 @@
-//! Project/session overlay transitions. Cross-domain navigation and picker cleanup are explicit effects.
 pub struct State<'a> {
     pub code_menu: &'a mut bool,
     pub hovered: &'a mut Option<String>,

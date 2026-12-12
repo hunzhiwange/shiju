@@ -1,20 +1,3 @@
-//! 文件操作路由模块
-//!
-//! 本模块提供与文件系统交互的 HTTP API 路由，包括：
-//! - 文本内容搜索（基于 ripgrep）
-//! - 文件名搜索
-//! - 目录列表
-//! - 文件内容读取
-//! - Git 状态查询
-//!
-//! # 路由端点
-//!
-//! - `GET /find` - 在文件中搜索文本内容
-//! - `GET /find/file` - 按文件名搜索文件
-//! - `GET /find/symbol` - 符号搜索（未实现）
-//! - `GET /file` - 列出目录内容
-//! - `GET /file/content` - 读取文件内容
-//! - `GET /file/status` - 获取 Git 状态
 #[path = "file_duplicate.rs"]
 mod file_duplicate;
 #[path = "file_import.rs"]
@@ -50,7 +33,6 @@ use crate::instance_support::resolve_directory;
 use crate::instance_support::with_instance;
 use agent_project::instance;
 
-/// 创建文件操作路由；`/find/symbol` 当前返回未实现响应。
 pub fn router<S, H: Host>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -112,76 +94,39 @@ struct FileWriteBodyResponse {
     bytes_written: u64,
 }
 
-/// 文本搜索查询参数
-///
-/// 用于 `/find` 端点的查询字符串参数。
 #[derive(Debug, Deserialize)]
 struct FindTextQuery {
-    /// 可选的目录路径，指定搜索范围
-    /// 如果未提供，则使用实例的默认工作目录
     directory: Option<String>,
 
-    /// 搜索模式/关键词
-    /// 支持正则表达式语法（由 ripgrep 提供）
     pattern: String,
 
-    /// 可选的工作目录内搜索路径。
     scope: Option<String>,
 
-    /// 保留旧调用的十条结果及每行一次匹配。
     all_matches: Option<bool>,
 }
 
-/// Ripgrep 匹配结果
-///
-/// 表示文本搜索中的单个匹配项，包含匹配的位置和内容信息。
 #[derive(Debug, Serialize)]
 struct RipgrepMatch {
-    /// 匹配所在的文件路径（相对于工作目录）
     path: String,
 
-    /// 匹配所在的行号（从 1 开始）
     #[serde(rename = "lineNumber")]
     line_number: usize,
 
-    /// 匹配所在行的完整内容
     line: String,
 
-    /// 匹配在行中的起始位置（从 0 开始的字符偏移）
     start: usize,
 
-    /// 匹配在行中的结束位置（从 0 开始的字符偏移）
     end: usize,
 }
 
-/// 处理文本搜索请求
-///
-/// 在指定目录的文件中搜索匹配指定模式的文本内容。
-/// 使用 ripgrep 引擎进行高效搜索，支持正则表达式。
-///
-/// # 参数
-///
-/// - `query`: 查询参数，包含搜索目录和搜索模式
-/// - `headers`: HTTP 请求头，用于解析实例信息
-///
-/// # 返回
-///
-/// 返回匹配结果列表，每个结果包含文件路径、行号、匹配内容和位置信息。
-/// 默认最多返回 10 个匹配行。文件管理器可请求逐次匹配。
-///
-/// # 错误
-///
-/// - `ApiError::BadRequest`: 搜索过程失败时返回
 async fn file_find_text<H: crate::Host>(
     Query(query): Query<FindTextQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<RipgrepMatch>>, ApiError> {
     let FindTextQuery { directory, pattern, scope, all_matches } = query;
 
-    // 解析并验证目录路径
     let dir = resolve_directory(&InstanceQuery { directory }, &headers);
 
-    // 在实例上下文中执行搜索
     let result = with_instance::<H, _>(dir, move || {
         Box::pin(async move {
             let root = PathBuf::from(instance::directory());
@@ -197,8 +142,6 @@ async fn file_find_text<H: crate::Host>(
                 limit: Some(if all_matches { 3001 } else { 10 }),
                 follow: None,
             };
-            // The request future owns this guard. Disconnecting drops it even
-            // though the blocking worker may already be running.
             let request = Arc::new(());
             let worker = Arc::downgrade(&request);
             let matches = tokio::task::spawn_blocking(move || {
@@ -212,7 +155,6 @@ async fn file_find_text<H: crate::Host>(
                 .map_err(|e| ApiError::bad_request(e.to_string()))?
                 .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-            // 转换为 API 响应格式
             Ok(matches
                 .into_iter()
                 .map(|m| RipgrepMatch {
@@ -230,72 +172,31 @@ async fn file_find_text<H: crate::Host>(
     Ok(Json(result))
 }
 
-/// 文件名搜索查询参数
-///
-/// 用于 `/find/file` 端点的查询字符串参数。
 #[derive(Debug, Deserialize)]
 struct FindFileQuery {
-    /// 可选的目录路径，指定搜索范围
-    /// 如果未提供，则使用实例的默认工作目录
     directory: Option<String>,
 
-    /// 搜索查询字符串
-    /// 将与文件名进行大小写不敏感的匹配
     query: String,
 
-    /// 是否包含目录在搜索结果中
-    /// 可选值："true"（默认）或 "false"
     dirs: Option<String>,
 
-    /// 结果类型过滤器
-    /// 可选值："file"（仅文件）或 "directory"（仅目录）
     r#type: Option<String>,
 
-    /// 最大返回结果数
-    /// 默认值：10，范围：1-200
     limit: Option<usize>,
 }
 
-/// 处理文件名搜索请求
-///
-/// 根据文件名或目录名搜索文件系统中的文件。
-/// 支持模糊匹配、类型过滤和数量限制。
-///
-/// # 参数
-///
-/// - `query`: 查询参数，包含搜索目录、查询字符串、过滤选项等
-/// - `headers`: HTTP 请求头，用于解析实例信息
-///
-/// # 返回
-///
-/// 返回匹配的文件/目录路径列表（相对于工作目录）。
-///
-/// # 搜索流程
-///
-/// 1. 使用 ripgrep 列出所有文件
-/// 2. 根据查询字符串进行大小写不敏感的过滤
-/// 3. 可选地遍历目录结构查找匹配的目录名
-/// 4. 根据类型参数（file/directory）过滤结果
-/// 5. 排序并截断到指定数量
-///
-/// # 错误
-///
-/// - `ApiError::BadRequest`: 文件扫描过程失败时返回
 async fn file_find_file<H: crate::Host>(
     Query(query): Query<FindFileQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<String>>, ApiError> {
     let FindFileQuery { directory, query, dirs, r#type, limit } = query;
 
-    // 解析并验证目录路径
     let dir = resolve_directory(&InstanceQuery { directory }, &headers);
 
-    // 预处理查询参数：转换为小写以实现大小写不敏感匹配
     let needle = query.to_ascii_lowercase();
     let include_dirs = dirs.as_deref() != Some("false");
     let filter_type = r#type;
 
-    // 限制结果数量，范围在 1-200 之间
     let limit = limit.unwrap_or(10).clamp(1, 200);
 
     let result = with_instance::<H, _>(dir, move || {
@@ -303,52 +204,43 @@ async fn file_find_file<H: crate::Host>(
             let root = PathBuf::from(instance::directory());
             let mut out = Vec::new();
 
-            // 第一步：使用 ripgrep 获取所有文件列表
             let files = file::ripgrep::files(file::ripgrep::FilesInput {
                 cwd: root.clone(),
-                glob: None,          // 不限制文件类型
-                hidden: Some(true),  // 包含隐藏文件
-                follow: Some(false), // 不跟随符号链接
-                max_depth: None,     // 不限制搜索深度
+                glob: None,
+                hidden: Some(true),
+                follow: Some(false),
+                max_depth: None,
             })
             .map_err(|e| ApiError::bad_request(e.to_string()))?;
 
-            // 第二步：过滤文件名匹配的文件
             for rel in files {
                 if out.len() >= limit {
                     break;
                 }
-                // 大小写不敏感的文件名匹配
                 if !rel.to_ascii_lowercase().contains(&needle) {
                     continue;
                 }
                 out.push(rel);
             }
 
-            // 第三步：可选地搜索目录名
             if include_dirs {
                 let mut dirs = Vec::new();
 
-                // 遍历目录结构
                 for entry in walkdir::WalkDir::new(&root)
-                    .follow_links(false) // 不跟随符号链接
+                    .follow_links(false)
                     .into_iter()
                     .filter_map(|e| e.ok())
                 {
-                    // 只处理目录
                     if entry.file_type().is_dir() {
                         let path = entry.path();
 
-                        // 计算相对路径
                         let rel = path.strip_prefix(&root).unwrap_or(path);
                         let rel = rel.to_string_lossy().to_string().replace('\\', "/");
 
-                        // 跳过根目录和 .git 目录
                         if rel.is_empty() || rel.starts_with(".git/") {
                             continue;
                         }
 
-                        // 检查是否被 .gitignore 等忽略规则排除
                         if file::ignore::matches(
                             &format!("{}/", rel.trim_end_matches('/')),
                             None,
@@ -357,7 +249,6 @@ async fn file_find_file<H: crate::Host>(
                             continue;
                         }
 
-                        // 大小写不敏感的目录名匹配
                         if rel.to_ascii_lowercase().contains(&needle) {
                             dirs.push(rel);
                             if dirs.len() >= limit {
@@ -367,24 +258,19 @@ async fn file_find_file<H: crate::Host>(
                     }
                 }
 
-                // 去重并添加到结果列表
                 dirs.sort();
                 dirs.dedup();
                 out.extend(dirs);
             }
 
-            // 第四步：根据类型参数过滤结果
             if let Some(t) = filter_type.as_deref() {
                 if t == "file" {
-                    // 仅保留文件
                     out.retain(|p| PathBuf::from(instance::directory()).join(p).is_file());
                 } else if t == "directory" {
-                    // 仅保留目录
                     out.retain(|p| PathBuf::from(instance::directory()).join(p).is_dir());
                 }
             }
 
-            // 第五步：排序并截断到指定数量
             out.sort();
             out.truncate(limit);
 
@@ -396,66 +282,29 @@ async fn file_find_file<H: crate::Host>(
     Ok(Json(result))
 }
 
-/// 目录列表查询参数
-///
-/// 用于 `/file` 端点的查询字符串参数。
 #[derive(Debug, Deserialize)]
 struct FileListQuery {
-    /// 可选的目录路径，指定列出哪个实例的文件
-    /// 如果未提供，则使用实例的默认工作目录
     directory: Option<String>,
 
-    /// 要列出的目录路径（相对于工作目录）
-    /// 可以是空字符串表示根目录
     path: String,
 }
 
-/// 处理目录列表请求
-///
-/// 列出指定目录下的所有文件和子目录。
-///
-/// # 参数
-///
-/// - `query`: 查询参数，包含目录路径和要列出的路径
-/// - `headers`: HTTP 请求头，用于解析实例信息
-///
-/// # 返回
-///
-/// 返回文件节点列表（`file::Node`），每个节点包含：
-/// - 名称
-/// - 类型（文件/目录）
-/// - 大小（仅文件）
-/// - 修改时间等元数据
-///
-/// # 安全性
-///
-/// - 路径会被规范化以防止目录遍历攻击
-/// - 只能访问实例工作目录内的文件
-///
-/// # 错误
-///
-/// - `ApiError::BadRequest`: 路径无效或列出操作失败时返回
 async fn file_list<H: crate::Host>(
     Query(query): Query<FileListQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<file::Node>>, ApiError> {
     let FileListQuery { directory, path } = query;
 
-    // 解析并验证目录路径
     let dir = resolve_directory(&InstanceQuery { directory }, &headers);
 
     let result = with_instance::<H, _>(dir, move || {
         Box::pin(async move {
-            // 获取工作目录根路径
             let root = PathBuf::from(instance::directory());
 
-            // 规范化相对路径，防止目录遍历攻击
             let rel = normalize_rel_path(&root, &path);
 
-            // 列出目录内容
             file::list(
                 root,
-                // 处理空路径的情况
                 if rel.as_deref().is_some_and(|s| s.is_empty()) { None } else { rel.as_deref() },
             )
             .map_err(|e| ApiError::bad_request(e.to_string()))
@@ -466,63 +315,27 @@ async fn file_list<H: crate::Host>(
     Ok(Json(result))
 }
 
-/// 文件读取查询参数
-///
-/// 用于 `/file/content` 端点的查询字符串参数。
 #[derive(Debug, Deserialize)]
 struct FileReadQuery {
-    /// 可选的目录路径，指定读取哪个实例的文件
-    /// 如果未提供，则使用实例的默认工作目录
     directory: Option<String>,
 
-    /// 要读取的文件路径（相对于工作目录）
     path: String,
 }
 
-/// 处理文件内容读取请求
-///
-/// 读取指定文件的完整内容。
-///
-/// # 参数
-///
-/// - `query`: 查询参数，包含目录路径和文件路径
-/// - `headers`: HTTP 请求头，用于解析实例信息
-///
-/// # 返回
-///
-/// 返回文件内容（`file::Content`），包含：
-/// - 文件内容（文本或二进制）
-/// - 文件大小
-/// - 编码信息等
-///
-/// # 安全性
-///
-/// - 路径会被规范化以防止目录遍历攻击
-/// - 如果规范化失败，会尝试使用原始路径（但仍在工作目录约束内）
-/// - 只能访问实例工作目录内的文件
-///
-/// # 错误
-///
-/// - `ApiError::BadRequest`: 路径无效或读取操作失败时返回
 async fn file_read<H: crate::Host>(
     Query(query): Query<FileReadQuery>,
     headers: HeaderMap,
 ) -> Result<Json<file::Content>, ApiError> {
     let FileReadQuery { directory, path } = query;
 
-    // 解析并验证目录路径
     let dir = resolve_directory(&InstanceQuery { directory }, &headers);
 
     let result = with_instance::<H, _>(dir, move || {
         Box::pin(async move {
-            // 获取工作目录根路径
             let root = PathBuf::from(instance::directory());
 
-            // 规范化相对路径，防止目录遍历攻击
-            // 如果规范化失败（例如路径包含特殊字符），则使用原始路径
             let rel = normalize_rel_path(&root, &path).unwrap_or(path);
 
-            // 读取文件内容
             file::read(root, &rel).map_err(|e| ApiError::bad_request(e.to_string()))
         })
     })
@@ -615,7 +428,6 @@ async fn write_file_in_directory<H: crate::Host>(
 
             file::time::with_lock_sync(&full.to_string_lossy(), || {
                 if let Some(expected) = expected {
-                    // 比较磁盘字节，保留外部修改和原始编码。
                     let current = std::fs::read(&full)
                         .map_err(|err| ApiError::bad_request(err.to_string()))?;
                     if current != expected.as_bytes() {
@@ -651,43 +463,14 @@ async fn write_file_in_directory<H: crate::Host>(
     }))
 }
 
-/// 处理 Git 状态查询请求
-///
-/// 获取工作目录的 Git 状态信息，包括已修改、已暂存、未跟踪的文件等。
-///
-/// # 参数
-///
-/// - `query`: 查询参数，包含目录路径
-/// - `headers`: HTTP 请求头，用于解析实例信息
-///
-/// # 返回
-///
-/// 返回文件信息列表（`file::Info`），每个条目包含：
-/// - 文件路径
-/// - Git 状态（已修改/已暂存/未跟踪/冲突等）
-/// - 文件大小、修改时间等元数据
-///
-/// # 使用场景
-///
-/// - 查看工作目录的变更状态
-/// - 准备提交前检查修改的文件
-/// - 代码审查时识别变更范围
-///
-/// # 错误
-///
-/// - 如果工作目录不是 Git 仓库，将返回空列表
-/// - `ApiError::BadRequest`: 查询过程失败时返回
 async fn file_status<H: crate::Host>(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<file::Info>>, ApiError> {
-    // 解析并验证目录路径
     let dir = resolve_directory(&query, &headers);
 
     let result = with_instance::<H, _>(dir, move || {
         Box::pin(async move {
-            // 获取 worktree 路径并查询 Git 状态
-            // worktree 是实际的工作树路径，可能与主仓库分离
             Ok(file::status_git(PathBuf::from(instance::worktree())))
         })
     })
@@ -808,8 +591,6 @@ async fn file_move_v1<H: crate::Host>(
             std::fs::create_dir_all(parent)
                 .map_err(|err| ApiError::bad_request(err.to_string()))?;
         }
-        // Rename replaces regular files without first deleting the destination. A failed
-        // rename (including cross-filesystem moves) must never fall back to copy/delete.
         std::fs::rename(&from, &to)
             .map_err(|err| ApiError::bad_request(format!("move rename failed: {err}")))
     })
@@ -819,8 +600,6 @@ async fn file_move_v1<H: crate::Host>(
     Ok(Json(OperationAck { ok: true, message: None }))
 }
 
-// Resolve existing ancestors before creating anything. Dangling links and unresolved
-// components fail closed; canonical paths also expose aliases in relationship checks.
 fn resolve_move_path(root: &Path, path: &Path) -> Result<PathBuf, ApiError> {
     let resolved = match std::fs::symlink_metadata(path) {
         Ok(metadata) => {

@@ -1,10 +1,6 @@
-//! 定义代理配置类型。
-//! 模块只描述代理输入形态，不负责网络连接策略。
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// SUPPORTED_PROXY_SERVICE_KEYS 是该模块对外使用的常量值。
 pub const SUPPORTED_PROXY_SERVICE_KEYS: &[&str] = &[
     "provider.anthropic",
     "provider.compatible",
@@ -23,11 +19,9 @@ pub const SUPPORTED_PROXY_SERVICE_KEYS: &[&str] = &[
     "tunnel.custom",
 ];
 
-/// SUPPORTED_PROXY_SERVICE_SELECTORS 是该模块对外使用的常量值。
 pub const SUPPORTED_PROXY_SERVICE_SELECTORS: &[&str] =
     &["provider.*", "channel.*", "tool.*", "memory.*", "tunnel.*"];
 
-/// ProxyScope 描述该模块对外暴露的离散状态。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyScope {
@@ -37,28 +31,20 @@ pub enum ProxyScope {
     Services,
 }
 
-/// ProxyConfig 表示该模块对外暴露的结构化状态。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ProxyConfig {
-    /// enabled 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub enabled: bool,
-    /// http_proxy 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub http_proxy: Option<String>,
-    /// https_proxy 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub https_proxy: Option<String>,
-    /// all_proxy 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub all_proxy: Option<String>,
-    /// no_proxy 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub no_proxy: Vec<String>,
-    /// scope 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub scope: ProxyScope,
-    /// services 字段保存该结构体对外暴露的同名状态。
     #[serde(default)]
     pub services: Vec<String>,
 }
@@ -121,24 +107,15 @@ impl ProxyConfig {
     }
 }
 
-/// 执行 normalize_proxy_url_option 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn normalize_proxy_url_option(raw: Option<&str>) -> Option<String> {
     let value = raw?.trim();
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// 执行 normalize_no_proxy_list 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn normalize_no_proxy_list(values: Vec<String>) -> Vec<String> {
     normalize_comma_values(values)
 }
 
-/// 执行 normalize_service_list 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn normalize_service_list(values: Vec<String>) -> Vec<String> {
     let mut normalized = normalize_comma_values(values)
         .into_iter()
@@ -149,9 +126,6 @@ pub fn normalize_service_list(values: Vec<String>) -> Vec<String> {
     normalized
 }
 
-/// 执行 normalize_comma_values 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn normalize_comma_values(values: Vec<String>) -> Vec<String> {
     let mut output = Vec::new();
     for value in values {
@@ -168,9 +142,6 @@ pub fn normalize_comma_values(values: Vec<String>) -> Vec<String> {
     output
 }
 
-/// 执行 is_supported_proxy_service_selector 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn is_supported_proxy_service_selector(selector: &str) -> bool {
     if SUPPORTED_PROXY_SERVICE_KEYS.iter().any(|known| known.eq_ignore_ascii_case(selector)) {
         return true;
@@ -179,9 +150,6 @@ pub fn is_supported_proxy_service_selector(selector: &str) -> bool {
     SUPPORTED_PROXY_SERVICE_SELECTORS.iter().any(|known| known.eq_ignore_ascii_case(selector))
 }
 
-/// 执行 service_selector_matches 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn service_selector_matches(selector: &str, service_key: &str) -> bool {
     if selector == service_key {
         return true;

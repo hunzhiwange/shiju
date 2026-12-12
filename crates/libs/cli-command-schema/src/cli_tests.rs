@@ -1,9 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-//! `clap` CLI 定义的端到端解析测试。
-//! 覆盖全局选项、Agent、Gateway、安全停止、Doctor 与 Task 等子命令的默认值和显式参数。
-//! 还验证 shell 补全渲染及写入失败传播，并约束脚本引用当前 Rust worker 入口。
-
 use clap::{CommandFactory, Parser};
 use std::{
     fs,
@@ -34,7 +30,6 @@ fn cli_definition_builds_without_panicking() {
 
 #[test]
 fn local_operations_commands_keep_parsing() {
-    // 本地命令兼容性必须由完整 CLI 验证，远程 API 测试夹具不注册这些命令。
     for args in [
         vec!["shiju", "cron", "list"],
         vec!["shiju", "integrations", "list"],

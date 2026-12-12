@@ -1,4 +1,3 @@
-//! ChatGPT OAuth material under the gateway process user's private DACL.
 use super::super::credential_file::{ChatGptCredential, INVALID_MATERIAL, MAX_BYTES};
 use config_runtime_paths::windows_private_dir::{
     DirectoryGuard, open_credential_file, verify_credential_file,
@@ -41,7 +40,6 @@ impl ChatGptLease {
             directories
                 .push(DirectoryGuard::open_private(&directory, create).map_err(|_| UNAVAILABLE)?);
         }
-        // Use the verbatim path for tempfile's Win32 rename, including long scoped paths.
         let directory = fs::canonicalize(directory).map_err(|_| UNAVAILABLE)?;
         let path = directory.join(path.file_name().ok_or(UNAVAILABLE)?);
         let lock = open_credential_file(&path.with_extension("session-lock"), true)
@@ -99,7 +97,6 @@ impl ChatGptLease {
         verify_credential_file(staged.as_file()).map_err(|_| UNAVAILABLE)?;
         if let Some(previous) = previous {
             verify_credential_file(&previous).map_err(|_| UNAVAILABLE)?;
-            // Windows requires closing this handle before the atomic replacement.
             drop(previous);
             staged.persist(&self.path).map_err(|_| UNAVAILABLE)?;
         } else {

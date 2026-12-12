@@ -1,4 +1,3 @@
-//! Bounded UI preparation tasks; the desktop maps events to its project route.
 use iced::Task;
 pub enum UiEvent {
     None,
@@ -104,10 +103,6 @@ pub fn prepare_stream_message_ui_task(
     )
 }
 
-/// prepare_session_ui_chunks_task 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 变更范围限制在当前消息处理路径内，不引入额外的流程分支。
 pub fn prepare_session_ui_chunks_task(
     session_id: String,
     chat: desktop_session::session::loading::SharedChatMessages,

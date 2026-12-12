@@ -1,4 +1,3 @@
-//! 桌面标题栏装配与局部操作映射。
 use crate::app::state::{ChatPanelMode, WorkspaceMode};
 use crate::app::{App, Message, message};
 use desktop_chat_input::input_panel::usage;

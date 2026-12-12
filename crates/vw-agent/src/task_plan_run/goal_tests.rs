@@ -1,4 +1,3 @@
-//! 真实宿主递归策略接线契约。
 use super::*;
 fn task(file: &str) -> PlanTaskEntry {
     PlanTaskEntry {

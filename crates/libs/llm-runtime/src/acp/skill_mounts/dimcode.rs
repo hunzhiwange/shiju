@@ -1,4 +1,3 @@
-//! Project an active, validated skill view into the DimCode prompt metadata.
 use super::super::{
     Error, host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error,
 };

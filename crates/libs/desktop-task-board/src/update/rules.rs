@@ -1,4 +1,3 @@
-//! 批量任务元数据的局部转换。
 use desktop_task_model::{Task, TaskStatus};
 use crate::helpers::execution::{truncate_for_ui, TASK_LOG_UI_MAX_DETAIL_CHARS};
 

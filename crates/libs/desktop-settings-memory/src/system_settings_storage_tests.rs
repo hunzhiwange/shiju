@@ -1,7 +1,3 @@
-//! 验证连接字段和不同配置状态下的布局。
-//!
-//! 连接字符串包含空值、Unicode 与多行内容，确保输入控件不误改原始配置。
-
 use crate::view_test_support::*;
 
 use iced::Element;

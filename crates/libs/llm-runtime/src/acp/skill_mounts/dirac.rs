@@ -1,4 +1,3 @@
-//! Gate the native scanner extension on the reviewed managed runtime.
 use super::super::{Error, acp_option_error, host::SkillLease};
 use agent_config::schema::AcpAgentConfig;
 
@@ -26,7 +25,6 @@ pub(super) fn configure(
         ));
     }
 
-    // The ACP client sends the validated view as shiju.skillMounts in session/new.
     view.validate()?;
     acp_agent_registry::verify_reviewed_agent_executable("dirac", &config.command)
         .map_err(acp_option_error)

@@ -1,5 +1,3 @@
-//! DeepSeek Harness browser authorization on the authorized execution host.
-
 use app_auth_core::{
     browser_callback::{LoopbackCallback, PreparedCallback},
     response::{read_json_limited, utc_now, valid_token},
@@ -34,7 +32,6 @@ const CALLBACK_PATH: &str = "/oauth/callback";
 const LOGIN_LIFETIME: Duration = Duration::from_secs(600);
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// Trusted execution-host values. The device ID belongs to this DSH installation.
 pub struct DshDevice {
     pub id: Uuid,
     pub locale: String,
@@ -45,7 +42,6 @@ fn wire_locale(locale: &str) -> &'static str {
     if locale.starts_with("zh") { "zh_CN" } else { "en_US" }
 }
 
-/// Host-private material handed to the scoped grant writer.
 pub struct DshGrant {
     token: String,
 }
@@ -78,7 +74,6 @@ struct PendingCancel {
     verifier: String,
 }
 
-/// One DSH browser attempt. Only `response` is returned to the browser client.
 pub struct DshLogin {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
@@ -91,7 +86,6 @@ pub struct DshLogin {
 }
 
 impl DshLogin {
-    /// The host determines whether the browser can reach its loopback listener.
     pub async fn start(
         flows: &AuthFlows,
         scope: AuthAccountScope<'_>,
@@ -164,7 +158,6 @@ impl DshLogin {
             stop_listener()?;
             let attempt = take_cancel(&cancel_attempt)?;
             if let Some(attempt) = attempt {
-                // Local cancellation must succeed even if Platform is unavailable.
                 let client = cancel_client.clone();
                 let device = Arc::clone(&cancel_device);
                 let route = route.clone();
@@ -210,8 +203,6 @@ impl DshLogin {
         })
     }
 
-    /// The caller must own the native grant slot. The writer runs only while
-    /// this flow is eligible to commit under its original scope.
     pub async fn poll(
         &self,
         flows: &AuthFlows,
@@ -391,8 +382,6 @@ async fn platform_call(
     body: Value,
     route: impl FnOnce(&mut Request),
 ) -> Result<Value, AuthErrorCode> {
-    // The three login RPCs carry their PKCE material in JSON. Authenticated
-    // account operations use the grant as x-dsh-auth-token and are separate.
     let mut request = platform_identity(
         client.post(format!("{PLATFORM_ORIGIN}/auth-api/v0/dsh/{method}")),
         &device.locale,

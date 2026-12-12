@@ -1,4 +1,3 @@
-//! 门面会话兼容测试。
 use serde_json::json;
 
 #[tokio::test]

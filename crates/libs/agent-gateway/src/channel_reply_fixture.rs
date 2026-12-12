@@ -1,4 +1,3 @@
-//! Shared legacy channel reply fixture; not a production dispatch path.
 use gateway_types::AppState;
 use channel_types::{Channel, ChannelMessage, SendMessage};
 use memory_types::memory::MemoryCategory;
@@ -100,7 +99,6 @@ impl Channel for RecordingChannel {
     }
 }
 
-// 构造统一渠道消息，便于比较成功回复和错误降级是否保留线程上下文。
 pub fn channel_message() -> ChannelMessage {
     ChannelMessage {
         instance_id: "default".to_string(),

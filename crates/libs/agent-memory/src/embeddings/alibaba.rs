@@ -1,9 +1,6 @@
 use super::EmbeddingProvider;
 use async_trait::async_trait;
 
-/// 阿里 DashScope OpenAI 兼容嵌入提供者。
-///
-/// 目前用于 `alibaba` 与 `alibaba-cn` 两个区域化 provider id。
 pub struct AlibabaEmbedding {
     provider_name: &'static str,
     base_url: String,

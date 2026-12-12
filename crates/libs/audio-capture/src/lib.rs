@@ -1,4 +1,3 @@
-//! Bounded native microphone capture with a shared device lease.
 #[cfg(not(target_arch = "wasm32"))]
 mod capture;
 #[cfg(not(target_arch = "wasm32"))]

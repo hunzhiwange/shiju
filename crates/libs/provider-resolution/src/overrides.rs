@@ -1,4 +1,3 @@
-//! 将配置覆盖到模型基线。
 use crate::{Info, Model, ApiInfo, ProviderSource, ModelCost, ModelCostCache, default_adapter, as_string_map, resolve_model_capabilities};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -16,7 +15,6 @@ fn unique_provider_api(models: &HashMap<String, Model>) -> Option<(String, Strin
 pub(crate) fn apply_overrides(database: &mut HashMap<String, Info>, config_providers: &[(String, Value)]) {
     let reasoning_model_ids = model_state::catalog_reasoning_model_ids(database);
 
-    // 再将用户配置覆盖到基线上，生成最终 provider 视图。
     for (provider_id, provider) in config_providers.iter() {
         let existing = database.get(provider_id).cloned();
 

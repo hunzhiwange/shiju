@@ -1,4 +1,3 @@
-//! Read-only aggregation of observations collected by the authorized execution host.
 use vw_api_app_identity::{
     AppInstallation,
     AppInstallationEnvironment,
@@ -7,9 +6,6 @@ use vw_api_app_identity::{
     AppInstallationSource,
 };
 
-/// Build a single application's report in one host/environment scope.
-/// Real paths must already be resolved by that execution host. This function
-/// neither consults the local filesystem nor grants authority to these DTOs.
 pub fn build(installations: Vec<AppInstallation>) -> Result<AppInstallationReport, &'static str> {
     let mut result: Vec<AppInstallation> = Vec::new();
     for mut installation in installations {
@@ -31,7 +27,6 @@ pub fn build(installations: Vec<AppInstallation>) -> Result<AppInstallationRepor
             .iter_mut()
             .find(|existing| existing.real_path.as_ref().unwrap_or(&existing.path) == identity)
         {
-            // Preserve the actual PATH entry and its identity when aliases converge.
             if installation.is_path_default && !existing.is_path_default {
                 *existing = installation;
             }
@@ -64,7 +59,6 @@ fn normalize(path: &str, environment: &AppInstallationEnvironment) -> Result<Str
     if !absolute || path.contains('\0') || path.split('/').any(|part| part == "..") {
         return Err("absolute resolved host installation path required");
     }
-    // Preserve leading // for UNC paths; dots and duplicate separators are aliases.
     let prefix = if path.starts_with("//") && windows {
         "//"
     } else if path.starts_with('/') {
@@ -108,16 +102,13 @@ fn infer_source(installation: &AppInstallation) -> AppInstallationSource {
             return source;
         }
     }
-    // Unrecognized paths remain unknown; never imply a mutation recipe.
     Unknown
 }
 
-/// Confirmation is required even when all instances run the same version.
 pub fn requires_upgrade_confirmation(report: &AppInstallationReport) -> bool {
     report.installations.len() > 1
 }
 
-/// Mirrors upstream thresholds, including known/unknown version divergence.
 pub fn is_conflicting(report: &AppInstallationReport) -> bool {
     let Some(first) = report.installations.first() else {
         return false;

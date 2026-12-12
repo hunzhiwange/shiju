@@ -1,15 +1,6 @@
-//! ACP 客户端后台 actor 运行时。
-//!
-//! 该模块把代理进程、ACP 连接和会话请求串行化到独立线程中，避免上层
-//! `AcpClient` 在多个异步调用之间直接共享非线程安全的 ACP 连接状态。
-
 use super::*;
 
 impl AcpClient {
-    /// 在专用线程内启动单线程 Tokio runtime 并运行 actor 循环。
-    ///
-    /// `startup_tx` 用于把 runtime 初始化结果传回调用方；初始化失败时会清理
-    /// actor 状态，避免后续请求误以为后台线程可用。
     pub(super) fn run_actor_thread(
         self,
         command_rx: mpsc::UnboundedReceiver<ActorCommand>,

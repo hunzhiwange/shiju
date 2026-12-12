@@ -1,4 +1,3 @@
-//! Claude permissions exercise the shared ACP JSON-RPC connection and prompt barrier.
 use super::*;
 
 #[tokio::test]
@@ -74,7 +73,6 @@ pub(super) fn options(mode: &str) -> Vec<acp::SessionConfigOption> {
 fn prepare_claude(fixture: &mut RuntimeFixture) {
     fixture.client.agent_name = "claude".into();
     let mut state = fixture.client.actor_state.lock();
-    // The external process/identity boundary is replaced by this fixture only.
     state.claude_runtime_verified = true;
     state.session_capabilities = Some(crate::SessionCapabilities {
         session_id: "session".into(),

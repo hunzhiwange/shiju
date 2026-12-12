@@ -1,4 +1,3 @@
-//! Real host route assembly must not expose unversioned authorization aliases.
 use axum::{body::Body, http::{Request, StatusCode}};
 use tower::ServiceExt;
 

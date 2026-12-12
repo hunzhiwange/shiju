@@ -1,5 +1,3 @@
-// 覆盖配置集合与嵌套字段的密钥加解密及定位错误。
-
 use super::config_secrets::{
     decrypt_config_secrets, decrypt_map_secrets, decrypt_vec_secrets, encrypt_config_secrets,
     encrypt_map_secrets, encrypt_vec_secrets,
@@ -10,7 +8,6 @@ use secret_store::secrets::SecretStore;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-// 集合元素的位置会进入错误上下文，便于定位具体失败字段而不暴露密钥内容。
 #[test]
 fn vec_and_map_secrets_noop_when_encryption_disabled() {
     let tmp = tempfile::tempdir().unwrap();
@@ -59,7 +56,6 @@ fn vec_and_map_secrets_encrypt_once_and_round_trip() {
     assert_eq!(map_values.get("two").map(String::as_str), Some("delta"));
 }
 
-// 错误路径还要确认原配置或存储保持不变，防止校验失败后留下部分更新。
 #[test]
 fn vec_and_map_decrypt_errors_include_position() {
     let tmp = tempfile::tempdir().unwrap();

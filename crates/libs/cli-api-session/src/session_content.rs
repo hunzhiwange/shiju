@@ -1,5 +1,3 @@
-//! Session 消息内容、UI 快照和状态命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};

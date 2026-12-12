@@ -1,4 +1,3 @@
-//! 受限远程模型发现与目录合并。
 #![cfg(not(target_arch = "wasm32"))]
 
 mod http;

@@ -1,4 +1,3 @@
-//! Desktop gateway admission and toast mapping for workspace profiles.
 use crate::app::{App, Message, state::AgentAppsContext};
 use iced::Task;
 pub type Identity = desktop_workspace::profile_update::Identity<AgentAppsContext>;

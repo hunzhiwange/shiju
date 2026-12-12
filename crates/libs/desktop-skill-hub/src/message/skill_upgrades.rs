@@ -1,5 +1,3 @@
-//! 已安装识矩功能的批量升级，以及主技能的多目录升级。
-
 use super::*;
 
 #[derive(Debug, Clone, Default)]
@@ -38,7 +36,6 @@ pub fn start_functions(app: &mut SkillUpdate<'_>) -> Task<Message> {
             let credential = credential
                 .gateway_credential()
                 .map_err(|_| SkillHubError::localized("识矩账户凭据无效", vec![]))?;
-            // 在更改服务端前确认主技能存在，避免无法同步的半完成操作。
             let installation = tokio::task::spawn_blocking(shiju_installation)
                 .await
                 .map_err(|_| SkillHubError::localized("主技能安装状态检查异常终止", vec![]))?
@@ -53,7 +50,6 @@ pub fn start_functions(app: &mut SkillUpdate<'_>) -> Task<Message> {
                     report.succeeded += 1;
                 }
             }
-            // 顺序执行，避免多个 CLI 同时重建同一索引。
             for skill_id in skill_ids {
                 let remote = async {
                     let detail = gateway_shiju_skill_detail_async(gateway, &credential, skill_id).await?;
@@ -71,7 +67,6 @@ pub fn start_functions(app: &mut SkillUpdate<'_>) -> Task<Message> {
                 .await;
                 if remote.is_err() {
                     report.failed.push(skill_id);
-                    // 上次待同步的功能即使本次远端失败，仍保留重试入口。
                     if cache_retry.contains(&skill_id) {
                         report.cache_pending.push(skill_id);
                     }

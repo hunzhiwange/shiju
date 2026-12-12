@@ -101,7 +101,6 @@ async fn setup(
 ) -> anyhow::Result<(Gateway, AuthAccountStore)> {
     let gateway =
         Gateway::start_with_runtime(home, database.clone(), Arc::new(Runtime::default())).await?;
-    // Resolve the same tenant directory as the local Gateway, inside the child test root.
     let root = local_app_auth::auth_policy_path(&agent_paths::paths().home, "p", "c")
         .with_file_name("auth-credentials");
     fs::create_dir_all(&root)?;
@@ -215,7 +214,6 @@ async fn commits(home: &Path, database: GlobalDatabase) -> anyhow::Result<()> {
     for (target, id) in selections {
         select_default(&gateway, target, id).await?;
     }
-    // host_id is legacy input: the Gateway always executes as its local host.
     select_default(&gateway, HOST, "primary").await?;
     bind(&gateway, LOCAL, "primary").await?;
     bind(&gateway, COMPANY, "company").await?;
@@ -246,12 +244,9 @@ async fn commits(home: &Path, database: GlobalDatabase) -> anyhow::Result<()> {
 async fn rejects(home: &Path, database: GlobalDatabase) -> anyhow::Result<()> {
     let (gateway, accounts) = setup(home, database.clone()).await?;
     select_default(&gateway, LOCAL, "primary").await?;
-    // host_id is legacy input: the Gateway always executes as its local host.
     select_default(&gateway, HOST, "primary").await?;
     bind(&gateway, LOCAL, "primary").await?;
 
-    // Membership and pairing are enforced by the enclosing Gateway middleware;
-    // application routes still reject ambiguous tenant headers.
     reject(
         LOCAL
             .request(&gateway, Method::GET, &format!("{ROOT}/accounts"))
@@ -307,7 +302,6 @@ impl Drop for KeychainItem {
 
 async fn check_flow_and_keychain(home: &Path, gateway: &Gateway) -> anyhow::Result<()> {
     let process = home.join("process");
-    // Keep the actual child process blocked on stdin until the authorized cancel.
     fs::write(
         home.join("claude"),
         format!(
@@ -371,7 +365,6 @@ fn isolated_test() -> anyhow::Result<bool> {
     let root = tempfile::tempdir()?;
     let home = root.path().canonicalize()?;
     fs::create_dir(home.join("bin"))?;
-    // Preserve the real OS keychain boundary while isolating application files.
     let keychain = std::process::Command::new("/usr/bin/security")
         .arg("default-keychain")
         .output()?;

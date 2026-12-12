@@ -1,4 +1,3 @@
-//! Typed tool execution adapter for planning ingestion.
 use super::types::StreamEvent;
 use crate::tools::ToolRuntimeContext;
 use std::collections::HashSet;

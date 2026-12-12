@@ -1,6 +1,3 @@
-//! 宿主保留：聊天、资源、工具覆盖层和终端实际布局与消息映射；代码模式状态隔离及终端模式切换覆盖跨域契约。
-//! 工作模式整体布局的绘制测试，覆盖侧栏、聊天与资源面板的组合状态。
-//! 布局签名用于确认全屏、半屏和拖拽分割不会重复或遗漏表面。
 use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, Shell, clipboard, layout, mouse, renderer, widget::Tree};
 use iced::{Event, Font, Pixels, Point, Rectangle, Size, Theme};
@@ -537,7 +534,6 @@ fn terminal_toolbar_frame(
     }
     let mut clipboard = clipboard::Null;
     let mut messages = Vec::new();
-    // Scroll the overflowing tab strip before clicking the fixed right-hand control.
     let (_, scroll_status) = ui.update(
         &[Event::Mouse(MouseEvent::WheelScrolled {
             delta: ScrollDelta::Pixels { x: -200.0, y: 0.0 },

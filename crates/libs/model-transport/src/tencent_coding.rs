@@ -1,5 +1,3 @@
-//! Target and error contract for Tencent Cloud's Coding Plan.
-
 use axum::http::StatusCode;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;

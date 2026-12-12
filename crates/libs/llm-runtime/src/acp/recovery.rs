@@ -1,5 +1,3 @@
-//! Recover an ACP session whose selection lost its record ID.
-
 use acp_storage::SessionIndexEntry;
 use acp_types::SessionRecord;
 
@@ -56,8 +54,6 @@ pub async fn recover_session(
         "ACP session record changed during recovery; retry the original session"
     );
     if let Launch::Local { agent, config } = launch {
-        // Compare the saved launch without reusing its environment. The scanner's
-        // injected skill view can be different on every request.
         let mut configured = (*config).clone();
         configure_native_scanner(agent, &mut configured)?;
         anyhow::ensure!(
@@ -145,7 +141,6 @@ fn recover_from_index<'a>(
     Ok(Some((latest, record)))
 }
 
-/// The gateway journals this reference before handing a prompt to the peer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkbenchAnchor {
     pub id: String,
@@ -167,8 +162,6 @@ pub enum WorkbenchReopenError {
 
 use WorkbenchReopenError as ReopenError;
 
-/// Persist only the executable identity. The record's existing launch binding
-/// is checked separately and its saved environment is never used to launch.
 pub(super) fn installation_id(config: &AcpAgentConfig, cwd: &std::path::Path) -> Option<String> {
     use sha2::Digest;
     let command = std::path::Path::new(&config.command);
@@ -299,7 +292,6 @@ fn classify_load_error(error: &acp_types::AcpError) -> ReopenError {
     }
 }
 
-/// Reopen using current host configuration and an isolated, non-interactive ACP client.
 pub async fn reopen_workbench_session<H: super::host::Host>(
     session: &str,
     cwd: &std::path::Path,
@@ -334,7 +326,6 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
     if backend != anchor.backend || backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND {
         return Err(ReopenError::HistoryMismatch);
     }
-    // Reopening has no active turn and cannot receive a current full-access grant.
     acp_client::AcpClient::ensure_desktop_native_access(&backend, false)
         .map_err(|_| ReopenError::Unsupported)?;
     let config = super::config::normalize_acp_agent_config(&backend, &config);
@@ -381,8 +372,6 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
         return Err(ReopenError::HistoryMismatch);
     }
 
-    // Never publish replayed updates or give the restore client any workbench
-    // child connection, host tools, terminal access, or approval callback.
     let mut offline = super::options::ParsedAcpOptions::<H::Skills>::default();
     offline.desktop_workspace = Some(cwd.to_path_buf());
     offline.permission_mode = Some(acp_types::PermissionMode::DenyAll);

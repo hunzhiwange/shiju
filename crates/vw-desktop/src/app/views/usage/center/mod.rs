@@ -1,4 +1,3 @@
-//! SDK-backed ledger entry; current-session details remain in the parent view.
 pub mod charts;
 pub mod display;
 pub mod groups;
@@ -89,7 +88,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     display::overlay(app, pricing::overlay(app, scan::overlay(app, content)))
 }
 
-/// The sidebar snapshot covers the local day independently of dashboard filters.
 pub(crate) fn today_summary(app: &App) -> Option<(String, String)> {
     let current = identity();
     desktop_usage::center::display::sidebar_today(desktop_i18n::I18n::new(app.general_settings.desktop_locale),

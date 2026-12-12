@@ -1,4 +1,3 @@
-//! Desktop path selection for the local dictation archive.
 use std::path::PathBuf;
 
 pub(crate) fn path() -> Result<PathBuf, String> {

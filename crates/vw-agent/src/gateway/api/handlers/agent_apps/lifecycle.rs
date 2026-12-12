@@ -1,4 +1,3 @@
-//! Compose native application lifecycle operations.
 pub(super) use gateway_agent_apps::lifecycle::status;
 
 pub(super) fn router() -> axum::Router {

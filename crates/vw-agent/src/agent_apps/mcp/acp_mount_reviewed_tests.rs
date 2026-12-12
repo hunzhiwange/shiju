@@ -265,7 +265,6 @@ async fn review_preflight_and_late_guards_reject_revoked_sources() {
     })
     .unwrap();
     assert!(third_guards.iter().all(|current| !current()));
-    // A valid project declaration must not mask a stale committed mount.
     assert!(preflight_reviewed_linux_stdio(owner, id, &workspace, &candidates, true).await.is_err());
     assert!(preflight_aionrs_launch().await.is_err());
     fs::write(root.join("verified"), []).unwrap();

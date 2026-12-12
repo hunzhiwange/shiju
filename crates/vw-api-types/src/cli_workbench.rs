@@ -1,8 +1,6 @@
-//! Project-scoped CLI workbench contracts.
 use serde::{Deserialize, Serialize};
 pub use vw_api_acp_model::acp_model_source::AcpModelSource;
 
-/// Process-local connection to the session's workbench-only gateway listener.
 pub const CHILD_CONTEXT_ENV: &str = "SHIJU_WORKBENCH_CONTEXT";
 pub const MAX_WORKBENCH_MESSAGE_BYTES: usize = 64 * 1024;
 
@@ -24,7 +22,6 @@ pub enum CliWorkbenchTarget {
     Ssh { connection_id: String },
 }
 
-/// Desktop surface that owns an SSH tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SshSessionSurface {
@@ -80,7 +77,6 @@ pub struct CliWorkbenchCapabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CliWorkbenchProcessState {
-    /// The session accepts a turn. A newly created ACP session launches on first delivery.
     Ready,
     Running,
     WaitingForApproval,
@@ -89,7 +85,6 @@ pub enum CliWorkbenchProcessState {
     Disconnected,
 }
 
-/// Task activity reported by a native agent, distinct from PTY process liveness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CliWorkbenchAgentActivity {
@@ -104,7 +99,6 @@ pub struct CliWorkbenchSession {
     pub project_id: String,
     pub directory: String,
     pub target: CliWorkbenchTarget,
-    /// Model source selected at launch for a structured ACP session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
     pub state: CliWorkbenchProcessState,
@@ -113,7 +107,6 @@ pub struct CliWorkbenchSession {
     pub agent_activity: Option<CliWorkbenchAgentActivity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_surface: Option<SshSessionSurface>,
-    /// Recent structured deliveries, in submission order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_request_ids: Vec<String>,
 }
@@ -137,22 +130,17 @@ pub struct CliWorkbenchProjects {
 #[serde(deny_unknown_fields)]
 pub struct StartCliWorkbenchSession {
     pub target: CliWorkbenchTarget,
-    /// Defaults to the registered project root. May also name a registered worktree.
     pub directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_surface: Option<SshSessionSurface>,
-    /// Required for ACP targets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp: Option<CliWorkbenchAcpOptions>,
-    /// Opt in only after the gateway advertises this target in its recovery API.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_resume: bool,
-    /// Starts the first turn of a new native terminal that supports an initial prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_prompt: Option<String>,
 }
 
-/// State for the authenticated project selected by the `project` query parameter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliWorkbenchRecovery {
     pub supported_targets: Vec<CliWorkbenchTarget>,
@@ -232,10 +220,8 @@ impl CliWorkbenchRecoveryReason {
 #[serde(deny_unknown_fields)]
 pub struct CliWorkbenchAcpOptions {
     pub model_source: AcpModelSource,
-    /// Optional session-model override, as `provider/model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Only for the built-in employee profile. Credentials travel in the local request header.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub employee_target: Option<vw_api_acp_model::acp_session::EmployeeTarget>,
 }
@@ -298,21 +284,15 @@ pub struct CliWorkbenchError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliWorkbenchMessage {
     pub id: CliWorkbenchMessageId,
-    /// Gateway-created identifier for this submission, independent of the request ID.
     pub turn_id: String,
     pub state: CliWorkbenchMessageState,
-    /// A human submits this draft in the terminal. There is no tracked reply.
     #[serde(default)]
     pub manual_submission: bool,
-    /// Increases whenever the message projection changes.
     pub revision: u64,
     pub approval_request_id: Option<String>,
-    /// Retains the IDs of approvals encountered in this turn after resolution.
     pub approval_history: Vec<String>,
-    /// Identifies the assistant message once the gateway binds it to this turn.
     pub assistant_message_id: Option<String>,
     pub output: String,
-    /// Live conversation content with tool blocks interleaved with the streamed text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<String>,
     pub output_truncated: bool,
@@ -348,7 +328,6 @@ pub struct CliWorkbenchTerminalSize {
     pub cols: u16,
 }
 
-/// Output offsets are absolute for the life of the gateway-owned PTY.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CliWorkbenchTerminalOutput {
     pub bytes: Vec<u8>,

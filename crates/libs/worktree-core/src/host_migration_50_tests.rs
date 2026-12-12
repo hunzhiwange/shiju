@@ -1,4 +1,3 @@
-//! Domain tests migrated from the agent host. Real host integration stays in vw-agent.
 use crate::worktree::*;
 use crate::worktree::{native, creation_policy};
 

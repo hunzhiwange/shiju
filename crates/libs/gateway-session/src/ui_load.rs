@@ -1,12 +1,3 @@
-//! 会话相关 API。
-//!
-//! 本模块封装聊天会话生命周期管理与 UI 持久化相关接口，覆盖：
-//! - 会话增删改查
-//! - 消息列表与 diff 查询
-//! - 会话 fork、reset、summarize
-//! - todo、scope、archived 状态维护
-//! - UI 会话快照与预览元数据读写
-
 use std::collections::HashMap;
 
 use serde::{Deserialize};
@@ -53,10 +44,6 @@ struct StreamStopResponse {
     cancelled: bool,
 }
 
-/// 会话 UI 批量加载结果。
-///
-/// 普通会话数据保持可直接保存的 `ChatSession` 形状；每步原始 LLM 载荷单独按稳定的
-/// `(session_id, turn_id, step_index)` 保存，避免把只读加载数据混入持久化模型。
 #[derive(Debug, Clone)]
 pub struct SessionUiLoadResult {
     pub session: ChatSession,
@@ -134,7 +121,6 @@ impl GatewaySessionClient {
                 .put(format!("{}{}", endpoint.base_url(), path))
                 .query(&query)
                 .json(update)
-                // Allow the gateway's 150-second preflight budget plus transport time.
                 .timeout(std::time::Duration::from_secs(155));
             let response = gateway_http::apply_request_context(request, endpoint)
                 .send()
@@ -194,7 +180,6 @@ impl GatewaySessionClient {
         .await
     }
 
-    /// 按可恢复流请求标识幂等停止聊天运行。
     pub async fn chat_stream_stop(&self, request_id: &str) -> Result<bool, String> {
         let path = format!(
             "/v1/chat/stream/{}/stop",
@@ -205,7 +190,6 @@ impl GatewaySessionClient {
         Ok(response.cancelled)
     }
 
-    /// 读取会话 UI 数据，并保留响应中每步的原始 LLM 载荷。
     pub async fn session_ui_get_with_raw(
         &self,
         session_id: &str,
@@ -220,7 +204,6 @@ impl GatewaySessionClient {
         Ok(loaded.map(SessionUiLoadResult::from))
     }
 
-    /// 读取会话 UI 数据和 Raw 索引，但不加载每步原始 LLM 载荷。
     pub async fn session_ui_get_without_raw(
         &self,
         session_id: &str,
@@ -235,7 +218,6 @@ impl GatewaySessionClient {
         Ok(loaded.map(SessionUiLoadResult::from))
     }
 
-    /// 无目录限制地读取会话 UI 数据及每步原始 LLM 载荷。
     pub async fn session_ui_get_any_with_raw(
         &self,
         session_id: &str,

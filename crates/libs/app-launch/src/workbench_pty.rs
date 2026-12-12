@@ -1,6 +1,3 @@
-//! Gateway-owned workbench sessions. The first release targets macOS. Other Unix
-//! hosts compile the same backend, and non-Unix hosts have no native backend.
-//! Sessions and their byte cursors live only for the lifetime of the gateway.
 use crate::terminal_session::{ChildGroup, open_pty};
 use std::{
     collections::VecDeque,
@@ -37,14 +34,12 @@ impl PtySize {
     }
 }
 
-/// An owned host process. Dropping its owner cancels and reaps the child.
 pub struct WorkbenchPty {
     pid: u32,
     shared: Arc<Shared>,
     worker: Option<JoinHandle<()>>,
 }
 
-/// Ephemeral access to one session. Each attachment has its own read cursor.
 pub struct PtyAttachment {
     session: Weak<Shared>,
     cursor: u64,
@@ -55,19 +50,15 @@ impl PtyAttachment {
         self.cursor
     }
 
-    /// Dropping an attachment has the same effect as detaching explicitly.
     pub fn detach(self) {}
 }
 
 #[derive(Debug)]
 pub struct PtyOutput {
     pub bytes: Vec<u8>,
-    /// Absolute byte offset of the first returned byte.
     pub start: u64,
     pub next: u64,
-    /// The requested cursor fell before the oldest retained byte.
     pub truncated: bool,
-    /// The process has finished and all retained bytes are in this or earlier reads.
     pub finished: bool,
 }
 
@@ -118,7 +109,6 @@ enum OscCommand {
 }
 
 impl TerminalMetadata {
-    // OSC commands and their BEL or ST terminators can span PTY reads.
     fn observe(&mut self, output: &[u8]) {
         use OscSequence::{Command, Escape, Payload, PayloadEscape, Text};
 
@@ -181,14 +171,10 @@ impl TerminalMetadata {
 }
 
 impl WorkbenchPty {
-    /// Takes a gateway-prepared command with a validated cwd, argv and scoped
-    /// environment. Use the host launch builder before adding app credentials.
-    /// The runtime root must be owned by the gateway.
     pub fn spawn(command: Command, runtime_root: &Path, size: PtySize) -> io::Result<Self> {
         Self::spawn_with_owner(command, runtime_root, size, ())
     }
 
-    /// Retain private launch resources until the terminal process has been reaped.
     pub fn spawn_with_owner(
         mut command: Command,
         runtime_root: &Path,
@@ -220,8 +206,6 @@ impl WorkbenchPty {
             }),
             changed: Condvar::new(),
         });
-        // Start the worker before spawning the child so a thread creation failure
-        // cannot leave a child waiting on a terminal with no reader.
         let worker_state = Arc::clone(&shared);
         let (started, startup) = mpsc::sync_channel(1);
         let worker = thread::Builder::new().name("workbench-pty".into()).spawn(move || {
@@ -263,7 +247,6 @@ impl WorkbenchPty {
         metadata.opencode.status(*size, replay)
     }
 
-    /// Attach at an absolute byte cursor. Use zero to request the retained tail.
     pub fn attach(&self, cursor: u64) -> io::Result<PtyAttachment> {
         if cursor > self.shared.state.lock().unwrap().next {
             return Err(io::Error::new(
@@ -274,8 +257,6 @@ impl WorkbenchPty {
         Ok(PtyAttachment { session: Arc::downgrade(&self.shared), cursor })
     }
 
-    /// Block the calling thread for up to `timeout` waiting for output or completion.
-    /// A running session without output returns an empty batch. Replay is available after exit.
     pub fn read(&self, attachment: &mut PtyAttachment, timeout: Duration) -> io::Result<PtyOutput> {
         self.check_attachment(attachment)?;
         let state = self.shared.state.lock().unwrap();
@@ -294,7 +275,6 @@ impl WorkbenchPty {
         Ok(PtyOutput { bytes, start, next: state.next, truncated, finished: state.exit.is_some() })
     }
 
-    /// Nonblocking input. Retry the unwritten suffix after a short write or WouldBlock.
     pub fn write(&self, attachment: &PtyAttachment, bytes: &[u8]) -> io::Result<usize> {
         self.check_attachment(attachment)?;
         let state = self.shared.state.lock().unwrap();
@@ -309,7 +289,6 @@ impl WorkbenchPty {
         let master = state.live_master()?;
         let winsize =
             libc::winsize { ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0 };
-        // SAFETY: master is live under the state lock, and size is a valid winsize.
         if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &winsize) } < 0 {
             return Err(closed_terminal(io::Error::last_os_error()));
         }
@@ -318,13 +297,11 @@ impl WorkbenchPty {
         Ok(())
     }
 
-    /// The final status becomes visible after output drain and resource cleanup.
     pub fn exit_status(&self) -> io::Result<Option<ExitStatus>> {
         let state = self.shared.state.lock().unwrap();
         state.exit.as_ref().map(copy_exit).transpose()
     }
 
-    /// Stop this process group and wait for cleanup. Repeated calls return the same status.
     pub fn stop(&self) -> io::Result<ExitStatus> {
         self.request_stop();
         let state = self.shared.state.lock().unwrap();
@@ -382,14 +359,12 @@ fn closed_terminal(error: io::Error) -> io::Error {
 fn run(mut child: ChildGroup, shared: &Shared, private: tempfile::TempDir) {
     let outcome = monitor(&child, shared);
 
-    // Disable writes and resizes before killing or draining the terminal.
     let mut master = shared.state.lock().unwrap().master.take().unwrap();
     child.terminate();
     let tail = {
         let mut state = shared.state.lock().unwrap();
         drain(&mut master, &mut state)
     };
-    // Closing the master first releases terminal IO that can block exit on macOS.
     drop(master);
     let status = child.reap();
     let cleanup = private.close();
@@ -416,10 +391,8 @@ fn monitor(child: &ChildGroup, shared: &Shared) -> io::Result<()> {
             (fd, full?)
         };
         if full {
-            // Give input and stop callers a chance to acquire the lock under sustained output.
             thread::yield_now();
         } else {
-            // Only this worker takes ownership of the master, after monitor returns.
             wait_readable(fd)?;
         }
     }
@@ -427,7 +400,6 @@ fn monitor(child: &ChildGroup, shared: &Shared) -> io::Result<()> {
 
 fn wait_readable(fd: RawFd) -> io::Result<()> {
     let mut ready = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-    // SAFETY: ready is a valid one-element array and the master stays open.
     let result = unsafe { libc::poll(&mut ready, 1, POLL_INTERVAL.as_millis() as _) };
     if result < 0 {
         let error = io::Error::last_os_error();
@@ -435,13 +407,11 @@ fn wait_readable(fd: RawFd) -> io::Result<()> {
             return Err(error);
         }
     } else if ready.revents & (libc::POLLHUP | libc::POLLERR) != 0 {
-        // The child may still be running after closing its terminal descriptors.
         thread::sleep(POLL_INTERVAL);
     }
     Ok(())
 }
 
-/// Drain a bounded batch so continuous output cannot starve stop or input.
 fn drain(master: &mut File, state: &mut State) -> io::Result<bool> {
     let mut bytes = [0; 8192];
     for _ in 0..8 {

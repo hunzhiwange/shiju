@@ -1,5 +1,3 @@
-// 验证查询分类规则的规范化、校验与本地编辑状态。
-
 use super::*;
 use crate::app::App;
 use crate::app::state::QueryClassificationRuleInput;

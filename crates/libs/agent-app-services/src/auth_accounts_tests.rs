@@ -639,7 +639,6 @@ fn assert_copilot_session_requires_scoped_metadata(database: GlobalDatabase) {
         runtime.block_on(store.copilot_session(&adapter, scope, account_id)).err()
     };
 
-    // A host file alone must never authorize an account, even if its OAuth token is readable.
     store
         .credentials
         .lease_copilot(owner, ACCOUNT_ID, true)
@@ -831,7 +830,6 @@ fn assert_codex_reauth_store(database: GlobalDatabase) {
     let unknown_identity = r#"["fixture-account","unknown-subject"]"#;
     assert_eq!(attempt(&missing, unknown_identity), Err(AuthErrorCode::NotFound));
 
-    // Even a matching target must be rejected if an older row also owns its identity.
     let duplicate_id = "duplicate-account";
     store.insert_metadata(&scope, duplicate_id, &before).unwrap();
     assert_eq!(attempt(&target, identity), Err(AuthErrorCode::CodexOauthDuplicateAccount));

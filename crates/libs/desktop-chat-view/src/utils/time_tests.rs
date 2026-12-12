@@ -1,6 +1,3 @@
-//! 验证相对时间按分钟至年份分桶并生成对应本地化标签。
-//! 零值、未来时间和各单位切换点用于锁定边界归属而非只检查区间中值。
-
 use super::time::{
     format_chat_time_label, project_last_modified_ms, relative_modified_label,
     relative_time_bucket, relative_time_label, relative_time_label_for_bucket,
@@ -12,8 +9,6 @@ struct ProjectFixture {
 }
 impl ProjectFixture { fn new() -> (Self,) { (Self::default(),) } }
 
-
-// ── relative_time_bucket ──
 
 #[test]
 fn relative_time_bucket_zero_input_returns_just_now() {
@@ -62,8 +57,6 @@ fn relative_time_bucket_years_range() {
     assert_eq!(relative_time_bucket(1000, 63_072_001_000), (5, 2));
 }
 
-// ── relative_time_label_for_bucket ──
-
 #[test]
 fn relative_time_label_for_bucket_just_now() {
     assert_eq!(relative_time_label_for_bucket((0, 0)), "刚刚");
@@ -110,8 +103,6 @@ fn relative_time_label_for_bucket_unknown_bucket_falls_back() {
     assert_eq!(relative_time_label_for_bucket((255, 999)), "刚刚");
 }
 
-// ── format_chat_time_label ──
-
 #[test]
 fn format_chat_time_label_zero_returns_just_now() {
     assert_eq!(format_chat_time_label(0), "刚刚");
@@ -119,7 +110,6 @@ fn format_chat_time_label_zero_returns_just_now() {
 
 #[test]
 fn format_chat_time_label_valid_timestamp() {
-    // 2024-01-01 00:00:00 UTC in milliseconds
     let result = format_chat_time_label(1704067200000);
     assert_eq!(result, "2024-01-01 00:00");
 }
@@ -128,8 +118,6 @@ fn format_chat_time_label_valid_timestamp() {
 fn format_chat_time_label_out_of_range_timestamp_falls_back_to_just_now() {
     assert_eq!(format_chat_time_label(u64::MAX), "刚刚");
 }
-
-// ── relative_time_label ──
 
 #[test]
 fn relative_time_label_zero_returns_just_now() {
@@ -141,8 +129,6 @@ fn relative_time_label_recent_offset_returns_just_now() {
     let now = runtime_time::now_ms();
     assert_eq!(relative_time_label(now.saturating_sub(5_000)), "刚刚");
 }
-
-// ── project_last_modified_ms ──
 
 #[test]
 fn project_last_modified_ms_with_positive_updated_at_returns_it() {
@@ -183,8 +169,6 @@ fn project_last_modified_ms_with_directory_uses_filesystem_modified_time() {
 
     assert!(project_last_modified_ms(app.project_updated_at_ms, app.project_path.as_deref()).is_some());
 }
-
-// ── relative_modified_label ──
 
 #[test]
 fn relative_modified_label_no_modified_shows_fallback() {

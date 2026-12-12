@@ -1,4 +1,3 @@
-//! Narrow host bindings for authorization, scan scheduling and source discovery.
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::Mutex};
 use axum::http::{HeaderMap, StatusCode};
 use vw_api_transport::{ProjectScope, TenantScope};

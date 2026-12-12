@@ -1,4 +1,3 @@
-//! 由宿主提供当前项目上下文及其生命周期状态。
 use std::{future::Future, pin::Pin, sync::{Arc, OnceLock}};
 use crate::State;
 
@@ -11,7 +10,6 @@ pub trait PtyHost: Send + Sync + 'static {
 
 static HOST: OnceLock<Arc<dyn PtyHost>> = OnceLock::new();
 
-/// 组合层在调用终端 API 前安装真实项目适配器。
 pub fn install(host: Arc<dyn PtyHost>) {
     let _ = HOST.set(host);
 }

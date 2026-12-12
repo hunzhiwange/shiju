@@ -20,7 +20,6 @@ pub(crate) fn reopen_bundled_desktop(log_path: &std::path::Path) {
     let desktop = macos_dir.join("shi-ju");
     let log_path = log_path.to_owned();
 
-    // An argument-free launch wakes the running desktop through its single-instance channel.
     std::thread::spawn(move || {
         match Command::new(desktop)
             .stdin(Stdio::null())
@@ -71,10 +70,8 @@ pub(crate) fn build_window(
         use objc2_app_kit::{NSScreen, NSWindow};
         use tao::platform::macos::WindowExtMacOS;
 
-        // Tao owns this NSWindow and builds it on the main thread.
         let native = unsafe { &*window.ns_window().cast::<NSWindow>() };
         if let Some(screen) = native.screen().or_else(|| NSScreen::mainScreen(native.mtm())) {
-            // AppKit's default zoom frame can leave a margin around the window.
             native.setFrame_display(screen.visibleFrame(), false);
         }
     }

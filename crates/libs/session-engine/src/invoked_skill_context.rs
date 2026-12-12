@@ -1,4 +1,3 @@
-//! Typed context updates produced when invoked skills are restored.
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -10,9 +9,6 @@ pub struct InvokedSkillContextUpdate {
 use agent_skills::invoked::InvokedSkillReplay;
 const INVOKED_SKILL_SOURCE_FIELD: &str = "vw_invoked_skill_source";
 
-/// 在压缩清理后将已调用技能的临时元用户消息放回历史前方。
-///
-/// 该函数按稳定来源标识替换旧注入，因此可以在每次压缩后调用而不会重复注入。
 pub fn restore_invoked_skill_context(
     messages: &mut Vec<Value>,
     replays: &[InvokedSkillReplay],

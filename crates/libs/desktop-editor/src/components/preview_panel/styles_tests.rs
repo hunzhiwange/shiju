@@ -1,5 +1,3 @@
-//! 验证预览标签的图标、主题样式、标题截断和宽度估算。
-
 use super::styles::{
     estimate_tab_title_width_px, estimate_tab_width_px,
     file_icon_for, menu_button_style, truncate_title,

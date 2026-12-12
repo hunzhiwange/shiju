@@ -1,5 +1,3 @@
-//! MCP server metadata, management policy and configuration merging.
-
 use agent_client_protocol::McpServer;
 use rmcp::model::ResourceContents;
 use serde_json::{Value, json};
@@ -65,7 +63,6 @@ fn tool_policy_matches(entry: &str, tool_name: &str, tool_id: &str) -> bool {
     entry == tool_name || entry == tool_id
 }
 
-/// 返回配置中的稳定名称；未知传输返回 `"unknown"`，用于诊断。
 pub fn server_name(server: &McpServer) -> &str {
     match server {
         McpServer::Http(server) => &server.name,
@@ -84,7 +81,6 @@ pub fn server_transport(server: &McpServer) -> &'static str {
     }
 }
 
-/// 按稳定名称查找 server，忽略输入名称首尾空白；空名称或未找到时返回错误。
 pub fn find_server_by_name<'a>(
     servers: &'a [McpServer],
     name: &str,
@@ -99,8 +95,6 @@ pub fn find_server_by_name<'a>(
         .ok_or_else(|| anyhow::anyhow!("unknown MCP server '{}'", name))
 }
 
-/// 返回名称、传输类型及连接字段的 JSON 摘要。
-/// 省略远程 headers 与 stdio 环境变量，避免泄露敏感配置。
 pub fn server_summary(server: &McpServer) -> Value {
     match server {
         McpServer::Http(server) => json!({
@@ -126,7 +120,6 @@ pub fn server_summary(server: &McpServer) -> Value {
     }
 }
 
-/// 将资源内容转为 JSON 数组，保留 URI、MIME 类型、载荷及区分文本/二进制的 `kind`。
 pub fn resource_contents_json(contents: &[ResourceContents]) -> Value {
     Value::Array(
         contents

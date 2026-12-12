@@ -14,7 +14,6 @@ fn update(app: &mut TestApp, message: super::TerminalMessage) -> iced::Task<supe
     app.focus_area = if focused { FocusArea::Terminal } else { FocusArea::None };
     result
 }
-// 验证终端标签选择、关闭、回收与上下文菜单状态。
 
 use super::TerminalMessage;
 use super::TerminalState;

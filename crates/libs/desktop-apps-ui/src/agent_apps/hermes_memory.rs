@@ -1,4 +1,3 @@
-//! Independent, page-scoped Hermes drafts. Payloads never enter debug output.
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error, success};
 type Message = Event;
 use desktop_ui_controls::system_settings_common::*;

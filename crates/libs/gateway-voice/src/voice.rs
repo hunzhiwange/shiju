@@ -1,4 +1,3 @@
-//! Gateway dictation: credentials stay in the authenticated tenant's configuration.
 use crate::host::VoiceHost;
 use agent_provider::voice::transcription::{TranscriptionError, TranscriptionProvider};
 use axum::{
@@ -25,7 +24,6 @@ use crate::voice_upload as upload;
 use requests::{Outcome, Owner, Requests, Start};
 use upload::{MAX_BODY, read_upload};
 
-/// One shared registry per running router, including cancellation and bounded deduplication.
 pub fn router<S: Clone + Send + Sync + 'static, H: VoiceHost>() -> Router<S> {
     Router::new()
         .merge(super::voice_realtime::router::<S, H>())
@@ -135,7 +133,6 @@ async fn execute_transcription<H: VoiceHost>(
     metadata: TranscriptionRequest,
     audio: Vec<u8>,
 ) -> Outcome {
-    // No user-supplied tenant, path, URL or key participates in ownership lookup.
     let session_tenant = owner.tenant.clone();
     let session_id = metadata.chat_session_id.as_ref().to_owned();
     let session = H::load_session(session_tenant, session_id)

@@ -1,5 +1,3 @@
-//! Real installation checkpoints inspect visible files, rejection and competing destinations.
-
 use plugin_install::identity::metadata_path;
 use crate::install::{
     set_next_post_copy_observer_for_test,

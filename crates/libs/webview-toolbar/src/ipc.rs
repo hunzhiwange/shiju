@@ -1,5 +1,3 @@
-//! 工具栏 IPC 与安全 URL 归一化。
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolbarAction {
     Back,
@@ -41,8 +39,6 @@ fn normalize_toolbar_url(input: &str) -> Option<String> {
         return Some(trimmed.to_owned());
     }
 
-    // Preserve host:port shorthand while treating actual URI schemes as
-    // explicit. A rejected scheme must never be rewritten as an HTTPS host.
     let host_port = trimmed.split_once(':').is_some_and(|(host, rest)| {
         let port = rest.split(['/', '?', '#']).next().unwrap_or_default();
         (host == "localhost" || host.contains('.')) && port.parse::<u16>().is_ok()

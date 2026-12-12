@@ -1,4 +1,3 @@
-//! 从现有会话运行状态准备发送；跨领域任务创建由宿主执行。
 use super::request::{ChatSendBehavior, QueueItem};
 use super::session::{
     InlineModeCommand, compose_query_with_attachments, compose_query_with_session_context,

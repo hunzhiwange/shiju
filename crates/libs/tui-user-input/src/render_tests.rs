@@ -14,7 +14,6 @@ fn text(buf: &Buffer, area: Rect) -> String {
         .join("\n")
 }
 
-// 验证 `request_user_input_render_preserves_chinese_options_and_focus_hint` 场景的触发条件与预期结果。
 #[test]
 fn request_user_input_render_preserves_chinese_options_and_focus_hint() {
     let request = V3UserInputRequest::new(

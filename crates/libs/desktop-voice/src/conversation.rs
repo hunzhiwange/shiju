@@ -1,4 +1,3 @@
-//! One owner for capture, bounded transport and playback. No credentials or media are logged.
 use super::{
     capture::{Capture, LiveCapture},
     playback::Playback,
@@ -206,7 +205,6 @@ async fn run(
         ScreenPayload,
     )>,
 ) -> Result<(), &'static str> {
-    // The outer cancellation also drops connection setup, device and in-flight network sends.
     let mut cancelled = control.clone();
     tokio::select! {
         biased;
@@ -279,7 +277,6 @@ async fn pump(
 ) -> Result<(), &'static str> {
     let mut last = control.borrow_and_update().clone();
     let mut media = Media { capture: None, playback: None };
-    // A muted start does not acquire the microphone until the user unmutes.
     let mut live = if last.muted {
         stream.send(stream.generation(), VoiceEvent::InputMute { muted: true })
             .await
@@ -388,7 +385,6 @@ async fn pump(
                 let sending = !last.muted && response.is_none() && !awaiting_interrupt;
                 if let Some(live) = &live {
                     if !sending || !was_sending { live.clear(); }
-                    // Half-duplex echo protection: never upload while generating/playing speech.
                     for _ in 0..50 {
                         let Some(pcm) = live.next_frame() else { break; };
                         if sending && !control.borrow().muted {

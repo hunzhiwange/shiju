@@ -1,5 +1,3 @@
-//! Explicit, revision-pinned catalog selections for the native project runtime.
-
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol::{
@@ -35,7 +33,6 @@ pub(super) struct StoredSelection {
 }
 
 impl McpCatalogStore {
-    /// Save the exact record revision for a project already authorized by the caller.
     pub fn select_for_runtime(
         &self,
         authorized_project: &ProjectScope,
@@ -104,7 +101,6 @@ impl McpCatalogStore {
         self.save_entry(tenant, &namespace, key, &previous, &next)
     }
 
-    /// Read only this record's selection in the caller-authorized project and catalog.
     pub fn runtime_usage(
         &self,
         project: &ProjectScope,
@@ -141,7 +137,6 @@ impl McpCatalogStore {
         })
     }
 
-    /// Project roots come from the host's authorized project record.
     pub fn runtime_servers_for_project_roots<'a>(
         &self,
         project: &ProjectScope,
@@ -172,7 +167,6 @@ impl McpCatalogStore {
         for row in rows {
             let selection: StoredSelection = serde_json::from_str(&row.payload_json)
                 .map_err(|_| catalog_error(McpFailureCode::StorageUnavailable))?;
-            // The separate GNU reader consumes reviewed selections only in isolation.
             if selection.linux_stdio.is_some() {
                 continue;
             }

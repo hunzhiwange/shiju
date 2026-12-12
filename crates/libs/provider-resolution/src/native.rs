@@ -1,4 +1,3 @@
-//! 原生模型目录、环境、认证与发现的顺序组装。
 use crate::{State, Info, ProviderSource, from_models_dev_provider};
 use provider_config_reader as config;
 use provider_model_cache as models;
@@ -6,7 +5,6 @@ use provider_auth_reader as auth;
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// 抓取当前环境变量快照，供 provider 能力判断使用。
 fn snapshot_env() -> HashMap<String, String> {
     std::env::vars_os()
         .map(|(k, v)| (k.to_string_lossy().to_string(), v.to_string_lossy().to_string()))
@@ -14,20 +12,11 @@ fn snapshot_env() -> HashMap<String, String> {
 }
 
 
-/// 加载并合并内置模型数据、用户配置覆盖与运行时启用状态。
-///
-/// 非 wasm 环境下的大致流程如下：
-/// 1. 读取模型基线元数据
-/// 2. 将所有模型初始标记为 `disabled`
-/// 3. 合并配置文件中的 provider 覆盖项
-/// 4. 根据认证信息、环境变量与配置推导启用状态
-/// 5. 视调用场景决定是否过滤不可用模型
 pub(crate) async fn load_state_impl(apply_enabled_filter: bool) -> State {
     models::init();
     let _cfg = config::get().await;
     let models_dev = models::get().await;
 
-    // 先基于模型基线元数据构建 provider 集合。
     let mut database = models_dev
         .into_iter()
         .map(|(k, v)| (k, from_models_dev_provider(v)))

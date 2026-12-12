@@ -1,5 +1,3 @@
-//! Start an official Claude login on its authorized execution host.
-
 use super::{
     claude_login_files::Directory,
     credential_file::{AccountCredential, CredentialFileStore},
@@ -53,14 +51,12 @@ pub enum ClaudeLoginError {
     Inactive,
 }
 
-/// A host-private process handle. Dropping it requests cancellation.
 pub struct ClaudeLogin {
     stop: oneshot::Sender<()>,
     paste: ClaudePaste,
     done: oneshot::Receiver<Result<(), ClaudeLoginError>>,
 }
 
-/// Sensitive input bound to the CLI's own callback and stdin.
 #[derive(Clone)]
 pub struct ClaudePaste {
     url: String,
@@ -80,8 +76,6 @@ impl ClaudePaste {
 }
 
 impl ClaudeLogin {
-    /// Use an absolute executable selected by host discovery. The authenticated
-    /// owner must already have a managed directory for this account.
     pub async fn start(
         program: &Path,
         store: &CredentialFileStore,
@@ -117,7 +111,6 @@ impl ClaudeLogin {
             return Err(ClaudeLoginError::InvalidAccount);
         };
         let path = directory.path();
-        // Claude's macOS keychain service suffix hashes the config path as NFC.
         if !path.to_str().is_some_and(|path| path.is_ascii() && !path.chars().any(char::is_control))
         {
             return Err(ClaudeLoginError::InvalidAccount);
@@ -197,7 +190,6 @@ impl ClaudeLogin {
         &self.paste.url
     }
 
-    /// Deliver sensitive input to this login's CLI. Success acknowledges delivery.
     pub async fn submit_paste(&self, raw: &str) -> Result<(), ClaudeLoginError> {
         self.paste.submit(raw).await
     }
@@ -206,7 +198,6 @@ impl ClaudeLogin {
         self.paste.clone()
     }
 
-    /// Keep the process handle until either exit or a scoped cancellation.
     pub async fn wait_until_cancelled(
         mut self,
         cancelled: oneshot::Receiver<()>,
@@ -220,14 +211,11 @@ impl ClaudeLogin {
         }
     }
 
-    /// Wait until the CLI exits and its process and transient files have been cleaned up.
     pub async fn wait(self) -> Result<(), ClaudeLoginError> {
-        // Keep both supervisor channels open while waiting.
         let Self { stop: _stop, paste: _paste, done } = self;
         done.await.map_err(|_| ClaudeLoginError::Unavailable)?
     }
 
-    /// Stop the CLI and wait for cleanup before reporting cancellation.
     pub async fn cancel(self) -> Result<(), ClaudeLoginError> {
         let _ = self.stop.send(());
         match self.done.await.map_err(|_| ClaudeLoginError::Unavailable)? {
@@ -242,7 +230,6 @@ struct LoginProcess(Child);
 impl LoginProcess {
     fn exited(&self) -> io::Result<bool> {
         let pid = self.0.id().expect("login child has not been reaped");
-        // Check without reaping so the process group ID remains reserved through cleanup.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let result = unsafe {
             libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT)
@@ -257,7 +244,6 @@ impl LoginProcess {
 
     fn kill_group(&self) {
         if let Some(pid) = self.0.id() {
-            // SAFETY: the unreaped child owns the group created with process_group(0).
             unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
         }
     }
@@ -311,7 +297,6 @@ impl Paste {
                 return None;
             }
             query_value(&url, "code")?;
-            // Use the CLI's original address even when the browser used a loopback alias.
             redirect.set_query(url.query());
             return Some(Self::Callback(redirect));
         }
@@ -366,7 +351,6 @@ async fn deliver_pastes(
         if reply.is_closed() {
             continue;
         }
-        // Once dispatched, only the CLI supervisor can interrupt a partial pipe write.
         let result = match process.exited() {
             Ok(false) if Instant::now() < deadline => input.deliver(&mut stdin).await,
             Ok(_) => Err(ClaudeLoginError::Inactive),
@@ -437,7 +421,6 @@ async fn watch(
     }
 }
 
-/// Drain CLI output using a bounded buffer while searching for the first printed link.
 struct Output<R> {
     reader: BufReader<R>,
     line: Vec<u8>,

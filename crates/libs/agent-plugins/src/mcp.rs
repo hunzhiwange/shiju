@@ -1,7 +1,3 @@
-//! 从已启用插件中加载 MCP 服务器配置。
-//!
-//! 加载结果需经过清单路径审计，并与用户配置按稳定优先级合并。
-
 use agent_config::runtime::Config;
 use agent_client_protocol::McpServer;
 use anyhow::{Context, Result};
@@ -15,8 +11,6 @@ use super::PluginManifest;
 use plugin_mcp::mcp_legacy::{PluginMcpParseOutcome, parse_legacy_mcp};
 use plugin_mcp::mcp_portable::parse_portable_mcp;
 
-/// Build plugin discovery inputs from the loaded agent runtime config.
-/// 根据代理配置构建插件 MCP 发现范围。
 pub fn plugin_mcp_discovery_options(config: &Config) -> PluginDiscoveryOptions {
     PluginDiscoveryOptions::new(
         config.workspace_dir.clone(),
@@ -25,14 +19,11 @@ pub fn plugin_mcp_discovery_options(config: &Config) -> PluginDiscoveryOptions {
     )
 }
 
-/// Read a plugin `.mcp.json` file and parse its MCP server declarations.
-/// 读取并严格解析单个插件声明的 MCP 服务器列表。
 #[cfg(test)]
 pub fn load_plugin_mcp_servers_from_path(path: &Path) -> Result<Vec<McpServer>> {
     load_plugin_mcp_declarations_from_path(path)?.into_runtime_servers(&path.to_string_lossy())
 }
 
-/// 单项诊断保留合法兄弟声明；实际运行准入仍拒绝含错误的整份配置。
 pub fn load_plugin_mcp_declarations_from_path(path: &Path) -> Result<PluginMcpParseOutcome> {
     parse_legacy_mcp(read_mcp_document(path)?, &path.to_string_lossy())
 }
@@ -50,10 +41,6 @@ fn read_mcp_document(path: &Path) -> Result<Value> {
         .with_context(|| format!("failed to parse plugin MCP config: {}", path.display()))
 }
 
-/// Append MCP servers from enabled plugins after the user's ACP servers.
-/// 将已启用插件的 MCP 服务器追加到用户配置。
-///
-/// 用户声明的同名服务器保持优先；不同插件重名时保留来源限定路由，同包重复声明仍按原有顺序准入。
 pub fn merge_enabled_plugin_mcp_servers(
     servers: &mut Vec<McpServer>,
     options: &PluginDiscoveryOptions,
@@ -129,7 +116,6 @@ pub fn merge_enabled_plugin_mcp_servers(
     Ok(())
 }
 
-/// 发现与运行准入共用声明入口；便携包缺省 mcp.json 可不存在，但已有路径须重新审计。
 pub fn load_plugin_mcp_declarations(
     manifest: &PluginManifest,
 ) -> Result<(PluginMcpParseOutcome, PathBuf)> {

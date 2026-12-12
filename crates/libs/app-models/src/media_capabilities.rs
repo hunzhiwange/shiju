@@ -1,5 +1,3 @@
-//! Project executable media routes from catalog metadata and scoped deployment grants.
-
 use std::collections::{HashMap, HashSet};
 
 use provider_model_catalog::{ModelModalities, Provider};
@@ -33,7 +31,6 @@ impl MediaCapability {
     }
 }
 
-/// The exact deployment identity. The credential binding is an opaque ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MediaModelBinding<'a> {
     pub provider: &'a str,
@@ -44,20 +41,14 @@ pub struct MediaModelBinding<'a> {
 
 #[derive(Debug, Clone, Copy)]
 pub enum MediaDeploymentEndpoints<'a> {
-    /// The account's per-model endpoint types. A missing list supplies no endpoint evidence.
     Managed { supported_endpoint_types: Option<&'a [String]> },
-    /// Endpoint evidence comes from explicitly validated grants on the configured deployment.
     Direct,
 }
 
-/// The caller supplies a grant after authorizing the exact endpoint and credential binding
-/// and verifying the adapter supports these operations through that endpoint type.
-/// Frame-based understanding also requires a usable frame extractor.
 #[derive(Debug, Clone, Copy)]
 pub struct MediaEndpointGrant<'a> {
     pub binding: MediaModelBinding<'a>,
     pub endpoint_type: &'a str,
-    /// Opaque reference to the resolved endpoint and authentication configuration.
     pub endpoint_id: &'a str,
     pub capabilities: &'a [MediaCapability],
 }
@@ -76,9 +67,6 @@ pub struct MediaModelOption<'a> {
     pub endpoint_id: &'a str,
 }
 
-/// Keep catalog declarations separate from callability. An unknown declaration can
-/// be covered by an explicit grant. A present declaration must support the requested pair.
-/// Results follow deployment and grant order, with one result per bound endpoint.
 pub fn project_media_catalog<'a>(
     catalog: &HashMap<String, Provider>,
     deployments: &[MediaDeployment<'a>],

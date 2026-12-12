@@ -1,4 +1,3 @@
-//! Desktop context validation and effect mapping for lifecycle updates.
 pub use desktop_settings_apps::system_settings_apps::lifecycle_update::*;
 use super::{AppsCatalogMessage, SettingsMessage};
 use crate::app::{App, Message, state::AgentAppsContext};

@@ -1,5 +1,3 @@
-// 验证网关服务命令、密钥字段与日历辅助逻辑的边界。
-
 use super::*;
 type App = GatewaySettingsState;
 

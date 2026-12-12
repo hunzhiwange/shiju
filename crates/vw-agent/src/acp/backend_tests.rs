@@ -1,4 +1,3 @@
-//! Native request inspection and real runner cancellation boundary.
 use super::backend::{NativeAcpHost, VibeWindowBackend, start_prompt_with_runtime_runner};
 use crate::session::processor::StreamEvent;
 use crate::session::ui_types::TokenUsage;

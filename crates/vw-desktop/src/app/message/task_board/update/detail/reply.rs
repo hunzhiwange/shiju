@@ -138,7 +138,6 @@ async fn load_directory(
     };
     let (execution, session) =
         tokio::join!(load_agent_directory(&client, Some(&path), profile), session);
-    // An unavailable session must leave the agent choices accessible.
     directory.session = session.ok().flatten();
     let (default_model, acp_backend, acp_sources) = match execution.agent {
         HandoffModelAgent::Native { default_model } => (default_model, None, None),

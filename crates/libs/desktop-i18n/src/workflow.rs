@@ -1,4 +1,3 @@
-//! Workflow presentation keeps source templates separate from user and service data.
 use super::{I18n, format::Argument};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,5 +1,3 @@
-//! 验证受信插件钩子的注册、执行、超时与诊断脱敏边界。
-
 use crate::{
     PluginDiscoveryOptions, PluginHookTrustStore, discover_plugins, load_plugin_hooks_manifest,
     plugin_hook_trust_file,
@@ -15,7 +13,6 @@ use std::time::Duration;
 use tracing::subscriber::Interest;
 use config_plugins::PluginsConfig;
 
-// 夹具先写入精确钩子摘要再注册，用来区分受信执行与未审查跳过。
 fn register_trusted_plugin_hooks(
     runner: &mut HookRunner,
     config: &Config,
@@ -309,7 +306,6 @@ async fn trusted_plugin_before_tool_call_reports_timeout() {
 
 #[cfg(unix)]
 #[tokio::test]
-// 诊断输出同时覆盖脱敏和截断，防止钩子把秘密或超大载荷写入日志。
 async fn trusted_plugin_before_tool_call_redacts_and_truncates_stdout_diagnostic() {
     let dir = tempfile::tempdir().expect("temp dir");
     let workspace_dir = dir.path().join("workspace");

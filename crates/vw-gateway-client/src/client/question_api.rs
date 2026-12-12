@@ -1,5 +1,3 @@
-//! 交互领域客户端兼容转发。
-
 use super::GatewayClient;
 use question_types as question;
 

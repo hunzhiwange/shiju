@@ -343,7 +343,6 @@ fn parse_seconds(input: &str) -> Option<u64> {
         return whole_seconds(thousandths.checked_mul(3600)?);
     }
 
-    // Keep the fractional seconds of each term until the whole duration is converted.
     let mut milliseconds = 0u64;
     loop {
         let factor = match rest.as_bytes().first()?.to_ascii_lowercase() {

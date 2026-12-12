@@ -156,7 +156,6 @@ fn viewport(state: &desktop_web_runtime::state::WorkBrowserState) -> Element<'_,
     }
 }
 
-// The native window follows the Iced slot, including wrapped headers and sidebar resizing.
 #[cfg(not(target_arch = "wasm32"))]
 struct Viewport(Option<iced::Rectangle>);
 
@@ -262,7 +261,6 @@ fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Mess
                 Vec::new(),
             );
         };
-        // The first navigation either replaces a launcher or activates an already saved URL.
         changed = browser.state.navigation_url().is_some_and(|url| url != address);
         browser.state.address = address;
     }

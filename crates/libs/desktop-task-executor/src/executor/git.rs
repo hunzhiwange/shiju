@@ -1,5 +1,3 @@
-//! 实现任务执行器的命令调度、进程输出和辅助处理。
-
 use super::process_utils::{
     build_command_failure_detail, emit_stderr_log, emit_stdout_log, tail_chars, to_shell_command,
 };

@@ -1,5 +1,3 @@
-//! 主题模型兼容门面与桌面颜色转换。
-
 pub use theme_model::{ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex};
 
 use anyhow::Result;

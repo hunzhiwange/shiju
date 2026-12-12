@@ -1,4 +1,3 @@
-//! Settings publication is separate from explicit maintenance submission.
 use super::*;
 
 pub(in super::super) async fn read(

@@ -1,4 +1,3 @@
-//! Transient, owner-scoped Responses history for protocol bridges.
 use model_relay_state::{ConnectionRelayIdentity, reference_scope::ReferenceScope};
 use axum::{body::Body, http::StatusCode};
 use futures_util::StreamExt;
@@ -159,8 +158,6 @@ impl Context {
     }
 }
 
-/// Match complete visible history prefixes within one bound connection so
-/// upstream items retain their original order and phase.
 pub struct InlineChatHistory {
     history: Context,
     visible: ring::digest::Context,
@@ -219,8 +216,6 @@ impl InlineChatHistory {
         item: &Value,
     ) -> Result<(), StatusCode> {
         let mut item = item.clone();
-        // Droid regenerates IDs for historical calls and their results. Match
-        // the validated call graph by order while hashing all other fields.
         if let Some(ordinals) = tool_ordinals
             && let Some(id) = item["call_id"].as_str()
         {
@@ -232,7 +227,6 @@ impl InlineChatHistory {
                 item["call_id"] = json!(ordinal);
             }
         }
-        // Gemini carries a function's arguments as an object on its wire.
         if item["type"] == "function_call"
             && let Some(arguments) = item["arguments"].as_str()
             && let Ok(mut object) = serde_json::from_str::<Value>(arguments)
@@ -275,7 +269,6 @@ impl InlineChatHistory {
     }
 }
 
-/// Keep malformed historical calls and their results as context, never executable calls.
 pub fn preserve_invalid(items: &mut Vec<Value>) {
     let mut owners = std::collections::HashMap::<String, usize>::new();
     let mut output: Vec<Value> = Vec::new();

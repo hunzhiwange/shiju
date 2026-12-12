@@ -45,8 +45,6 @@ async fn cc_apps_desktop_manual_guide_click_opens_only_official_client_url() {
                 &renderer,
                 &iced::advanced::layout::Limits::new(Size::ZERO, size),
             );
-            // The manual download button is the final child of the details column.
-            // Target it directly: the page also offers a separate discovery refresh.
             let button = iced::advanced::Layout::new(&node)
                 .children()
                 .next()

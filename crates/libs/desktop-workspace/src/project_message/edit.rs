@@ -1,4 +1,3 @@
-//! 项目编辑和最近项目更新；返回由桌面壳执行的跨域效果。
 pub use super::edit_state::*;
 pub enum Effect {
     PickIcon,

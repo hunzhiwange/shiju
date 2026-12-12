@@ -1,8 +1,3 @@
-//! 浏览器打开工具
-//!
-//! 在浏览器中打开批准的 HTTPS URL（不执行抓取或 DOM 自动化）。
-//! 仅用于简单的 URL 打开操作。
-
 use tool_types::{
     Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
 };
@@ -18,59 +13,13 @@ use vw_api_tools::ToolResultContentDto;
 pub const BROWSER_OPEN_TOOL_ID: &str = "BrowserOpen";
 pub const BROWSER_OPEN_TOOL_ALIAS: &str = "browser_open";
 
-/// 浏览器打开工具
-///
-/// 在系统默认浏览器或指定浏览器中打开已批准的 HTTPS URL。
-/// 该工具仅用于简单的 URL 打开操作，不进行页面抓取或 DOM 自动化。
-///
-/// # 安全约束
-///
-/// - 仅允许打开白名单域名中的 HTTPS URL
-/// - 禁止访问本地/私有主机地址
-/// - 受安全策略的自主操作约束
-///
-/// # 示例
-///
-/// ```ignore
-/// use std::sync::Arc;
-/// use agent_security::SecurityPolicy;
-/// use tool_browser::browser_open::BrowserOpenTool;
-///
-/// let security = Arc::new(SecurityPolicy::default());
-/// let allowed_domains = vec!["example.com".to_string()];
-/// let tool = BrowserOpenTool::new(security, allowed_domains, "chrome".to_string());
-/// ```
 pub struct BrowserOpenTool {
-    /// 安全策略引用，用于检查操作权限
     security: Arc<SecurityPolicy>,
-    /// 允许打开的域名白名单（已标准化处理）
     allowed_domains: Vec<String>,
-    /// 浏览器名称（如 "chrome"、"firefox"、"brave"、"default"）
     browser_name: String,
 }
 
 impl BrowserOpenTool {
-    /// 创建新的浏览器打开工具实例
-    ///
-    /// # 参数
-    ///
-    /// - `security`: 安全策略的共享引用，用于权限检查
-    /// - `allowed_domains`: 允许打开的域名列表，将被标准化处理（转小写、去空格）
-    /// - `browser_name`: 浏览器名称，支持 "default"、"chrome"、"firefox"、"brave"
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置好的 `BrowserOpenTool` 实例
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// let tool = BrowserOpenTool::new(
-    ///     security,
-    ///     vec!["example.com".to_string(), "docs.rs".to_string()],
-    ///     "firefox".to_string()
-    /// );
-    /// ```
     pub fn new(
         security: Arc<SecurityPolicy>,
         allowed_domains: Vec<String>,
@@ -79,21 +28,6 @@ impl BrowserOpenTool {
         Self { security, allowed_domains: normalize_allowed_domains(allowed_domains), browser_name }
     }
 
-    /// 验证 URL 是否符合安全策略
-    ///
-    /// 检查 URL 是否满足以下条件：
-    /// - 使用 HTTPS 协议
-    /// - 域名在允许的白名单中
-    /// - 不是本地或私有地址
-    ///
-    /// # 参数
-    ///
-    /// - `raw_url`: 待验证的原始 URL 字符串
-    ///
-    /// # 返回值
-    ///
-    /// - `Ok(String)`: 验证通过的 URL
-    /// - `Err`: 验证失败的错误信息
     fn validate_url(&self, raw_url: &str) -> anyhow::Result<String> {
         validate_url(
             raw_url,
@@ -113,26 +47,14 @@ impl BrowserOpenTool {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Tool for BrowserOpenTool {
-    /// 返回工具名称
-    ///
-    /// # 返回值
-    ///
-    /// 固定返回 "browser_open"
     fn name(&self) -> &str {
         "browser_open"
     }
 
-    /// 返回工具描述
-    ///
-    /// 描述工具的功能、用途和安全约束
     fn description(&self) -> &str {
         "Open an approved HTTPS URL in the system browser. This tool only opens URLs and cannot interact with pages (click, type, or extract text); use the `browser` tool for DOM operations. Security constraints: allowlisted domains only, no local/private hosts, and no page fetching."
     }
 
-    /// 返回工具参数的 JSON Schema
-    ///
-    /// 定义工具接受的参数结构：
-    /// - `url`: 必需的字符串参数，指定要打开的 HTTPS URL
     fn parameters_schema(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -211,33 +133,12 @@ impl Tool for BrowserOpenTool {
         })
     }
 
-    /// 执行浏览器打开操作
-    ///
-    /// # 参数
-    ///
-    /// - `args`: JSON 格式的参数，包含 "url" 字段
-    ///
-    /// # 返回值
-    ///
-    /// 返回 `ToolResult`，包含：
-    /// - `success`: 操作是否成功
-    /// - `output`: 成功时的输出信息
-    /// - `error`: 失败时的错误信息
-    ///
-    /// # 执行流程
-    ///
-    /// 1. 提取并验证 URL 参数
-    /// 2. 检查安全策略是否允许操作
-    /// 3. 验证 URL 符合域名白名单和安全约束
-    /// 4. 调用系统命令打开浏览器
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
-        // 提取 URL 参数
         let url = args
             .get("url")
             .and_then(|v| v.as_str())
             .ok_or_else(|| anyhow::anyhow!("Missing 'url' parameter"))?;
 
-        // 检查自主操作权限（只读模式下禁止操作）
         if !self.security.can_act() {
             return Ok(ToolResult {
                 success: false,
@@ -246,7 +147,6 @@ impl Tool for BrowserOpenTool {
             });
         }
 
-        // 验证 URL 安全性
         let url = match self.validate_url(url) {
             Ok(v) => v,
             Err(e) => {
@@ -258,7 +158,6 @@ impl Tool for BrowserOpenTool {
             }
         };
 
-        // 在浏览器中打开 URL
         match open_in_browser(&url, &self.browser_name).await {
             Ok(()) => Ok(ToolResult {
                 success: true,
@@ -278,22 +177,6 @@ impl Tool for BrowserOpenTool {
     }
 }
 
-/// 获取浏览器的显示名称（用户友好的字符串）
-///
-/// 将内部浏览器标识符转换为用户友好的显示名称。
-///
-/// # 参数
-///
-/// - `browser_name`: 内部浏览器标识符
-///
-/// # 返回值
-///
-/// 返回用户友好的浏览器显示名称：
-/// - "brave" -> "Brave"
-/// - "chrome" -> "Chrome"
-/// - "firefox" -> "Firefox"
-/// - "default" 或 "" -> "system default browser"
-/// - 其他值 -> 原样返回
 fn display_browser_name(browser_name: &str) -> &str {
     match browser_name {
         "brave" => "Brave",
@@ -304,25 +187,9 @@ fn display_browser_name(browser_name: &str) -> &str {
     }
 }
 
-/// 在指定浏览器中打开 URL
-///
-/// 根据浏览器名称调用相应的打开函数。会对浏览器名称进行标准化处理
-///（转小写、替换连字符为下划线）。
-///
-/// # 参数
-///
-/// - `url`: 要打开的 URL
-/// - `browser_name`: 浏览器名称（支持 "default"、"brave"、"chrome"、"firefox"）
-///
-/// # 返回值
-///
-/// - `Ok(())`: 成功打开
-/// - `Err`: 打开失败或浏览器不支持
 async fn open_in_browser(url: &str, browser_name: &str) -> anyhow::Result<()> {
-    // 标准化浏览器名称：转小写并替换连字符
     let normalized = browser_name.to_ascii_lowercase().replace('-', "_");
 
-    // 根据标准化后的名称选择对应的打开方式
     match normalized.as_str() {
         "default" | "new_window" | "new_tab" | "" => open_system_default(url).await,
         "brave" => open_brave(url).await,
@@ -334,23 +201,7 @@ async fn open_in_browser(url: &str, browser_name: &str) -> anyhow::Result<()> {
     }
 }
 
-/// 使用系统默认浏览器打开 URL
-///
-/// 根据操作系统使用不同的命令打开 URL：
-/// - macOS: 使用 `open` 命令
-/// - Linux: 尝试 `xdg-open`、`gio open`、`gnome-open`、`kde-open`
-/// - Windows: 使用 `cmd /C start` 命令
-///
-/// # 参数
-///
-/// - `url`: 要打开的 URL
-///
-/// # 返回值
-///
-/// - `Ok(())`: 成功打开
-/// - `Err`: 打开失败或不支持的操作系统
 async fn open_system_default(url: &str) -> anyhow::Result<()> {
-    // macOS: 使用 open 命令
     #[cfg(target_os = "macos")]
     {
         let status = tokio::process::Command::new("open").arg(url).status().await?;
@@ -361,14 +212,11 @@ async fn open_system_default(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("Failed to open URL with system default browser");
     }
 
-    // Linux: 尝试多种打开命令，依次回退
     #[cfg(target_os = "linux")]
     {
-        // 定义可能的打开命令，按优先级排序
         let commands = ["xdg-open", "gio open", "gnome-open", "kde-open"];
         let mut last_error = String::new();
 
-        // 依次尝试每个命令
         for cmd in commands {
             match tokio::process::Command::new(cmd).arg(url).status().await {
                 Ok(status) if status.success() => return Ok(()),
@@ -383,7 +231,6 @@ async fn open_system_default(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("{last_error}");
     }
 
-    // Windows: 使用 cmd start 命令
     #[cfg(target_os = "windows")]
     {
         let status =
@@ -395,7 +242,6 @@ async fn open_system_default(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("cmd start exited with non-zero status");
     }
 
-    // 不支持的操作系统
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = url;
@@ -403,23 +249,7 @@ async fn open_system_default(url: &str) -> anyhow::Result<()> {
     }
 }
 
-/// 使用 Brave 浏览器打开 URL
-///
-/// 根据操作系统使用不同的方式打开 Brave 浏览器：
-/// - macOS: 尝试 "Brave Browser" 和 "Brave" 应用名称
-/// - Linux: 尝试 "brave-browser" 和 "brave" 命令
-/// - Windows: 使用 `cmd /C start brave` 命令
-///
-/// # 参数
-///
-/// - `url`: 要打开的 URL
-///
-/// # 返回值
-///
-/// - `Ok(())`: 成功打开
-/// - `Err`: 浏览器未找到或打开失败
 async fn open_brave(url: &str) -> anyhow::Result<()> {
-    // macOS: 尝试不同的应用名称
     #[cfg(target_os = "macos")]
     {
         for app in ["Brave Browser", "Brave"] {
@@ -436,7 +266,6 @@ async fn open_brave(url: &str) -> anyhow::Result<()> {
         );
     }
 
-    // Linux: 尝试不同的命令名称
     #[cfg(target_os = "linux")]
     {
         let mut last_error = String::new();
@@ -454,7 +283,6 @@ async fn open_brave(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("{last_error}");
     }
 
-    // Windows: 使用 cmd start 命令
     #[cfg(target_os = "windows")]
     {
         let status = tokio::process::Command::new("cmd")
@@ -469,7 +297,6 @@ async fn open_brave(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("cmd start brave exited with status {status}");
     }
 
-    // 不支持的操作系统
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = url;
@@ -477,23 +304,7 @@ async fn open_brave(url: &str) -> anyhow::Result<()> {
     }
 }
 
-/// 使用 Chrome 浏览器打开 URL
-///
-/// 根据操作系统使用不同的方式打开 Chrome 浏览器：
-/// - macOS: 尝试 "Google Chrome" 和 "Chrome" 应用名称
-/// - Linux: 尝试 "google-chrome"、"chrome"、"chromium"、"chromium-browser" 命令
-/// - Windows: 使用 `cmd /C start chrome` 命令
-///
-/// # 参数
-///
-/// - `url`: 要打开的 URL
-///
-/// # 返回值
-///
-/// - `Ok(())`: 成功打开
-/// - `Err`: 浏览器未找到或打开失败
 async fn open_chrome(url: &str) -> anyhow::Result<()> {
-    // macOS: 尝试不同的应用名称
     #[cfg(target_os = "macos")]
     {
         for app in ["Google Chrome", "Chrome"] {
@@ -510,7 +321,6 @@ async fn open_chrome(url: &str) -> anyhow::Result<()> {
         );
     }
 
-    // Linux: 尝试不同的命令名称（包括 Chromium 变体）
     #[cfg(target_os = "linux")]
     {
         let mut last_error = String::new();
@@ -528,7 +338,6 @@ async fn open_chrome(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("{last_error}");
     }
 
-    // Windows: 使用 cmd start 命令
     #[cfg(target_os = "windows")]
     {
         let status = tokio::process::Command::new("cmd")
@@ -543,7 +352,6 @@ async fn open_chrome(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("cmd start chrome exited with status {status}");
     }
 
-    // 不支持的操作系统
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = url;
@@ -551,23 +359,7 @@ async fn open_chrome(url: &str) -> anyhow::Result<()> {
     }
 }
 
-/// 使用 Firefox 浏览器打开 URL
-///
-/// 根据操作系统使用不同的方式打开 Firefox 浏览器：
-/// - macOS: 使用 "Firefox" 应用名称
-/// - Linux: 尝试 "firefox" 和 "firefox-esr"（Extended Support Release）命令
-/// - Windows: 使用 `cmd /C start firefox` 命令
-///
-/// # 参数
-///
-/// - `url`: 要打开的 URL
-///
-/// # 返回值
-///
-/// - `Ok(())`: 成功打开
-/// - `Err`: 浏览器未找到或打开失败
 async fn open_firefox(url: &str) -> anyhow::Result<()> {
-    // macOS: 使用 Firefox 应用
     #[cfg(target_os = "macos")]
     {
         let status =
@@ -580,7 +372,6 @@ async fn open_firefox(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("Firefox was not found");
     }
 
-    // Linux: 尝试标准版和 ESR 版
     #[cfg(target_os = "linux")]
     {
         let mut last_error = String::new();
@@ -598,7 +389,6 @@ async fn open_firefox(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("{last_error}");
     }
 
-    // Windows: 使用 cmd start 命令
     #[cfg(target_os = "windows")]
     {
         let status = tokio::process::Command::new("cmd")
@@ -613,7 +403,6 @@ async fn open_firefox(url: &str) -> anyhow::Result<()> {
         anyhow::bail!("cmd start firefox exited with status {status}");
     }
 
-    // 不支持的操作系统
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = url;

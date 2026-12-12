@@ -1,11 +1,6 @@
-//! 模型悬浮提示组件。
-//!
-//! 本模块将模型或文本触发区与悬浮提示内容绑定，供模型选择控件展示补充说明。
-
 use iced::widget::{MouseArea, Space, column, container, text};
 use iced::{Color, Element, Length, Point, Theme};
 
-/// 重新导出模型提示使用的指针左侧浮层。
 use desktop_ui_controls::overlays::PointLeftOverlay;
 #[derive(Debug, Clone)]
 pub enum ModelPopoverHover {
@@ -87,8 +82,6 @@ pub fn hover_tooltip_overlay<'a, Message: Clone + 'a>(
     let tooltip = tooltip.unwrap_or_else(|| Space::new().into());
     let anchor = anchor.unwrap_or(HoverAnchor { x: 0.0, y: 0.0 });
 
-    // 始终保留同一种根组件，只切换浮层可见性。若根据 hover 状态替换根组件，
-    // Iced 会重建其下的模型列表，导致滚动状态在 tooltip 更新时回到顶部。
     PointLeftOverlay::new(content, tooltip)
         .show(show)
         .anchor(Point::new(anchor.x, anchor.y))

@@ -1,4 +1,3 @@
-//! Host integration for voice settings persistence tests.
 #[cfg(test)]
 use gateway_voice::voice_settings::{validate_patch, save};
 #[cfg(test)]

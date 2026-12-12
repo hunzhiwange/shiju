@@ -1,4 +1,3 @@
-//! 文件树、变更树与原位编辑共享的层级尺寸。
 use iced::widget::{Row, Space, container, row};
 use iced::{Alignment, Element, Length};
 

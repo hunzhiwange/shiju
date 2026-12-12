@@ -1,8 +1,3 @@
-// 宿主契约：核对流事件与虚拟列表、缓存、请求生命周期、持久化及通知的联动。
-//! 验证后台与计划运行流事件对会话、队列和 Git 操作的状态更新。
-//!
-//! 事件序列同时覆盖前台与后台子会话，过期工作树或无效生成结果不得触发 Git 动作。
-
 #[test]
 fn stream_events_tests_module_is_wired() {
     assert!(module_path!().ends_with("stream_events_tests"));
@@ -319,7 +314,6 @@ fn running_session_switch_preserves_history_on_terminal_without_delta() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-// 生成的提交信息只有在请求、会话和工作树仍匹配时才能转成真实 Git 操作。
 async fn generated_git_commit_message_fills_form_then_dispatches_commit_action() {
     let (mut app, _) = crate::app::App::new();
     app.navigation_tabs.project_path = Some("/workspace/project".to_string());
@@ -439,7 +433,6 @@ fn session_info(
 }
 
 #[test]
-// 计划运行子会话必须后台登记，父会话的活动视图不能被启动事件抢占。
 fn plan_run_session_started_registers_without_leaving_parent() {
     let (mut app, _) = crate::app::App::new();
     let directory = "/workspace/demo";
@@ -664,7 +657,6 @@ fn buffered_tool_event_starts_on_its_own_line() {
     let _ = super::queue_agent_stream_delta(&mut app, 42, "Done.".to_string());
     let _ = super::flush_agent_stream_delta(&mut app, session_id.clone());
 
-    // 文本投影断言归 desktop-session::host_split_6_tests；此处保留队列接线。
     let runtime = app.get_session_runtime_mut(&session_id);
     assert!(runtime.pending_stream_delta.is_empty());
     assert!(!runtime.stream_delta_flush_scheduled);
@@ -733,7 +725,6 @@ fn active_stream_terminal_flushes_pending_delta() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[cfg(not(target_arch = "wasm32"))]
-// 高频增量只触发防抖保存，终态则必须取消延迟并持久化最新快照。
 async fn stream_session_delta_save_sends_dirty_entry_only() {
     let (mut app, _) = crate::app::App::new();
     let session_id = "background-session".to_string();
@@ -1029,7 +1020,6 @@ fn active_stream_save_snapshot_preserves_replacements_and_restarts_after_ack() {
         Some(workflow_parent_request(42, &session_id));
 
     let _ = super::handle_agent_stream_delta(&mut app, 42, "中文".into());
-    // This append inserts a newline before the tool marker as well as the delta.
     let _ = super::handle_agent_stream_delta(
         &mut app,
         42,
@@ -1113,7 +1103,6 @@ fn active_stream_growth_preserves_turn_top_focus() {
 
 
 #[test]
-// 未知请求必须在任何聊天、缓存或运行时字段变化之前被拒绝。
 fn stream_handlers_reject_unknown_request_without_mutating_chat() {
     let (mut app, _) = crate::app::App::new();
     app.chat_view.chat = vec![message(ChatRole::User, "kept")];
@@ -1317,7 +1306,6 @@ fn inactive_stream_done_updates_cached_ids_and_marks_unseen_success() {
 }
 
 #[test]
-// 错误终态既要清理请求与计时，也要把后台会话结果保存到正确缓存。
 fn active_stream_error_appends_system_message_and_clears_request_state() {
     let (mut app, _) = crate::app::App::new();
     let session_id = "session-1".to_string();
@@ -1585,7 +1573,6 @@ fn streamed_tail_invalidates_stale_display_and_copy_caches_before_done() {
     );
 
     for delta in [" first", " second"] {
-        // Simulate a background UI preparation finishing between stream frames.
         let old = app.chat_view.chat[1].content.clone();
         let hash = hash_chat_content(&old);
         app.chat_view.chat_render_cache.insert(1, build_render_cache_entry(&old, &old, hash, false));

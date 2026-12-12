@@ -1,5 +1,3 @@
-//! ACP 连接建立、会话恢复与偏好重放。
-
 pub mod connect_load;
 pub use connect_load::{
     ConnectAndLoadClient, ConnectAndLoadClientSession, ConnectAndLoadSessionError,

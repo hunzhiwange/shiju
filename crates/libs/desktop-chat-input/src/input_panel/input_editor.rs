@@ -1,24 +1,3 @@
-//! 输入编辑器组件模块
-//!
-//! 本模块负责构建和管理聊天输入界面的文本编辑器组件。它基于 Iced 框架的 `text_editor` 组件，
-//! 提供了智能的键盘绑定、自适应高度调整、文件搜索导航以及 @ 提及高亮等功能。
-//!
-//! # 主要功能
-//!
-//! - **自适应高度**：根据换行后的实际内容调整聊天编辑器高度
-//! - **智能键盘绑定**：支持普通输入模式和文件搜索模式的不同键盘行为
-//! - **文件搜索导航**：在文件搜索激活时，支持上下箭头、Enter、Tab 和 Escape 键导航
-//! - **快捷发送**：在普通模式下按 Enter 键发送消息（不按任何修饰键）
-//! - **提及高亮**：使用自定义高亮器识别和格式化 @ 提及
-//!
-//! # 使用示例
-//!
-//! ```rust,ignore
-//! use desktop_chat_input::input_panel::input_editor::build_input_editor;
-//!
-//! // 宿主传入 EditorState、内容与主题样式。
-//! ```
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -50,26 +29,12 @@ const CHAT_MIN_HEIGHT: f32 =
 const CHAT_MAX_HEIGHT: f32 =
     CHAT_MAX_VISIBLE_LINES as f32 * CHAT_LINE_PIXELS + CHAT_PADDING.top + CHAT_PADDING.bottom;
 
-/// 输入框最小显示行数
-///
-/// 即使输入内容为空或只有一行，编辑器也会至少显示 3 行高度，
-/// 以提供舒适的输入空间。
 pub const INPUT_MIN_LINES: usize = 3;
 
-/// 输入框最大显示行数
-///
-/// 当输入内容超过此行数时，编辑器高度不再增加，内容将在内部滚动显示。
-/// 限制最大高度可以避免输入框占用过多界面空间。
 pub const INPUT_MAX_LINES: usize = 8;
 
-/// 单行文本的高度（像素）
-///
-/// 用于计算编辑器的总高度。该值应与字体大小和行间距相匹配。
 pub const INPUT_LINE_HEIGHT: f32 = 20.0;
 
-/// 输入框垂直方向的内边距（像素）
-///
-/// 应用于编辑器内容区域的顶部和底部内边距，确保文本不会紧贴边缘。
 pub const INPUT_VERTICAL_PADDING: f32 = 4.0;
 pub const INPUT_HORIZONTAL_PADDING: f32 = 16.0;
 
@@ -85,7 +50,6 @@ fn composer_editor_layout<'a, H: Highlighter, M: Clone + 'a>(
         .wrapping(text::Wrapping::WordOrGlyph)
 }
 
-/// The same editable area and scrolling used by the LLM composer, with caller-owned actions.
 pub struct ComposerEditor<'a> {
     content: &'a text_editor::Content,
     page_lines: Rc<Cell<usize>>,
@@ -204,7 +168,6 @@ pub fn binding_from_key_press(
     } else if matches!(kp.key, iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter))
         && (kp.modifiers.is_empty() || kp.modifiers.control() || kp.modifiers.command())
     {
-        // The web IME bridge filters Enter used to confirm composition.
         Some(iced::widget::text_editor::Binding::Custom(Message::SendPressed))
     } else {
         iced::widget::text_editor::Binding::from_key_press(kp)
@@ -296,12 +259,6 @@ pub fn binding_from_key_press(
     }
 }
 
-/// 构建输入编辑器组件
-///
-/// 创建一个配置完整的文本编辑器组件，包含自适应高度、智能键盘绑定、
-/// 样式设置和提及高亮功能。
-///
-/// 输入只包含编辑器需要的状态；宿主注入当前主题样式。
 pub fn build_input_editor<'a>(
     app: EditorState,
     input_editor: &'a text_editor::Content,
@@ -315,9 +272,7 @@ pub fn build_input_editor<'a>(
         .placeholder(app.i18n.__(app.placeholder))
         .on_action(Message::InputEditorAction)
         .key_binding(field.key_binding(move |kp| binding_from_key_press(&key_state, kp)))
-        // 应用编辑器样式：根据请求状态调整外观
         .style(style)
-        // 启用 @ 提及高亮功能
         .highlight_with::<MentionHighlighter>(MentionHighlightSettings, mention_format);
 
     let input: Element<'a, Message> = RightClickArea::new(

@@ -1,4 +1,3 @@
-//! 保存、项目应用、自动执行与显式步骤操作共用真实存储。
 use super::*;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -453,7 +452,6 @@ async fn workflow_phased_subtasks_end_to_end() -> Result<()> {
     assert_eq!(waiting.waiting_task_ids, [FIRST]);
     let blocked = snapshot().await?;
     assert_eq!(entry(&blocked, FIRST).status, Some(AgentTaskStatusDto::Running));
-    // 第一条运行仍持有项目目录的独占锁。同阶段和另一父任务均可通过阶段门禁。
     for id in [PEER, INDEPENDENT] {
         let ready = entry(&blocked, id);
         assert_eq!(ready.status, Some(AgentTaskStatusDto::Queued));
@@ -780,7 +778,6 @@ async fn task_board_handoff_e2e_workflow_handoff_saved_workflow_runs_returns_ree
         assert!(first.prompt.contains("Inspect evidence"));
         assert!(first.prompt.contains(r#"{"action":"complete"}"#));
         assert!(first.prompt.contains(r#"{"action":"return"}"#));
-        // Sorting/repeated moves must not create another entry or consume ownership.
         move_step(&gateway, &context, "agent").await?;
         let before = gateway.store.load_task(&context, &first.task_id)?.unwrap();
         assert_eq!(before.metadata["task_board.entry_revision"], 2);
@@ -899,7 +896,6 @@ async fn task_board_handoff_e2e_workflow_handoff_manual_takeover_rejects_old_run
         assert!(gateway.store.load_task_board_workflow(&other)?.is_none());
         assert!(move_step(&gateway, &other, "human").await.is_err());
     }
-    // Generic metadata edits cannot remove the fence or execution routing.
     for key in ["task_board.active_run_id", "agent", "assignee"] {
         assert!(
             task_scheduler::task_board::AgentTaskBoardService::new(&gateway.store)

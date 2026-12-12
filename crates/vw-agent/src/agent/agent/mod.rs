@@ -1,5 +1,3 @@
-//! Agent 构建、运行与宿主集成测试入口。
-
 mod builder;
 mod core;
 mod run;

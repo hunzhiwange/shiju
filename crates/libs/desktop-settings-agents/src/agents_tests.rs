@@ -1,4 +1,3 @@
-//! 宿主组合状态与领域条目的接线检查；纯领域断言随实现迁移。
 use super::AgentsSettingsState;
 use crate::state::{
     AGENT_DETAIL_BASIC_TAB, AGENT_TOOLS_OPTIONAL_TAB, AgentConfigTab,

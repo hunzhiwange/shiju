@@ -1,4 +1,3 @@
-//! Security denials must not reach the host execution port.
 use crate::cron_run::{CronRunTool, JobExecutionFuture};
 use tool_types::Tool;
 use agent_config::runtime::Config;

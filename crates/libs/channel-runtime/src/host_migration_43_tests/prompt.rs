@@ -1,5 +1,3 @@
-// 本文件验证渠道提示词组装时的工具说明与记忆能力上下文。
-
 use crate::prompt::*;
 use model_types::ChatMessage;
 use channel_support::prompt::{MEMORY_CONTEXT_MAX_CHARS, MEMORY_CONTEXT_ENTRY_MAX_CHARS};
@@ -332,7 +330,6 @@ async fn memory_context_limits_included_entries_to_maximum() {
 }
 
 #[tokio::test]
-// 记忆注入受总字符预算约束，单条可用内容也不能突破整体上限。
 async fn memory_context_stops_when_total_character_budget_would_be_exceeded() {
     let long_key = "k".repeat(1_980);
     let mem = FakeMemory {

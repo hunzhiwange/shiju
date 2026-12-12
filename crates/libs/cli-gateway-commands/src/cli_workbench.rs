@@ -1,5 +1,3 @@
-//! Project-scoped collaboration through the workbench gateway.
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,12 +25,9 @@ pub struct WorkbenchArgs {
     #[command(flatten)]
     options: ApiOptions,
 
-    /// Registered project ID. Outside a workbench child, defaults to the registered
-    /// project containing --directory or the current directory.
     #[arg(long, global = true)]
     project: Option<String>,
 
-    /// Use an explicit gateway connection as this user outside a workbench child.
     #[arg(long, global = true)]
     user: Option<String>,
 
@@ -42,26 +37,17 @@ pub struct WorkbenchArgs {
 
 #[derive(Debug, Subcommand)]
 enum WorkbenchCommand {
-    /// List sessions in the current project.
-    ///
-    /// Uses the workbench session's connection or the active desktop gateway when
-    /// connection flags are omitted. Directory lookup only uses registered projects.
     List,
-    /// Start a workbench session. Requires --yes.
     Start {
         #[command(subcommand)]
         target: StartTarget,
     },
-    /// Send UTF-8 text from stdin. ACP runs a turn and terminal targets receive a draft. Requires --yes.
     Send {
         session_id: String,
-        /// Unique request ID chosen before sending. Reuse it when checking this delivery.
         #[arg(long)]
         request_id: String,
     },
-    /// Get the latest state of a specific delivery.
     Status(Delivery),
-    /// Wait for a result or an action that requires the user.
     Wait {
         #[command(flatten)]
         delivery: Delivery,
@@ -69,40 +55,31 @@ enum WorkbenchCommand {
         #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
         timeout_secs: u64,
     },
-    /// Read the output and state of a specific delivery.
     Read(Delivery),
 }
 
 #[derive(Debug, Subcommand)]
 enum StartTarget {
-    /// Start Codex in the workbench. Defaults to the native terminal.
     Codex {
         #[arg(long, value_enum, default_value = "native")]
         engine: CodexEngine,
-        /// Override the configured gateway model as provider/model. Requires --engine acp.
         #[arg(long)]
         model: Option<String>,
-        /// Read the first task as UTF-8 from stdin and run it immediately in a new native terminal.
         #[arg(long)]
         prompt_stdin: bool,
     },
-    /// Start an auxiliary session using a configured ACP agent profile.
     Acp {
         agent: String,
         #[arg(long, value_enum)]
         model_source: ModelSource,
-        /// Configured gateway model as provider/model. Requires the session-model source.
         #[arg(long)]
         model: Option<String>,
     },
-    /// Start a supported native CLI by application ID.
     NativeCli {
         app_id: String,
-        /// Read the first task as UTF-8 from stdin for an app that accepts a startup prompt.
         #[arg(long)]
         prompt_stdin: bool,
     },
-    /// Start a shell.
     Shell,
 }
 

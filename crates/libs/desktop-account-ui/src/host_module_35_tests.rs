@@ -1,4 +1,3 @@
-//! Exercise the account forms through the headless Iced runtime.
 #![cfg(not(target_arch = "wasm32"))]
 
 use crate::message::AccountMessage;
@@ -262,7 +261,6 @@ impl Fixture {
             crate::view::monthly_quota(&self.account, self.desktop_locale)
                 .unwrap_or_else(|| iced::widget::Space::new().into()),
         ]
-        // The production modal is mounted over the full application viewport.
         .width(iced::Fill)
         .height(iced::Fill)
         .into();
@@ -385,7 +383,6 @@ async fn ui_refresh_31_layout_and_interaction() {
         ));
         drop(ui);
 
-        // A previously open menu must remain behind the modal and outside its focus order.
         app.account.replace_repository(repository());
         app.account.details_open = true;
         for (name, profile, password) in [
@@ -834,7 +831,6 @@ async fn monthly_quota_renders_ring_and_shows_details_on_hover() {
             &format!("monthly-hover-{locale:?}"),
             at(trigger.center()),
         );
-        // Compare the area above the status bar to exclude any ring animation.
         let details_region = ..((size.height - 30) * size.width * 4) as usize;
         assert_ne!(closed[details_region], hovered[details_region]);
         assert!(click(&mut ui, &mut renderer, trigger.center()).is_empty());

@@ -1,5 +1,3 @@
-//! Budget only the summary request copy. Stored history and checkpoint sources stay intact.
-
 use model_types::ModelLimit;
 use serde_json::Value;
 
@@ -9,7 +7,6 @@ const MIN_CONTENT_BYTES: usize = 256;
 
 pub fn input_budget(limit: &ModelLimit) -> u64 {
     let window = crate::compaction_budget::compaction_input_window(limit);
-    // Leave room for estimation/protocol overhead as well as the model's output allocation.
     (u128::from(window) * 95 / 100) as u64
 }
 
@@ -28,8 +25,6 @@ fn shorten_content(message: &mut Value) -> bool {
     let Some(content) = message.get("content") else { return false };
     let text = match content {
         Value::String(text) => text.clone(),
-        // A tool's structured result can be represented by a textual excerpt without
-        // modifying the call ID or arguments. Never rewrite multimodal user blocks.
         Value::Array(_) | Value::Object(_) if message["role"] == "tool" => content.to_string(),
         _ => return false,
     };
@@ -72,7 +67,6 @@ fn shrink_largest_content(messages: &mut [Value], tools_only: bool) -> bool {
 }
 
 fn remove_oldest_group(messages: &mut Vec<Value>) -> bool {
-    // The final item is the summary instruction, and at least one source item must remain.
     let source_len = messages.len().saturating_sub(1);
     let latest_user = messages[..source_len].iter().rposition(|item| item["role"] == "user");
     let Some(start) = messages[..source_len].iter().enumerate().position(|(index, item)| {
@@ -95,7 +89,6 @@ fn remove_oldest_group(messages: &mut Vec<Value>) -> bool {
     true
 }
 
-/// Return whether any source content was omitted. The last item is always the summary prompt.
 pub(super) fn fit(messages: &mut Vec<Value>, budget: u64) -> Result<bool, String> {
     let mut changed = false;
     while estimated_tokens(messages) > budget {
@@ -112,7 +105,6 @@ pub(super) fn fit(messages: &mut Vec<Value>, budget: u64) -> Result<bool, String
     Ok(changed)
 }
 
-/// Enforce a large decrease when possible, but retain a viable prompt for tiny histories.
 pub(super) fn recover(messages: &mut Vec<Value>, budget: u64) -> Result<bool, String> {
     let mut candidate = messages.clone();
     if let Ok(changed) = fit(&mut candidate, budget)

@@ -1,4 +1,3 @@
-//! Content search on the authorized executor; no persistent content index.
 use std::{io::Read, path::Path, time::UNIX_EPOCH};
 
 use app_lifecycle::operations::Operation;
@@ -29,9 +28,6 @@ fn checkpoint(operation: &Operation) -> Result<(), SearchError> {
     if operation.is_cancelled() { Err(SearchError::Cancelled) } else { Ok(()) }
 }
 
-/// The caller authorizes content reading and owns the scoped operation handle.
-/// Run on a blocking worker. Cancellation discards partial results; the caller
-/// owns terminal task status, as with other host-owned operations.
 pub fn search_daily_memory_files(
     authorized_host: &str,
     executor_host: &str,
@@ -83,10 +79,6 @@ pub fn search_daily_memory_files(
         if first.is_none() && !filename.date().contains(&query) {
             continue;
         }
-        // Map folded byte offsets to original character positions. Lowercasing
-        // may expand a character (İ -> i + combining dot); never slice original
-        // text with an offset from the folded text. Contextual sigma has the
-        // same encoded length as its non-contextual lowercase counterpart.
         let mut position = 0;
         if let Some(first) = first {
             let mut folded_offset = 0;

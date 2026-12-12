@@ -1,4 +1,3 @@
-//! MCP inspection composed with the scoped plugin host.
 pub async fn inspect_mcp_servers(config: &acp_config::ResolvedAcpxConfig) -> vw_api_mcp_inspect::McpInspectResponse {
     tool_mcp::mcp_inspect::inspect_mcp_servers::<super::context::AgentContextHost>(config).await
 }

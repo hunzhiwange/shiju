@@ -1,4 +1,3 @@
-//! Resident Responses differences; session validation remains in `responses`.
 use model_relay_state::reference_scope::{ReferenceScope, References};
 use axum::{body::Body, http::StatusCode};
 use futures_util::StreamExt;
@@ -40,7 +39,6 @@ pub fn remember(
     references: &References,
     scope: &ReferenceScope,
 ) -> Result<(), StatusCode> {
-    // Preserve upstream identifiers while owning them in the verified scope.
     if let Some(id) = body["id"].as_str()
         && references.resolve(scope, id).is_err()
     {

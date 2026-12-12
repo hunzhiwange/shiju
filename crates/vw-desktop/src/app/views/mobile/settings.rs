@@ -1,4 +1,3 @@
-//! 单列设置分类；详情复用真实设置页及网关消息链。
 use crate::app::components::system_settings_common::{
     settings_muted_text_style, settings_text_input,
 };

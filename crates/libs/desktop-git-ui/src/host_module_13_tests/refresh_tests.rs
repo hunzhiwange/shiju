@@ -1,5 +1,3 @@
-//! 原宿主入口的领域状态与效果断言，调用真实领域路由。
-
 use crate::git_panel::types::GitWorktreeOption;
 use crate::message_git::messages::GitMessage;
 use crate::test_support::Fixture;

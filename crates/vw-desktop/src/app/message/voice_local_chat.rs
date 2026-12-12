@@ -1,4 +1,3 @@
-//! Per-turn local media, bound to an ordinary chat request and its final completion.
 use super::Event as VoiceEvent;
 use crate::app::{
     App, Message,
@@ -49,7 +48,6 @@ pub(super) fn start(app: &mut App, preferences: Preferences, start_muted: bool) 
     app.voice.local_conversation = Some(chat);
     if start_muted { Task::none() } else { update(app, Event::Begin) }
 }
-/// Capture the old authenticated endpoint before scope invalidation clears it.
 pub(super) fn end(app: &mut App) {
     if let Some(mut chat) = app.voice.local_conversation.take() {
         stop_owned(app, &mut chat);
@@ -200,7 +198,6 @@ fn send_request(app: &mut App, input: String, caption: String) -> Task<Message> 
             if path.trim().is_empty() {
                 return outcome(app, "未选择项目，无法创建会话。".into());
             }
-            // Invalidate duplicate recognition events while the project is being resolved.
             chat.round = chat.round.wrapping_add(1);
             let (call, round) = (chat.call, chat.round);
             let stream_id = app.session_state.agent_stream_id;
@@ -249,7 +246,6 @@ fn send_request(app: &mut App, input: String, caption: String) -> Task<Message> 
     }
 }
 
-/// Invoked only after ordinary stream completion flushes all final text.
 pub(crate) fn model_completed(
     app: &mut App,
     id: u64,

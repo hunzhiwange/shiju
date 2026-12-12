@@ -1,5 +1,3 @@
-//! 任务执行器的 tests.rs 子模块。
-
 use super::process_utils::{build_command_failure_detail, normalize_path};
 use super::programs::{
     ExecutorCommand, claude_binary_name, select_claude_program,

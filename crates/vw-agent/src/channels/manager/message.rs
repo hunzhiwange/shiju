@@ -1,4 +1,3 @@
-//! 通道运行实现与宿主能力注入。
 use super::*;
 pub(crate) use channel_runtime::manager::message::*;
 pub(crate) async fn prepare_streaming_ui_state(

@@ -1,5 +1,3 @@
-//! 原生会话创建、加载和归属校验。
-
 use std::path::PathBuf;
 
 use agent_project as project;
@@ -52,7 +50,6 @@ async fn resolve_project(scope: &SessionScope) -> Result<(project::Info, String)
     project::from_directory(scope.tenant(), scope.directory()).await.map_err(Into::into)
 }
 
-/// 创建并持久化一个属于已验证作用域的原生会话。
 pub async fn create_session<H: SessionIo>(input: CreateSessionInput) -> Result<SessionSnapshot, LifecycleError> {
     create_session_with::<H, _>(input, H::create_next).await
 }
@@ -64,7 +61,6 @@ pub async fn reserve_session<H: SessionIo>(
     create_session_with::<H, _>(input, H::reserve_next).await
 }
 
-/// Reserve a task's identity and source without publishing it in session history.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn reserve_visible_task_session<H: SessionIo>(
     scope: SessionScope,
@@ -119,7 +115,6 @@ where
     .map_err(LifecycleError::Project)?
 }
 
-/// 创建并持久化一个带稳定 slug 标记的用户可见任务会话。
 pub async fn create_visible_task_session<H: SessionIo>(
     input: CreateSessionInput,
 ) -> Result<SessionSnapshot, LifecycleError> {
@@ -152,7 +147,6 @@ pub async fn create_visible_task_session<H: SessionIo>(
     })
 }
 
-/// 在已验证的项目与父任务内分叉一个可见任务。
 pub async fn fork_visible_task_session<H: SessionIo>(
     scope: SessionScope,
     parent_id: &str,
@@ -189,7 +183,6 @@ pub async fn fork_visible_task_session<H: SessionIo>(
     .map_err(LifecycleError::Project)?
 }
 
-/// 列出同一项目、目录及父会话下持久化的可见任务。
 pub async fn visible_tasks_for_parent<H: SessionIo>(
     scope: SessionScope,
     parent_id: &str,
@@ -222,7 +215,6 @@ pub async fn visible_tasks_for_parent<H: SessionIo>(
     .map_err(LifecycleError::Project)?
 }
 
-/// 加载会话，在读取历史前校验租户、目录和项目归属。
 pub async fn load_session<H: SessionIo>(
     scope: SessionScope,
     session_id: &str,
@@ -266,7 +258,6 @@ pub async fn load_session<H: SessionIo>(
     .map_err(LifecycleError::Project)?
 }
 
-/// Check access without loading history, restoring tools or interrupting active calls.
 pub async fn validate_session_scope<H: SessionIo>(
     scope: SessionScope,
     session_id: &str,

@@ -1,8 +1,3 @@
-//! AGENTS 指令文件的分层发现与优先级。
-//!
-//! 本模块是 AGENTS 来源顺序的唯一入口。顺序由低优先级到高优先级排列，令更接近当前
-//! 目录的指令在提示词中后出现。
-
 use agent_util::filesystem;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,48 +5,31 @@ use std::path::{Path, PathBuf};
 const AGENTS_FILE: &str = "AGENTS.md";
 const LOCAL_AGENTS_FILE: &str = "AGENTS.local.md";
 
-/// 已发现 AGENTS 文件的来源层级。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    /// 显式指定的托管配置目录。
     Managed,
-    /// 用户配置目录。
     User,
-    /// 项目目录中的 `AGENTS.md`。
     Project,
-    /// 项目目录 `.vibewindow/AGENTS.md`。
     ProjectConfig,
-    /// 项目目录 `.vibewindow/rules/*.md`。
     Rule,
-    /// 项目目录中的 `AGENTS.local.md`。
     Local,
 }
 
-/// 一条有稳定来源与路径的 AGENTS 指令。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
-    /// 指令所属的优先级层级。
     pub kind: SourceKind,
-    /// 已规范化的文件路径。
     pub filepath: PathBuf,
 }
 
-/// 发现 AGENTS 文件所需的受限根目录。
 #[derive(Debug, Clone, Default)]
 pub struct DiscoveryRoots {
-    /// 显式托管配置目录。
     pub managed_config: Option<PathBuf>,
-    /// 用户配置目录。
     pub user_config: Option<PathBuf>,
-    /// 当前项目目录。
     pub current_directory: Option<PathBuf>,
-    /// 项目发现不得越过的工作树根目录。
     pub worktree: Option<PathBuf>,
-    /// 是否允许读取项目配置。
     pub project_config_enabled: bool,
 }
 
-/// 按托管、用户、项目根到当前目录及本地层级发现 AGENTS 指令。
 pub fn discover(roots: &DiscoveryRoots) -> Vec<Source> {
     let mut sources = Vec::new();
     let mut seen = HashSet::new();
@@ -73,7 +51,6 @@ pub fn discover(roots: &DiscoveryRoots) -> Vec<Source> {
     sources
 }
 
-/// 发现单个项目目录内的 AGENTS 来源。
 pub fn directory_sources(directory: &Path) -> Vec<Source> {
     let mut seen = HashSet::new();
     directory_sources_with_seen(directory, &mut seen)

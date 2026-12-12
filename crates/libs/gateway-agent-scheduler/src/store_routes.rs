@@ -1,4 +1,3 @@
-//! Store-backed scheduler gateway API actions.
 use super::*;
 use std::collections::BTreeSet;
 use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskReleaseProgress};
@@ -1181,7 +1180,6 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 status => run_stage_from_run_status(status).unwrap_or_default(),
             };
             let started_at_ms = run.started_at_ms.or(run.lease_acquired_at_ms).unwrap_or(TimestampMs(0));
-            // Local success/failure receipts use logical timestamps. Stream terminal events are timed on arrival.
             let finished_at = match run.status {
                 AgentRunStatus::Succeeded | AgentRunStatus::Failed => trace.finished_at,
                 _ => run.finished_at_ms,
@@ -1216,7 +1214,6 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
         let mut previous_change = None;
         let logs = stored_logs
             .into_iter()
-            // Local run records belong to their execution session unless the task itself changed.
             .filter(|log| {
                 !log.run_id.as_ref().is_some_and(|run| run.as_str().starts_with("local-run-"))
                     || log.title_change.is_some()
@@ -1237,7 +1234,6 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
                 let has_change = log.title_change.is_some() || log.field_changes.is_some();
                 previous_change = has_change.then_some((log.seq_no, log.timestamp_ms));
 
-                // Older writes appended a same-status command receipt after the change details.
                 !(follows_change
                     && !has_change
                     && log.run_id.is_none()

@@ -1,5 +1,3 @@
-//! 会话索引文件的构建、重建与查询逻辑。
-
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 

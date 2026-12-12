@@ -1,4 +1,3 @@
-//! Managed OpenCode MCP declarations.
 use crate::{
     mcp::{
         native_file::{JsonServerEdit, JsonServerPatch, NativeFile},
@@ -36,25 +35,18 @@ impl From<WriteError> for OpenCodeMcpError {
 }
 
 pub enum Edit<'a> {
-    /// The connection contains only host-resolved values.
     Insert(&'a McpConnectionDefinition),
-    /// Replace the connection of a binding verified by the executor.
     Update(&'a McpConnectionDefinition),
-    /// Replace the connection and enable the binding in the same transaction.
     Enable(&'a McpConnectionDefinition),
-    /// Change the enabled flag of a binding verified by the executor.
     SetEnabled(bool),
-    /// Revoke a binding verified by the executor.
     Remove,
 }
 
-/// Host-private import candidate. Native fields can contain credentials.
 pub struct ImportedServer {
     pub connection: McpConnectionDefinition,
     pub enabled: bool,
 }
 
-/// Read each declaration independently, leaving credentials and errors on the host.
 pub fn read(
     home: &Path,
 ) -> Result<BTreeMap<String, Result<ImportedServer, OpenCodeMcpError>>, WriteError> {
@@ -75,8 +67,6 @@ pub fn read(
     }
 }
 
-/// Publish under the same application and directory locks as provider edits.
-/// The host verifies the app instance, binding ownership and revision in preflight.
 pub fn apply(
     files: &mut OpenCodeFiles,
     tx: &ProviderTransactions,
@@ -155,7 +145,6 @@ fn project(connection: &McpConnectionDefinition) -> Result<Map<String, Value>, O
             }
             fields
         }
-        // The source imports remote as SSE. It cannot round-trip a distinct HTTP transport.
         McpConnectionDefinition::StreamableHttp { .. } => {
             return Err(OpenCodeMcpError::UnsupportedTransport);
         }

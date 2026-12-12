@@ -1,4 +1,3 @@
-//! Workbench terminal views are ephemeral attachments to gateway sessions.
 use desktop_terminal::attached::AttachedTerminal;
 use iced::{Task, Theme, widget, window};
 use vw_api_types::cli_workbench::{
@@ -23,7 +22,6 @@ pub(super) struct Attachment {
     writing: bool,
     connected: bool,
     finished: bool,
-    /// Resend the last geometry after reconnecting. Input is never retried.
     size: Option<CliWorkbenchTerminalSize>,
     size_pending: bool,
 }
@@ -54,7 +52,6 @@ pub(super) fn paste_prompt(
     prompt: String,
 ) -> Task<Message> {
     let prompt = prompt.replace("\r\n", "\n").replace('\r', "\n");
-    // Reserve space for the bracketed paste delimiters.
     let framing = 12;
     if prompt.len() > vw_api_types::cli_workbench::CLI_WORKBENCH_MAX_TERMINAL_INPUT - framing {
         state.error = Some("终端输入过长，已丢弃");
@@ -165,7 +162,6 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups:
             }
         });
         if focus_new {
-            // The first redraw mounts the new widget before it receives keyboard input.
             tasks.push(iced_term::TerminalView::focus(view.widget_id()));
         }
         if terminal.reading || terminal.finished {
@@ -249,7 +245,6 @@ pub(super) fn output(
         terminal.size_pending = terminal.size.is_some();
     }
     if exited {
-        // A session snapshot requested before this exit can still report Running.
         state.epoch = state.epoch.wrapping_add(1);
     }
     if surface_visible {

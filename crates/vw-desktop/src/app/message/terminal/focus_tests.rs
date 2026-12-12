@@ -1,4 +1,3 @@
-//! Host configuration and project lifecycle contract (no rendering fixture).
 use crate::app::message::{TerminalMessage, ViewMessage};
 use crate::app::{App, Message};
 struct Harness {
@@ -69,7 +68,6 @@ async fn terminal_fullscreen_clears_on_hide_project_switch_and_pty_exit() {
     assert!(!h.app.terminal.is_fullscreen);
 
     h.message(TerminalMessage::ToggleFullscreen).await;
-    // Check synchronous visibility changes without writing desktop preferences.
     let _ = h.app.update(Message::View(ViewMessage::ToggleTerminalPanel));
     assert!(!h.app.terminal.is_visible);
     assert!(!h.app.terminal.is_fullscreen);
@@ -101,7 +99,6 @@ async fn terminal_fullscreen_clears_on_hide_project_switch_and_pty_exit() {
     assert!(!h.app.terminal.is_fullscreen);
 }
 
-/// Keep the real workspace assembly boundary, while widget algorithms live in the library.
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_terminal_toolbar_routes_fullscreen_and_preserves_widget() {
     use iced::advanced::renderer::Headless;

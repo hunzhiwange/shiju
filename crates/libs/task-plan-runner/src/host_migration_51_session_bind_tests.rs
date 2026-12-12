@@ -1,5 +1,3 @@
-//! plan-run 子会话 Info 绑定与可渲染历史落盘测试。
-
 use crate::{
     PlanTaskEntry, PlanTasksDocument, SessionRunRequest, SessionRunner,
     session_bind::{ensure_plan_run_session_info, persist_plan_run_session_history},
@@ -35,7 +33,6 @@ impl SessionRunner for ScriptedSessionRunner {
             *self.task_files.lock().expect("task files lock") =
                 fixture.tasks.iter().map(|task| fixture.plan_dir.join(&task.file)).collect();
         }
-        // 子任务成功后写入完成清单，使目标模式无需模型验收即可通过。
         if !request.session_id.ends_with("-plan") {
             complete_task_mds(&self.task_files.lock().expect("task files lock"));
         }

@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use crate::app::config::gateway_client_endpoint;
 use crate::app::i18n::I18n;
 use crate::app::projects::save_recent_projects_meta_background;
@@ -86,7 +84,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     }
 }
 
-/// 应用 Worktree 选项并安排单项目配置写入。
 pub(crate) fn set_worktree_enabled(app: &mut App, path: String, enabled: bool) -> Task<Message> {
     let Some(patch) = desktop_settings_workspace::projects::set_worktree_enabled(
         &mut app.workspace_state.project_worktree_enabled,

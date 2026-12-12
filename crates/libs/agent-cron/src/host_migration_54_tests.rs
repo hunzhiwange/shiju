@@ -1,4 +1,3 @@
-//! 调度、窗口与持久化领域测试；宿主端口不应被这些场景调用。
 use agent_config::runtime::Config;
 use agent_security::SecurityPolicy;
 use crate as cron;
@@ -16,17 +15,6 @@ async fn test_config(tmp: &TempDir) -> Config {
     config
 }
 
-/// 创建测试用的定时任务对象
-///
-/// 生成一个标准的测试任务，每分钟执行一次指定的命令。
-///
-/// # 参数
-///
-/// - `command`: 要执行的 shell 命令
-///
-/// # 返回值
-///
-/// 返回配置好的 `CronJob` 实例
 fn test_job(command: &str) -> CronJob {
     CronJob {
         id: "test-job".into(),
@@ -60,17 +48,6 @@ fn test_job(command: &str) -> CronJob {
     }
 }
 
-/// 生成唯一的组件标识符
-///
-/// 用于在测试中创建具有唯一名称的组件，避免并发测试间的标识符冲突。
-///
-/// # 参数
-///
-/// - `prefix`: 组件名称前缀
-///
-/// # 返回值
-///
-/// 返回格式为 `{prefix}-{uuid}` 的唯一标识符
 fn unique_component(prefix: &str) -> String {
     format!("{prefix}-{}", uuid::Uuid::new_v4())
 }

@@ -1,4 +1,3 @@
-//! Deferred behavioral checks; this task does not execute tests.
 use super::{axis, thresholds};
 use crate::center::hero::Metric;
 use gateway_usage_read::UsageSummary;
@@ -31,7 +30,7 @@ fn usage_replica_03_missing_zero_and_unknown_cost() {
     s.requests_without_tokens = 1;
     assert_eq!(Metric::Tokens.value(&s), None);
     assert_eq!(Metric::HitRate.value(&s), None);
-    assert_eq!(Metric::Cost.value(&s), Some(2.5)); // known subtotal remains visible
+    assert_eq!(Metric::Cost.value(&s), Some(2.5));
     s.counts.total_requests = 0;
     assert_eq!(Metric::Requests.value(&s), Some(0.0));
     assert_eq!(Metric::HitRate.value(&s), None);

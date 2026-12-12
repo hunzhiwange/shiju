@@ -1,4 +1,3 @@
-//! Host input resolution and retained ledger ownership; no client path is opened.
 use super::*;
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
@@ -22,7 +21,6 @@ use vw_agent_apps::{
 use vw_api_task::TaskStatus;
 use vw_api_app_identity::{AppId};
 
-/// Shared by the history-options owner. Defaults never authorize migration.
 pub(super) type Options = HistoryOptions;
 fn storage() -> Result<GatewaySettingsStore, StatusCode> {
     GlobalDatabase::for_home(&agent_paths::paths().home)
@@ -99,8 +97,6 @@ pub(super) fn load(
         serde_json::from_str(&text).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let mut p = stored.progress;
     if p.phase != "terminal" {
-        // Another live executor may own this operation. A missing local handle
-        // cannot establish interruption or grant cross-process cancellation.
         if stored.executor_pid > 0
             && (unsafe { libc::kill(stored.executor_pid as i32, 0) } == 0
                 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH))
@@ -114,7 +110,6 @@ pub(super) fn load(
     }
     Ok(p)
 }
-/// Returns the authenticated principal and the exact registered Codex root.
 pub(in super::super) fn authorize(
     policy: &Policy,
     headers: &HeaderMap,
@@ -157,7 +152,6 @@ fn private_child(parent: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 fn config(root: &Path) -> io::Result<String> {
-    // Drop the non-reentrant configuration guard before Context::execute.
     let guard =
         lock_app(AppId::Codex, root).map_err(|_| io::Error::other("configuration unavailable"))?;
     let bytes = guard
@@ -189,8 +183,6 @@ pub(super) fn execute(
     if principal != owner || root != expected_root {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "principal changed"));
     }
-    // A private administrator-owned transaction root also anchors the cross-process
-    // history reservation. Do not hold AppWriteGuard here: migrations acquire it.
     let ledger = private_child(&private, "external-history")?;
     let root_hash = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
     let lock = OpenOptions::new()
@@ -225,8 +217,6 @@ pub(super) fn execute(
         None,
     )
     .map_err(|_| io::Error::other("invalid database configuration"))?;
-    // This permit covers only the registered application root, never a sqlite_home
-    // escape into another application's data.
     if databases.iter().any(|p| !p.starts_with(&root)) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "database outside instance"));
     }
@@ -312,7 +302,6 @@ pub(super) fn execute(
             )
         }
     };
-    // Expire cursors even if a native mutation failed after a partial commit.
     snapshots.deletion_attempted(&seed).map_err(unavailable)?;
     result
 }
@@ -324,7 +313,6 @@ pub(super) fn set_options(target: &HistoryMaintenanceTarget, options: &Options) 
     ).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
-/// Query only the server-selected private ledger; never create a generation.
 pub(super) fn backups(target: &HistoryMaintenanceTarget, root: &Path, private: &Path) -> Result<HistoryBackups, StatusCode> {
     let root_hash = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
     let ledger = private.join("external-history");

@@ -1,6 +1,3 @@
-//! 测试 PostgreSQL 任务查询过滤器的参数编号和单行更新约束。
-//! 更新影响零行或多行都返回带上下文错误，避免静默接受竞态结果。
-
 use ::postgres::types::ToSql;
 
 use super::{ensure_single_update, push_filter};

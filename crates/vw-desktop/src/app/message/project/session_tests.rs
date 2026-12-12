@@ -1,6 +1,3 @@
-// 宿主保留依据：session::handle 向 open/edit/worktree/lifecycle 分派消息，保留宿主路由契约。
-// 验证项目会话消息向打开、编辑和工作树模块分派。
-
 use super::handle;
 use crate::app::App;
 use crate::app::message::project::ProjectMessage;

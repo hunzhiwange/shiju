@@ -1,4 +1,3 @@
-//! 执行与合并结果的局部状态更新；宿主执行持久化和计时效果。
 use desktop_task_model::{Task, TaskStatus, task_workflow_by_id};
 use crate::message::TaskBoardMessage;
 use crate::helpers::{execution::*, output::split_output_and_git_metadata};
@@ -75,8 +74,6 @@ pub fn update(
                         }
                         task.add_localized_log(source, vec![message.into()]);
                         task.mark_execution_succeeded();
-                        // 正常来源 Running 走 ExecutionSucceeded 边；晚到成功来源为超时标记的
-                        // Failed，按恢复语义用 ManualMove 放行，保留既有“晚到成功继续处理”行为。
                         let succeed_intent = if late_success_after_timeout {
                             desktop_task_model::TaskTransitionIntent::ManualMove
                         } else {
@@ -164,14 +161,11 @@ pub fn update(
                             task.add_localized_log("合并完成: %s", vec![(truncate_for_ui(&output, TASK_LOG_UI_MAX_DETAIL_CHARS)).to_string().into()]);
                         }
                         task.mark_execution_succeeded();
-                        // 正常来源 PrSubmitted 走 MergeSucceeded 边；晚到成功来源为超时暂停的
-                        // Paused，按恢复语义用 ManualMove 放行，保留既有“晚到成功完成任务”行为。
                         let merge_intent = if late_success_after_timeout {
                             desktop_task_model::TaskTransitionIntent::ManualMove
                         } else {
                             desktop_task_model::TaskTransitionIntent::MergeSucceeded
                         };
-                        // 此处消费显式合并结果，沿用 Git 生命周期校验；普通任务默认生命周期不含合并阶段。
                         let merge_allowed = task_workflow_by_id("dev_lifecycle").is_some_and(|workflow| {
                             desktop_task_model::TaskStateMachine::new(workflow).can_transition(
                                 task.status,

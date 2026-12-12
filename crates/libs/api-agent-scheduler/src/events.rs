@@ -2,7 +2,6 @@ use vw_api_transport::common::TimestampMs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Agent Scheduler 事件类型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentEventKindDto {
@@ -39,7 +38,6 @@ pub enum AgentEventKindDto {
     HumanIntervened,
 }
 
-/// Agent Scheduler 事件。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentEventDto {
     pub id: String,
@@ -54,7 +52,6 @@ pub struct AgentEventDto {
     pub created_at_ms: TimestampMs,
 }
 
-/// Outbox 消息状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentOutboxMessageStatusDto {
@@ -65,7 +62,6 @@ pub enum AgentOutboxMessageStatusDto {
     Cancelled,
 }
 
-/// Agent Scheduler outbox 消息。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentOutboxMessageDto {
     pub id: String,

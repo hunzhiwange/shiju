@@ -1,5 +1,3 @@
-//! Published media operations for Alibaba Model Studio pay-as-you-go deployments.
-
 use llm_runtime::aisdk::media::{
     MediaEndpoint, MediaProtocol, deployment_url, is_dashscope_compatible,
 };
@@ -57,7 +55,6 @@ pub(super) fn is_provider(id: &str) -> bool {
 }
 
 fn native_models(provider: &str) -> impl Iterator<Item = &'static NativeModel> {
-    // The CosyVoice HTTP SSE contract used here is documented for Beijing.
     let speech_enabled = provider == "alibaba-cn";
     NATIVE_MODELS
         .iter()
@@ -135,8 +132,6 @@ impl Deployment<'_> {
             .and_then(|provider| provider.get("models"))
             .and_then(serde_json::Value::as_object);
         for native in native_models(&provider.id) {
-            // The chat discovery endpoint can omit models served by native media endpoints.
-            // Leave existing model entries and explicit overrides to the regular projection.
             if provider.models.contains_key(native.id)
                 || overrides.is_some_and(|models| models.contains_key(native.id))
             {

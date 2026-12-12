@@ -1,7 +1,4 @@
 
-/// 技能设置面板状态
-///
-/// 管理技能目录及项目技能设置。
 pub use desktop_settings_skills::types::SkillsSettingsTab;
 
 

@@ -1,4 +1,3 @@
-//! Resident Anthropic JSON differences; tool identities retain the shared decoder.
 use super::responses::ChatTools;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -16,7 +15,6 @@ pub fn convert(
         Some("end_turn" | "stop_sequence" | "tool_use") => None,
         Some("max_tokens" | "model_context_window_exceeded") => Some("max_output_tokens"),
         Some("refusal") => Some("content_filter"),
-        // A paused server-tool turn is not a completed client-tool response.
         _ => return Err(INVALID),
     };
     let mut native = body.clone();
@@ -33,8 +31,6 @@ pub fn convert(
     result["status"] = status.into();
     result["incomplete_details"] = reason.map_or(Value::Null, |reason| json!({"reason":reason}));
 
-    // The shared Chat representation merges text. Restore the native order so text
-    // on either side of a tool call remains on the correct side of that call.
     let calls = result["output"].as_array().ok_or(INVALID)?.clone();
     let mut output = Vec::new();
     for block in body["content"].as_array().ok_or(INVALID)? {

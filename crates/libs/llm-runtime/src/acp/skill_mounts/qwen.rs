@@ -1,4 +1,3 @@
-//! Add the request-owned skill view to Qwen’s native discovery roots.
 use agent_config::schema::AcpAgentConfig;
 
 const ROOT_ENV: &str = "SHIJU_QWEN_SKILL_ROOT";

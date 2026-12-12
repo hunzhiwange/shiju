@@ -1,100 +1,6 @@
-//! 消息响应处理模块
-//!
-//! 本模块负责处理 LLM（大语言模型）执行完成后返回的各种结果类型，包括：
-//! - 成功响应：处理并返回模型生成的文本内容
-//! - 取消响应：处理因新消息到达而被取消的请求
-//! - 错误响应：处理各类错误情况（上下文溢出、工具迭代限制等）
-//! - 超时响应：处理模型响应超时的情况
-//!
-//! # 主要功能
-//!
-//! - 钩子系统的集成（消息发送前的拦截和修改）
-//! - 响应内容的净化处理
-//! - 会话历史的更新和管理
-//! - 多种错误情况的优雅降级处理
-//!
-//! # 与其他模块的关系
-//!
-//! 该模块是通道管理器（channel manager）的核心组成部分，与以下模块紧密协作：
-//! - `hooks` - 提供消息生命周期钩子
-//! - `memory` - 管理会话历史记录
-
 use super::*;
 use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKind};
 
-/// 处理 LLM 执行结果并发送响应消息
-///
-/// 该函数是消息处理流程的核心，负责根据 LLM 执行结果的不同状态采取相应的处理措施。
-/// 它处理从简单的成功响应到复杂的错误恢复等各种情况。
-///
-/// # 参数
-///
-/// * `ctx` - 通道运行时上下文，包含配置、工具注册表、钩子等运行时信息
-/// * `msg` - 原始的通道消息，包含发送者、内容、回复目标等信息
-/// * `target_channel` - 目标通道实例，用于发送响应消息（可选）
-/// * `route` - 通道路由选择信息，包含 provider 和 model 标识
-/// * `llm_result` - LLM 执行结果，可能是成功、失败或取消
-/// * `history_key` - 会话历史的存储键
-/// * `history` - 当前的聊天历史记录
-/// * `history_len_before_tools` - 执行工具之前的聊天历史长度
-/// * `started_at` - 请求开始的时间点，用于计算响应延迟
-/// * `draft_message_id` - 草稿消息 ID（如果使用了草稿机制）
-/// * `user_turn_content` - 用户回合的原始内容
-/// * `reaction_done_emoji` - 完成时显示的表情符号
-///
-/// # 处理流程
-///
-/// 1. **取消情况** (`LlmExecutionResult::Cancelled`)
-///    - 记录取消事件并清理草稿消息
-///    - 适用于因收到更新消息而取消旧请求的场景
-///
-/// 2. **成功情况** (`LlmExecutionResult::Completed(Ok(Ok(response)))`)
-///    - 运行 `on_message_sending` 钩子，允许修改或拦截消息
-///    - 净化响应内容（移除敏感的工具调用信息）
-///    - 更新会话历史
-///    - 发送响应到目标通道
-///
-/// 3. **错误情况** (`LlmExecutionResult::Completed(Ok(Err(e)))`)
-///    - 工具循环取消：类似请求取消的处理
-///    - 上下文窗口溢出：尝试压缩历史记录并提示用户重试
-///    - 工具迭代限制：暂停任务并保留上下文
-///    - 其他错误：回滚用户回合（如适用）并显示错误信息
-///
-/// 4. **超时情况** (`LlmExecutionResult::Completed(Err(_))`)
-///    - 记录超时信息
-///    - 更新历史记录标记任务超时
-///    - 发送超时提示消息
-///
-/// # 示例
-///
-/// ```ignore
-/// handle_llm_result(
-///     &ctx,
-///     message,
-///     Some(&channel),
-///     &route,
-///     llm_result,
-///     "user_123_history",
-///     &history,
-///     5,
-///     Instant::now(),
-///     Some("draft_456"),
-///     "用户的问题内容",
-///     "✅",
-/// ).await;
-/// ```
-///
-/// # 安全性
-///
-/// - 钩子系统可以拦截包含敏感信息的响应
-/// - 错误信息经过净化处理，避免泄露 API 密钥等敏感信息
-///
-/// # 副作用
-///
-/// - 可能修改会话历史记录
-/// - 可能发送消息到目标通道
-/// - 可能更新或删除草稿消息
-/// - 会添加/移除消息反应表情
 #[expect(clippy::too_many_arguments, reason = "Keep the existing response adapter interface")]
 pub async fn handle_llm_result(
     host: &'static dyn crate::host::ChannelHost,
@@ -112,15 +18,12 @@ pub async fn handle_llm_result(
     reaction_done_emoji: &str,
 ) {
     match llm_result {
-        // 情况 1：请求被取消（通常是因为收到了更新的消息）
         LlmExecutionResult::Cancelled => {
-            // 记录取消事件的日志
             tracing::info!(
                 channel = %msg.channel,
                 sender = %msg.sender,
                 "Cancelled in-flight channel request due to newer message"
             );
-            // 记录运行时追踪事件，用于监控和分析
             runtime_trace::record_event(
                 "channel_message_cancelled",
                 Some(msg.channel.as_str()),
@@ -134,17 +37,14 @@ pub async fn handle_llm_result(
                     "elapsed_ms": started_at.elapsed().as_millis(),
                 }),
             );
-            // 如果存在草稿消息，则取消它
             if let (Some(channel), Some(draft_id)) = (target_channel, draft_message_id)
                 && let Err(err) = channel.cancel_draft(&msg.reply_target, draft_id).await {
                     tracing::debug!("Failed to cancel draft on {}: {err}", channel.name());
                 }
         }
-        // 情况 2：请求成功完成并返回了响应
         LlmExecutionResult::Completed(Ok(Ok(response))) => {
             let mut outbound_response = response.text.clone();
 
-            // 执行消息发送钩子，允许拦截或修改响应内容
             if let Some(hooks) = &ctx.hooks {
                 match hooks
                     .run_on_message_sending(
@@ -154,18 +54,15 @@ pub async fn handle_llm_result(
                     )
                     .await
                 {
-                    // 钩子选择取消消息发送
                     agent_hooks::HookResult::Cancel(reason) => {
                         tracing::info!(%reason, "outgoing message suppressed by hook");
                         return;
                     }
-                    // 钩子允许消息发送，可能修改了内容
                     agent_hooks::HookResult::Continue((
                         hook_channel,
                         hook_recipient,
                         mut modified_content,
                     )) => {
-                        // 警告：钩子尝试修改通道路由（不被允许，仅应用内容修改）
                         if hook_channel != msg.channel || hook_recipient != msg.reply_target {
                             tracing::warn!(
                                 from_channel = %msg.channel,
@@ -176,7 +73,6 @@ pub async fn handle_llm_result(
                             );
                         }
 
-                        // 检查修改后的内容是否超出长度限制
                         let modified_len = modified_content.chars().count();
                         if modified_len > CHANNEL_HOOK_MAX_OUTBOUND_CHARS {
                             tracing::warn!(
@@ -190,7 +86,6 @@ pub async fn handle_llm_result(
                             );
                         }
 
-                        // 记录内容修改日志
                         if modified_content != outbound_response {
                             tracing::info!(
                                 channel = %msg.channel,
@@ -206,11 +101,9 @@ pub async fn handle_llm_result(
                 }
             }
 
-            // 净化响应内容，移除敏感的工具调用信息
             let sanitized_response =
                 sanitize_channel_response(&outbound_response, ctx.tools_registry.as_ref());
 
-            // 如果净化后的响应为空但原始响应非空，说明存在格式问题
             let has_reply = !sanitized_response.trim().is_empty();
             let delivered_response = if !has_reply {
                 "I encountered malformed tool-call output and could not produce a safe reply. Please try again."
@@ -219,7 +112,6 @@ pub async fn handle_llm_result(
                 sanitized_response
             };
 
-            // 记录已准备的逻辑响应；此时尚未获得平台投递确认。
             runtime_trace::record_event(
                 "channel_message_response_prepared",
                 Some(msg.channel.as_str()),
@@ -235,11 +127,8 @@ pub async fn handle_llm_result(
                 }),
             );
 
-            // 提取工具上下文摘要，用于在响应前附加工具执行信息
             let tool_summary = extract_tool_context_summary(history, history_len_before_tools);
 
-            // 构建历史记录中的响应内容
-            // 注意：Telegram 通道不附加工具摘要（避免消息过长）
             let history_response = if tool_summary.is_empty() {
                 delivered_response.clone()
             } else {
@@ -285,7 +174,6 @@ pub async fn handle_llm_result(
                 None
             };
 
-            // 在控制台打印响应摘要
             println!(
                 "  🤖 Generated reply ({}ms): {}",
                 started_at.elapsed().as_millis(),
@@ -299,9 +187,7 @@ pub async fn handle_llm_result(
                     mark_retryable_reply(host, snapshot, &id, &msg, delivered_response).await;
                 }
         }
-        // 情况 3：请求完成但返回了错误
         LlmExecutionResult::Completed(Ok(Err(e))) => {
-            // 子情况 3a：工具循环被取消
             if agent_loop::core::errors::is_tool_loop_cancelled(&e) {
                 tracing::info!(
                     channel = %msg.channel,
@@ -321,16 +207,12 @@ pub async fn handle_llm_result(
                         "elapsed_ms": started_at.elapsed().as_millis(),
                     }),
                 );
-                // 取消草稿消息
                 if let (Some(channel), Some(draft_id)) = (target_channel, draft_message_id)
                     && let Err(err) = channel.cancel_draft(&msg.reply_target, draft_id).await {
                         tracing::debug!("Failed to cancel draft on {}: {err}", channel.name());
                     }
             }
-            // 子情况 3b：上下文窗口溢出
             else if is_context_window_overflow_error(&e) {
-                // The processor already attempted shared compaction. Keep raw history
-                // intact when recovery fails instead of truncating it in the channel layer.
                 let error_text = "⚠️ Context window exceeded and context compaction could not recover the request. Your history is unchanged. Please retry or start a new session.";
                 eprintln!(
                     "  ⚠️ Context window exceeded after {}ms",
@@ -352,7 +234,6 @@ pub async fn handle_llm_result(
                     }),
                 );
 
-                // 发送错误提示到目标通道
                 if let Some(channel) = target_channel {
                     if let Some(draft_id) = draft_message_id {
                         let _ =
@@ -367,7 +248,6 @@ pub async fn handle_llm_result(
                     }
                 }
             }
-            // 子情况 3c：达到工具迭代限制
             else if is_tool_iteration_limit_error(&e) {
                 let limit = ctx.max_iterations.max(1);
                 let pause_text = format!(
@@ -389,7 +269,6 @@ pub async fn handle_llm_result(
                     }),
                 );
 
-                // 在历史中记录暂停状态，以便后续可以恢复
                 append_sender_turn(
                     ctx,
                     history_key,
@@ -398,7 +277,6 @@ pub async fn handle_llm_result(
                     ),
                 );
 
-                // 发送暂停提示到目标通道
                 if let Some(channel) = target_channel {
                     if let Some(draft_id) = draft_message_id {
                         let _ =
@@ -413,11 +291,9 @@ pub async fn handle_llm_result(
                     }
                 }
             }
-            // 子情况 3d：其他类型的错误
             else {
                 eprintln!("  ❌ LLM error after {}ms: {e}", started_at.elapsed().as_millis());
 
-                // 净化错误信息，避免泄露敏感信息
                 let safe_error = agent_providers::sanitize_api_error(&e.to_string());
 
                 runtime_trace::record_event(
@@ -434,7 +310,6 @@ pub async fn handle_llm_result(
                     }),
                 );
 
-                // 检查是否为视觉能力错误，如果是则考虑回滚用户回合
                 let should_rollback_user_turn = e
                     .downcast_ref::<model_types::ProviderCapabilityError>()
                     .is_some_and(|capability| capability.capability.eq_ignore_ascii_case("vision"));
@@ -442,7 +317,6 @@ pub async fn handle_llm_result(
                 let rolled_back = should_rollback_user_turn
                     && rollback_orphan_user_turn(ctx, history_key, user_turn_content);
 
-                // 如果没有回滚，则在历史中记录失败状态
                 if !rolled_back {
                     append_sender_turn(
                         ctx,
@@ -451,7 +325,6 @@ pub async fn handle_llm_result(
                     );
                 }
 
-                // 发送错误提示到目标通道
                 if let Some(channel) = target_channel {
                     if let Some(draft_id) = draft_message_id {
                         let _ = channel
@@ -468,9 +341,7 @@ pub async fn handle_llm_result(
                 }
             }
         }
-        // 情况 4：请求超时
         LlmExecutionResult::Completed(Err(_)) => {
-            // 构建超时错误消息
             let timeout_msg = format!(
                 "LLM response timed out after {}s (base={}s, max_iterations={})",
                 channel_message_timeout_budget_secs(ctx.message_timeout_secs, ctx.max_iterations),
@@ -494,14 +365,12 @@ pub async fn handle_llm_result(
 
             eprintln!("  ❌ {} (elapsed: {}ms)", timeout_msg, started_at.elapsed().as_millis());
 
-            // 在历史中记录超时状态
             append_sender_turn(
                 ctx,
                 history_key,
                 ChatMessage::assistant("[Task timed out — not continuing this request]"),
             );
 
-            // 发送超时提示到目标通道
             if let Some(channel) = target_channel {
                 let error_text =
                     "⚠️ Request timed out while waiting for the model. Please try again.";
@@ -519,16 +388,12 @@ pub async fn handle_llm_result(
         }
     }
 
-    // 更新消息反应：移除"处理中"表情，添加"完成"表情
     if let Some(channel) = target_channel {
-        // 移除 👀 (眼睛) 表情，表示正在处理
         let _ = channel.remove_reaction(&msg.reply_target, &msg.id, "\u{1F440}").await;
-        // 添加完成表情（通常是 ✅）
         let _ = channel.add_reaction(&msg.reply_target, &msg.id, reaction_done_emoji).await;
     }
 }
 
-/// Return true only when the platform confirmed no part of the reply was sent.
 async fn deliver_channel_reply(
     channel: &Arc<dyn Channel>,
     msg: &traits::ChannelMessage,
@@ -580,7 +445,6 @@ pub async fn mark_retryable_reply(
     }
 }
 
-/// A platform redelivery must not execute an already committed turn again.
 pub async fn reconcile_channel_reply(
     host: &'static dyn crate::host::ChannelHost,
     snapshot: &ChannelMessageSnapshot,
@@ -607,7 +471,6 @@ pub async fn reconcile_channel_reply(
     }
 }
 
-/// Delivery errors contain only progress; never log their anyhow context or upstream payload.
 fn log_delivery_failure(channel: &str, error: &anyhow::Error) {
     if let Some(delivery) = error.downcast_ref::<ChannelDeliveryError>() {
         tracing::warn!(

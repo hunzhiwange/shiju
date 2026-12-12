@@ -29,7 +29,6 @@ async fn windows_stakpak_stdio_keeps_fragmented_acp_frames_while_model_work_is_p
         .await
     });
     child.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"_shiju/stakpak/model\",\"params\":{\"op\":\"read\"}}\n").await.unwrap();
-    // Force the model work to begin before interleaving partial ACP traffic.
     while calls.load(Ordering::SeqCst) == 0 {
         tokio::task::yield_now().await;
     }

@@ -1,4 +1,3 @@
-//! OpenClaw 设置网关客户端，以及 macOS 服务端路由。
 #[derive(Debug, Clone)]
 pub struct GatewayOpenClawSettingsClient {
     transport: gateway_http::GatewayTransport,

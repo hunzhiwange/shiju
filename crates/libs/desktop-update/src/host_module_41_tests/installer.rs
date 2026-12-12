@@ -108,8 +108,6 @@ async fn app_update_ready_installer_survives_close_open_failure_and_retry() {
     let _ = app.update(ViewMessage::OpenAppUpdateModal);
     assert_eq!(app.desktop_update.ready.as_ref().unwrap().path(), ready.path());
 
-    // Exercise the real async opener route without launching any installer:
-    // a changed verified file must be rejected before reaching the OS opener.
     std::fs::write(ready.path(), b"tampered").unwrap();
     let task = app.update(ViewMessage::OpenAppInstaller);
     assert!(app.desktop_update.busy);
@@ -137,7 +135,6 @@ async fn app_update_ready_installer_survives_close_open_failure_and_retry() {
     assert!(app.update_panel.cli_install_modal_message.contains(ready.path().to_str().unwrap()));
     assert!(app.desktop_update.ready.is_some());
 
-    // Retry the same retained file with an injected opener; never touch the system installer.
     std::fs::write(ready.path(), b"verified").unwrap();
     let message = format!(
         "自动更新已准备就绪，正在退出应用；更新成功后将提示启动新版。{}",

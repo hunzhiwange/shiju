@@ -252,8 +252,6 @@ fn draw_text(
     );
 }
 
-// The body owns horizontal gestures. The header uses the same scroll operation
-// and ignores gesture input so a programmatic scroll cannot echo into the body.
 pub(super) struct PassiveHeader<'a, M>(pub Scrollable<'a, M>);
 
 impl<M> Widget<M, Theme, Renderer> for PassiveHeader<'_, M> {

@@ -286,7 +286,6 @@ pub(crate) fn narrow<'a>(app: &'a App, renderer: &mut Renderer) -> Scene<'a> {
 }
 
 pub(crate) fn modal(path: &[usize]) -> Vec<usize> {
-    // Stack, active layer, centering container, inset, card, contents.
     [&[1, 1, 0, 0][..], path].concat()
 }
 

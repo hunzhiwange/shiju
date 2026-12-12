@@ -1,27 +1,19 @@
-// 只读图片资产重看工具。
-//
-// 模型通过 `image_id` 请求在下一 LLM step 一次性重新查看压缩模型输入。
-// 工具结果仅返回简短确认或错误，绝不包含 Base64、路径、OCR 或摘要正文。
-
 use tool_context::context::{current_tool_use_context, enqueue_current_pending_image_reload};
 use tool_types::{Tool, ToolResult};
 use agent_multimodal::assets::{ImageAssetId, ImageAssetScope, ImageAssetStore};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
-/// 按当前范围登记待重看图片 ID。
 pub struct ImageAssetReadTool<H> {
     host: std::marker::PhantomData<H>,
     store: ImageAssetStore,
 }
 
 impl<H: tool_context::host::ContextHost<ImageAssetId = ImageAssetId>> ImageAssetReadTool<H> {
-    /// 使用全局持久 data 目录中的资产存储。
     pub fn new() -> Self {
         Self { store: ImageAssetStore::from_global_paths(), host: std::marker::PhantomData }
     }
 
-    /// 测试可注入临时资产根。
     pub fn with_store(store: ImageAssetStore) -> Self {
         Self { store, host: std::marker::PhantomData }
     }

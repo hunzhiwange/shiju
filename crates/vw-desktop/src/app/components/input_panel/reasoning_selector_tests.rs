@@ -1,12 +1,8 @@
-//! 验证推理等级选择器的选项映射、当前值与弹窗交互。
-//! 未指定等级和不支持推理的模型用于确认选择器的隐藏与回退规则。
-
 use super::reasoning_selector::session_reasoning;
 use crate::app::message;
 use crate::app::message::chat;
 use vw_api_chat_identity::ReasoningEffortDto;
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn acp_session_options_follow_capabilities_ignore_legacy_reasoning_selection() {
     let (mut app, _task) = crate::app::App::new();
@@ -31,7 +27,6 @@ fn acp_session_options_follow_capabilities_ignore_legacy_reasoning_selection() {
     assert!(session_reasoning(&app, &app.session_state.model).is_none());
 }
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn model_reasoning_effort_options_follow_configured_capability_and_provider() {
     use super::reasoning_selector::model_reasoning_effort_options;
@@ -72,7 +67,6 @@ fn model_reasoning_effort_options_follow_configured_capability_and_provider() {
     assert!(session_reasoning(&app, "provider/model").is_none());
 }
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn model_change_clears_stale_reasoning_selection() {
     let (mut app, _) = crate::app::App::new();
@@ -85,7 +79,6 @@ fn model_change_clears_stale_reasoning_selection() {
     assert_eq!(app.current_session_runtime().task_mode_reasoning_effort, None);
 }
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn acp_session_options_follow_capabilities_before_connection() {
     let (app, _) = crate::app::App::new();
@@ -95,7 +88,6 @@ fn acp_session_options_follow_capabilities_before_connection() {
     );
 }
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn acp_session_options_follow_capabilities_commit_only_acknowledged_values() {
     use vw_api_acp_model::acp_session::*;
@@ -159,7 +151,6 @@ fn acp_session_options_follow_capabilities_commit_only_acknowledged_values() {
     );
 }
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn acp_session_options_follow_capabilities_reject_unadvertised_selection() {
     use vw_api_acp_model::acp_session::*;
@@ -177,7 +168,6 @@ fn acp_session_options_follow_capabilities_reject_unadvertised_selection() {
     assert!(app.current_session_runtime().acp_options_state.options.options.is_empty());
 }
 
-// 宿主保留：宿主模型能力投影、ACP 确认及聊天更新契约。
 #[test]
 fn reasoning_slider_keeps_popover_open_and_resets_to_default() {
     let (mut app, _) = crate::app::App::new();

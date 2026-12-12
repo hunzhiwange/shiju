@@ -1,4 +1,3 @@
-//! The reviewed scanner runs in the owned Gateway, before the ACP bridge starts.
 use agent_config::schema::AcpAgentConfig;
 
 pub(super) const ROOT_ENV: &str = "SHIJU_OPENCLAW_SKILL_ROOT";

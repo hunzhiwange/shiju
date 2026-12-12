@@ -1,4 +1,3 @@
-//! Native session skill sources, retaining their private directory lease.
 use crate::agent_apps::mcp::acp_mount::ResolvedCatalogMounts;
 use crate::session::runtime::SessionScope;
 use acp_server::server::{BackendError, BackendMountRequest};
@@ -62,10 +61,8 @@ pub(super) async fn prepare_revision(
     })
 }
 
-/// Checkpoints from an earlier committed mount generation must never replay.
 pub(crate) async fn checkpoint_revision(session: &str) -> Result<Option<u64>, String> {
     let directory = crate::project::instance::directory();
-    // Native checkpoint callers without a project context have no inbound mounts.
     if directory.is_empty() {
         return Ok(None);
     }

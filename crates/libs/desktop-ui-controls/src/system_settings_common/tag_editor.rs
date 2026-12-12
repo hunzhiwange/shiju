@@ -55,7 +55,6 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
         on_input: impl Fn(String) -> Message + 'a,
         on_remove: impl Fn(usize) -> Message,
     ) -> Element<'a, Message> {
-        // Keep the input at a fixed tree position while the optional sections change.
         let values: Element<'a, Message> = if self.values.is_empty() {
             Space::new().into()
         } else {
@@ -239,7 +238,6 @@ pub fn settings_delimited_tag_editor<'a, Message: Clone + 'a>(
 }
 
 impl DelimitedTagEdit {
-    /// Updates the committed string only when an item is added or removed.
     pub fn apply(self, value: &mut String, draft: &mut String) -> bool {
         match self {
             Self::DraftChanged(next) => {

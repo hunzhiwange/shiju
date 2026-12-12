@@ -1,5 +1,3 @@
-//! Authorization center state, scoped to the active management connection.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot};
 use {
@@ -32,7 +30,6 @@ pub struct ServiceAccounts {
     pub accounts: Result<Vec<AuthAccount>, &'static str>,
 }
 
-/// Explicit session credentials for a single gateway and tenant.
 #[derive(Clone, Default)]
 pub struct Connection {
     pub host: String,
@@ -113,7 +110,6 @@ pub struct Login {
     pub paste_input: String,
     pub paste_submitting: bool,
     pub paste_sender: mpsc::Sender<AuthPasteRequest>,
-    // Dropping the modal signals the task even when the start response is still in flight.
     pub _cancel_on_close: oneshot::Sender<()>,
 }
 

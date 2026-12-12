@@ -695,7 +695,6 @@ fn submit(text: &str) -> V3Action {
     V3Action::Submit { text: text.to_string(), attachments: Vec::new() }
 }
 
-// Runner errors are displayed directly in the widget's committed transcript.
 fn transcript_text(app: &V3GatewayApp) -> String {
     app.widget()
         .transcript_lines(240, false)

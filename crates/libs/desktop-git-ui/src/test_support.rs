@@ -1,4 +1,3 @@
-//! Git 页面用例只拥有领域状态和显式视图输入。
 use crate::{page::ViewContext, state::State};
 pub struct Fixture {
     pub git: State,

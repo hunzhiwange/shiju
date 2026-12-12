@@ -1,4 +1,3 @@
-//! 应用供应商记录、配置与操作客户端。
 pub use gateway_app_read::AgentAppsReadError;
 
 #[derive(Debug, Clone)]

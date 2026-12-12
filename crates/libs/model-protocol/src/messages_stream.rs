@@ -1,4 +1,3 @@
-//! Bounded, request-local Chat SSE decoder. Parallel tool fragments are serialized at completion.
 use super::messages::{finish, from_chat, object_keys};
 use axum::{
     body::{Body, Bytes},
@@ -38,7 +37,6 @@ struct Decoder {
     block_index: usize,
 }
 impl Decoder {
-    // Flush only a held prefix/tail. This does not synthesize successful completion.
     fn flush_inline(&mut self) -> String {
         if !self.resident && self.inline_think.has_pending_content() {
             return String::new();
@@ -60,7 +58,6 @@ impl Decoder {
             }
             let tail = self.flush_inline();
             let calls = self.tools.values().cloned().collect::<Vec<_>>();
-            // Validate the full tool arguments before reporting a successful stream end.
             let body = json!({"id":self.id,"choices":[{"message":{"role":"assistant","content":null,"tool_calls":calls},"finish_reason":self.reason}],"usage":self.usage});
             let final_message = if self.resident {
                 super::messages_chat_result::from_chat(&body, &self.model)?
@@ -225,8 +222,6 @@ impl Decoder {
         if !self.resident {
             self.observer.push(bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
         }
-        // Parse resident input only through the terminal frame. Framing the whole
-        // network chunk first would reject malformed bytes after a valid [DONE].
         let resident = self.resident;
         let mut out = String::new();
         for fragment in bytes.split_inclusive(|byte| resident && *byte == b'\n') {
@@ -261,8 +256,6 @@ impl Decoder {
     }
 }
 
-/// Buffer a thinking round until the mandatory terminal marker and full tools
-/// have been validated. Only then may Context issue a replay receipt.
 pub async fn collect_thinking(
     response: reqwest::Response,
     model: &str,
@@ -300,8 +293,6 @@ pub async fn response(
 ) -> Result<Response, StatusCode> {
     let headers = response.headers().clone();
     let mut adapted = Response::new(Body::from_stream(response.bytes_stream()));
-    // The native relay has already validated the upstream status. The shared
-    // adapter below only consumes bounded Messages/Chat entities.
     *adapted.headers_mut() = headers;
     response_body(adapted, model, streaming, native, cancel).await
 }
@@ -316,7 +307,6 @@ pub async fn response_body(
     response_body_policy(response, model, streaming, native, false, cancel).await
 }
 
-/// Resident routing shares framing and validation, with source-compatible usage accounting.
 pub async fn resident_response_body(
     response: Response,
     model: String,

@@ -1,11 +1,9 @@
-//! Resident-only repair after a self-identified rejection. Never used by session relay.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnreadableAgentTask;
 
-/// `Err` means the current encrypted task cannot safely be replaced.
 pub fn repair(
     body: &Value,
     status: StatusCode,
@@ -49,7 +47,6 @@ pub fn repair(
                 }
             }
         }
-        // Removing historical thinking makes the tool continuation incompatible with enabled thinking.
         if fixed["messages"].as_array().is_some_and(|items| items.iter().any(|item|
             item["content"].as_array().is_some_and(|parts| parts.iter().any(|p| p["type"] == "tool_use")))) {
             fixed.as_object_mut().unwrap().remove("thinking");

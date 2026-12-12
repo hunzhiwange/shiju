@@ -1,5 +1,3 @@
-//! Project configuration composition; storage and authorized host dispatch stay
-//! with the agent. This domain is separate from runtime AgentProfile identities.
 pub mod apply_provider;
 pub mod rename;
 pub mod snapshot;

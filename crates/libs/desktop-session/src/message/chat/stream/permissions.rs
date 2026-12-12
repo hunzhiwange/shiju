@@ -109,7 +109,6 @@ pub fn apply_permission_request(
     apply_current_permission_request(app, selected_request_id);
 }
 
-/// Borrow only the permission state changed by a full-access operation.
 pub struct FullAccessState<'a> {
     pub enabled: &'a mut bool,
     pub overridden: &'a mut bool,

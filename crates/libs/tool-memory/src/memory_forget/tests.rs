@@ -1,8 +1,3 @@
-//! 记忆删除工具测试。
-//!
-//! 这些测试覆盖成功删除、空缺键和只读自治模式，确保删除记忆必须经过
-//! 显式安全策略检查。
-
 use super::*;
 use memory_types::memory::MemoryCategory;
 use memory_sqlite::memory::sqlite::SqliteMemory;
@@ -16,7 +11,6 @@ fn test_security() -> Arc<SecurityPolicy> {
 
 fn test_mem() -> (TempDir, Arc<dyn Memory>) {
     let tmp = TempDir::new().unwrap();
-    // 每个测试使用独立 SQLite 目录，避免记忆键在用例之间串扰。
     let mem = SqliteMemory::new(tmp.path()).unwrap();
     (tmp, Arc::new(mem))
 }

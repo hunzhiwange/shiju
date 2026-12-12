@@ -1,5 +1,3 @@
-//! 插件包管理的命令行处理入口。
-
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -9,9 +7,6 @@ use super::install::{
 };
 use super::{PluginCommands, PluginDiscoveryOptions, PluginManifest, discover_plugins};
 
-/// 执行插件列表、审计、安装、启停和移除命令。
-///
-/// 各分支只输出完成后的结果；路径与清单错误原样向调用方传播。
 pub fn handle_command(command: PluginCommands, config: &agent_config::runtime::Config, close_plugin: &dyn Fn(&Path), load_skills: &dyn Fn(&agent_config::runtime::Config) -> Vec<agent_skills::Skill>) -> Result<()> {
     let plugins_dir = install_dir_from_config(config);
 

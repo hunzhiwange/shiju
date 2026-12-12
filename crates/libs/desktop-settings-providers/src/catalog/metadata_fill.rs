@@ -1,5 +1,3 @@
-//! Model metadata already saved and fields proposed by the service.
-
 use crate::view_message::Message;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_provider_apps::state::model_catalog::{CatalogForm, FillState};

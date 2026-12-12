@@ -1,8 +1,3 @@
-//! shell 元字符与动态执行 validator。
-//!
-//! 阻断危险 case 分隔符以及 exec/eval/source 等会改变执行边界的入口，避免静态校验
-//! 被动态 shell 语义绕过。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 

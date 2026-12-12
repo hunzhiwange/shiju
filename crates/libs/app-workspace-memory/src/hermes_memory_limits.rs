@@ -1,5 +1,3 @@
-//! Hermes memory budgets and switches. Callers authorize configuration access
-//! and the executor before reading or acquiring the provider's shared write lock.
 use app_provider_native::providers::hermes::HermesFiles;
 use app_auth::providers::live::commit::{AppState, ProviderTransactions};
 use app_config_patch::patch_yaml::patch_hermes_memory_enabled;
@@ -11,8 +9,6 @@ use {
     vw_api_transport::id::TenantScope,
 };
 
-/// Parse an executor-owned config snapshot; invalid individual fields default,
-/// while malformed documents fail without exposing their potentially secret text.
 pub fn read_memory_limits(pre: Option<&[u8]>) -> Result<HermesMemoryLimits, WriteError> {
     let bytes = pre.unwrap_or_default();
     if bytes.len() > 1024 * 1024 {
@@ -32,8 +28,6 @@ pub fn read_memory_limits(pre: Option<&[u8]>) -> Result<HermesMemoryLimits, Writ
     })
 }
 
-/// Prepare a single switch edit without reserializing non-target YAML. Ambiguous
-/// layouts (flow sections, references, tags) require manual editing, never loss.
 pub fn prepare_memory_enabled(
     pre: Option<&[u8]>,
     kind: HermesMemoryKind,
@@ -43,8 +37,6 @@ pub fn prepare_memory_enabled(
     patch_hermes_memory_enabled(pre, kind, enabled).map_err(|_| WriteError::InvalidResource)
 }
 
-/// Publish through the same physical lock and conflict transaction as providers.
-/// Budgets are read-only here; memory contents are never truncated or rewritten.
 pub fn set_memory_enabled(
     files: &mut HermesFiles,
     tx: &ProviderTransactions,

@@ -1,4 +1,3 @@
-//! 任务宠物的派生数据与局部交互状态。
 use super::pet_state::*;
 use iced::Point;
 use std::{cmp::Reverse, collections::HashSet, path::Path};
@@ -315,7 +314,6 @@ pub fn sync_items(items: &mut Vec<TaskPetItem>, active: Vec<(u64, String, Option
     }
 
     items.sort_by_key(|item| (item.status != TaskPetStatus::Running, Reverse(item.request_id)));
-    // A list built before session grouping can still contain older turns.
     let mut sessions = HashSet::new();
     items.retain(|item| sessions.insert(item.session_id.clone()));
 }
@@ -361,7 +359,6 @@ pub fn newest_open_thinking_text<'a>(
     })
 }
 
-/// Keep the center and bottom anchored when a wider or taller surface opens.
 pub fn preview_position(position: Point, previous: iced::Size, size: iced::Size) -> Point {
     let x = position.x + (previous.width - size.width) / 2.0;
     let y = position.y + previous.height - size.height;

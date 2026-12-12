@@ -30,7 +30,6 @@ pub fn validate(p: &AgyProfile) -> Result<(), String> {
     }
     Ok(())
 }
-/// Native Agy settings contain only a display model. Keys remain process-only.
 pub fn import(bytes: &[u8]) -> Result<Option<AgyProfile>, String> {
     super::import::reject_placeholders(bytes).map_err(|_| "invalid Agy native configuration")?;
     let doc = super::live::patch_json::object_value(bytes)

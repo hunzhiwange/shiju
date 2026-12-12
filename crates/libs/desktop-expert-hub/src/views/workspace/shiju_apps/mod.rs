@@ -1,4 +1,3 @@
-//! 桌面仅注入应用状态和导航并映射局部消息。
 use crate::views::workspace::{Message, ViewInput as WorkspaceInput};
 use iced::Element;
 pub fn view<'a, M: Clone + 'static>(

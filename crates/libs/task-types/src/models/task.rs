@@ -2,9 +2,6 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use super::{now_ms, TaskExecutorBackend};
 
-/// TaskStatus 枚举描述该模块支持的 TaskStatus 取值集合。
-///
-/// 每个变体代表一个明确分支，调用方应通过显式匹配处理新增状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum TaskStatus {
     #[default]
@@ -21,9 +18,6 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
-    /// 提供 all 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn all() -> [TaskStatus; 9] {
         [
             TaskStatus::Pool,
@@ -38,9 +32,6 @@ impl TaskStatus {
         ]
     }
 
-    /// 提供 label 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn label(&self) -> &'static str {
         match self {
             TaskStatus::Pool => "任务池",
@@ -55,9 +46,6 @@ impl TaskStatus {
         }
     }
 
-    /// 提供 next 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn next(&self) -> Option<TaskStatus> {
         match self {
             TaskStatus::Pool => Some(TaskStatus::Pending),
@@ -72,9 +60,6 @@ impl TaskStatus {
         }
     }
 
-    /// 解析 key 输入。
-    ///
-    /// 返回结构化结果；无法识别的输入会显式返回错误，便于调用方定位补丁格式问题。
     pub fn parse_key(s: &str) -> Option<TaskStatus> {
         match s {
             "pool" | "Pool" => Some(TaskStatus::Pool),
@@ -90,9 +75,6 @@ impl TaskStatus {
         }
     }
 
-    /// 提供 to string key 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn to_string_key(&self) -> &'static str {
         match self {
             TaskStatus::Pool => "pool",
@@ -122,9 +104,6 @@ fn generate_task_id() -> String {
     format!("T{}.{:04}", date, seq)
 }
 
-/// TaskLogEntry 数据结构承载该模块对外传递的 TaskLogEntry 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskLogEntry {
     pub timestamp_ms: u64,
@@ -134,9 +113,6 @@ pub struct TaskLogEntry {
 }
 
 impl TaskLogEntry {
-    /// 提供 new status change 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn new_status_change(from: TaskStatus, to: TaskStatus) -> Self {
         Self {
             timestamp_ms: now_ms(),
@@ -146,17 +122,11 @@ impl TaskLogEntry {
         }
     }
 
-    /// 提供 new message 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn new_message(message: String) -> Self {
         Self { timestamp_ms: now_ms(), status_from: None, status_to: None, message }
     }
 }
 
-/// Task 数据结构承载该模块对外传递的 Task 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -227,9 +197,6 @@ impl Default for Task {
 }
 
 impl Task {
-    /// 提供 new 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn new(priority: u32) -> Self {
         let now = now_ms();
         Self {
@@ -260,9 +227,6 @@ impl Task {
         }
     }
 
-    /// 提供 set status 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn set_status(&mut self, new_status: TaskStatus) {
         let old_status = self.status;
         let now = now_ms();
@@ -278,9 +242,6 @@ impl Task {
         self.logs.push(TaskLogEntry::new_status_change(old_status, new_status));
     }
 
-    /// 提供 add log 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn add_log(&mut self, message: String) {
         let now = now_ms();
         self.logs.push(TaskLogEntry::new_message(message));
@@ -288,9 +249,6 @@ impl Task {
         self.last_active_at_ms = now;
     }
 
-    /// 提供 start execution 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn start_execution(&mut self, trigger_log: String) {
         if self.last_error.is_some() {
             self.retry_count = self.retry_count.saturating_add(1);
@@ -306,9 +264,6 @@ impl Task {
         self.add_log(trigger_log);
     }
 
-    /// 提供 start merge execution 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn start_merge_execution(&mut self, trigger_log: String) {
         let now = now_ms();
         self.pause_reason = None;
@@ -319,17 +274,11 @@ impl Task {
         self.add_log(trigger_log);
     }
 
-    /// 提供 should auto merge 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn should_auto_merge(&self) -> bool {
         self.merge_source_branch.as_deref().is_some_and(|value| !value.trim().is_empty())
             && self.merge_target_branch.as_deref().is_some_and(|value| !value.trim().is_empty())
     }
 
-    /// 提供 mark execution failed 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn mark_execution_failed(&mut self, error: String) {
         self.last_error = Some(error.clone());
         if let Some(started_at) = self.execution_started_at_ms {
@@ -340,9 +289,6 @@ impl Task {
         self.add_log(format!("失败原因: {}", error));
     }
 
-    /// 提供 mark execution succeeded 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn mark_execution_succeeded(&mut self) {
         self.last_error = None;
         self.pause_reason = None;
@@ -352,9 +298,6 @@ impl Task {
         self.execution_started_at_ms = None;
     }
 
-    /// 提供 mark paused 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn mark_paused(&mut self, reason: String) {
         self.pause_reason = Some(reason.clone());
         if let Some(started_at) = self.execution_started_at_ms {
@@ -365,9 +308,6 @@ impl Task {
         self.add_log(format!("暂停原因: {}", reason));
     }
 
-    /// 提供 running duration ms 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn running_duration_ms(&self, now_ms: u64) -> Option<u64> {
         if self.status != TaskStatus::Running {
             return None;
@@ -376,9 +316,6 @@ impl Task {
         Some(now_ms.saturating_sub(started_at))
     }
 
-    /// 提供 display execution duration ms 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn display_execution_duration_ms(&self, now_ms: u64) -> Option<u64> {
         self.running_duration_ms(now_ms).or(self.last_execution_duration_ms)
     }

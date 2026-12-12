@@ -1,12 +1,7 @@
-//! Gemini transcript deletion, including the legacy JSON left by migration.
 use crate::{cache::TranscriptCache, providers, source::SourceRegistry};
 use std::{fs, io};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// The gateway must authorize deletion and confirm it explicitly. The caller
-/// holds its application lifecycle guard for the whole operation; `is_active`
-/// queries trusted host runtime state under that guard and fails closed on error.
-/// Cleanup can partially succeed, so cache invalidation precedes all mutations.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -33,11 +28,7 @@ where
             "jsonl"
         },
     );
-    // Only a migrated JSONL may remove its legacy JSON. A stale JSON locator
-    // must never delete a newer JSONL transcript.
     let migrated = source.path().extension().and_then(|v| v.to_str()) == Some("jsonl");
-    // A sibling is derived only from the verified physical source, never from
-    // a client path. Bind it through the same complete identity/root checks.
     let mut sibling_registry = SourceRegistry::new(
         identity.scope.clone(),
         identity.target_host.clone(),
@@ -56,7 +47,6 @@ where
     };
     let has_sibling = match fs::symlink_metadata(&sibling) {
         Ok(_) => {
-            // register validates symlinks and containment before any read.
             if !migrated {
                 return Err(forbidden());
             }
@@ -96,7 +86,6 @@ where
         return Err(active());
     }
     cache.remove(identity).map_err(|_| io::Error::other("session cache unavailable"))?;
-    // Invalidate the alternate locator too: both forms identify the same data.
     cache.remove(&sibling_identity).map_err(|_| io::Error::other("session cache unavailable"))?;
     if has_sibling {
         sibling_registry.resolve(&sibling_identity)?;
@@ -114,8 +103,6 @@ where
 }
 
 fn verify(path: &std::path::Path, identity: &ExternalSessionIdentity) -> io::Result<()> {
-    // The registry binds the full host/instance/project identity; additionally
-    // require the native Gemini layout and the ID stored inside the transcript.
     let SessionSource::File { relative_path } = &identity.source else {
         return Err(forbidden());
     };

@@ -1,4 +1,3 @@
-//! Cross-domain startup assembly; domain states own their local transformations.
 use crate::app::state::RuntimePlatform;
 use crate::app::{App, Message, Screen, message};
 use iced::Task;
@@ -82,7 +81,6 @@ impl App {
             self.startup_configuration
                 .prepare_preferences_agent(&mut preferences, &self.session_state.acp_agents);
             tasks.push(self.update(Message::StartupAppConfigLoaded(Ok(preferences))));
-            // The catalog and preferences may arrive in either order.
             tasks.push(crate::app::message::terminal::workspace::reopen(self));
         } else if agents_loaded
             && let Some(agent) =

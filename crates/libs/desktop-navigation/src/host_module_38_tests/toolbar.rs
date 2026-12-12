@@ -1,7 +1,3 @@
-//! 验证顶部栏各分区组合、页面状态和窗口级交互。
-//!
-//! 组合测试在不同页面和窗口状态下构造顶部栏，确认各分区按条件出现。
-
 use crate::components::top_bar;
 use crate::components::top_bar::types::WorkspaceMode;
 use crate::ui_types::Screen;
@@ -99,7 +95,6 @@ fn work_top_bar_keeps_all_global_menus_and_project_tools() {
     let work_left = &work_children[0].children;
     let code_right = &code_children[2].children;
     let work_right = &work_children[2].children;
-    // 全局分区在两种模式下保留；项目工具按各自工作空间提供。
     for (code, work) in [
         (&code_children[1..2], &work_children[1..2]),
         (&code_left[..VIEW_MENU_INDEX], &work_left[..VIEW_MENU_INDEX]),
@@ -113,7 +108,6 @@ fn work_top_bar_keeps_all_global_menus_and_project_tools() {
         );
     }
 
-    // 视图菜单保留入口，展开项随工作模式变化。
     let code_view = &code_left[VIEW_MENU_INDEX].children;
     let work_view = &work_left[VIEW_MENU_INDEX].children;
     assert_eq!(code_view.len(), 2);
@@ -127,7 +121,6 @@ fn work_top_bar_keeps_all_global_menus_and_project_tools() {
     let native_tools = if cfg!(target_arch = "wasm32") { 0 } else { 2 };
     assert_eq!(code_tools.len(), 4 + native_tools);
     assert_eq!(work_tools.len(), 3 + native_tools);
-    // Work 的两种侧栏替代 Code 的侧栏、审查和文件树；其后公共工具保持顺序。
     assert_eq!(ordered_tree_shape(&work_tools[2..]), ordered_tree_shape(&code_tools[3..]));
     assert!(work_tools[..2].iter().all(|tool| tool.children.len() == 2));
 }

@@ -1,4 +1,3 @@
-//! Non-secret selection and recovery anchors, scoped to tenant, directory and session.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -20,7 +19,6 @@ pub fn session_identity(tenant: &TenantScope, session: &str, directory: &str) ->
         "tenant": tenant,
         "session": session, "directory": directory,
     });
-    // TenantScope intentionally omits the user from its serialized form.
     let user = tenant.user_id().as_ref();
     if user != DEFAULT_USER_ID {
         identity["user_id"] = serde_json::Value::String(user.to_owned());
@@ -30,7 +28,6 @@ pub fn session_identity(tenant: &TenantScope, session: &str, directory: &str) ->
     ))
 }
 
-/// One lock covers preparation, replacement, prompts and controls, even across cache keys.
 pub fn try_lock(
     tenant: &TenantScope,
     session: &str,

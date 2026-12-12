@@ -105,7 +105,6 @@ pub fn system_config_view(app: ConfigContext<'_>) -> Element<'static, Message> {
     config_card.into()
 }
 
-/// Compose the skill page around the selected domain content.
 pub fn view<'a, M: Clone + 'static>(
     app: ConfigContext<'_>,
     active_tab: SkillsSettingsTab,

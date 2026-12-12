@@ -1,5 +1,3 @@
-//! 为每个测试独占并清理派生的用户态数据目录。
-
 pub(super) struct TempWorkspace {
     workspace: tempfile::TempDir,
     storage: std::path::PathBuf,

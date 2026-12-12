@@ -1,8 +1,3 @@
-//! 消息视图样式与基础展示工具。
-//!
-//! 该模块集中定义消息视图内部复用的尺寸常量、主题色计算和
-//! 通用文本展示逻辑，避免主入口文件混入过多样式细节。
-
 use iced::widget::{container, row, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Theme};
 

@@ -1,5 +1,3 @@
-// 验证可观测性后端、追踪模式及相关文本字段更新。
-
 use super::*;
 use crate::app::App;
 

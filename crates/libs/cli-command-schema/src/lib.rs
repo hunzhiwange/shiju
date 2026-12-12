@@ -1,5 +1,3 @@
-//! Command argument definitions and shell completion generation.
-
 mod cli;
 mod temperature;
 

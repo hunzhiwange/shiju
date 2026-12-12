@@ -1,4 +1,3 @@
-//! Pi active-branch tree reconstruction from the pinned native format.
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
@@ -15,8 +14,6 @@ const MAX_SESSION_BYTES: u64 = 128 * 1024 * 1024;
 pub struct Dialect { pub label: &'static str, pub title_slot: bool, pub model_selector: bool }
 const PI: Dialect = Dialect { label: "Pi", title_slot: false, model_selector: false };
 
-/// Reuse the native tree parser before a destructive operation. The caller
-/// must first resolve the path through the authorized source registry.
 pub fn verify_pi_session_id(path: &Path, session_id: &str) -> Result<(), String> {
     if path.extension().and_then(|value| value.to_str()) != Some("jsonl") {
         return Err("Expected a Pi JSONL session".into());
@@ -39,7 +36,6 @@ pub fn verify_omp_session_id(path: &Path, session_id: &str) -> Result<(), String
     Ok(())
 }
 
-/// `context` is resolved on the authorized host. A request path alone is insufficient.
 pub fn load_messages(context: &PiSessionContext<'_>, path: &Path) -> Result<Vec<SessionMessage>, String> {
     let files = session_files(context).map_err(|e| e.to_string())?;
     if !files.iter().any(|file| file == path) { return Err("Pi session is outside the authorized layout".into()); }
@@ -72,7 +68,6 @@ pub fn scan_sessions(context: &PiSessionContext<'_>, identity: &ExternalSessionI
     Ok(sessions)
 }
 
-// OMP shares the pinned tree format, with native title slots and model selectors.
 pub fn load_messages_for(d: &Dialect, path: &Path) -> Result<Vec<SessionMessage>, String> {
     let tree = read_tree(d, path)?;
     read_active_messages(d, path, &tree)
@@ -286,7 +281,6 @@ fn read_active_messages(
     Ok(transcript.finish())
 }
 
-/// Oh My Pi 的模型串是 `provider/id`，转录块按 Pi 的 `provider` + `modelId` 读。
 fn split_model_selector(value: &mut Value) {
     if value.get("type").and_then(Value::as_str) != Some("model_change") {
         return;

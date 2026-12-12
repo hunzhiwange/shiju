@@ -1,4 +1,3 @@
-//! Local agent message behavior; desktop effects are covered by host contracts.
 use crate::agents_update::{self as domain, build_agents_settings_patch};
 use crate::agents_update_message::{AgentsMessage, Message, SettingsMessage};
 use crate::{agents_state::AgentsSettingsState, state::*};
@@ -321,7 +320,6 @@ fn fresh_agents_settings_patch_preserves_builtin_role_boundaries() {
     for field in ["allow_as_subagent", "max_parallel_subagents", "max_depth", "agentic"] {
         assert!(researcher.get(field).is_none(), "unexpected fixed boundary: {field}");
     }
-    // 最大迭代次数是所有角色均可编辑的运行参数，角色资格与递归边界仍固定。
     assert_eq!(researcher["max_iterations"], 50_000);
     assert_eq!(
         researcher["allowed_tools"],
@@ -818,7 +816,6 @@ fn allowed_tool_messages_sort_select_invert_and_apply_presets() {
             false,
         )),
     );
-    // 读取文件属于必需能力，不能取消。
     assert_eq!(entry(&app, "main").allowed_tools, vec!["bash".to_string(), "read".to_string()]);
 
     let _ = update(
@@ -833,7 +830,6 @@ fn allowed_tool_messages_sort_select_invert_and_apply_presets() {
         &mut app,
         SettingsMessage::Agents(AgentsMessage::AllowedToolsInvertSelection("main".to_string())),
     );
-    // 反选后只保留必需能力及兼容入口。
     assert_eq!(
         entry(&app, "main").allowed_tools,
         vec!["bash".to_string(), "read".to_string(), "write".to_string()]

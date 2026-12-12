@@ -1,5 +1,3 @@
-//! Atomic daily aggregation and detail retention on the host-owned ledger.
-//! Replay receipts deliberately outlive details and scan cursors.
 use std::{collections::BTreeMap, str::FromStr};
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -15,7 +13,6 @@ use super::store::{StoredUsageRecord, UsageStoreError};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageRollupDimensions {
     pub day_unix_seconds: i64,
-    /// Exact range filtering after pruning; absent on legacy daily aggregates.
     #[serde(default)]
     pub started_at_unix_seconds: Option<i64>,
     pub provider: UsageProvider,
@@ -24,7 +21,6 @@ pub struct UsageRollupDimensions {
     pub status: UsageRequestStatus,
     pub billable: bool,
     pub cost_source: UsageCostSource,
-    // Missing counters and different semantics must never collapse into known zero.
     pub token_shape: Option<UsageTokens>,
 }
 
@@ -79,8 +75,6 @@ fn scope_key(scope: &ProjectScope, host: &str) -> Result<String, UsageRetentionE
     serde_json::to_string(&(scope, host)).map_err(|_| UsageRetentionError::InvalidInput)
 }
 
-/// Read from this connection every time. No process-global count cache can leak
-/// results across connections, scopes or maintenance commits.
 pub fn load_daily_rollups(
     connection: &Connection,
     scope: &ProjectScope,
@@ -94,9 +88,6 @@ pub fn load_daily_rollups(
     rows.map(|row| serde_json::from_str(&row.map_err(storage)?).map_err(|_| corrupt())).collect()
 }
 
-/// Retain at least thirty full UTC days. Only complete older days are removed.
-/// Cancellation or any malformed amount/counter rolls back the entire operation.
-/// Cursor rebuilds must preserve the receipt tables, just as normal rescans do.
 pub fn rollup_and_prune(
     connection: &mut Connection,
     scope: &ProjectScope,

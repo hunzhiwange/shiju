@@ -1,4 +1,3 @@
-//! Retry classification and provider backoff contracts migrated from the host suite.
 use super::{is_acp_retryable_error, provider_retry_backoff_ms};
 use super::retry_allowed as llm_step_retry_allowed;
 

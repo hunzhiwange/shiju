@@ -1,4 +1,3 @@
-//! Headless layout, screenshots and message regressions for observability and hooks.
 #![cfg(not(target_arch = "wasm32"))]
 
 use iced::{Length, widget::container};
@@ -376,7 +375,6 @@ async fn ui_refresh_28_layout_and_interaction() {
     let size = Size::new(960, 840);
     let mut ui = scene(system_settings::view(&app), &mut renderer, size);
     assert_fits(geometry(&mut ui, &renderer).label(FAILURE), size);
-    // The first Tab focuses the settings search, the second focuses the backend.
     for _ in 0..2 {
         let mut focus =
             scope(Id::from(system_settings::SELECT_FOCUS_SCOPE), focusable::focus_next::<()>());

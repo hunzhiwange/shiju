@@ -1,5 +1,3 @@
-//! 使用公共市场的 Suite 状态展示专家包。
-
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};

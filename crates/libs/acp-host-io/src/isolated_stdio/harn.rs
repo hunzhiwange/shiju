@@ -1,12 +1,6 @@
-//! Candidate native Harn command under the shared networkless GNU supervisor.
-//! This is not a driver registration or installation-review bypass.
 use super::{RestrictedStdioPaths, RestrictedWorkspaceWrite, prepare_restricted_stdio};
 use std::{io, path::Path};
 
-/// Prepare only the native worker. The caller retains ACP control and permission
-/// translation on the host; `builtin_call` must not be treated as a generic tool.
-/// Keep the reviewed executable, private staged data and relay leases alive until
-/// the supervisor is reaped. No Python interpreter or shell enters the sandbox.
 pub fn prepare(
     executable: &Path,
     workspace: &Path,
@@ -14,8 +8,6 @@ pub fn prepare(
     config: &Path,
     model_socket: &Path,
 ) -> io::Result<tokio::process::Command> {
-    // Provenance belongs to the registry/session owner. These are fixed data
-    // names consumed by the patched native startup, never runtime-supplied args.
     for name in ["harn.json", "providers.toml", "agent.harn"] {
         let path = config.join(name);
         let meta = path.symlink_metadata()?;
@@ -40,8 +32,6 @@ pub fn prepare(
         threads_only: true,
         ..RestrictedStdioPaths::new(workspace)
     };
-    // Harn loads the private token before starting runtime threads and then
-    // installs a synchronized exec lock on top of this inherited seccomp filter.
     prepare_restricted_stdio(
         executable,
         &[
@@ -62,8 +52,6 @@ mod tests;
 #[path = "harn_control.rs"]
 mod control;
 
-/// Owns the sandbox supervisor and the host's read-only ACP control translator.
-/// Installation, model capability and registry review remain the caller's gates.
 pub struct Worker {
     process: super::IsolatedStdio,
     bridge: Option<tokio::task::JoinHandle<io::Result<()>>>,
@@ -71,8 +59,6 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Spawn only after verifying the native artifact and staging the approved
-    /// workspace snapshot. No ambient configuration or account material is copied.
     pub fn spawn(
         executable: &Path,
         host_workspace: &Path,
@@ -99,7 +85,6 @@ impl Worker {
         let pid = process.0.id();
         let bridge = tokio::spawn(async move {
             let result = control::bridge(host, output, input, host_workspace).await;
-            // EOF, malformed frames and host disconnect all revoke this worker.
             if let Some(pid) = pid {
                 unsafe {
                     libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
@@ -133,6 +118,5 @@ impl Drop for Worker {
         if let Some(task) = self.bridge.take() {
             task.abort();
         }
-        // IsolatedStdio drops next and kills this supervisor's own process group.
     }
 }

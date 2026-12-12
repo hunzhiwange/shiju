@@ -1,8 +1,3 @@
-//! 活动 TUI 宿主使用的输入事件到语义命令的最小边界。
-//!
-//! 控制器只负责键位路由和提交快照构造；状态转换仍通过 reducer 执行，
-//! Gateway 请求和对话框副作则交给宿主与 bridge。
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers};
@@ -11,13 +6,11 @@ use super::commands::CommandRoute;
 use cli_interaction_model::{PermissionDecision, PromptSubmission, UiConfirmIntent, UiQuestionOverlay};
 use cli_interaction_state::{TuiAction, TuiState, reduce_tui_state};
 
-/// 控制器可接收的时钟或终端事件。
 #[derive(Debug)]
 pub(crate) enum TuiControllerEvent {
     Terminal(CrosstermEvent),
 }
 
-/// 需要由宿主提交给对应运行时的对话框结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TuiOverlayCommand {
     ConfirmDecision { request_id: String, intent: UiConfirmIntent, confirmed: bool },
@@ -26,7 +19,6 @@ pub(crate) enum TuiOverlayCommand {
     QuestionRejected(UiQuestionOverlay),
 }
 
-/// 输入路由后产生的显式宿主命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TuiControllerCommand {
     Continue,
@@ -40,12 +32,10 @@ pub(crate) enum TuiControllerCommand {
     SubmitPrompt(PromptSubmission),
 }
 
-/// 无持久状态的 TUI 输入控制器。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TuiController;
 
 impl TuiController {
-    /// 处理一个输入事件；未映射事件显式返回 `Continue`。
     pub(crate) fn handle_event(
         &mut self,
         state: &mut TuiState,
@@ -81,7 +71,6 @@ impl TuiController {
     }
 }
 
-/// 从当前会话状态捕获不可变的提交快照；空白文本不产生提交。
 pub(crate) fn build_prompt_submission(state: &TuiState, text: &str) -> Option<PromptSubmission> {
     let text = text.trim().to_string();
     if text.is_empty() {
@@ -105,7 +94,6 @@ pub(crate) fn build_prompt_submission(state: &TuiState, text: &str) -> Option<Pr
     Some(submission)
 }
 
-/// 允许纯附件输入的提交快照构造器。
 pub(crate) fn build_attachment_submission(state: &TuiState, text: &str) -> PromptSubmission {
     let mut submission = PromptSubmission::new(text)
         .with_stream_id(now_ms())

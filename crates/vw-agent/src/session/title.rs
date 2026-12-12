@@ -1,4 +1,3 @@
-//! Title composition: install the primitive model IO before entering the engine.
 pub(crate) use session_engine::title::first_response_source;
 pub async fn generate_from_content(session_id: String, content: String, preferred_model: Option<String>, acp_agent: Option<String>) -> Result<String, String> {
     super::llm::prompt::ensure_host();

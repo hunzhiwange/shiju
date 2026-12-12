@@ -1,5 +1,3 @@
-//! Maintains the persisted release time of a finite task.
-
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Datelike, SecondsFormat, Utc};
 

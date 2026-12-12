@@ -1,7 +1,3 @@
-// 保留宿主契约：Screen、文件管理器 changes 开关选择 git_panel，以及活动路径在多标签中的选择；内容类型分支已迁至 desktop-editor。
-//! 验证预览内容视图测试模块的装配入口。
-//! 内容类型的具体渲染分支由同目录视图测试承担，此处只守住模块接线。
-
 #[test]
 fn content_tests_are_wired() {
     assert!(module_path!().contains("content_tests"));

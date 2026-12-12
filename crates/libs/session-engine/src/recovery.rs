@@ -1,4 +1,3 @@
-//! 模型恢复：服务错误使用有限预算，安全的网络重连持续等待至恢复或取消。
 use session_port::{ModelRecovery, RecoveryPhase};
 use crate::processor_events::StreamEvent;
 use message_types::AssistantError;
@@ -113,7 +112,6 @@ impl RetryBudget {
                     }
                     let transient = retry_allowed(&error, is_acp);
                     let parsed = serde_json::from_str::<AssistantError>(&error).ok();
-                    // 仅原生传输层明确标记的故障可无限等待；ACP 远端操作不可盲目重放。
                     let connection_failure = !is_acp
                         && transient
                         && matches!(

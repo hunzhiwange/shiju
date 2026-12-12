@@ -59,7 +59,6 @@ async fn cc04_preview_sdk_api_projects_without_writing_and_denies_permission() {
     assert_eq!(response.settings["hooks"]["keep"], true);
     assert!(response.inactive.contains(&vec!["hooks".into()]));
     assert!(!serde_json::to_string(&response).unwrap().contains("secret"));
-    // The same SDK/HTTP/executor chain exercises all four supported application branches.
     for (app, directory, name, text, draft, expected) in [
         (
             AppId::Gemini,

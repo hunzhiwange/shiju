@@ -53,7 +53,6 @@ fn executable(root: &Path) {
 }
 #[tokio::test]
 async fn cc_apps_read_api_authorization_production_registration_and_default_deny() {
-    // Process-local environment injection avoids mutating global env in parallel tests.
     if let Some(path) = std::env::var_os("SHIJU_TASK33_CHILD_POLICY") {
         assert_eq!(std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE"), Some(path.clone()));
         let app = crate::gateway::router::handler_router()

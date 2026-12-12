@@ -1,5 +1,3 @@
-//! Execution-host adapter for Codex device authorization.
-
 use super::{
     copilot::{read_json, utc_now, valid_token},
     credential_file::AccountCredential,
@@ -43,7 +41,6 @@ pub struct CodexDeviceAuth {
     loopback_origin: Option<Url>,
 }
 
-/// The response is safe to return to the caller. The OAuth grant stays on the host.
 pub struct CodexDeviceStart {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
@@ -101,7 +98,6 @@ impl CodexDeviceAuth {
         Ok(Self { client: oauth_client()?, loopback_origin: None })
     }
 
-    /// Redirect outbound OAuth requests to an isolated loopback fixture.
     #[doc(hidden)]
     pub fn with_loopback_oauth(address: SocketAddr) -> Result<Self, AuthErrorCode> {
         if !address.ip().is_loopback() || address.port() == 0 {
@@ -209,7 +205,6 @@ impl CodexDeviceAuth {
         Ok(CodexDeviceStart { response, flow_id, target_account_id, grant })
     }
 
-    /// Commit only within the original flow's scope, after upstream authorization.
     pub async fn poll(
         &self,
         flows: &AuthFlows,
@@ -402,7 +397,6 @@ async fn access_denied(response: Response) -> bool {
 
 pub(super) use app_auth_codex::identity::{token_subject, workspace_id};
 
-/// Revalidate a persisted bundle's workspace and subject before provider consumption.
 pub fn managed_identity(auth: &Value) -> Result<String, AuthErrorCode> {
     let tokens = &auth["tokens"];
     let claims = tokens["id_token"]
@@ -437,7 +431,6 @@ pub(super) fn complete_account(
     let workspace = workspace_id(&id_claims)
         .or_else(|| access_claims.as_ref().and_then(workspace_id))
         .ok_or(AuthErrorCode::UpstreamFailure)?;
-    // A ChatGPT workspace can contain multiple users. Neither claim alone identifies an account.
     let identity =
         serde_json::to_string(&(workspace, subject)).map_err(|_| AuthErrorCode::UpstreamFailure)?;
     let now = utc_now()?;
@@ -472,7 +465,6 @@ pub(super) fn complete_account(
     Ok((account, (identity, credential)))
 }
 
-/// Canonical ID for a new Codex account in this execution scope.
 pub fn codex_account_id(
     scope: AuthAccountScope<'_>,
     identity: &str,

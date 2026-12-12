@@ -1,4 +1,3 @@
-//! 在网关主机安装固定白名单中的 ACP 包。
 use axum::{
     body::Bytes,
     Json,
@@ -134,8 +133,6 @@ pub(super) async fn install_post(
     if let Some(message) = builtin_agent_install_unavailable_reason(&agent) {
         return Err(ApiError::bad_request(message));
     }
-    // Preserve legacy empty-body installers. Any supplied body must be valid,
-    // strict JSON; malformed or partial consent is never silently ignored.
     let request: InstallRequest = if body.is_empty() {
         InstallRequest::default()
     } else {

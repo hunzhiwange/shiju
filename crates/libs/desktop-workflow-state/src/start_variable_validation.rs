@@ -1,7 +1,3 @@
-//! # Workflow 开始变量校验
-//!
-//! 该模块规范化并校验开始节点输入变量草稿，覆盖类型、选项和文件限制等规则。
-
 use super::*;
 
 const START_VARIABLE_FILE_LIST_MIN_UPLOAD_COUNT: u8 = 1;

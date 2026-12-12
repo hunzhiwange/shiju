@@ -1,5 +1,3 @@
-//! 系统设置中的聊天快捷消息配置面板。
-
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style, rounded_action_btn_style,
     settings_group_card, settings_group_header, settings_muted_text_style,
@@ -63,7 +61,6 @@ fn text_fields<'a>(
             .into();
     }
 
-    // Keep the stored separators and accumulate edits from every line in an event batch.
     let mut remaining = value;
     let mut lines = Vec::new();
     while let Some(end) = remaining.find(['\r', '\n']) {
@@ -152,7 +149,6 @@ fn item_view<'a>(app: &View<'a>, index: usize) -> Element<'a, Message> {
     .into()
 }
 
-/// 渲染快捷消息设置面板及其编辑控件。
 pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let mut items = column![].spacing(10).width(Length::Fill);

@@ -1,4 +1,3 @@
-//! Budgeted one-shot compaction summaries using the original model retry lifecycle.
 use agent_config::runtime::ReliabilityConfig;
 use model_types::ModelLimit;
 use serde_json::{Value, json};
@@ -54,8 +53,6 @@ pub fn summarize<H: SummaryHost>(
     }
     let mut input = history.to_vec();
     input.push(json!({"role": "user", "content": SUMMARY_PROMPT}));
-    // The fallback is a local scheduling budget. Actual provider overflows still
-    // shrink only this request copy, including when a custom model is smaller.
     let mut budget = request_input::input_budget(limit);
     let output_budget = crate::compaction_budget::summary_output_budget(limit);
     let mut omitted = request_input::fit(&mut input, budget)?;
@@ -103,8 +100,6 @@ pub fn summarize<H: SummaryHost>(
                         "压缩超限恢复次数已用尽；原始会话和已有检查点已保留：{error}"
                     ));
                 }
-                // Shrink geometrically, including a single giant message. Never resend
-                // the same rejected payload or mutate the checkpoint source.
                 budget = budget.min(request_input::estimated_tokens(&input)) / 2;
                 omitted |= request_input::recover(&mut input, budget)?;
                 recoveries += 1;
@@ -114,8 +109,6 @@ pub fn summarize<H: SummaryHost>(
     }
 }
 
-/// The shared runner can wrap empty output to forbid replay after streamed
-/// whitespace/reasoning. Translate the domain error without losing that metadata.
 #[doc(hidden)]
 pub fn summary_error(error: String) -> String {
     const EMPTY_SUMMARY: &str = "internal compaction generated an empty summary";

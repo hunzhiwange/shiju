@@ -1,5 +1,3 @@
-//! Confirmation and retry for authorization account operations.
-
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::*;
 use crate::{types::*, Event, ActionEvent};

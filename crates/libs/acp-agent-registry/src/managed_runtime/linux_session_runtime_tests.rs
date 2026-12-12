@@ -599,7 +599,6 @@ fn acp_linux_install_contract_derived_library_parents_are_private_at_creation_an
         },
     );
 
-    // The installed tree keeps its original permissions.
     let source = installed(&root, &REVIEWED, &contract).unwrap().unwrap();
     let lease = stage("auggie", &launch, &contract, source.clone()).unwrap();
     for path in ["linux/libraries", "linux/libraries/nested", "linux/package"] {

@@ -1,5 +1,3 @@
-//! Regional Tencent Token Plan deployments from the public models.dev catalog.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use model_transport::credential::{
     TENCENT_TOKEN_CHINA_BASE, TENCENT_TOKEN_INTL_BASE, valid_tencent_token_key,
@@ -50,7 +48,6 @@ pub(in crate::provider) fn catalog(
     if target(&provider.id, provider).as_ref() != Some(endpoint) {
         return None;
     }
-    // Tencent publishes the model IDs and checks a subscriber's access during inference.
     let model_ids = provider
         .models
         .values()

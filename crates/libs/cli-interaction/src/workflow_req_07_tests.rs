@@ -1,22 +1,3 @@
-//! Deferred workflow regression cases; authored but not run during implementation.
-//!
-//! Static wiring inventory (no runtime acceptance evidence):
-//! - Search: 3b71bc76f, transcript pager `/` + Enter, loaded rendered history only.
-//! - Copy: 82bbd480d, `/copy [code N]`, canonical completed answer text;
-//!   clipboard availability and SSH/OSC52 depend on the terminal and platform.
-//! - Export: 25a63d00d, `/export path`, loaded canonical messages only;
-//!   attachments omitted, secure publication currently Unix-only.
-//! - Message picker: 5f5ff2ebf, `/fork`, `/reset`, `/compact`; canonical IDs
-//!   remain authoritative. Existing session_command_tests cover confirmation
-//!   cancellation and invalid IDs without duplicating their Gateway fixtures.
-//! - Resume: 1ec8e3f2d, `/resume`, worker -> host result -> owned picker;
-//!   existing workflow_req_05 cases cover stale results/cancellation/errors.
-//!   No backend pagination or cross-source search is claimed.
-//! - Native selection: d9c5dceb0, `/raw`, event loop -> frozen snapshot ->
-//!   terminal lifecycle restoration. Emulator selection and physical terminal
-//!   restoration still require later platform acceptance.
-//!
-//! All effective test counts and platform acceptance results remain unknown.
 use std::path::Path;
 use std::sync::Arc;
 

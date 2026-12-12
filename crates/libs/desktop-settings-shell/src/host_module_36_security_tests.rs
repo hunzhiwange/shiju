@@ -1,4 +1,3 @@
-//! Security tab geometry and pixels are compared with the real general page.
 use config_ui::DesktopLocale;
 use desktop_settings_appearance::general;
 use desktop_settings_security::{

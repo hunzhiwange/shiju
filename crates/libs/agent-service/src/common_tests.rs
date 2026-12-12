@@ -1,5 +1,3 @@
-//! 验证服务环境渲染、XML 转义与外部命令输出错误处理。
-
 use super::common::{
     build_launchd_env_vars, build_systemd_env_vars, run_capture, run_checked, xml_escape,
 };
@@ -28,7 +26,6 @@ impl EnvGuard {
             .map(|&name| (name, std::env::var_os(name)))
             .collect::<Vec<_>>();
         for &name in SERVICE_ENV_NAMES {
-            // SAFETY: these tests serialize all mutations to service-related env vars.
             unsafe {
                 std::env::remove_var(name);
             }
@@ -37,7 +34,6 @@ impl EnvGuard {
     }
 
     fn set(name: &str, value: &str) {
-        // SAFETY: callers hold ENV_LOCK, so concurrent test env mutation is avoided here.
         unsafe {
             std::env::set_var(name, value);
         }
@@ -47,7 +43,6 @@ impl EnvGuard {
 impl Drop for EnvGuard {
     fn drop(&mut self) {
         for (name, value) in self.0.drain(..) {
-            // SAFETY: EnvGuard is only used while ENV_LOCK is held.
             unsafe {
                 match value {
                     Some(value) => std::env::set_var(name, value),
@@ -58,7 +53,6 @@ impl Drop for EnvGuard {
     }
 }
 
-// 服务环境测试先清空并在结束后恢复变量，避免污染调用进程。
 fn with_clean_service_env<T>(f: impl FnOnce() -> T) -> T {
     let _lock = ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let _guard = EnvGuard::clear();
@@ -186,7 +180,6 @@ fn run_capture_reports_spawn_failures() {
 
 #[cfg(not(target_os = "windows"))]
 #[test]
-// 探测命令优先采用标准输出，空输出时才用标准错误补充诊断。
 fn run_capture_prefers_stdout_and_falls_back_to_stderr() {
     let stdout = run_capture(Command::new("sh").args(["-lc", "echo out; echo err >&2"]))
         .expect("stdout capture should succeed");

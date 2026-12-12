@@ -1,4 +1,3 @@
-//! Explicit audited preview and journaled activation. No package is changed at preview time.
 use plugin_install::{
     identity::{metadata_path, read_install_metadata},
     installed_state as state,
@@ -118,7 +117,6 @@ pub fn activate_plugin_upgrade(preview: PluginUpgradePreview, close_plugin: &dyn
     if hash(&staged)? != preview.new_hash {
         bail!("staged plugin changed after upgrade preview");
     }
-    // Re-audit the staged metadata immediately before committing to disk.
     identity(&preview.staging.path().join("new"), &key)?;
     fs::create_dir(preview.staging.path().join("old"))?;
     state::sync_tree(preview.staging.path())?;
@@ -132,7 +130,6 @@ pub fn activate_plugin_upgrade(preview: PluginUpgradePreview, close_plugin: &dyn
         .to_owned();
     let mut journal = state::Journal { key: key.clone(), transaction, committed: false };
     state::write_journal(&preview.root, &journal, true)?;
-    // Once journaled, recovery owns this directory even if activation or rollback fails.
     let staging = preview.staging.keep();
     close_plugin(&destination);
     let result = (|| {

@@ -6,7 +6,6 @@ pub(super) fn printed_url(line: &[u8]) -> Option<String> {
     let mut chars = line.chars().peekable();
     while let Some(ch) = chars.next() {
         if ch == '\x1b' && chars.next_if_eq(&'[').is_some() {
-            // Skip the ANSI CSI parameters and final byte.
             chars.by_ref().find(|ch| ('@'..='~').contains(ch));
         } else {
             plain.push(ch);
@@ -39,7 +38,6 @@ pub(super) fn trusted_url(bytes: &[u8]) -> Option<String> {
 
     let mut seen = HashSet::new();
     for (key, value) in url.query_pairs() {
-        // Only the official CLI's browser challenge fields may leave the host.
         let allowed = match key.as_ref() {
             "redirect_uri" => trusted_redirect(&value),
             "code" => value == "true",
@@ -59,7 +57,6 @@ pub(super) fn trusted_url(bytes: &[u8]) -> Option<String> {
             return None;
         }
     }
-    // Without S256, the challenge can be the verifier itself.
     if seen.contains("code_challenge") != seen.contains("code_challenge_method") {
         return None;
     }

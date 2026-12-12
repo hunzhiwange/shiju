@@ -1,5 +1,3 @@
-//! 处理 MCP 系统设置页的读取、校验和保存。
-
 use crate::app::config::{
     load_global_config_value_async, load_mcp_inspect_async, patch_full_agent_config_async,
 };

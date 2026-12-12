@@ -1,5 +1,3 @@
-//! 规划 / 执行提示词与计划目录工具。
-
 use crate::host::recursive_orchestration_policy;
 use std::path::{Path, PathBuf};
 
@@ -7,7 +5,6 @@ const TASK_AUTOMATION_TOOL_GUARDRAIL: &str = "任务执行约束：不要调用�
 
 pub(crate) const EXECUTION_SKILL_HINT: &str = "通过当前会话的技能入口调用内置技能 `do-task-plans`（`$do-task-plans`）。以下工作流要求优先于技能中的通用约定。技能不可用时，按本提示继续。";
 
-/// 将任务 ID 规范化为可做目录名的片段。
 pub fn sanitize_task_plan_id_part(value: &str) -> String {
     let mut output = String::new();
     for ch in value.chars() {
@@ -20,17 +17,14 @@ pub fn sanitize_task_plan_id_part(value: &str) -> String {
     if output.is_empty() { "task".to_string() } else { output }
 }
 
-/// 计划目录名：`task-<sanitized-id>`。
 pub fn plan_dir_name(task_id: &str) -> String {
     format!("task-{}", sanitize_task_plan_id_part(task_id))
 }
 
-/// 用户级计划目录：`<home>/<HOME_CONFIG_DIR_NAME>/storage/plan/task-<sanitized-id>`。
 pub fn plan_dir_abs(home: impl AsRef<Path>, task_id: &str) -> PathBuf {
     config_runtime_paths::task_plan_storage_dir(home).join(plan_dir_name(task_id))
 }
 
-/// 构建规划阶段提示词。
 pub fn build_planning_prompt(task_id: &str, query: &str) -> String {
     let plan_dir = plan_dir_abs(&agent_paths::paths().home, task_id);
     build_planning_prompt_for_dir(task_id, query, &plan_dir)
@@ -99,7 +93,6 @@ pub fn build_planning_prompt_for_dir(task_id: &str, query: &str, plan_dir: &Path
     )
 }
 
-/// 构建目标模式规划提示词，要求计划最后包含独立验收关卡。
 pub fn build_goal_planning_prompt(task_id: &str, query: &str) -> String {
     let plan_dir = plan_dir_abs(&agent_paths::paths().home, task_id);
     build_goal_planning_prompt_for_dir(task_id, query, &plan_dir)
@@ -121,7 +114,6 @@ pub fn build_goal_planning_prompt_for_dir(
     )
 }
 
-/// 构建子任务执行提示词。
 pub fn build_execution_prompt(
     query: &str,
     batch: u32,

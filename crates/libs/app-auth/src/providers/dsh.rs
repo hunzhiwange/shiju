@@ -1,4 +1,3 @@
-//! Dsh member projection. Shared account grants and device records stay native-owned.
 use super::live::write_guard::WriteError;
 use serde_json::{Value, json};
 use serde_yaml::Value as Yaml;
@@ -79,7 +78,6 @@ pub fn validate(id: &str, p: &DshProfile) -> Result<(), WriteError> {
     }
     Ok(())
 }
-/// Managed login references are not resolvable by the provider catalog; never turn one into an API-key row.
 pub fn valid_binding(record: Option<&Value>) -> bool {
     !record.is_some_and(|v| {
         v.pointer("/meta/authBinding").is_some()
@@ -217,7 +215,6 @@ fn native(id: &str, p: &DshProfile) -> Value {
     obj.insert("models".into(), json!(models));
     node
 }
-/// Splice only the llm-pi-ai config's provider mapping. Other plugin bytes survive, including !!js.
 fn patch_profile(
     bytes: Option<&[u8]>,
     id: &str,
@@ -360,7 +357,6 @@ pub fn plan(
             creds["refs"] = Yaml::Mapping(Default::default());
         }
         let reference = node["apiKeyEnv"].as_str().unwrap();
-        // Never overwrite a reference used by a different native provider.
         if creds["refs"].get(reference).is_some()
             && existing.as_ref().is_none_or(|n| n["apiKeyEnv"].as_str() != Some(reference))
         {

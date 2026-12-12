@@ -1,5 +1,3 @@
-//! 从环境变量解析队列所有者运行参数。
-
 use std::collections::HashMap;
 use std::env;
 

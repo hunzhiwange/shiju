@@ -1,4 +1,3 @@
-//! Content fingerprint using the frozen Codex bundle traversal rules.
 use std::fs;
 use std::io;
 use std::io::Read;
@@ -46,8 +45,6 @@ pub fn plugin_content_hash(root: &Path, cancelled: &dyn Fn() -> bool) -> io::Res
             hash.update(b"file");
             let length = metadata.len();
             hash.update(length.to_le_bytes());
-            // Bound each read to the observed size, detecting growth or truncation
-            // instead of trusting a partial fingerprint of a changing file.
             check_cancelled()?;
             let mut file = fs::File::open(&path)?.take(length.saturating_add(1));
             let mut bytes_read = 0_u64;

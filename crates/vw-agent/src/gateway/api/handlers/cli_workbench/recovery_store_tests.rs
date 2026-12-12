@@ -60,7 +60,6 @@ fn workbench_recovery_store_reopens_same_database() {
         store.mark_running(&scope, "session", 1, Some(CliWorkbenchAgentActivity::Working)).unwrap()
     };
 
-    // The label and last attempt are still readable if the old directory is unavailable.
     drop(cwd);
     let store = RecoveryStore::open(state.path()).unwrap();
     let record = store.get(&scope, "session").unwrap();

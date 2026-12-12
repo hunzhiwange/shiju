@@ -1,6 +1,3 @@
-// 宿主保留网关空操作、草稿投影、选择状态与合并队列任务接线；元数据转换在 desktop-task-board 独立测试。
-// 验证任务看板批量选择对状态、归档与删除项的过滤。
-
 use crate::app::task::{Task, TaskStatus};
 
 fn task(id: &str, status: TaskStatus) -> Task {

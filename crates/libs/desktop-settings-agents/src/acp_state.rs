@@ -1,5 +1,3 @@
-//! ACP 连接测试的类型化状态，供卡片与编辑弹窗共用。
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcpDiagnosticStatus {
     Running,

@@ -1,4 +1,3 @@
-//! Dsh member operations; execution paths and process commands are never accepted.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]

@@ -1,4 +1,3 @@
-/// 轨迹详情检查器的稳定标签集合。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum TrajectoryDetailsTab {
     SystemPrompt,

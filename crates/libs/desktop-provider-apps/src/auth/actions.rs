@@ -1,4 +1,3 @@
-//! Review and execute account operations through the scoped Gateway SDK.
 use desktop_settings_account::types::{AccountOperation, ActionPhase, Scope};
 use vw_api_app_auth::AuthService;
 

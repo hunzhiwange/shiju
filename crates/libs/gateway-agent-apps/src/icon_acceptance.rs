@@ -1,4 +1,3 @@
-//! Icon contracts using the caller’s real gateway and authentication layers.
 use axum::{body::{Body, to_bytes}, http::{Request, StatusCode}};
 use tower::ServiceExt;
 use agent_database::GlobalDatabase;
@@ -163,7 +162,6 @@ pub async fn disconnect(db: GlobalDatabase, router: RouterFactory) -> anyhow::Re
     tokio::time::timeout(std::time::Duration::from_secs(10), gate.received.notified())
         .await
         .map_err(anyhow::Error::msg)?;
-    // The server has consumed the entire body, but has not entered the real handler yet.
     socket.shutdown().await.map_err(anyhow::Error::msg)?;
     drop(socket);
     gate.proceed.notify_one();
@@ -219,8 +217,6 @@ pub struct Gate {
     pub finished: tokio::sync::Notify,
 }
 
-// Hyper may cancel the request future when the peer disconnects. Signal both
-// completion and cancellation so recovery never depends on a response being sent.
 pub struct RequestCompletion(pub std::sync::Arc<Gate>);
 impl Drop for RequestCompletion {
     fn drop(&mut self) {

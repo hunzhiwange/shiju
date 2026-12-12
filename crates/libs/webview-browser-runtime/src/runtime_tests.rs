@@ -1,5 +1,3 @@
-//! WebView 启动入口的行为测试。
-
 use crate::runtime::SAFARI_USER_AGENT;
 use webview_core::events::UserEvent;
 

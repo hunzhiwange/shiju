@@ -1,4 +1,3 @@
-//! Real host loop integration; assertions and fixtures belong to agent-loop.
 use super::run::run;
 use crate::config::Config;
 #[tokio::test]

@@ -1,8 +1,3 @@
-//! 配置敏感字段的加密与解密编排。
-//!
-//! 本模块集中处理顶层配置、可靠性 fallback 以及渠道配置中的密钥字段。所有操作都通过
-//! `SecretStore` 完成，调用方无需知道字段是否已经加密，只需要在加载后解密、保存前加密。
-
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,10 +8,6 @@ use super::channels::{
 };
 use super::config::Config;
 
-/// 解密字符串数组中的密钥值。
-///
-/// 只有已经带加密标记的值会被解密，明文值保持不变。参数 `field_name` 用于构造错误上下文；
-/// 任一元素解密失败都会返回错误并指出数组下标。
 pub fn decrypt_vec_secrets(
     store: &secret_store::secrets::SecretStore,
     values: &mut [String],
@@ -32,10 +23,6 @@ pub fn decrypt_vec_secrets(
     Ok(())
 }
 
-/// 解密字符串映射中的密钥值。
-///
-/// 只有已经加密的 value 会被解密，key 不会被修改。解密失败时错误信息会包含字段名和 map key，
-/// 便于定位损坏或不匹配的密钥条目。
 pub fn decrypt_map_secrets(
     store: &secret_store::secrets::SecretStore,
     values: &mut HashMap<String, String>,
@@ -51,9 +38,6 @@ pub fn decrypt_map_secrets(
     Ok(())
 }
 
-/// 加密字符串数组中的明文密钥值。
-///
-/// 已加密的值会被跳过，避免重复加密导致后续无法解密。参数 `field_name` 只用于错误上下文。
 pub fn encrypt_vec_secrets(
     store: &secret_store::secrets::SecretStore,
     values: &mut [String],
@@ -69,9 +53,6 @@ pub fn encrypt_vec_secrets(
     Ok(())
 }
 
-/// 加密字符串映射中的明文密钥值。
-///
-/// 已加密的 value 会保持原样；明文 value 会通过 `SecretStore` 加密。任一条目加密失败都会返回带 key 的错误。
 pub fn encrypt_map_secrets(
     store: &secret_store::secrets::SecretStore,
     values: &mut HashMap<String, String>,
@@ -87,12 +68,6 @@ pub fn encrypt_map_secrets(
     Ok(())
 }
 
-/// 解密配置对象中的所有敏感字段。
-///
-/// `vibewindow_dir` 用于定位或初始化密钥存储。函数会原地更新 `config` 中的 API key、代理凭据、
-/// 数据库 URL、gateway token 以及各渠道密钥。
-///
-/// 核心字段解密失败返回错误。记忆数据库地址和渠道凭据解密失败时保留原密文，供界面修复。
 pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Result<()> {
     let store =
         secret_store::secrets::SecretStore::new(vibewindow_dir, config.secrets.encrypt);
@@ -110,7 +85,6 @@ pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Res
         &mut config.web_search.brave_api_key,
         "config.web_search.brave_api_key",
     )?;
-    // Keep the encrypted value so unrelated config saves do not erase the credential.
     if decrypt_optional_secret(
         &store,
         &mut config.storage.provider.config.db_url,
@@ -128,10 +102,6 @@ pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Res
     Ok(())
 }
 
-/// 保存配置前加密所有敏感字段。
-///
-/// 函数根据 `config_to_save.config_path` 的父目录构造 `SecretStore`，然后原地加密顶层、
-/// fallback、gateway 和渠道密钥。若配置路径没有父目录或任一字段加密失败，会返回错误。
 pub fn encrypt_config_secrets(config_to_save: &mut Config) -> Result<()> {
     let vibewindow_dir =
         config_to_save.config_path.parent().context("Config path must have a parent directory")?;

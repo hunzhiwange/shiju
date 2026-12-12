@@ -1,7 +1,3 @@
-// 宿主仅保留成功载荷写入活动会话缓存及索引、无关 ViewMessage 路由契约；其余状态行为在 desktop-usage 独立测试。
-//! 用量面板消息处理测试，覆盖模型限额信息和步骤原始用量的加载状态。
-//! 重点验证展开、缓存与会话切换不会触发重复请求或遗留旧弹窗。
-
 use crate::app::{App, message::ViewMessage};
 
 fn test_app() -> App {

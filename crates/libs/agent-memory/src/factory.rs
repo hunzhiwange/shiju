@@ -12,52 +12,19 @@ use agent_config::runtime_schema::{EmbeddingRouteConfig, MemoryConfig, StoragePr
 use anyhow::Context;
 use std::{path::Path, sync::Arc};
 
-/// 判断是否为助手自动保存键名
-///
-/// 用于识别由模型生成的助手摘要记录。这些条目被视为不可信上下文，
-/// 不应被重新注入到对话中，以避免循环引用或信息污染。
-///
-/// # 参数
-///
-/// - `key`: 记忆键名
-///
-/// # 返回值
-///
-/// 如果键名匹配 "assistant_resp" 或以 "assistant_resp_" 开头，返回 true
-///
-/// # 示例
-///
-/// ```no_run
-/// use agent_memory::is_assistant_autosave_key;
-///
-/// assert!(is_assistant_autosave_key("assistant_resp"));
-/// assert!(is_assistant_autosave_key("assistant_resp_123"));
-/// assert!(!is_assistant_autosave_key("user_preference"));
-/// ```
 pub fn is_assistant_autosave_key(key: &str) -> bool {
     let normalized = key.trim().to_ascii_lowercase();
     normalized == "assistant_resp" || normalized.starts_with("assistant_resp_")
 }
 
-/// 解析后的嵌入配置
-///
-/// 此结构体包含经过解析和验证的嵌入模型配置信息，
-/// 用于创建嵌入向量提供者实例。配置可能来自默认设置或路由规则。
 #[derive(Clone, PartialEq, Eq)]
 pub struct ResolvedEmbeddingConfig {
-    /// 嵌入提供者名称，如 "openai"、"alibaba-cn" 等
     pub provider: String,
-    /// 嵌入模型名称，如 "text-embedding-v4" 或 "text-embedding-3-small"
     pub model: String,
-    /// 嵌入向量维度
     pub dimensions: usize,
-    /// API 密钥（可选）
     api_key: Option<String>,
 }
 
-/// 为 ResolvedEmbeddingConfig 实现安全调试输出
-///
-/// 使用 `finish_non_exhaustive()` 避免在调试输出中泄露 API 密钥
 impl std::fmt::Debug for ResolvedEmbeddingConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ResolvedEmbeddingConfig")
@@ -85,40 +52,14 @@ impl ResolvedEmbeddingConfig {
     }
 }
 
-/// 解析嵌入配置
-///
-/// 根据配置和嵌入路由规则，解析出最终的嵌入配置。
-/// 支持通过 "hint:" 前缀指定路由规则，实现不同场景使用不同的嵌入模型。
-///
-/// # 参数
-///
-/// - `config`: 记忆配置，包含默认的嵌入设置
-/// - `embedding_routes`: 嵌入路由配置列表，用于根据 hint 选择不同的嵌入模型
-/// - `api_key`: 可选的默认 API 密钥
-///
-/// # 返回值
-///
-/// 返回解析后的嵌入配置。解析优先级：
-/// 1. 如果嵌入模型名称以 "hint:" 开头，则查找匹配的路由配置
-/// 2. 如果没有找到匹配的路由或路由配置无效，使用默认配置
-///
-/// # 示例
-///
-/// ```no_run
-/// // 配置中使用 hint 前缀
-/// config.embedding_model = "hint:high-dimensional".to_string();
-/// // 将查找 embedding_routes 中 hint 为 "high-dimensional" 的配置
-/// ```
 pub fn resolve_embedding_config(
     config: &MemoryConfig,
     embedding_routes: &[EmbeddingRouteConfig],
     api_key: Option<&str>,
 ) -> ResolvedEmbeddingConfig {
-    // 准备备用 API 密钥
     let fallback_api_key =
         api_key.map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
 
-    // 构建备用配置（使用默认设置）
     let fallback = ResolvedEmbeddingConfig {
         provider: config.embedding_provider.trim().to_string(),
         model: config.embedding_model.trim().to_string(),
@@ -126,7 +67,6 @@ pub fn resolve_embedding_config(
         api_key: fallback_api_key.clone(),
     };
 
-    // 检查是否使用了 hint 前缀进行路由选择
     let Some(hint) = config
         .embedding_model
         .strip_prefix("hint:")
@@ -136,7 +76,6 @@ pub fn resolve_embedding_config(
         return fallback;
     };
 
-    // 在路由配置中查找匹配的 hint
     let Some(route) = embedding_routes.iter().find(|route| route.hint.trim() == hint) else {
         tracing::warn!(
             hint,
@@ -149,7 +88,6 @@ pub fn resolve_embedding_config(
     let model = route.model.trim();
     let dimensions = route.dimensions.unwrap_or(config.embedding_dimensions);
 
-    // 验证路由配置的有效性
     if provider.is_empty() || model.is_empty() || dimensions == 0 {
         tracing::warn!(
             hint,
@@ -158,7 +96,6 @@ pub fn resolve_embedding_config(
         return fallback;
     }
 
-    // 使用路由配置中的 API 密钥，或回退到默认密钥
     let routed_api_key = route
         .api_key
         .as_deref()
@@ -174,7 +111,6 @@ pub fn resolve_embedding_config(
     }
 }
 
-/// 使用 memory 配置和 embedding routes 创建 embedding provider。
 pub fn create_embedding_provider_with_routes(
     config: &MemoryConfig,
     embedding_routes: &[EmbeddingRouteConfig],
@@ -191,37 +127,6 @@ pub fn create_embedding_provider_with_routes(
     (embedder, resolved)
 }
 
-/// 工厂函数：根据配置创建记忆后端
-///
-/// 这是最简单的记忆后端创建函数，仅使用基本配置。
-/// 如需更细粒度的控制，请使用 `create_memory_with_storage` 或
-/// `create_memory_with_storage_and_routes`。
-///
-/// # 参数
-///
-/// - `config`: 记忆配置，指定后端类型和嵌入设置
-/// - `workspace_dir`: 工作空间目录，用于存储本地记忆文件
-/// - `api_key`: 可选的 API 密钥，用于嵌入模型调用
-///
-/// # 返回值
-///
-/// 返回装箱的 `Memory` trait 对象
-///
-/// # 错误
-///
-/// 当后端配置无效或创建失败时返回错误
-///
-/// # 示例
-///
-/// ```no_run
-/// use std::path::Path;
-/// use agent_config::runtime_schema::MemoryConfig;
-/// use agent_memory::create_memory;
-///
-/// let config = MemoryConfig::default();
-/// let workspace_dir = Path::new("./workspace");
-/// let memory = create_memory(&config, workspace_dir, None)?;
-/// ```
 pub fn create_memory(
     config: &MemoryConfig,
     workspace_dir: &Path,
@@ -230,37 +135,6 @@ pub fn create_memory(
     create_memory_with_storage_and_routes(config, &[], None, workspace_dir, api_key)
 }
 
-/// 工厂函数：创建记忆后端，支持存储提供者覆盖
-///
-/// 此函数允许通过存储提供者配置覆盖默认的后端选择，
-/// 适用于需要动态切换后端的场景。
-///
-/// # 参数
-///
-/// - `config`: 记忆配置
-/// - `storage_provider`: 可选的存储提供者配置，可覆盖后端选择
-/// - `workspace_dir`: 工作空间目录
-/// - `api_key`: 可选的 API 密钥
-///
-/// # 返回值
-///
-/// 返回装箱的 `Memory` trait 对象
-///
-/// # 示例
-///
-/// ```no_run
-/// use std::path::Path;
-/// use agent_config::runtime_schema::{MemoryConfig, StorageProviderConfig};
-/// use agent_memory::create_memory_with_storage;
-///
-/// let config = MemoryConfig::default();
-/// let storage_config = StorageProviderConfig {
-///     provider: "postgres".to_string(),
-///     // ... 其他配置
-/// };
-/// let workspace_dir = Path::new("./workspace");
-/// let memory = create_memory_with_storage(&config, Some(&storage_config), workspace_dir, None)?;
-/// ```
 pub fn create_memory_with_storage(
     config: &MemoryConfig,
     storage_provider: Option<&StorageProviderConfig>,
@@ -270,64 +144,6 @@ pub fn create_memory_with_storage(
     create_memory_with_storage_and_routes(config, &[], storage_provider, workspace_dir, api_key)
 }
 
-/// 工厂函数：创建记忆后端，支持存储提供者覆盖和嵌入路由
-///
-/// 这是功能最完整的记忆后端创建函数，支持所有配置选项。
-/// 根据配置执行以下步骤：
-///
-/// 1. 解析有效的后端名称
-/// 2. 执行记忆卫生清理（如配置启用）
-/// 3. 执行记忆快照导出（如配置启用）
-/// 4. 从快照恢复记忆（冷启动时，如配置启用）
-/// 5. 创建具体的记忆后端实例
-///
-/// # 参数
-///
-/// - `config`: 记忆配置，包含后端类型、嵌入设置、卫生规则等
-/// - `embedding_routes`: 嵌入路由配置列表，用于根据 hint 选择不同的嵌入模型
-/// - `storage_provider`: 可选的存储提供者配置，可覆盖后端选择
-/// - `workspace_dir`: 工作空间目录，用于存储本地记忆文件
-/// - `api_key`: 可选的 API 密钥，用于嵌入模型调用
-///
-/// # 返回值
-///
-/// 返回装箱的 `Memory` trait 对象
-///
-/// # 错误
-///
-/// 当后端配置无效、所需配置缺失或创建失败时返回错误
-///
-/// # 后端支持
-///
-/// - **SQLite**: 本地文件数据库，支持向量检索（非 WASM）
-/// - **PostgreSQL**: 远程数据库，需要配置连接信息（需启用 feature）
-/// - **Markdown**: 纯文本文件存储，简单可靠
-/// - **None**: 无操作后端，禁用记忆功能
-///
-/// # 示例
-///
-/// ```no_run
-/// use std::path::Path;
-/// use agent_config::runtime_schema::{MemoryConfig, StorageProviderConfig, EmbeddingRouteConfig};
-/// use agent_memory::create_memory_with_storage_and_routes;
-///
-/// let config = MemoryConfig::default();
-/// let routes = vec![EmbeddingRouteConfig {
-///     hint: "high-dim".to_string(),
-///     provider: "openai".to_string(),
-///     model: "text-embedding-3-large".to_string(),
-///     dimensions: Some(3072),
-///     api_key: None,
-/// }];
-/// let workspace_dir = Path::new("./workspace");
-/// let memory = create_memory_with_storage_and_routes(
-///     &config,
-///     &routes,
-///     None,
-///     workspace_dir,
-///     Some("sk-..."),
-/// )?;
-/// ```
 pub fn create_memory_with_storage_and_routes(
     config: &MemoryConfig,
     embedding_routes: &[EmbeddingRouteConfig],
@@ -340,12 +156,10 @@ pub fn create_memory_with_storage_and_routes(
     anyhow::ensure!(backend_kind != MemoryBackendKind::Unknown, "Unsupported memory backend");
     let resolved_embedding = resolve_embedding_config(config, embedding_routes, api_key);
 
-    // 尽力执行记忆卫生/保留清理（由状态文件控制节流）
     if let Err(e) = hygiene::run_if_due(config, workspace_dir) {
         tracing::warn!("memory hygiene skipped: {e}");
     }
 
-    // 如果启用了 snapshot_on_hygiene，在卫生清理期间导出核心记忆
     #[cfg(not(target_arch = "wasm32"))]
     if config.snapshot_enabled
         && config.snapshot_on_hygiene
@@ -354,8 +168,6 @@ pub fn create_memory_with_storage_and_routes(
             tracing::warn!("memory snapshot skipped: {e}");
         }
 
-    // 自动水合：如果 brain.db 丢失但 MEMORY_SNAPSHOT.md 存在，
-    // 在创建后端之前从快照恢复"灵魂"
     #[cfg(not(target_arch = "wasm32"))]
     if config.auto_hydrate
         && backend_kind == MemoryBackendKind::Sqlite
@@ -374,7 +186,6 @@ pub fn create_memory_with_storage_and_routes(
         }
     }
 
-    /// 构建 SQLite 记忆后端
     #[cfg(not(target_arch = "wasm32"))]
     fn build_sqlite_memory(
         config: &MemoryConfig,
@@ -401,13 +212,11 @@ pub fn create_memory_with_storage_and_routes(
         Ok(mem)
     }
 
-    // 准备 SQLite 构建器（WASM 环境下为空操作）
     #[cfg(not(target_arch = "wasm32"))]
     let sqlite_builder = || build_sqlite_memory(config, workspace_dir, &resolved_embedding);
     #[cfg(target_arch = "wasm32")]
     let sqlite_builder = || Ok(());
 
-    // 使用构建器创建后端
     create_memory_with_builders(
         &backend_name,
         workspace_dir,
@@ -417,7 +226,6 @@ pub fn create_memory_with_storage_and_routes(
     )
 }
 
-/// 构建 PostgreSQL 记忆后端（需要启用 feature）
 #[cfg(feature = "memory-postgres")]
 fn build_postgres_memory(
     storage_provider: Option<&StorageProviderConfig>,
@@ -443,7 +251,6 @@ fn build_postgres_memory(
     Ok(Box::new(memory))
 }
 
-/// PostgreSQL 后端未启用时的占位函数
 #[cfg(not(feature = "memory-postgres"))]
 fn build_postgres_memory(
     _storage_provider: Option<&StorageProviderConfig>,
@@ -453,11 +260,9 @@ fn build_postgres_memory(
     );
 }
 
-/// Bound initialization so the gateway can serve settings when memory storage is unavailable.
 #[cfg(not(target_arch = "wasm32"))]
 pub const MEMORY_INITIALIZATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Verify the selected backend before the gateway commits the configuration.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn validate_memory_config_change(
     current: &agent_config::runtime::Config,
@@ -496,40 +301,6 @@ pub async fn validate_memory_config_change(
     }
 }
 
-/// 工厂函数：根据配置创建可选的响应缓存
-///
-/// 响应缓存用于缓存常用响应，减少重复计算，提升性能。
-/// 当配置中禁用响应缓存时，返回 None。
-///
-/// # 参数
-///
-/// - `config`: 记忆配置，包含缓存相关设置
-/// - `workspace_dir`: 工作空间目录，用于存储缓存文件
-///
-/// # 返回值
-///
-/// 如果启用了响应缓存且创建成功，返回 `Some(ResponseCache)`，否则返回 `None`
-///
-/// # 配置项
-///
-/// - `response_cache_enabled`: 是否启用响应缓存
-/// - `response_cache_ttl_minutes`: 缓存有效期（分钟）
-/// - `response_cache_max_entries`: 最大缓存条目数
-///
-/// # 示例
-///
-/// ```no_run
-/// use std::path::Path;
-/// use agent_config::runtime_schema::MemoryConfig;
-/// use agent_memory::create_response_cache;
-///
-/// let config = MemoryConfig::default();
-/// let workspace_dir = Path::new("./workspace");
-///
-/// if let Some(cache) = create_response_cache(&config, workspace_dir) {
-///     // 使用缓存
-/// }
-/// ```
 pub fn create_response_cache(config: &MemoryConfig, workspace_dir: &Path) -> Option<ResponseCache> {
     if !config.response_cache_enabled {
         return None;
@@ -555,7 +326,6 @@ pub fn create_response_cache(config: &MemoryConfig, workspace_dir: &Path) -> Opt
     }
 }
 
-/// 单元测试模块
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

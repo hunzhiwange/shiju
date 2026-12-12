@@ -1,5 +1,3 @@
-//! 知识库契约的兼容重导出。
-
 pub use vw_api_knowledge::{
     KnowledgeIndexingMode,
     KnowledgeChunkingMode,

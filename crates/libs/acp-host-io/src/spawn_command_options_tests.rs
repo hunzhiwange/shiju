@@ -1,9 +1,6 @@
-//! 验证启动命令构造会将显式环境覆盖传递给子进程。
-
 use super::*;
 use std::collections::HashMap;
 
-// 该用例固定显式环境变量覆盖的键和值均保持不变。
 #[test]
 fn build_spawn_command_applies_env_overrides() {
     let mut env = HashMap::new();
@@ -63,7 +60,6 @@ async fn acp_platform_spawn_runs_npm_style_shim_with_child_node() {
     let node = cwd.path().join("node");
     symlink(&entry, cwd.path().join("代理 shim")).unwrap();
     std::fs::write(&entry, "#!/usr/bin/env node\n").unwrap();
-    // Stand in for Node so the test does not require installing an upstream runtime.
     std::fs::write(&node, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
     for path in [&entry, &node] {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -176,7 +172,6 @@ async fn windows_acp_command_uses_npm_node_and_pins_explicit_entry() {
     let node = root.path().join("node.exe");
     std::fs::copy(std::env::current_exe().unwrap(), &node).unwrap();
     let shim = root.path().join("agent.cmd");
-    // cmd-shim's no-flags Node template, with the normal CRLF line endings.
     let script = concat!(
         "@ECHO off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\n\n",
         "IF EXIST \"%dp0%\\node.exe\" (\n  SET \"_prog=%dp0%\\node.exe\"\n) ELSE (\n  SET \"_prog=node\"\n)\n\n",
@@ -193,7 +188,6 @@ async fn windows_acp_command_uses_npm_node_and_pins_explicit_entry() {
     assert_eq!(record["first"], serde_json::json!(entry.canonicalize().unwrap()));
     assert_eq!(record["executable"], serde_json::json!(node.canonicalize().unwrap()));
 
-    // An explicitly verified entry keeps its identity even when PATH supplies the same shim name.
     let command = build_spawn_command(&entry, &args, Some(root.path()), &env).unwrap();
     assert_eq!(command.as_std().get_args().next(), Some(entry.canonicalize().unwrap().as_os_str()));
     std::fs::write(&shim, script.replace("入口 文件.js", "不存在.js")).unwrap();

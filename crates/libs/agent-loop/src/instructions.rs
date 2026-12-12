@@ -1,8 +1,3 @@
-//! 代理循环指令构建模块
-//!
-//! 本模块负责为系统提示构建工具使用协议和 Bash 策略的指令文本。
-//! 这些指令会被注入到 LLM 的系统提示中，指导模型如何正确调用工具以及遵守执行约束。
-
 use tool_types::Tool;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -11,26 +6,22 @@ use std::fmt::Write;
 #[path = "instructions_tests.rs"]
 mod instructions_tests;
 
-/// 从工具注册表生成系统提示中的工具使用协议和初始可见工具列表。
 pub fn build_tool_instructions(tools_registry: &[Box<dyn Tool>]) -> String {
     let specs: Vec<tool_types::ToolSpec> =
         tools_registry.iter().map(|tool| tool.spec()).collect();
     build_tool_instructions_from_specs(&specs)
 }
 
-/// 从授权注册规格构建初始可见工具的指令块。
 pub fn build_tool_instructions_from_specs(
     tool_specs: &[tool_types::ToolSpec],
 ) -> String {
     build_exposed_tool_instructions(&initial_tool_specs(tool_specs.to_vec()))
 }
 
-/// Static prompts describe the first request. Later requests use the turn's discovery session.
 pub fn initial_tool_specs(specs: Vec<tool_types::ToolSpec>) -> Vec<tool_types::ToolSpec> {
     tool_assembly::exposure::static_prompt_specs(specs)
 }
 
-/// Render a request's already-authorized exposure snapshot without resetting it.
 pub fn build_exposed_tool_instructions(
     tool_specs: &[tool_types::ToolSpec],
 ) -> String {
@@ -72,7 +63,6 @@ pub fn build_exposed_tool_instructions(
     instructions
 }
 
-/// 根据自治配置生成系统提示中的 Bash 执行约束。
 pub fn build_shell_policy_instructions(
     autonomy: &config_security::AutonomyConfig,
 ) -> String {
@@ -112,7 +102,6 @@ pub fn build_shell_policy_instructions(
         instructions
             .push_str("- Allowed commands: none configured. Any shell command will be rejected.\n");
     } else {
-        // 限制命令列表长度，控制提示词大小。
         const MAX_DISPLAY_COMMANDS: usize = 64;
         let shown: Vec<String> =
             normalized.iter().take(MAX_DISPLAY_COMMANDS).map(|cmd| format!("`{cmd}`")).collect();

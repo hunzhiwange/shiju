@@ -9,7 +9,6 @@ fn package(fixtures: &Path, root: &Path) -> PathBuf {
     }
     source
 }
-/// Preserve Unicode path and package integrity assertions around real host MCP execution.
 pub async fn unicode_paths<F, Fut>(fixtures: &Path, invoke: F,
     merge: &dyn Fn(&mut Vec<agent_client_protocol::McpServer>, &PluginDiscoveryOptions) -> anyhow::Result<()>,
     close_plugin: &dyn Fn(&Path))

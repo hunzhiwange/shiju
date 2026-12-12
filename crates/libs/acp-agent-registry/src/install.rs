@@ -1,11 +1,9 @@
-//! ACP 内置代理安装执行：固定来源、用户级 uv 引导与进程树清理。
 #[cfg(not(windows))]
 use config_acp_install::acp_install_command;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-/// 按网关所在平台安装内置代理，不接收任意命令、包名或 URL。
 pub async fn install_builtin_agent(agent: &str) -> Result<(), String> {
     install_builtin_agent_with_consent(agent, &mut InstallLog::default(), None).await
 }
@@ -40,7 +38,6 @@ pub struct InstallDownload {
     pub bytes_per_second: u64,
 }
 
-/// 安装过程仅供发起者查看，调用方无需写入日志或持久化。
 #[derive(Default)]
 pub struct InstallLog {
     pub steps: Vec<String>,
@@ -64,8 +61,6 @@ pub async fn install_builtin_agent_with_log(
     install_builtin_agent_with_consent(agent, log, None).await
 }
 
-/// Consent is checked for every request before discovery, downloads or staging.
-/// No environment variable or earlier/concurrent request can authorize this call.
 pub async fn install_builtin_agent_with_consent(
     agent: &str,
     log: &mut InstallLog,
@@ -75,7 +70,6 @@ pub async fn install_builtin_agent_with_consent(
     install(agent, log).await
 }
 
-/// Report one-click support for the gateway's actual target and reviewed artifacts.
 pub fn builtin_agent_install_supported(agent: &str) -> bool {
     builtin_agent_install_unavailable_reason(agent).is_none()
 }
@@ -135,7 +129,6 @@ async fn install_official(agent: &str, log: &mut InstallLog) -> Result<(), Strin
         let (bootstrap, args) = uv_bootstrap_command();
         run_installer(log, "安装 uv", bootstrap, args).await?;
     }
-    // uv 的安装目录可能刚刚创建，不能只依赖网关启动时缓存的 PATH。
     let executable = if program == "uv" {
         installed_uv().unwrap_or_else(|| program.into())
     } else {
@@ -178,7 +171,6 @@ fn uv_bootstrap_command() -> (&'static str, &'static [&'static str]) {
     }
 }
 
-/// 可在网关主机终端运行的官方 CLI 安装命令。
 pub fn manual_install_commands(agent: &str) -> Vec<String> {
     #[cfg(windows)]
     {
@@ -208,8 +200,6 @@ fn official_install_commands(agent: &str) -> Vec<String> {
 
 #[cfg(not(windows))]
 fn manual_shell_line(program: &str, args: &[&str]) -> String {
-    // Windows 终端使用 PowerShell 单引号；脚本直接在当前 PowerShell 执行，
-    // 避免通过旧版 PowerShell 的原生命令参数传递后二次解析。
     if cfg!(windows)
         && program == "powershell"
         && let Some(script) = args.last()
@@ -250,7 +240,6 @@ pub(super) fn installed_uv() -> Option<String> {
     path.is_file().then(|| path.to_string_lossy().into_owned())
 }
 
-// 请求断开或取消也必须停止 shell 启动的下载、解压等子进程。
 #[cfg(unix)]
 struct InstallerTree(Option<u32>);
 #[cfg(unix)]
@@ -269,7 +258,6 @@ pub async fn run_installer(
     args: &[&str],
 ) -> Result<(), String> {
     log.step(label);
-    // Keep the actual Windows argument boundaries, including the original script.
     let invocation =
         if cfg!(windows) { format!("{program} {args:?}") } else { shell_line(program, args) };
     log.steps.push(invocation);
@@ -299,7 +287,6 @@ pub async fn run_installer(
     let stdout_pipe = child.stdout.take().expect("installer stdout is piped");
     let stderr_pipe = child.stderr.take().expect("installer stderr is piped");
     let progress = Arc::clone(&log.progress);
-    // 同时消费两个管道，保留退出前最后一段输出。
     let result = async {
         let drain = async {
             tokio::try_join!(
@@ -311,7 +298,6 @@ pub async fn run_installer(
         tokio::pin!(drain);
         tokio::select! {
             status = child.wait() => {
-                // A background process can keep a pipe open after the installer exits.
                 if let Ok(output) = tokio::time::timeout(
                     std::time::Duration::from_millis(100), &mut drain,
                 ).await {
@@ -385,7 +371,6 @@ impl OutputTail {
     fn append_to(mut self, log: &mut InstallLog, stream: &str) {
         let mut bytes: &[u8] = self.bytes.make_contiguous();
         if self.truncated {
-            // 丢弃边界处残缺的一行，避免暴露被截断的凭据后缀。
             bytes =
                 bytes.iter().position(|byte| *byte == b'\n').map_or(&[], |end| &bytes[end + 1..]);
         }
@@ -442,7 +427,6 @@ fn update_harn_build_package(progress: &Mutex<InstallProgress>, line: &[u8]) {
     let (Some(package), Some(version)) = (fields.next(), fields.next()) else {
         return;
     };
-    // The live status contains the Cargo package name only, without paths or diagnostics.
     if package.is_empty()
         || package.len() > 64
         || !package
@@ -499,7 +483,6 @@ fn sanitize_output(output: &str) -> String {
     output
         .lines()
         .map(|line| {
-            // Terminal escapes can split sensitive markers across formatting runs.
             if line.chars().any(|c| c.is_control() && c != '\t') {
                 return "[已隐藏包含终端控制字符的输出]".to_owned();
             }

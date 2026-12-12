@@ -1,5 +1,3 @@
-//! Desktop local-app initialization provisions a private, tenant-scoped local grant.
-//! No HTTP request can create this grant. Explicit administrator policies take precedence.
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -7,7 +5,6 @@ pub const HOST_ID: &str = "desktop-local";
 #[cfg(unix)]
 const PRINCIPAL_ID: &str = "desktop-local-user";
 
-/// Credentials intentionally have no Debug implementation.
 #[derive(Clone)]
 pub struct Credentials {
     pub token: String,
@@ -21,7 +18,6 @@ pub fn policy_path(home: &Path, platform: &str, company: &str) -> PathBuf {
         .join("access.json")
 }
 
-/// The private policy used by direct local account authorization requests.
 pub fn auth_policy_path(home: &Path, platform: &str, company: &str) -> PathBuf {
     policy_path(home, platform, company).with_file_name("auth-access.json")
 }
@@ -61,7 +57,6 @@ fn create_private_directory(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Provision authorization for the same private principal used by the local application list.
 #[cfg(unix)]
 pub fn initialize_auth(home: &Path, platform: &str, company: &str) -> anyhow::Result<Credentials> {
     let credentials = initialize(home, platform, company)?;
@@ -94,7 +89,6 @@ pub fn initialize_auth(home: &Path, platform: &str, company: &str) -> anyhow::Re
     } else {
         serde_json::json!(["codex_oauth", "github_copilot", "xai_oauth", "kimi_oauth"])
     };
-    // Deletion review reads binding references, but this policy cannot write provider config.
     let grant = serde_json::json!({
         "platform_id": platform, "company_id": company, "host_id": HOST_ID,
         "auth_account_read": services,
@@ -108,7 +102,6 @@ pub fn initialize_auth(home: &Path, platform: &str, company: &str) -> anyhow::Re
     });
     #[cfg(target_os = "macos")]
     let native_login_owners = {
-        // AGY and DSH use a single native login per OS user. Claim it once for one tenant.
         let owner = directory.with_file_name("native-auth-owner");
         let scope = serde_json::to_vec(&(platform, company))?;
         publish_private(&owner, &scope)?;
@@ -182,7 +175,6 @@ fn read_private(path: &Path) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Restore only an existing grant; never initializes or expands permissions.
 #[cfg(unix)]
 pub fn restore(home: &Path, platform: &str, company: &str) -> anyhow::Result<Option<Credentials>> {
     let policy = policy_path(home, platform, company);
@@ -208,7 +200,6 @@ pub fn restore(home: &Path, platform: &str, company: &str) -> anyhow::Result<Opt
     Ok(Some(Credentials { token }))
 }
 
-/// Initialize the desktop local-app default without requiring deployment configuration.
 #[cfg(unix)]
 pub fn initialize(home: &Path, platform: &str, company: &str) -> anyhow::Result<Credentials> {
     use std::{
@@ -229,7 +220,6 @@ pub fn initialize(home: &Path, platform: &str, company: &str) -> anyhow::Result<
     create_private_directory(root)?;
     check_directory(root)?;
     let directory = policy.parent().ok_or_else(|| anyhow::anyhow!("授权目录缺失"))?;
-    // Publish both files together; never overwrite an existing grant or credential.
     let staging = tempfile::Builder::new().prefix(".initialize-").tempdir_in(root)?;
     std::fs::set_permissions(staging.path(), std::fs::Permissions::from_mode(0o700))?;
     let prefix = config_runtime_paths::home_config_dir(home).join("apps");

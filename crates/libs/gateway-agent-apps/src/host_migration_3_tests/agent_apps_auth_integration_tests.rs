@@ -352,7 +352,6 @@ async fn reject(database: GlobalDatabase) -> anyhow::Result<()> {
         AuthErrorCode::NotFound,
     );
     sdk.agent_apps_auth_cancel(HOST, SERVICE, &OWNER, &flow).await?;
-    // Let the host's device worker cross the upstream polling interval.
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(matches!(
         sdk.agent_apps_auth_poll(HOST, SERVICE, &OWNER, &flow).await?,
@@ -368,7 +367,6 @@ async fn reject(database: GlobalDatabase) -> anyhow::Result<()> {
     Ok(())
 }
 
-// Runtime paths are process-global: initialize them in a child before any route runs.
 fn isolated(postgres: bool, rejects: bool) -> anyhow::Result<()> {
     const CHILD: &str = "SHIJU_AUTH_INTEGRATION_CHILD";
     if std::env::var_os(CHILD).is_some() {

@@ -1,5 +1,3 @@
-//! Header-only probe for a provider selected by the diagnostic authorization boundary.
-
 use std::time::Duration;
 
 use reqwest::{Client, Url, header};
@@ -56,8 +54,6 @@ enum Endpoint {
 }
 
 impl ReachabilityProbe {
-    /// Use the verified owner and provider selection on the execution host.
-    /// Call on a blocking thread. Neither the request nor the account can supply a URL override.
     pub fn prepare(
         database: &GlobalDatabase,
         accounts: &AuthAccountStore,
@@ -88,8 +84,6 @@ impl ReachabilityProbe {
                     .map_err(Account)?
                     .ok_or(Account(AuthErrorCode::NotFound))?,
             };
-            // Pin the selected account at submission. The account service revalidates it
-            // when the worker resolves its current session endpoint.
             accounts.read_metadata(&scope, &account_id).map_err(Account)?;
             Endpoint::Copilot { owner, account_id }
         } else {
@@ -105,7 +99,6 @@ impl ReachabilityProbe {
         Ok(Self { provider_id, endpoint, user_agent })
     }
 
-    /// Run inside the diagnostic job's execution permit and cancellation scope.
     pub async fn run(
         self,
         accounts: &AuthAccountStore,

@@ -1,4 +1,3 @@
-//! Project ownership of the existing host/application transaction slot.
 use super::{
     commit::{AppState, Pending, PendingTarget, ProviderTransactions},
     stage::FileChange,
@@ -11,7 +10,6 @@ use {
 };
 
 impl AppState {
-    /// Read-only authorization: legacy unbound state is never implicitly claimed.
     pub fn require_project(&self, scope: &ProjectScope) -> Result<(), WriteError> {
         if self.project_scope.as_ref() != Some(scope) {
             return Err(WriteError::Conflict);
@@ -35,11 +33,6 @@ impl ProviderTransactions {
         Ok(())
     }
 
-    /// The trusted executor must authorize the physical slot, project, application
-    /// and tenant before calling. `claim_unowned` is an explicit write intent,
-    /// permitted only after independently proving ownership of legacy inputs.
-    /// `validate` rechecks that proof and saved revision before native publication.
-    /// A pending intent requires scoped recovery and a fresh plan first.
     #[allow(clippy::too_many_arguments)]
     pub fn commit_project_checked(
         &self,
@@ -71,9 +64,6 @@ impl ProviderTransactions {
         })
     }
 
-    /// Request-triggered recovery cannot consume another project's intent.
-    /// Startup recovery remains a trusted host lifecycle action and validates the
-    /// durable project preimage before changing any native file.
     pub fn recover_project(
         &self,
         scope: &ProjectScope,
@@ -112,8 +102,6 @@ pub(super) fn validate_update(
 }
 
 pub(super) fn validate_recovery(state: &AppState, pending: &Pending) -> Result<(), WriteError> {
-    // Settlement may already have saved the target before crashing. Both that
-    // state and the original binding are valid; unrelated bindings never are.
     if state.project_scope != pending.project_preimage
         && state.project_scope != pending.target.project_scope
     {

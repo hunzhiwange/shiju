@@ -42,7 +42,6 @@ fn persist_observability_settings(state: &mut ObservabilitySettingsState) -> Opt
     Some(observability)
 }
 
-/// 返回需要宿主持久化的配置；仅本地更新或校验失败时返回 None。
 pub fn update(state: &mut ObservabilitySettingsState, message: SettingsMessage) -> Option<config_observability::ObservabilityConfig> {
     match message {
         SettingsMessage::ObservabilityBackendChanged(v) => {

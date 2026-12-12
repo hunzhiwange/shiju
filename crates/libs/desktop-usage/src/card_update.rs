@@ -1,4 +1,3 @@
-//! Usage card authorization, request scheduling and linked cache transitions.
 use crate::apps_usage_cards::{Event, QueryContext, Scope, Target, read};
 use desktop_settings_account::types::Scope as AuthScope;
 use gateway_endpoint::GatewayEndpoint;
@@ -134,7 +133,6 @@ fn linked_scope(
     scope(app, endpoint, !account).filter(|other| current.same_context(other))
 }
 
-/// Reopening the provider list resolves current bindings before displaying linked results.
 pub fn read_linked_providers(app: &mut Input<'_>, app_id: AppId) -> Task<Event> {
     if !app.show_system_settings || app.system_settings_tab != Tab::Apps {
         return Task::none();

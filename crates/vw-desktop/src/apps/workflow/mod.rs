@@ -1,7 +1,3 @@
-//! # Workflow 入口模块
-//!
-//! 该模块汇总 workflow 子模块，并提供初始化、顶层标签同步、视图入口与消息分发入口。
-
 pub mod canvas;
 mod message;
 pub mod model;

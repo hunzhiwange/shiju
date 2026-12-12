@@ -1,4 +1,3 @@
-//! Sensitive env editor; payloads never enter Debug output or error messages.
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error, success};
 use vw_api_openclaw_settings::*;
 type Message = Event;

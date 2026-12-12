@@ -1,5 +1,3 @@
-//! 任务计划文档与批次调度。
-
 mod model;
 mod schedule;
 

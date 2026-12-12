@@ -1,4 +1,3 @@
-//! Typed desktop prompt request preparation and synchronous stream observation.
 use crate::stream_host::PromptInput;
 use serde_json::Value;
 use std::sync::Arc;
@@ -36,7 +35,6 @@ pub fn prepare_request<A, S: Default>(
     (request, input.persisted_history, prompt_rx)
 }
 
-/// Observe before forwarding, so snapshot recording finishes before processor progress.
 pub fn observe_event(event: &StreamEvent, before_emit: &mut impl FnMut(&session_port::PromptEvent)) {
     match event {
         StreamEvent::StepStart {

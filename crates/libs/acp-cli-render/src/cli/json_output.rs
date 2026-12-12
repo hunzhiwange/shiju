@@ -1,5 +1,3 @@
-//! CLI 命令的结构化 JSON 输出辅助。
-
 use std::io::{self, Write};
 
 use serde::Serialize;

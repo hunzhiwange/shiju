@@ -1,5 +1,3 @@
-//! 应用余额、额度和套餐的脱敏查询结果。
-
 use vw_api_transport::TimestampMs;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -8,15 +6,12 @@ use url::Url;
 pub mod presentation;
 pub mod settings;
 
-/// 查询值允许负数和零；缺失值由外层 Option 表达。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(into = "f64")]
 pub struct UsageNumber(f64);
 
 impl<'de> Deserialize<'de> for UsageNumber {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Internally tagged enums buffer JSON numbers as maps when
-        // serde_json's arbitrary_precision feature is enabled by another crate.
         let number = serde_json::Number::deserialize(deserializer)?;
         let value = number
             .as_f64()
@@ -69,7 +64,6 @@ pub enum UsageQueryKind {
     CustomScript,
 }
 
-/// Select one authorized usage resource. The tenant and principal come from the gateway.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsageSnapshotQuery {
@@ -98,7 +92,6 @@ pub struct UsageSnapshot {
     pub refresh_failure: Option<UsageQueryResult>,
 }
 
-/// 结果来源及其脱敏标识，由执行端根据实际适配器或数据源填写。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum UsageSource {
@@ -113,10 +106,8 @@ pub enum UsageSource {
 #[serde(rename_all = "camelCase")]
 pub struct UsageQueryResult {
     pub source: UsageSource,
-    /// 执行查询的 Unix 毫秒时间。未执行查询时为空。
     pub queried_at: Option<TimestampMs>,
     pub credential_state: UsageCredentialState,
-    /// 安全的凭据状态说明。
     pub credential_message: Option<String>,
     pub outcome: UsageQueryOutcome,
 }
@@ -144,10 +135,7 @@ pub struct UsageSubscription {
     pub rate_limit_tier: Option<String>,
     pub windows: Vec<UsageQuotaWindow>,
     pub extra_usage: Option<UsageExtraUsage>,
-    /// 供应商报告的 Credits 数量。
     pub credits_balance: Option<UsageNumber>,
-    /// 每项代表一次可用重置。保留顺序，空项表示永不过期。
-    /// 外层为空表示未查到，空列表表示已查到但没有可用次数。
     pub reset_credits: Option<Vec<Option<String>>>,
 }
 
@@ -156,14 +144,11 @@ pub struct UsageSubscription {
 pub struct UsageQuotaWindow {
     pub name: String,
     pub plan_label: Option<String>,
-    /// 已用百分比，保留上游报告的有限值。
     pub utilization: Option<UsageNumber>,
     pub used: Option<UsageNumber>,
     pub total: Option<UsageNumber>,
     pub remaining: Option<UsageNumber>,
-    /// 已用、总额及剩余的单位，例如 USD、tokens 或 requests。
     pub unit: Option<String>,
-    /// ISO 8601 重置时间。
     pub resets_at: Option<String>,
 }
 
@@ -186,7 +171,6 @@ pub struct UsageWallet {
     pub used: Option<UsageNumber>,
     pub granted: Option<UsageNumber>,
     pub topped_up: Option<UsageNumber>,
-    /// Public wallet details page supplied by the native adapter. Never includes credentials.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail_url: Option<String>,
 }
@@ -195,7 +179,6 @@ pub struct UsageWallet {
 #[serde(rename_all = "camelCase")]
 pub struct UsageScriptPackage {
     pub plan_name: Option<String>,
-    /// 脚本输出经校验和脱敏后的附加说明。
     pub extra: Option<String>,
     pub is_valid: Option<bool>,
     pub invalid_message: Option<String>,
@@ -209,7 +192,6 @@ pub struct UsageScriptPackage {
 #[serde(rename_all = "camelCase")]
 pub struct UsageQueryError {
     pub code: UsageQueryErrorCode,
-    /// 对外安全说明，不得包含凭据或上游原始响应。
     pub message: String,
     pub correlation_id: String,
 }
@@ -229,7 +211,6 @@ pub enum UsageQueryErrorCode {
     InvalidResponse,
 }
 
-/// Validate a recharge or wallet details link before offering it to the user.
 pub fn recharge_detail_url(raw: &str) -> Option<Url> {
     let (scheme, location) = raw.split_once("://")?;
     let authority = location.split(['/', '?', '#']).next()?;

@@ -1,4 +1,3 @@
-//! 会话运行状态；渲染缓存由聊天视图所有者提供具体类型。
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 use iced::widget::text_editor;
@@ -38,56 +37,35 @@ pub const EMPLOYEE_CHAT_PROFILE: &str = "acp-employee-acp";
 
 pub use vw_api_acp_model::acp_session::{EmployeeKind, EmployeeTarget};
 
-/// 会话运行时状态
-///
-/// 管理单个会话的运行时状态，包括请求状态、输入编辑器、
-/// 模型配置、任务模式等会话特定的信息。
 #[derive(Debug, Clone)]
 pub struct SessionRuntimeState<RenderState> {
     pub request_lifecycle: crate::message::chat::request::RequestLifecycle,
     pub draft: Option<SessionDraft>,
     pub draft_publication_pending: bool,
-    /// Keep a submitted draft available after the request ends with an error.
     pub draft_request_failed: bool,
     pub employee_target: Option<EmployeeTarget>,
-    /// Product display name, independent of the immutable employee identifier.
     pub employee_display_name: Option<String>,
     pub employee_portrait: Option<iced::widget::image::Handle>,
-    /// Gateway authority: None is a regular session; false is an unstarted fork.
     pub fork_execution_started: Option<bool>,
-    /// Lock a submitted fork until a fresh gateway read, including cancellation/errors.
     pub fork_request_submitted: bool,
-    /// Do not let inherited binding loads overwrite an explicit fork selection.
     pub fork_agent_selected: bool,
-    /// 计划运行子会话由网关提交历史，桌面仅维护实时投影。
     pub is_plan_run_session: bool,
     #[cfg(not(target_arch = "wasm32"))]
     pub mcp_app_panels: Vec<desktop_web_runtime::mcp_app_panel::McpAppPanel>,
-    /// 是否有未查看的成功响应
     pub has_unseen_success: bool,
-    /// 当前请求的恢复事件；不进入模型上下文。
     pub model_recovery: Option<(u64, gateway_chat_stream::GatewayModelRecoveryEvent)>,
-    /// 尚未提交到聊天 UI 的流式文本增量。
     pub pending_stream_delta: String,
-    /// 是否已经为流式文本增量安排了合并刷新。
     pub stream_delta_flush_scheduled: bool,
     pub stream_save: crate::message::chat::stream::save::StreamSaveState,
     pub history_reset_pending: bool,
     pub pending_compaction_status_index: Option<usize>,
-    /// 当前 assistant 尾消息的增量解析、高度和后台预热代次。
     pub stream_tail_state: StreamTailState,
-    /// 活动 assistant 正文的 stable-prefix/mutable-tail 增量投影。
     pub stream_render_state: RenderState,
-    /// 输入编辑器内容
     pub input_editor: text_editor::Content,
-    /// 已插入草稿的自动媒体操作和对应提示词。
     pub draft_media_prompt: Option<(vw_api_media::MediaOperation, String)>,
     pub pending_media_model: Option<crate::message::chat::request::PendingMediaModel>,
-    /// Attachments parked while another session owns the composer.
     pub parked_input_files: Option<Vec<String>>,
-    /// 当前选择的模型标识符
     pub model: String,
-    /// 是否等待从历史步骤恢复该会话自己的模型。
     pub restore_model_from_history: bool,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub tool_selector: SessionToolSelectorState,
@@ -95,19 +73,12 @@ pub struct SessionRuntimeState<RenderState> {
         std::sync::Arc<gateway_interaction::SessionMcpToolsQuery>,
         std::sync::Arc<[gateway_interaction::SessionMcpTool]>,
     )>,
-    /// 是否启用任务模式
     pub task_mode_enabled: bool,
-    /// 是否将本轮聊天包装为临时工作流执行
     pub workflow_mode_enabled: bool,
-    /// 是否持续执行并独立验收，直到达到目标
     pub goal_mode_enabled: bool,
-    /// 任务模式的优先级
     pub task_mode_priority: String,
-    /// 任务模式的模型标识符
     pub task_mode_model: String,
-    /// 任务模式使用的 ACP 智能体
     pub task_mode_executor: Option<String>,
-    /// 任务模式使用的推理强度；`None` 表示沿用模型或 ACP 智能体默认值
     pub task_mode_reasoning_effort:
         Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub agent: Option<String>,
@@ -121,7 +92,6 @@ pub struct SessionRuntimeState<RenderState> {
     pub full_access_initialized: bool,
     pub full_access_saving: bool,
     pub full_access_save_failed: bool,
-    /// 用户操作后不再采用智能体默认值。
     pub full_access_overridden: bool,
     pub last_effective_acp_agent: Option<String>,
     pub acp_rebuild_required: bool,
@@ -143,15 +113,6 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
         }
     }
 
-    /// 创建具有指定模型配置的会话运行时状态
-    ///
-    /// # 参数
-    ///
-    /// - `model`：模型标识符
-    ///
-    /// # 返回值
-    ///
-    /// 返回初始化后的 `SessionRuntimeState` 实例
     pub fn with_defaults(model: String) -> Self {
         let task_mode_model = model.clone();
         Self {
@@ -210,13 +171,6 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
         }
     }
 
-    /// 创建默认的会话运行时状态
-    ///
-    /// 空模型表示使用默认模型。
-    ///
-    /// # 返回值
-    ///
-    /// 返回默认配置的 `SessionRuntimeState` 实例
     pub fn new() -> Self {
         Self::with_defaults(String::new())
     }

@@ -17,13 +17,10 @@ pub struct GatewayClientServerConfig {
     pub company_id: String,
     #[serde(default = "default_user_id", deserialize_with = "deserialize_tenant_id")]
     pub user_id: String,
-    /// 旧版 `bearer_token` 字段，仅用于读取旧配置并迁移到 skey。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub bearer_token: String,
-    /// 旧版用户名字段，仅用于读取旧配置。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub username: String,
-    /// 旧版密码字段，仅用于读取旧配置。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub password: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -42,13 +39,10 @@ pub struct GatewayClientSystemSettingsConfig {
     pub company_id: String,
     #[serde(default = "default_user_id", deserialize_with = "deserialize_tenant_id")]
     pub user_id: String,
-    /// 旧版 `bearer_token` 字段，仅用于读取旧配置并迁移到 skey。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub bearer_token: String,
-    /// 旧版用户名字段，仅用于读取旧配置。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub username: String,
-    /// 旧版密码字段，仅用于读取旧配置。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub password: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

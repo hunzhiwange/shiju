@@ -1,6 +1,3 @@
-// 验证 PostgreSQL 可选 TLS 校验器的证书与签名处理边界。
-
-// 跳过证书校验仅影响服务器证书，畸形 TLS 1.2/1.3 签名输入仍需拒绝。
 use super::*;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::internal::msgs::codec::{Codec, Reader};
@@ -8,7 +5,6 @@ use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use std::time::Duration;
 
 fn empty_ecdsa_signature() -> rustls::DigitallySignedStruct {
-    // ECDSA_NISTP256_SHA256 (0x0403), followed by an empty signature vector.
     let encoded = [0x04, 0x03, 0x00, 0x00];
     let mut reader = Reader::init(&encoded);
     rustls::DigitallySignedStruct::read(&mut reader).expect("valid signed-struct encoding")

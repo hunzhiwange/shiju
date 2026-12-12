@@ -1,6 +1,3 @@
-// 覆盖渠道 Webhook 处理器的鉴权、签名校验、代理与错误响应边界。
-
-// 渠道 fixture 覆盖成功回复与降级回复，并验证外部签名先于载荷处理。
 use super::*;
 use channel_types::{ChannelMessage, SendMessage};
 use crate::app::agent::channels::QQChannel;
@@ -83,8 +80,6 @@ async fn response_json(response: axum::response::Response) -> (StatusCode, serde
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (status, serde_json::from_slice(&body).unwrap())
 }
-
-// 签名由测试正文现算，避免把固定样例误当成对任意载荷都有效。
 
 #[tokio::test]
 async fn process_channel_messages_sends_fallback_with_thread_when_gateway_chat_fails() {
@@ -200,7 +195,6 @@ async fn qq_webhook_matching_app_id_does_not_hide_invalid_json() {
     assert_eq!(body["error"], "Invalid JSON payload");
 }
 
-// Use the same runtime and dispatch path as the host webhook adapters.
 async fn dispatch_webhook_message<C: channel_types::Channel + 'static>(
     state: &AppState,
     channel: &Arc<C>,
@@ -334,7 +328,6 @@ async fn channel_command_cancel_qq_webhook_stops_previous_message_id() {
     })
     .await
     .unwrap();
-    // Actor allowlisting still runs before cancellation control.
     handle_qq_webhook(
         State(state.clone()),
         headers.clone(),

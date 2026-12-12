@@ -1,4 +1,3 @@
-//! Host initialization contracts exercised through the real navigation constructors.
 use crate::{
     app_init,
     components::top_bar::types::{ExternalOpenApp, WorkspaceMode},

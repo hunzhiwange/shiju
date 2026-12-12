@@ -100,8 +100,6 @@ fn reviewed_executable_cannot_escape_private_staging() {
 #[test]
 fn matching_forged_receipt_cannot_authorize_another_arm64_executable() {
     let root = tempfile::tempdir().unwrap();
-    // Valid native header, exact source fields and a receipt matching the fake
-    // executable: these claims must not replace the compiled-in trust root.
     let (bytes, receipt) = fixture(root.path());
     assert_eq!(
         receipt["sha256"],

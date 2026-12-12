@@ -1,12 +1,3 @@
-// 文件内容搜索工具
-//
-// 使用正则表达式在文件内容中搜索匹配项。当前支持：
-// - `content`
-// - `files_with_matches`
-// - `count`
-//
-// 结果按文件修改时间排序，自动跳过二进制文件。
-
 use super::external_directory;
 use tool_types::{
     Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,

@@ -1,5 +1,4 @@
-//! 协作消息仅为数据；身份来自运行时上下文，不接受模型指定发送者。
-#![allow(dead_code)] // 后续协作工具与模型循环消费此运行时边界。
+#![allow(dead_code)]
 use super::*;
 use std::collections::VecDeque;
 
@@ -12,7 +11,6 @@ pub(super) struct Mailbox {
     pub(super) result_cursor: u64,
 }
 
-// 后续工具协议与模型安全边界连线使用这些运行时接口。
 #[allow(dead_code)]
 impl ChildAgentCoordinator {
     pub fn team_snapshots(&self, receiver: &str) -> Result<Vec<ChildAgentTaskSnapshot>> {

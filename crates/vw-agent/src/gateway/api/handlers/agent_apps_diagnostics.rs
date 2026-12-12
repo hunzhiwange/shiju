@@ -1,4 +1,3 @@
-//! Compose diagnostics for native provider settings.
 use std::path::PathBuf;
 use axum::Router;
 

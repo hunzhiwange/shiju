@@ -1,4 +1,3 @@
-//! 工作侧栏的桌面输入与跨域消息适配。
 use iced::{Element, Point};
 use crate::app::{App, Message};
 #[cfg(test)]

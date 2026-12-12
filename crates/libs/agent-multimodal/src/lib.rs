@@ -1,9 +1,3 @@
-//! 多模态消息预处理与图片引用归一化。
-//!
-//! 该模块负责从用户消息中识别 `[IMAGE:...]` 标记，并在进入具体模型提供商前把本地文件、
-//! 远程图片或 data URI 统一为受限的 base64 data URI。所有路径都会执行数量、大小和 MIME
-//! 白名单校验，避免在模型请求阶段隐式扩大文件读取或网络下载能力。
-
 use config_tools::MultimodalConfig;
 use agent_config::schema::proxy::build_runtime_proxy_client_with_timeouts;
 use model_types::ChatMessage;
@@ -20,102 +14,63 @@ pub mod ocr;
 use image_compression::{compress_image_bytes, per_image_output_budget};
 
 const IMAGE_MARKER_PREFIX: &str = "[IMAGE:";
-/// Internal gateway option used by the OCR model request to avoid recursively
-/// preprocessing the image it is already sending to the vision model.
 pub const DISABLE_OCR_OPTION: &str = "disable_multimodal_ocr";
 const ALLOWED_IMAGE_MIME_TYPES: &[&str] =
     &["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"];
 
-/// 发送给模型提供商前的消息集合。
-///
-/// `messages` 保留原有聊天顺序；当输入中存在图片标记时，用户消息内容会被改写为文本加归一化
-/// 图片标记。`contains_images` 让调用方可以选择支持图片的提供商路径。
 #[derive(Debug, Clone)]
 pub struct PreparedMessages {
-    /// 已归一化的聊天消息列表。
     pub messages: Vec<ChatMessage>,
-    /// 是否至少包含一个有效图片引用。
     pub contains_images: bool,
 }
 
-/// 多模态预处理阶段可能返回的显式错误。
-///
-/// 这些错误在真正调用模型前发生，用于把不支持或不安全的输入阻断在本地边界内。
 #[derive(Debug, thiserror::Error)]
 pub enum MultimodalError {
-    /// 图片数量超过配置上限。
     #[error("multimodal image limit exceeded: max_images={max_images}, found={found}")]
     TooManyImages { max_images: usize, found: usize },
 
-    /// 图片字节数超过配置上限。
     #[error(
         "multimodal image size limit exceeded for '{input}': {size_bytes} bytes > {max_bytes} bytes"
     )]
     ImageTooLarge { input: String, size_bytes: usize, max_bytes: usize },
 
-    /// 图片 MIME 类型不在允许列表中。
     #[error("multimodal image MIME type is not allowed for '{input}': {mime}")]
     UnsupportedMime { input: String, mime: String },
 
-    /// 配置禁止下载远程图片。
     #[error("multimodal remote image fetch is disabled for '{input}'")]
     RemoteFetchDisabled { input: String },
 
-    /// 本地图片路径不存在或不是普通文件。
     #[error("multimodal image source not found or unreadable: '{input}'")]
     ImageSourceNotFound { input: String },
 
-    /// 图片标记语法或 data URI 格式无效。
     #[error("invalid multimodal image marker '{input}': {reason}")]
     InvalidMarker { input: String, reason: String },
 
-    /// 远程图片下载失败。
     #[error("failed to download remote image '{input}': {reason}")]
     RemoteFetchFailed { input: String, reason: String },
 
-    /// 本地图片读取失败。
     #[error("failed to read local image '{input}': {reason}")]
     LocalReadFailed { input: String, reason: String },
 
-    /// OCR 模型引用缺失或不是完整的 `provider/model`。
     #[error("OCR model reference must use a non-empty provider/model value")]
     InvalidOcrModelReference,
 
-    /// OCR 模型目录查询失败。
     #[error("OCR model is unavailable: '{model}'")]
     OcrModelUnavailable { model: String },
 
-    /// OCR 模型不支持图片输入。
     #[error("OCR model does not support image input: '{model}'")]
     OcrModelDoesNotSupportImages { model: String },
 
-    /// OCR 模型返回了空文本。
     #[error("OCR model returned empty text: '{model}'")]
     EmptyOcrOutput { model: String },
 
-    /// OCR 模型调用失败。上游错误不进入消息，避免泄露图片或 OCR 原文。
     #[error("OCR extraction failed for model: '{model}'")]
     OcrExtractionFailed { model: String },
 
-    /// 图片无法在请求输出预算内完成压缩，或 GIF 超出预算且不支持重编码。
     #[error("multimodal image compression failed for '{input}': {reason}")]
     CompressionFailed { input: String, reason: String },
 }
 
-/// 从消息正文中提取图片标记并返回清理后的文本。
-///
-/// # 参数
-///
-/// - `content`: 可能包含 `[IMAGE:...]` 标记的原始消息正文。
-///
-/// # 返回值
-///
-/// 返回 `(cleaned_text, image_refs)`：`cleaned_text` 是移除有效图片标记后的文本，
-/// `image_refs` 是按出现顺序提取出的图片引用。
-///
-/// # 错误处理
-///
-/// 本函数不返回错误；无法闭合或空内容的标记会保留在文本里，由后续正常文本路径处理。
 pub fn parse_image_markers(content: &str) -> (String, Vec<String>) {
     let mut refs = Vec::new();
     let mut cleaned = String::with_capacity(content.len());
@@ -138,7 +93,6 @@ pub fn parse_image_markers(content: &str) -> (String, Vec<String>) {
         if candidate.is_empty() {
             cleaned.push_str(&content[start..=end]);
         } else {
-            // 空标记保留为正文，非空标记才进入图片管线，避免把用户普通文本误删。
             refs.push(candidate.to_string());
         }
 
@@ -152,15 +106,6 @@ pub fn parse_image_markers(content: &str) -> (String, Vec<String>) {
     (cleaned.trim().to_string(), refs)
 }
 
-/// 统计用户消息中的图片标记数量。
-///
-/// # 参数
-///
-/// - `messages`: 待检查的聊天消息。
-///
-/// # 返回值
-///
-/// 返回所有 `role == "user"` 消息中有效图片标记的数量。
 pub fn count_image_markers(messages: &[ChatMessage]) -> usize {
     messages
         .iter()
@@ -169,28 +114,10 @@ pub fn count_image_markers(messages: &[ChatMessage]) -> usize {
         .sum()
 }
 
-/// 判断消息集合中是否包含图片标记。
-///
-/// # 参数
-///
-/// - `messages`: 待检查的聊天消息。
-///
-/// # 返回值
-///
-/// 存在至少一个用户图片标记时返回 `true`。
 pub fn contains_image_markers(messages: &[ChatMessage]) -> bool {
     count_image_markers(messages) > 0
 }
 
-/// 提取 Ollama 图片字段可接受的 payload。
-///
-/// # 参数
-///
-/// - `image_ref`: data URI 或已归一化的图片引用。
-///
-/// # 返回值
-///
-/// data URI 返回逗号后的 base64 payload；普通引用返回去除空白后的字符串。空 payload 返回 `None`。
 pub fn extract_ollama_image_payload(image_ref: &str) -> Option<String> {
     if image_ref.starts_with("data:") {
         let comma_idx = image_ref.find(',')?;
@@ -202,20 +129,6 @@ pub fn extract_ollama_image_payload(image_ref: &str) -> Option<String> {
     }
 }
 
-/// 根据多模态配置为模型提供商准备消息。
-///
-/// # 参数
-///
-/// - `messages`: 原始聊天消息。
-/// - `config`: 多模态能力、远程下载和大小限制配置。
-///
-/// # 返回值
-///
-/// 返回已归一化的 `PreparedMessages`，调用方可据此选择图片模型路径。
-///
-/// # 错误
-///
-/// 当图片数量超限、大小超限、MIME 类型不受支持、远程下载被禁用或读取失败时返回错误。
 pub async fn prepare_messages_for_provider(
     messages: &[ChatMessage],
     config: &MultimodalConfig,
@@ -225,7 +138,6 @@ pub async fn prepare_messages_for_provider(
 
     let found_images = count_image_markers(messages);
     if found_images > max_images {
-        // 数量限制先于任何 IO 执行，避免超量输入触发额外文件读取或网络请求。
         return Err(MultimodalError::TooManyImages { max_images, found: found_images }.into());
     }
 
@@ -269,11 +181,6 @@ pub async fn prepare_messages_for_provider(
     Ok(PreparedMessages { messages: normalized_messages, contains_images: true })
 }
 
-/// 归一化 OpenAI 兼容 JSON 消息数组中的用户图片标记。
-///
-/// 仅处理 `role=user` 且 `content` 为字符串、并包含 `[IMAGE:...]` 的消息：把本地路径、
-/// 远程 URL 或 data URI 统一为受限 data URI。数组形态的多模态 content、以及非用户消息
-/// 保持原样，避免破坏 tool_calls / image_url parts 等已结构化字段。
 pub async fn prepare_openai_json_messages_for_provider(
     messages: serde_json::Value,
     config: &MultimodalConfig,
@@ -321,7 +228,6 @@ pub async fn prepare_openai_json_messages_for_provider(
     Ok(serde_json::Value::Array(arr))
 }
 
-/// Keep the latest image markers in an outbound conversation without changing its text history.
 pub fn retain_recent_openai_image_markers(
     messages: &mut [serde_json::Value],
     max_images: usize,
@@ -438,7 +344,6 @@ fn normalize_data_uri(
         reason: format!("invalid base64 payload: {error}"),
     })?;
 
-    // 先解码再按实际字节数校验，避免压缩后的文本长度绕过图片大小限制。
     validate_size(source, decoded.len(), max_bytes)?;
 
     to_data_uri(source, &mime, &decoded, output_budget)
@@ -465,7 +370,6 @@ async fn normalize_remote_image(
 
     if let Some(content_length) = response.content_length() {
         let content_length = usize::try_from(content_length).unwrap_or(usize::MAX);
-        // Content-Length 是提前拒绝的大门；后续仍会按真实下载字节数再校验一次。
         validate_size(source, content_length, max_bytes)?;
     }
 
@@ -547,23 +451,16 @@ fn to_data_uri(
     Ok(materialized.model_input_data_uri())
 }
 
-/// 源大小校验后的原图与压缩模型输入。
 #[derive(Debug, Clone)]
 pub struct MaterializedImage {
-    /// 原始图片引用（路径、URL 或 data URI）。
     pub source: String,
-    /// 源校验后的原始字节。
     pub original_bytes: Vec<u8>,
-    /// 原始 MIME。
     pub original_mime: String,
-    /// 压缩后的模型输入字节。
     pub model_input_bytes: Vec<u8>,
-    /// 模型输入 MIME。
     pub model_input_mime: String,
 }
 
 impl MaterializedImage {
-    /// 模型输入对应的 data URI。
     pub fn model_input_data_uri(&self) -> String {
         format!(
             "data:{};base64,{}",
@@ -573,7 +470,6 @@ impl MaterializedImage {
     }
 }
 
-/// 加载并压缩单张图片引用，返回原图与模型输入变体。
 pub async fn materialize_image_reference(
     source: &str,
     config: &MultimodalConfig,
@@ -763,7 +659,6 @@ fn validate_mime(source: &str, mime: &str) -> anyhow::Result<()> {
         return Ok(());
     }
 
-    // MIME 白名单保持默认拒绝，避免 SVG/HTML 等可携带脚本或外链的格式进入模型请求。
     Err(MultimodalError::UnsupportedMime { input: source.to_string(), mime: mime.to_string() }
         .into())
 }

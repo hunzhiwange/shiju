@@ -11,7 +11,6 @@ pub struct TranscriptionRequest {
     pub request_id: VoiceId,
     pub chat_session_id: VoiceId,
     pub generation: VoiceCounter,
-    /// Existing gateway provider configuration reference, never a service key or URL.
     pub provider_id: VoiceId,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,10 +19,8 @@ pub struct TranscriptionResponse {
     pub request_id: VoiceId,
     pub chat_session_id: VoiceId,
     pub generation: VoiceCounter,
-    /// Final complete text; safe to fill only the matching active draft generation.
     #[serde(deserialize_with = "text_64k")]
     pub text: String,
-    /// May be empty or contain codes outside the configured recognition language subset.
     pub detected_languages: Vec<String>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +61,6 @@ pub struct VoiceSessionStarted {
     pub chat_session_id: VoiceId,
     pub generation: VoiceCounter,
     pub voice_session_id: VoiceId,
-    /// Same-origin authenticated route; the client must also match this path to the session ID.
     pub stream_path: String,
     pub format: AudioFormat,
     pub voice: VoiceName,

@@ -1,4 +1,3 @@
-/// 将秒数格式化为适合界面展示的简短时长字符串。
 pub fn format_duration(secs: i64) -> String {
     if secs <= 0 {
         return String::new();
@@ -32,7 +31,6 @@ pub fn format_duration(secs: i64) -> String {
     if weeks == 1 { "~1 week".to_string() } else { format!("~{} weeks", weeks) }
 }
 
-/// 按字符长度截断字符串，并在尾部追加省略号。
 pub fn truncate(s: &str, len: usize) -> String {
     if s.chars().count() <= len {
         return s.to_string();
@@ -51,7 +49,6 @@ pub fn truncate(s: &str, len: usize) -> String {
     out
 }
 
-/// 将每个单词的首个字母转换为大写形式。
 pub fn titlecase(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut start = true;
@@ -73,7 +70,6 @@ pub fn titlecase(s: &str) -> String {
     out
 }
 
-/// 在中间截断过长字符串，保留首尾信息。
 pub fn truncate_middle(s: &str, max_length: usize) -> String {
     if s.chars().count() <= max_length {
         return s.to_string();
@@ -91,13 +87,11 @@ pub fn truncate_middle(s: &str, max_length: usize) -> String {
     format!("{}{}{}", start, ellipsis, end)
 }
 
-/// 根据数量选择单复数模板并插入计数值。
 pub fn pluralize(count: i64, singular: &str, plural: &str) -> String {
     let template = if count == 1 { singular } else { plural };
     template.replace("{}", &count.to_string())
 }
 
-/// 将数字压缩为更适合展示的 K 或 M 形式。
 pub fn number(num: f64) -> String {
     if num >= 1_000_000.0 {
         format!("{:.1}M", num / 1_000_000.0)
@@ -110,7 +104,6 @@ pub fn number(num: f64) -> String {
     }
 }
 
-/// 将毫秒数格式化为适合界面展示的时长字符串。
 pub fn duration(ms: i64) -> String {
     if ms < 1000 {
         return format!("{}ms", ms);

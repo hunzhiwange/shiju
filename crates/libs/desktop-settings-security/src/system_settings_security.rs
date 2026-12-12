@@ -1,19 +1,3 @@
-//! 系统安全设置界面组件
-//!
-//! 本模块提供安全配置的可视化界面，允许用户通过图形界面配置 VibeWindow 的各项安全参数。
-//! 所有配置项都对应共享数据库中的 `security` 字段，并统一通过 Gateway 读写。
-//!
-//! # 主要功能
-//!
-//! - **沙箱配置**：启用或关闭 Docker 沙箱
-//! - **资源限制**：设置 Docker 沙箱的内存上限与 CPU 配额
-//! - **审计日志**：配置审计日志的开启、路径、大小限制和签名
-//! - **系统调用异常检测**：监控系统调用行为，检测异常活动
-//!
-//! # 使用方式
-//!
-//! 通过 [`view`] 函数创建安全设置界面的 UI 元素，该函数返回一个 Iced 框架的 `Element`。
-
 use desktop_ui_controls::system_settings_common::*;
 use crate::security_help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help, with_settings_help_modal};
 use desktop_ui_controls::system_settings_common::{

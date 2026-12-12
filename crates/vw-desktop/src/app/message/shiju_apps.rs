@@ -1,4 +1,3 @@
-//! Desktop tab, notification and native launch effects.
 use crate::app::shiju_apps::{ShijuAppLaunchState, preview};
 use crate::app::{App, AppTab, Message, Screen};
 pub use desktop_apps_ui::shiju_apps::{SHIJU_APPS_TAB_ID, SHIJU_APPS_TITLE, ShijuAppsMessage};

@@ -1,4 +1,3 @@
-//! Visibility of built-ins in a model request. Never adds tools to the authorized set.
 use crate::{ToolSpec, ids, tool_search::TOOL_SEARCH_ID};
 use agent_security::SecurityPolicy;
 use config_agent::{BuiltinAgentKind, BuiltinAgentSpec, SHIJU_NATIVE_AGENT_KEY};
@@ -83,8 +82,6 @@ fn coding_tools(specs: &[ToolSpec]) -> Option<(&ToolSpec, &ToolSpec)> {
     Some((direct_builtin(specs, "bash")?, direct_builtin(specs, "apply_patch")?))
 }
 
-// Static prompts lack the turn's permissions. Leave conditional declarations to
-// the model request (native tools or the per-round XML protocol).
 pub fn static_prompt_specs(specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
     let mut specs = TurnToolExposure::default().apply(specs);
     if coding_tools(&specs).is_some() {
@@ -147,14 +144,11 @@ impl TurnToolExposure {
         self
     }
 
-    // The session runner resolves project security separately from the turn context.
     pub fn with_session_security(mut self, security: Option<&SecurityPolicy>) -> Self {
         self.batch_denied |= security.is_some_and(|policy| !policy.can_act());
         self
     }
 
-    /// Run only on the final authorized set, including workflow and delegation limits.
-    /// Policy checks below neither execute commands nor request or record approvals.
     pub fn defer_coding_tools<H: ContextHost<SecurityPolicy = SecurityPolicy>>(
         &self,
         specs: &mut [ToolSpec],
@@ -183,7 +177,6 @@ impl TurnToolExposure {
                     policy.can_act() && policy.validate_command_execution(command, false).is_ok()
                 })
         };
-        // Both path and content search must have a usable command. Writes use apply_patch.
         if (permitted("rg --files") || permitted("find . -type f"))
             && (permitted("rg -n pattern .") || permitted("grep -rn pattern ."))
         {
@@ -193,8 +186,6 @@ impl TurnToolExposure {
         }
     }
 
-    // Role defaults are priorities only. The request and delegation filters
-    // still determine which tools can be discovered or called.
     fn defer_for_agent(&self, spec: &ToolSpec) -> bool {
         let Some(agent) = self.agent else { return false };
         let id = spec.id.as_str();
@@ -215,7 +206,6 @@ impl TurnToolExposure {
         }
     }
 
-    /// Project a fresh copy on each catalog refresh, without changing shared metadata.
     pub fn apply(&self, specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
         let key = self.agent.map(|agent| agent.key);
         let butler = key == Some(config_agent::SHIJU_BUTLER_AGENT_KEY);
@@ -256,7 +246,6 @@ impl TurnToolExposure {
     }
 }
 
-// Match the current user message only. Do not copy inline image payloads.
 fn markers<'a>(query: &'a str, prefix: &'static str) -> impl Iterator<Item = &'a str> {
     query
         .split(prefix)

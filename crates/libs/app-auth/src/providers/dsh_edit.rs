@@ -1,4 +1,3 @@
-//! Native member decoding and removal, restricted to the shared Dsh profile set.
 use super::*;
 
 pub fn member(pre: &Snapshot, id: &str) -> Result<Option<DshProfile>, WriteError> {
@@ -55,7 +54,6 @@ pub fn member(pre: &Snapshot, id: &str) -> Result<Option<DshProfile>, WriteError
     obj.insert("models".into(), Value::Object(mapped));
     let profile = DshProfile { name, declaration };
     validate(id, &profile)?;
-    // Unsupported native layouts must never be silently normalized during editing.
     if native(id, &profile) != original || !credential_binding_valid(pre, &profile) {
         return invalid();
     }
@@ -89,11 +87,9 @@ pub fn remove(pre: &Snapshot, id: &str) -> Result<Snapshot, WriteError> {
                 if nodes.values().any(|node| referenced(node, id, false)) {
                     return invalid();
                 }
-                // Model IDs in sibling declarations are local, not provider references.
                 nodes.clear();
             }
         }
-        // Keep default selections and plugin references intact: reject a referenced member.
         if referenced(
             &serde_yaml::to_value(&parsed).map_err(|_| WriteError::InvalidResource)?,
             id,
@@ -105,7 +101,6 @@ pub fn remove(pre: &Snapshot, id: &str) -> Result<Snapshot, WriteError> {
             next.insert(key.clone(), Some(patch_profile(bytes.as_deref(), id, None)?));
         }
     }
-    // Shared refs and account/device records are native-owned, including unused refs.
     Ok(next)
 }
 fn referenced(value: &Yaml, id: &str, exact: bool) -> bool {

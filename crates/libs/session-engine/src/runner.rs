@@ -1,4 +1,3 @@
-//! Session turn orchestration. Host adapters supply concrete IO and contexts.
 use crate::helpers::{allowed_tool_ids_for_request_from_specs, is_acp_request, response_preview};
 use crate::prefetch as prompt;
 use crate::processor_events::StreamEvent;
@@ -229,7 +228,6 @@ pub fn run<H: RunnerHost>(
     ) else {
         return;
     };
-    // Preserve the original drop order: interrupt, runtime context, async hooks, plugin turn.
     let _admission = admission;
     let mut ctx = admitted_ctx;
     let _interrupt = InterruptGuard::<H>(ctx.tool_use_context());
@@ -402,7 +400,6 @@ pub fn run<H: RunnerHost>(
     let resolve_tools = |mut specs: Vec<tool_types::ToolSpec>,
                          options: &Value,
                          context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
-        // Delegation limits apply before required-tool expansion, even after a catalog refresh.
         specs.retain(|spec| {
             (can_delegate || spec.id != "AgentTool") && context.delegated_tool_is_allowed(&spec.id)
         });
@@ -449,8 +446,6 @@ pub fn run<H: RunnerHost>(
         &prompt_tool_ids,
         &req.options,
     );
-    // Nova discovers its selected MCP tools in the managed ACP connection. The local
-    // tool catalog can omit them, so keep only the explicit ACP list for Nova.
     if is_acp && req.options.get("acp_agent").and_then(Value::as_str) != Some("nova") {
         req.options["acp_allowed_tools"] =
             serde_json::json!(allowed_tools.iter().cloned().collect::<Vec<_>>());
@@ -523,7 +518,6 @@ pub fn run<H: RunnerHost>(
         live_prefix_len: llm_messages.len(),
         hidden_prefetch: prefetch_start_in_context..prefetch_end_in_context,
     };
-    // Capture the user position in session history before tool output can append user-role messages.
     let mut current_user_index = llm_messages.iter().rposition(|message| message["role"] == "user");
     if let (Some(index), Some(source)) =
         (current_user_index, llm_messages::input_source_from_options(&req.options))
@@ -599,7 +593,6 @@ pub fn run<H: RunnerHost>(
             on_event(StreamEvent::Error(error.to_string()));
             return;
         }
-        // Definitions and executors change together, only before the next model request.
         if let Some((catalog, connections)) = live_catalog.as_ref().zip(mcp_connections.as_ref()) {
             if let Err(error) = H::refresh_catalog(connections, catalog) {
                 tracing::warn!("MCP catalog refresh remains pending: {error}");
@@ -660,7 +653,6 @@ pub fn run<H: RunnerHost>(
                     .invoked_records(&session_protocol.agent_id)
                     .is_empty())
         {
-            // 工具可能修改技能元数据；每个请求重新经过加载器和同一能力策略。
             let skills = H::load_skills(&skill_workspace, &config, &req.session_skills, false);
             let skills = match skills {
                 Ok(skills) => skills,
@@ -725,10 +717,6 @@ pub fn run<H: RunnerHost>(
             image_ctx.attach_pending_reloads_to_json(&mut llm_messages, &pending_reloads);
         }
 
-        // The preflight estimate must match the tool definitions that the
-        // LLM step will actually receive. In particular, OCR's nested request
-        // disables tools and should not spend its input budget on every local
-        // tool schema.
         let hook_messages = ctx
             .tool_use_context()
             .take_hook_contexts()
@@ -736,8 +724,6 @@ pub fn run<H: RunnerHost>(
             .map(|text| json!({"role":"user", "content":text}))
             .collect::<Vec<_>>();
         let (mut provider_messages, message_sources) = if employee {
-            // The accepted query is the turn source. Protocol assembly also adds
-            // user-role hook and workspace messages, so use the query directly.
             (vec![json!({"role":"user", "content":req.query})], vec![
                 llm_messages::input_source_from_options(&req.options).unwrap_or(Value::Null),
             ])
@@ -862,8 +848,6 @@ pub fn run<H: RunnerHost>(
                     continue;
                 }
                 Ok(false) => {
-                    // Reaching the proactive threshold is not an overflow. A
-                    // first turn has nothing to summarize and may still fit.
                     if compaction.before_tokens
                         > context_governance::effective_input_window(&model_limit)
                     {
@@ -939,8 +923,6 @@ pub fn run<H: RunnerHost>(
                         image_ctx.rewrite_json_messages(&mut llm_messages);
                     }
                 }
-                // A successful primary request permits a fresh compaction after later
-                // tool results grow the context. Consecutive failed attempts stay bounded.
                 internal_compaction_attempted = false;
                 output
             }
@@ -1188,7 +1170,6 @@ pub fn run<H: RunnerHost>(
     }
 }
 
-/// The synchronous session runner exits through many error and cancellation branches.
 struct InterruptGuard<H: RunnerHost>(std::sync::Arc<ToolUseContext<H::CtxHost>>);
 impl<H: RunnerHost> Drop for InterruptGuard<H> {
     fn drop(&mut self) {

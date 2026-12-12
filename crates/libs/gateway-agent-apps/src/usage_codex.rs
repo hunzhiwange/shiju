@@ -1,5 +1,3 @@
-//! Host-private binding and credential version for managed Codex quota.
-
 use std::path::Path;
 
 use vw_agent_apps::{

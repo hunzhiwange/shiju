@@ -1,4 +1,3 @@
-//! Physical device preferences stay on this computer, outside tenant configuration.
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use config_voice::VoiceConfig;
@@ -20,12 +19,9 @@ impl Default for VoiceEngine {
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
     pub engine: VoiceEngine,
-    /// None means the system recognition locale, not automatic detection.
     pub local_language: Option<String>,
-    /// Installed macOS system voice identifier; None uses the system voice.
     pub local_voice: Option<String>,
     pub microphone: Option<String>,
-    // Explicit opt-in; local archive policy is independent of tenant/service settings.
     pub retain_recordings: bool,
     pub hotkeys: super::hotkeys::Config,
 }

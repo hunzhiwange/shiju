@@ -1,4 +1,3 @@
-//! Desktop message and selectable-help mapping for the workflow application form.
 use super::*;
 pub(super) fn build_app_editor_modal(
     i18n: desktop_i18n::I18n,

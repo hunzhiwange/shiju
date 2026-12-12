@@ -1,4 +1,3 @@
-//! Launch the host-owned OpenClaw profile without inheriting user credentials.
 use super::*;
 use std::path::{Path, PathBuf};
 

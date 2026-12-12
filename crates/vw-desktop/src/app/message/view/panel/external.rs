@@ -1,5 +1,3 @@
-//! 处理视图面板的外部打开、弹出层与使用量展示交互。
-
 use super::ViewMessage;
 use crate::app::message::PreviewMessage;
 use crate::app::{App, Message, state::ExternalOpenApp};
@@ -21,10 +19,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::ChatPathKindResolved { path, result } => match result {
             Ok(FileNodeKind::File) => Task::done(Message::Preview(PreviewMessage::Open(path))),
             Ok(FileNodeKind::Directory) => {
-                // Preserve literal percent signs when the reveal endpoint decodes the URL.
                 #[cfg(target_arch = "wasm32")]
                 {
-                    // The gateway decodes once; escape literal percent signs as well.
                     Task::done(Message::View(ViewMessage::OpenPathInFinder(
                         urlencoding::encode(&path).into_owned(),
                     )))

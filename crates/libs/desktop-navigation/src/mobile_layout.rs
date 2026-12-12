@@ -1,5 +1,3 @@
-//! 会话内的呈现策略；尺寸使用 Iced 已转换的逻辑像素，无需再次应用缩放。
-
 pub const MOBILE_BREAKPOINT: f32 = 768.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -16,7 +14,6 @@ pub enum LayoutMode {
     Mobile,
 }
 
-/// 仅保存布局选择与最后有效宽度，不持有业务模式或桌面分栏状态。
 #[derive(Debug, Clone, Copy)]
 pub struct MobileLayoutState {
     preference: LayoutPreference,
@@ -53,7 +50,6 @@ impl MobileLayoutState {
         self.preference = preference;
     }
 
-    /// 无有效初始尺寸时暂用桌面布局；无效事件保留最后有效宽度。
     pub fn mode(&self) -> LayoutMode {
         match self.preference {
             LayoutPreference::Desktop => LayoutMode::Desktop,
@@ -65,7 +61,6 @@ impl MobileLayoutState {
         }
     }
 
-    /// 高度只用于拒绝无效尺寸，软键盘引发的有效高度变化不影响布局。
     pub fn update_size(&mut self, width: f32, height: f32) {
         if width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0 {
             self.logical_width = Some(width);

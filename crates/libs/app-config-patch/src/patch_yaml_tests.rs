@@ -139,7 +139,6 @@ fn cc04_patch_yaml_rejects_invalid_nodes_and_input_limits() {
         )
         .is_err()
     );
-    // A token in another root node may reference the edited subtree; reject globally.
     let before = b"other: &a {}\nproviders:\n  p: {}\n";
     assert!(
         patch_provider(Some(before), ProviderSection::Providers, "p", Some(&json!({}))).is_err()

@@ -1,10 +1,7 @@
-//! Hermes' two native memory files on the authorized executor.
-//! Authorization and application-root resolution must precede this boundary.
 use app_workspace_paths::{PathError, WorkspaceArea, WorkspaceDirectory};
 use std::path::Path;
 use vw_api_hermes_memory::{HermesMemoryKind, HermesMemoryResponse};
 
-/// Restricts the shared descriptor-relative IO boundary to Hermes memories.
 #[derive(Debug)]
 pub struct HermesMemory {
     directory: Option<WorkspaceDirectory>,
@@ -12,8 +9,6 @@ pub struct HermesMemory {
 }
 
 impl HermesMemory {
-    /// Pass the trusted executor HOME and resolved Hermes application root.
-    /// `create` must only be true after write authorization. Reads never need it.
     pub fn open(
         authorized_host: &str,
         executor_host: &str,
@@ -34,7 +29,6 @@ impl HermesMemory {
         })
     }
 
-    /// Missing files have empty content; errors are preserved, never hidden.
     pub fn read_memory(&self, kind: HermesMemoryKind) -> Result<HermesMemoryResponse, PathError> {
         let content = match &self.directory {
             Some(directory) => directory.read(filename(kind))?,
@@ -48,8 +42,6 @@ impl HermesMemory {
         })
     }
 
-    /// Atomically replaces only the selected file, independent of enable flags
-    /// and budgets. Open with `create = true` after write authorization first.
     pub fn write_memory(&self, kind: HermesMemoryKind, content: &str) -> Result<(), PathError> {
         self.directory.as_ref().ok_or(PathError::Io)?.write(filename(kind), content)
     }

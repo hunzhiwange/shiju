@@ -1,5 +1,3 @@
-//! 工作流运行请求、输入草稿与预览状态。
-
 use iced::widget::text_editor;
 use std::collections::BTreeMap;
 
@@ -68,7 +66,6 @@ pub struct WorkflowRunErrorPreview {
     pub message: String,
 }
 
-/// 运行预览中“查看详细”弹窗的状态：保存标题与可滚动、可选中复制的完整内容。
 #[derive(Debug, Default)]
 pub struct WorkflowRunDetailDialog {
     pub title: String,

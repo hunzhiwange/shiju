@@ -6,8 +6,6 @@ use vw_api_app_identity::{
     AppReadResponse,
     AppUserPreferences,
 };
-// Navigation visibility is a projection of confirmed user preferences.
-// Database reopening is covered by the gateway preferences API tests.
 
 use super::{catalog::CatalogRow, preferences};
 
@@ -57,7 +55,6 @@ fn desktop_integration_26_preserves_expected_behavior() {
         restart_required: false,
         capabilities: None,
     };
-    // A fresh desktop receives the same DTO from the gateway after a restart.
     let response = serde_json::to_vec(&confirmed).unwrap();
     let mut state = catalog_state();
     let catalog_before = state.rows.iter().map(|row| row.entry.clone()).collect::<Vec<_>>();
@@ -66,7 +63,6 @@ fn desktop_integration_26_preserves_expected_behavior() {
     assert!(state.preferences.finish(1, Ok(serde_json::from_slice(&response).unwrap())));
     assert_eq!(visible_ids(&state), vec![AppId::Gemini, AppId::Codex]);
 
-    // Draft edits and a rejected save must leave the confirmed projection intact.
     state.preferences.visible(AppId::Gemini, false);
     assert_eq!(visible_ids(&state), vec![AppId::Gemini, AppId::Codex]);
     state.preferences.busy = true;

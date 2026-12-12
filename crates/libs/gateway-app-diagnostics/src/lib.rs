@@ -1,4 +1,3 @@
-//! 应用诊断提交、查询与取消客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayAppDiagnosticsClient {
     transport: gateway_http::GatewayTransport,

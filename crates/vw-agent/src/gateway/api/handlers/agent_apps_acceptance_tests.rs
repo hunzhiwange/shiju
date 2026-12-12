@@ -1,12 +1,9 @@
-//! Real gateway assembly injected into the domain icon acceptance suite.
 use crate::global_database::{GlobalDatabase, test_support::PostgresTestDatabase};
 use gateway_agent_apps::icon_acceptance::{roundtrip, rejection, disconnect, Gate, RequestCompletion};
 
 fn router(key: &str, gate: Option<std::sync::Arc<Gate>>) -> axum::Router {
     use axum::{body::{Body, to_bytes}, http::{Request, StatusCode}, middleware::{Next, from_fn}, response::IntoResponse};
     let guard = crate::security::pairing::PairingGuard::new(true, &[key.to_owned()]);
-    // Instance-local authentication uses the production Bearer parser and hashed skey guard.
-    // No process-global credentials/configuration are changed by concurrent tests.
     crate::gateway::router::build_router(Vec::new())
         .layer(from_fn(move |req: Request<Body>, next: Next| {
             let guard = guard.clone();
@@ -43,7 +40,6 @@ macro_rules! acceptance {
         }
         #[test]
         fn $postgres() -> anyhow::Result<()> {
-            // Missing PostgreSQL is an error, never a skipped passing test.
             let fixture = PostgresTestDatabase::from_environment()?;
             tokio::runtime::Runtime::new()?.block_on($behavior(fixture.database().clone(), router))
         }

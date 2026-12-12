@@ -1,4 +1,3 @@
-//! Host configuration integration for skill installation.
 use crate::installer::install_skill_from_source;
 
 fn write_skill(parent: &std::path::Path, name: &str, markdown: &str) -> std::path::PathBuf {

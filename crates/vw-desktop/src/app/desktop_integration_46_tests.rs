@@ -1,4 +1,3 @@
-//! Inject clipboard completion results without accessing the system clipboard.
 use super::state::ToastKind;
 use super::{App, Message};
 

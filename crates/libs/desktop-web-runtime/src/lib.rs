@@ -1,4 +1,3 @@
-//! Desktop WebView process control and host-mediated MCP app actions.
 pub mod mcp_form;
 
 #[cfg(not(target_arch = "wasm32"))]

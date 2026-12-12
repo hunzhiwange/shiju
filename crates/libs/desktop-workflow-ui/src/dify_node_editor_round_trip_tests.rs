@@ -1,5 +1,3 @@
-//! Dify 全节点编辑、导出、重载与实际暗色渲染回归。
-
 use crate::{message::WorkflowMessage, view};
 use desktop_workflow_model as model;
 use desktop_workflow_state::state::{WorkflowNodeEditorTab, WorkflowNodeVisualDraft, WorkflowState};
@@ -90,7 +88,6 @@ fn valid_node_data(block_type: &str) -> Value {
         _ => None,
     };
     let yaml = yaml.map(str::to_string).unwrap_or_else(|| {
-        // The remaining registered defaults are already valid editor submissions.
         model::default_node_data_yaml(block_type).expect("registered node should have default YAML")
     });
     serde_yaml::from_str(&yaml).expect("representative node data should parse")
@@ -205,9 +202,7 @@ fn data_unknown_is_preserved(state: &WorkflowState) {
     }
 }
 
-// Compose the same domain panels as the desktop adapter using local messages.
 fn workflow_view(i18n: desktop_i18n::I18n, state: &WorkflowState) -> Element<'_, Message> {
-    // This fixture exercises the quick-insert menu and node editor, not the app form.
     assert!(state.app_editor.is_none());
     let node_editor = state.node_editor.as_ref()
         .filter(|_| state.active_app_id.is_some())

@@ -1,4 +1,3 @@
-//! 网关浏览器安装入口：白名单与进程内互斥，复用现有认证路由。
 use gateway_types::ApiError;
 use axum::{Json, extract::Path};
 use std::sync::atomic::{AtomicBool, Ordering};

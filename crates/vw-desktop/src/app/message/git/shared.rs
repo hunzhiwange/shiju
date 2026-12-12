@@ -1,5 +1,3 @@
-//! 提供 Git 消息处理之间共享的状态更新和任务构造辅助逻辑。
-
 use crate::app::message::project::ProjectMessage;
 use crate::app::{App, Message};
 use iced::Task;

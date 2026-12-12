@@ -1,4 +1,3 @@
-//! Read state for the three independent application groups.
 use vw_api_project_profiles::{ProjectProfile, ProjectProfileId, ProjectProfilePerApp};
 #[derive(Clone, Default)]
 pub struct Group {
@@ -8,7 +7,6 @@ pub struct Group {
     pub loading: bool,
     pub loaded: bool,
     pub error: bool,
-    /// Historical group outcome; never confirms an in-flight application.
     pub stored_result: Option<vw_api_project_profiles::ProjectProfileApplyResult>,
     pub result_error: bool,
 }
@@ -56,7 +54,6 @@ pub struct Management {
     pub busy: bool,
 }
 
-/// A submitted write is never replayed from this modal, even after transport failure.
 #[derive(Clone)]
 pub struct Application<Identity> {
     pub scope: vw_api_project_profiles::ProjectProfileScope,
@@ -72,7 +69,6 @@ pub struct Application<Identity> {
     pub result: Option<vw_api_project_profiles::ProjectProfileApplyResult>,
     pub error: Option<&'static str>,
 }
-/// Fail closed until the executor supplies this complete, structured preview.
 #[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preview {

@@ -1,5 +1,3 @@
-//! 技能模块的本地技能页面。
-
 mod browser;
 mod catalog;
 mod help;

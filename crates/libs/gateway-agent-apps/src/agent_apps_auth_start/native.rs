@@ -61,7 +61,6 @@ impl ClaudeAttempts {
 }
 
 impl Runtime {
-    /// Wait for Claude attempts whose scoped cancellation has already started.
     pub(crate) async fn wait_for_claude_logout(
         &self,
         scope: AuthAccountScope<'_>,
@@ -97,7 +96,6 @@ impl Runtime {
             .get(&id.0)
             .map(|attempt| attempt.cleaned.clone());
         let Some(mut cleaned) = cleaned else {
-            // The worker published the cleanup result before removing the handle.
             return Ok(());
         };
         let result = cleaned
@@ -254,7 +252,7 @@ pub(super) async fn start_claude(
                 Err(AuthErrorCode::NotFound) => {
                     credentials.discard_unpublished_claude(scope, &account_id, &MacOsKeychain)?
                 }
-                Ok(_) => {} // Publication can succeed before a database error is reported.
+                Ok(_) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -292,7 +290,6 @@ fn prepare_claude(
         .map_err(|_| AuthErrorCode::KeychainUnavailable)?
         .is_some()
     {
-        // The native namespace is a truncated hash. Never adopt a colliding item.
         return Err(AuthErrorCode::Conflict);
     }
     Ok(directory.path().to_owned())

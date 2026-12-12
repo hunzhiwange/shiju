@@ -1,4 +1,3 @@
-//! 桌面壳：借用领域状态并映射局部事件。
 use crate::app::{App, Message};
 use desktop_settings_cron::system_settings_scheduler as domain;
 use domain::{Message as Local, SettingsMessage as Event};

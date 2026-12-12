@@ -1,4 +1,3 @@
-//! Concrete query host binding; orchestration belongs to agent-loop.
 use crate::{config::Config, memory::{self, Memory}, observability::Observer, tools::Tool};
 use model_types::{ChatMessage, Provider};
 use std::sync::Arc;

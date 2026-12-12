@@ -1,4 +1,3 @@
-//! Ephemeral daily search. Dropping the page signals cancellation to the SDK worker.
 use super::{
     daily_memory::{self, Scope},
 
@@ -146,7 +145,6 @@ pub(crate) fn update(
                     _ = cancel.changed() => return Err("搜索已取消".into()),
                     _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {}
                 }
-                // Let submission finish even after cancellation so its operation can be released.
                 let (mut search, mut response) = client
                     .search_daily_memory_files(&query, term, &token)
                     .await
@@ -176,7 +174,6 @@ pub(crate) fn update(
                         Err(e) => break Err(e.to_string()),
                     }
                 };
-                // Release server-side retained snippets on every terminal path.
                 if search.cancel(&token).await.is_err() && outcome.is_ok() {
                     return Err("搜索结果释放失败，请重试".into());
                 }

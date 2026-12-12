@@ -1,5 +1,3 @@
-//! Keep rejected initialization distinct from a stalled handshake.
-
 use rmcp::{
     RoleClient, ServiceExt,
     model::{ClientJsonRpcMessage, ServerJsonRpcMessage},
@@ -40,8 +38,6 @@ impl<T: Transport<RoleClient>> Transport<RoleClient> for CheckTransport<T> {
         let message = self.transport.receive().await?;
         if self.awaiting_initialize {
             match message {
-                // rmcp 0.8 ignores JSON-RPC errors while waiting for initialize.
-                // End the handshake immediately without forwarding the error payload.
                 ServerJsonRpcMessage::Error(_) => return None,
                 ServerJsonRpcMessage::Response(_) => self.awaiting_initialize = false,
                 _ => {}

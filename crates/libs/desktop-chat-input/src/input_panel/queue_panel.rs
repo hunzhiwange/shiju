@@ -1,26 +1,3 @@
-//! 队列面板组件模块
-//!
-//! 本模块提供任务队列的可视化面板组件，用于显示待处理任务的列表。
-//! 面板支持显示任务序号、单行内容预览以及执行状态指示器。
-//!
-//! # 主要功能
-//!
-//! - 渲染任务队列列表，每条任务有单行摘要与限量附件预览
-//! - 自动截断过长的查询文本（超过42个字符时显示省略号）
-//! - 悬停时在右侧浮层展示完整内容
-//! - 区分引导与下一条任务，使用不同的图标和颜色
-//! - 支持引导、再次编辑、复制、上下移动和删除队列项
-//! - 支持滚动浏览，限制最大显示高度以保持界面整洁
-//!
-//! # 组件结构
-//!
-//! ```text
-//! ┌─────────────────────────────────────────┐
-//! │ ● 1. 这是一个示例查询文本...            │
-//! │ ○ 2. 另一个查询任务...                  │
-//! └─────────────────────────────────────────┘
-//! ```
-
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
@@ -209,63 +186,17 @@ fn queue_action_button(
         .into()
 }
 
-/// 构建并渲染任务队列面板
-///
-/// 该函数创建一个可滚动的任务队列列表，显示所有待处理的查询任务。
-/// 每个任务项包含：
-/// - 状态图标（引导 / 下一条 / 等待）
-/// - 单行查询与附件预览
-/// - 悬停时右侧展示完整内容
-///
-/// # 参数
-///
-/// - `queue`: 队列项列表，包含所有待处理的查询任务
-/// - `is_requesting`: 标识当前是否有请求正在执行。
-///   当为 `true` 时，队列第一项会被标记为"下一条"，表示当前请求结束后优先发送
-///
-/// # 返回值
-///
-/// 返回一个 `Element`，包含完整的队列面板 UI 组件。
-/// 面板特性：
-/// - 仅设置最大高度，内容较少时自动收缩，超出部分可滚动
-/// - 任务项样式随明暗主题自适应
-/// - 队首任务高亮显示，表示会在当前请求结束后优先发送
-///
-/// # 示例
-///
-/// ```ignore
-/// let queue = vec![
-///     QueueItem { query: "查询示例".to_string(), created_ms: 1740675600000 },
-/// ];
-/// let panel = queue_panel(queue, true);
-/// ```
-///
-/// # UI 结构
-///
-/// ```text
-/// 面板容器（主题自适应背景 + 圆角 + 阴影）
-/// └── 滚动容器（内容自适应高度，最大 120px）
-///     └── 任务列表（垂直排列，间距 4px）
-///         └── 任务卡片（主题自适应背景 + 圆角边框）
-///             └── 行布局
-///                 ├── 状态图标（13px）
-///                 ├── 单行标题（自动填充宽度，悬停右侧展示全文）
-///                 └── 操作按钮
-/// ```
 pub fn queue_panel(
     i18n: I18n,
     queue: Vec<QueuePreview>,
     is_requesting: bool,
 ) -> Element<'static, Message> {
-    // 构建任务列表容器，设置项间距为 4 像素
     let mut queue_items = column![].spacing(4);
 
-    // 遍历队列中的每个任务项，构建对应的 UI 卡片
     for (i, item) in queue.iter().enumerate() {
         let is_next = is_requesting && i == 0;
         let is_guide = item.is_guide;
 
-        // 队列不包含当前执行中的请求，仅高亮队首项表示“下一条”
         let status_icon = if is_guide {
             Icon::ChatTextFill
         } else if is_next {
@@ -274,14 +205,11 @@ pub fn queue_panel(
             Icon::Circle
         };
         let status_color = if is_guide || is_next {
-            // 队首项使用蓝色，表示当前请求结束后会优先发送
             Color::from_rgba8(32, 118, 255, 1.0)
         } else {
-            // 其他等待项使用中性灰色
             Color::from_rgba8(136, 142, 152, 1.0)
         };
 
-        // 构建状态图标，应用对应的颜色
         let status = icon_svg(status_icon, 13.0)
             .style(move |_theme: &Theme, _| svg::Style { color: Some(status_color) });
 
@@ -337,11 +265,9 @@ pub fn queue_panel(
             .width(Length::Fill)
             .style(move |theme: &Theme| queue_item_style(theme, is_next));
 
-        // 将卡片添加到任务列表中
         queue_items = queue_items.push(item_card);
     }
 
-    // 构建滚动容器，内容较少时自适应，高度超出后再滚动
     let queue_list = scrollable(
         container(queue_items).width(Length::Fill).padding(iced::Padding::ZERO.right(7)),
     )
@@ -351,7 +277,6 @@ pub fn queue_panel(
     ))
     .height(Length::Shrink);
 
-    // 构建外层面板容器，仅限制最大高度，避免少量任务时出现空白区域
     container(queue_list)
         .width(Length::Fill)
         .max_height(MAX_QUEUE_PANEL_HEIGHT)
@@ -360,7 +285,6 @@ pub fn queue_panel(
         .into()
 }
 
-/// 队列展示数据；发送配置仍由宿主拥有。
 pub struct QueuePreview {
     pub query: String,
     pub created_ms: u64,

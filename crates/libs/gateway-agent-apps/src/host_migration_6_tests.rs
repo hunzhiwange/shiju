@@ -162,7 +162,6 @@ printf '%s' "$dir" > proof
         b"native-settings"
     );
 
-    // Real SDK -> HTTP -> tenant SQLite form editing; private settings change only on launch.
 use vw_api_app_provider_base::basic::ProviderBasic;
     use vw_api_app_provider_base::create::ProviderSecretWrite;
     let target = AgyTarget { target_host_id: "host".into() };
@@ -210,7 +209,6 @@ use vw_api_app_provider_base::basic::ProviderBasic;
     assert_eq!(public.model.as_deref(), Some("新的中文模型"));
     assert!(public.has_saved_key);
     assert_eq!(public.fields.notes.as_deref(), Some("保留会话"));
-    // Keep the actual controlled process alive while exercising the deletion guard.
     std::fs::write(home.join("hold"), b"hold").unwrap();
     let script = script.replace(
         "printf '%s' session",
@@ -243,7 +241,6 @@ use vw_api_app_provider_base::basic::ProviderBasic;
             .unwrap();
     assert_eq!(changed["model"], "新的中文模型");
     assert_eq!(std::fs::read(path.join("session.json")).unwrap(), b"session");
-    // Delete only the catalog row; retained profile/session/login remain unchanged.
     assert!(providers.agy_form_delete("one", &target, TOKEN).await.unwrap().deleted);
     assert!(providers.agy_form_read("one", &target, TOKEN).await.is_err());
     assert!(path.join("session.json").is_file());

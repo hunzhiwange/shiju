@@ -1,6 +1,3 @@
-//! 验证会话模型、标题分叉、事件类型及项目上下文边界。
-//! 无项目上下文的操作应在副作用前失败，分叉标题只处理末尾的合法序号。
-
 use super::{
     CreateInput, Error, Role, Session, create_default_title, event, extra,
     forked_title, instance_directory_opt, project_id,

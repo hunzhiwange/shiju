@@ -88,7 +88,6 @@ fn cc04_stage_parse_failure_and_staging_failure_cleanup() {
     fs::write(dir.path().join("bad-json"), b"{").unwrap();
     let mut guard = lock_app(AppId::ClaudeDesktop, dir.path()).unwrap();
     let patch = |_: Option<&[u8]>| {
-        // Every parser runs before any staging file is created.
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
         Ok(b"new".to_vec())
     };
@@ -105,8 +104,6 @@ fn cc04_stage_parse_failure_and_staging_failure_cleanup() {
     assert_eq!(fs::read(dir.path().join("a")).unwrap(), b"old");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 
-    // Simulate an external filesystem change after the second file was read.
-    // First staging succeeds; the second sees a non-file destination and fails.
     let obstruct = |_: Option<&[u8]>| {
         fs::create_dir(dir.path().join("later")).unwrap();
         Ok(b"new".to_vec())

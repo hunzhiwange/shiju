@@ -200,7 +200,6 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
             match key {
                 Key::Named(Named::Tab) => {
                     self.close(shell);
-                    // Let the page's focus traversal handle Tab (and Shift-Tab).
                     return;
                 }
                 Key::Named(Named::Escape) => {
@@ -260,7 +259,6 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
             if self.state.keyboard_option.take().is_some() {
                 shell.invalidate_layout();
             }
-            // 每次移动都重绘；新建按钮尚无临时 status，不能靠它请求下一帧。
             shell.request_redraw();
         }
         let mut messages = Vec::new();

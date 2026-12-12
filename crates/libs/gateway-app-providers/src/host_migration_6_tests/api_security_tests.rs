@@ -1,4 +1,3 @@
-//! Real policy, tenant middleware, HTTP/SDK and isolated native files; no user credentials.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use axum::{Extension, Router, middleware};
@@ -102,7 +101,6 @@ impl Fixture {
         std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
         let db = GlobalDatabase::for_home(root.path()).unwrap();
         let mut router = Router::new();
-        // These are the production subrouters with explicit policy injection; no replacement handlers.
         for make in [
             super::preview::router_with_policy,
             gateway_app_providers::operations::router_with_policy,
@@ -178,7 +176,6 @@ async fn cc04_api_security_rejects_cross_scope_mutation() {
     f.write(".claude/settings.json", &json!({"env":{"ANTHROPIC_API_KEY":KEY}}));
     f.write(".pi/agent/models.json", &json!({"providers":{"saved":{"apiKey":KEY,"models":[]}}}));
     let before = tree(f.root.path());
-    // Every shipped native app adapter receives a valid target DTO, reaching its authorization branch.
     for app in [
         "claude",
         "codex",
@@ -369,7 +366,6 @@ async fn cc04_api_security_reads_errors_and_progress_are_safe() {
     }
     assert_eq!(f.request("GET", "/app-providers/pi/missing", "a", TOKEN, Value::Null).await.0, 404);
     assert_eq!(tree(f.root.path()), before);
-    // Malformed native source must expose a logical parse location, never a source excerpt.
     std::fs::create_dir(f.root.path().join(".claude")).unwrap();
     std::fs::write(
         f.root.path().join(".claude/settings.json"),

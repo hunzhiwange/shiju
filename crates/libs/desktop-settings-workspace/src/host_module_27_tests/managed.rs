@@ -121,7 +121,6 @@ async fn worktree_inventory_loads_only_selected_project_and_keeps_git_rows_on_me
                     Err(e) => panic!("missing {expected}: {e}"),
                 }
             };
-            // Accepted sockets can inherit the listener's nonblocking mode on macOS.
             stream.set_nonblocking(false).unwrap();
             stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
             let mut header = Vec::new();

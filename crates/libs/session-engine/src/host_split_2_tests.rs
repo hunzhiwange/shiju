@@ -1,4 +1,3 @@
-//! 纯提示词组成契约；已解析指令由端口提供，不验证真实文件读取。
 use super::{PromptHost, system_with_metadata};
 
 struct Host;

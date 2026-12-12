@@ -1,4 +1,3 @@
-//! Install the signed controller outside the enclosing desktop bundle for TCC attribution.
 use config_runtime_paths::{BUNDLED_COMPUTER_USE_APP_NAME, BUNDLED_COMPUTER_USE_EXECUTABLE};
 use std::{
     ffi::CString,
@@ -48,7 +47,6 @@ pub(super) fn install(source: &Path, config_dir: &Path) -> io::Result<PathBuf> {
     verify(&staged)?;
     let from = CString::new(staged.as_os_str().as_bytes())?;
     let to = CString::new(target.as_os_str().as_bytes())?;
-    // Both paths are in Helpers, so the upgrade never leaves the app missing.
     if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), rename_flags) } != 0 {
         return Err(io::Error::last_os_error());
     }

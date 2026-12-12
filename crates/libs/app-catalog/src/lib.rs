@@ -1,4 +1,3 @@
-//! Application catalog, ACP projections and pure execution-host preference rules.
 pub mod acp_projection;
 #[cfg(test)]
 mod acp_projection_tests;

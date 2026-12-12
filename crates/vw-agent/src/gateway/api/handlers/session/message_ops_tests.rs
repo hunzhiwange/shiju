@@ -1,4 +1,3 @@
-//! Concrete host handler signatures remain registered here.
 use super::*;
 
 #[test]

@@ -1,5 +1,3 @@
-// 验证预览搜索消息在当前路由层保持无副作用。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -7,7 +5,6 @@ fn test_module_is_wired() {
     assert!(module.ends_with("search_tests"));
 }
 
-// 宿主契约：核对 App 字段投影及 GotoLineChanged, SearchChanged, SearchEditorAction, update 的消息/任务接线。
 #[test]
 fn update_ignores_all_routed_search_messages_without_scheduling_work() {
     let messages = [

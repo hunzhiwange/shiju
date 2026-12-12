@@ -1,4 +1,3 @@
-//! 详情弹窗的只读投影；编辑历史与会话状态仍由会话域持有。
 use iced::{widget::{Id, text_editor}, mouse};
 #[derive(Clone, Copy)]
 pub struct DialogInput<'a> {

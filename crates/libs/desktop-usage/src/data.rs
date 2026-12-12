@@ -1,39 +1,21 @@
-//! 用量视图的数据整理层，将原始会话与模型用量转换为界面可直接消费的结构。
-
 use session_ui_types as models;
 
-/// UsageData 数据结构，承载当前模块对外传递的显式状态。
 pub struct UsageData {
-    /// total tokens 字段，保存渲染或状态更新所需的输入数据。
     pub total_tokens: i64,
-    /// session 字段，保存渲染或状态更新所需的输入数据。
     pub session: Option<models::ChatSession>,
-    /// session id 字段，保存渲染或状态更新所需的输入数据。
     #[allow(dead_code)]
     pub session_id: String,
-    /// message count 字段，保存渲染或状态更新所需的输入数据。
     pub message_count: usize,
-    /// call count 字段，保存渲染或状态更新所需的输入数据。
     pub call_count: usize,
-    /// session title 字段，保存渲染或状态更新所需的输入数据。
     pub session_title: String,
-    /// last step input tokens 字段，保存渲染或状态更新所需的输入数据。
     pub last_step_input_tokens: i64,
-    /// last step output tokens 字段，保存渲染或状态更新所需的输入数据。
     pub last_step_output_tokens: i64,
-    /// last step cached tokens 字段，保存渲染或状态更新所需的输入数据。
     pub last_step_cached_tokens: i64,
-    /// last step reasoning tokens 字段，保存渲染或状态更新所需的输入数据。
     pub last_step_reasoning_tokens: i64,
-    /// last step total tokens 字段，保存渲染或状态更新所需的输入数据。
     pub last_step_total_tokens: i64,
-    /// user msgs 字段，保存渲染或状态更新所需的输入数据。
     pub user_msgs: usize,
-    /// assistant msgs 字段，保存渲染或状态更新所需的输入数据。
     pub assistant_msgs: usize,
-    /// system msgs 字段，保存渲染或状态更新所需的输入数据。
     pub system_msgs: usize,
-    /// tool msgs 字段，保存渲染或状态更新所需的输入数据。
     pub tool_msgs: usize,
 }
 

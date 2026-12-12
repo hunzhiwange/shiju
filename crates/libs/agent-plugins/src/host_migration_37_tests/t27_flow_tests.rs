@@ -1,5 +1,3 @@
-//! Replace only provider networking and user answers; keep source checks, question store,
-//! callback listener, HTTP token exchange and their cancellation lifetimes real.
 use plugin_mcp::{mcp_elicitation::FormOwner, mcp_oauth_discovery::bind};
 use super::Source;
 use agent_question as question;
@@ -115,7 +113,6 @@ async fn run(scenario: &'static str) {
                         "https://auth.example/token" | "https://auth.example/register"
                     ));
                     token_url.set_path(endpoint.path());
-                    // The only substituted boundary is the external provider address.
                     let client = reqwest_012::Client::builder()
                         .no_proxy()
                         .redirect(reqwest_012::redirect::Policy::none())

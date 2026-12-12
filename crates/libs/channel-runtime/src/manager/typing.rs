@@ -1,10 +1,5 @@
-//! 代理处理任务期间的通道输入状态刷新与取消清理。
-
 use super::*;
 
-/// 周期性刷新输入状态，跳过错过的 tick，避免延迟后集中发送。
-/// 取消令牌触发后退出循环并尝试停止输入状态；发送失败仅记调试日志。
-/// 调用方应取消令牌并等待任务完成，以便执行清理。
 pub fn spawn_scoped_typing_task(
     channel: Arc<dyn Channel>,
     recipient: String,

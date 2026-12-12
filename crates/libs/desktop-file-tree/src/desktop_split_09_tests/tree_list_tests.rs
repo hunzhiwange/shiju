@@ -1,6 +1,3 @@
-//! 验证文件树路径建模、展开键、选择优先级与变更列表视图。
-//! 重复分隔符、根文件、嵌套目录和不同菜单来源用于约束树模型的规范化与隔离。
-
 use super::ViewState;
 use super::model::build_file_tree_model;
 use super::tree_list::{build_changes_list, build_file_tree_list};
@@ -216,7 +213,6 @@ impl<'a> RowScene<'a> {
                 }
             })
             .collect();
-        // Rasterize the actual SVG/text layers too: Chinese shaping must survive draw.
         use iced::advanced::renderer::Headless as _;
         let pixels =
             renderer.screenshot(iced::Size::new(640, 700), 1.0, theme.palette().background);

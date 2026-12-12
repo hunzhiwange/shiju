@@ -1,5 +1,3 @@
-//! Exercise the actual chat configuration views with an isolated desktop state.
-
 use super::with_modal;
 use crate::app::components::input_panel::model_popover;
 use crate::app::components::overlays::AboveOverlay;
@@ -217,7 +215,6 @@ fn capture(
         &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
     );
     assert!(messages.is_empty(), "{messages:?}");
-    // Iced rebuilds the overlay between update and draw, as it does in the application.
     ui.draw(
         renderer,
         theme,
@@ -336,7 +333,6 @@ fn model_overlay(app: &App) -> Element<'_, Message> {
     .into()
 }
 
-// 宿主保留：跨域 ACP 能力读回、设置更新与宿主浮层交互契约。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ui_refresh_42_model_search_stays_visible_in_short_overlay() {
     if !isolated("ui_refresh_42_model_search_stays_visible_in_short_overlay") {
@@ -394,7 +390,6 @@ async fn ui_refresh_42_model_search_stays_visible_in_short_overlay() {
     ));
 }
 
-// 当前会话关闭不得影响其它会话的后端选项状态。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ui_refresh_42_close_modal_is_scoped_to_current_session() {
     if !isolated("ui_refresh_42_close_modal_is_scoped_to_current_session") { return; }
@@ -413,7 +408,6 @@ async fn ui_refresh_42_close_modal_is_scoped_to_current_session() {
 
 
 
-// 宿主保留：跨域 ACP 能力读回、设置更新与宿主浮层交互契约。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ui_refresh_42_acp_effort_is_editable_between_turns() {
     if !isolated("ui_refresh_42_acp_effort_is_editable_between_turns") {
@@ -460,7 +454,6 @@ pub(in crate::app::components::input_panel) async fn verify_effort_entry(test: &
     let panel = || container(Space::new()).width(Length::Fill).height(Length::Fill).into();
     {
         let mut ui = scene(super::super::view(&app), &mut renderer, size);
-        // The input panel's drag wrapper forwards clicks but does not expose widget bounds.
         let entry = (65..180).step_by(5).any(|y| {
             (220..370).step_by(10).any(|x| {
                 click(&mut ui, &mut renderer, Point::new(x as f32, y as f32))
@@ -575,7 +568,6 @@ async fn windows_acp_options_refresh_preserves_session_model_and_replaces_permis
     assert_eq!(failed.model, "fixture/model-03");
     assert_eq!(failed.acp_options_state.options.access_status.unwrap().support, AcpAccessSupport::Failed);
 
-    // Simulate a gateway readback after revocation with no model binding in this receipt.
     options.selected_model = None;
     options.access_status = Some(AcpAccessStatus {
         requested: false,

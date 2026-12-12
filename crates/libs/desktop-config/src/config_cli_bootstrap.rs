@@ -1,7 +1,3 @@
-//! 桌面启动阶段的 CLI 与本机服务引导逻辑。
-//!
-//! 这里不依赖 gateway，因为它的职责正是确保 gateway 所在的本机服务可用。
-
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 #[cfg(not(target_arch = "wasm32"))]
@@ -98,7 +94,6 @@ pub async fn bootstrap_cli_service_async(config: GatewayClientSystemSettingsConf
 
 #[cfg(not(target_arch = "wasm32"))]
 fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: Option<PathBuf>) -> Result<(), String> {
-    // 开发环境由开发者运行 gateway，不能安装 CLI 或注册常驻服务抢占端口。
     if cfg!(debug_assertions) {
         tracing::debug!(target: "vw_desktop", "development build uses a manually started gateway");
         return Ok(());
@@ -160,7 +155,6 @@ fn ensure_cli_installed(home: &Path) -> Result<PathBuf, String> {
     {
         tracing::warn!(target: "vw_desktop", %error, "failed to install the bundled computer use app");
     }
-    // A previously installed gateway may still be missing the bundled bridge.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if let Err(error) = sync_aionrs_bridge(&source_bin, &target_bin) {
         tracing::warn!(target: "vw_desktop", %error, "failed to install the bundled aionrs ACP bridge");
@@ -170,7 +164,6 @@ fn ensure_cli_installed(home: &Path) -> Result<PathBuf, String> {
     }
 
     fs::create_dir_all(&install_dir).map_err(|err| format!("创建 CLI 安装目录失败: {err}"))?;
-    // 计划任务与桌面直接启动的 daemon 都必须退出，才能切换到新的构建。
     #[cfg(windows)]
     if target_bin.is_file() {
         run_cli_command(
@@ -339,7 +332,6 @@ fn same_file_contents(left: &Path, right: &Path) -> Result<bool, String> {
     Ok(left_bytes == right_bytes)
 }
 
-/// 后台引导命令不应在 Windows 桌面启动期间创建控制台窗口。
 #[cfg(not(target_arch = "wasm32"))]
 fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let command = Command::new(program);
@@ -347,7 +339,7 @@ fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let command = {
         use std::os::windows::process::CommandExt;
         let mut command = command;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        command.creation_flags(0x0800_0000);
         command
     };
     command

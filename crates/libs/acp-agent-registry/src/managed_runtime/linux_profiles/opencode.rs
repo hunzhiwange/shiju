@@ -1,4 +1,3 @@
-//! Fixed OpenCode Linux runtime for native sessions with a current full-access grant.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, LINUX_GNU, Stage};
 use serde::Deserialize;

@@ -1,4 +1,3 @@
-//! Bounded text/tool conversion through a request-local Chat wire representation.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};

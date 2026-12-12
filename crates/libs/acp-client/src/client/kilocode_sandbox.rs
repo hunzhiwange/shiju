@@ -1,4 +1,3 @@
-//! Start the dedicated launcher using only host-owned Kilocode profile inputs.
 use super::*;
 use std::path::{Path, PathBuf};
 

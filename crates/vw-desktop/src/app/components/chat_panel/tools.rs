@@ -1,4 +1,3 @@
-//! Tool domain exports and desktop cross-domain view ports.
 mod advanced_view;
 mod card_adapter;
 mod command_summary_view;

@@ -1,5 +1,3 @@
-//! Run an explicitly selected file transcription model in a chat turn.
-
 use std::path::Path;
 
 use agent_gateway::api::media::{MediaModelSelection, MediaSessionQuery};

@@ -86,7 +86,6 @@ fn windows_acp_components_require_complete_disjoint_pinned_inputs() {
         ("/script", json!("missing.js")),
     ] {
         let mut bad = valid.clone();
-        // Some rejection cases add new fields rather than editing existing ones.
         if let Some(target) = bad.pointer_mut(pointer) {
             *target = value;
         } else if let Some(field) = pointer.strip_prefix("/files/") {
@@ -156,7 +155,6 @@ fn windows_acp_components_verify_final_node_script_and_native_helper_on_both_tar
         assert!(verify_native(root.path(), &reviewed, arch).is_err());
         std::fs::remove_file(root.path().join("extra.js")).unwrap();
         std::fs::write(&native, image(foreign, true)).unwrap();
-        // Pin the altered helper to prove architecture is checked beyond hashes.
         reviewed = artifact(recipe(&node, &image(foreign, true)));
         assert!(verify_native(root.path(), &reviewed, arch).is_err());
     }

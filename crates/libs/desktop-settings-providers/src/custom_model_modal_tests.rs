@@ -1,4 +1,3 @@
-//! 模型弹窗使用局部提供商状态，无需启动桌面 App。
 use crate::provider_view_test_support::{Fixture, style};
 use crate::state::CustomProviderModelModalState;
 use crate::view_message::Message;

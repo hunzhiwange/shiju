@@ -1,4 +1,3 @@
-//! Whole-page domain assertions migrated from the desktop.
 mod acp_fixture;
 mod acp_view;
 mod catalog_fixture;

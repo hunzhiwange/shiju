@@ -1,4 +1,3 @@
-//! Local synthesis and bounded playback; model routing remains in ordinary chat.
 use super::{
     local::{self, Cancellation},
     playback::Playback,
@@ -21,7 +20,6 @@ impl Drop for CancelOnDrop {
         self.0.cancel();
     }
 }
-/// The worker owns the non-Send audio stream. Dropping this future cancels synthesis too.
 pub async fn speak(
     text: String,
     voice: Option<String>,
@@ -74,7 +72,6 @@ fn play<S>(
         if Instant::now() >= deadline {
             return Err("扬声器播放超时，请检查输出设备。".into());
         }
-        // At most one second ahead, in 100 ms packets, below the two-second queue cap.
         if offset < pcm.len() && (offset as u64).saturating_sub(playback.played_ms() * 24) < 24_000
         {
             let end = (offset + 2400).min(pcm.len());

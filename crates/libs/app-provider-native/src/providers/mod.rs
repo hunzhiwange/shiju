@@ -1,4 +1,3 @@
-//! Native provider formats and guarded file adapters.
 pub use app_provider_validation::validate_identity;
 pub use app_provider_core::basic;
 pub(crate) use app_provider_projection::opencode_schema;

@@ -1,5 +1,3 @@
-//! Selects native or JavaScript usage queries before execution.
-
 use std::fmt::{self, Write};
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +21,6 @@ pub enum UsageTemplate {
     OfficialSubscription,
 }
 
-/// Account usage resolved from the provider's trusted identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountUsage {
     GitHubCopilot,
@@ -38,7 +35,6 @@ pub enum NativeTemplate {
     OfficialSubscription,
 }
 
-/// Script-specific inputs already resolved on the authorized host.
 #[derive(Clone, Copy, Default)]
 pub struct ScriptParameters<'a> {
     pub api_key: Option<&'a str>,
@@ -47,7 +43,6 @@ pub struct ScriptParameters<'a> {
     pub user_id: Option<&'a str>,
 }
 
-/// Fallback values from the authorized provider record.
 #[derive(Clone, Copy, Default)]
 pub struct ProviderDefaults<'a> {
     pub api_key: Option<&'a str>,
@@ -86,7 +81,6 @@ pub enum PreparedUsage<'a> {
     Script(PreparedUsageScript<'a>),
 }
 
-/// The source and base URL can contain credentials. Keep them on the execution host.
 pub struct PreparedUsageScript<'a> {
     template: UsageTemplate,
     source: String,
@@ -110,7 +104,6 @@ impl PreparedUsageScript<'_> {
 }
 
 impl UsageTemplate {
-    /// Unexpanded, static editor source. Native templates have no JavaScript.
     pub fn preset_source(self) -> Option<&'static str> {
         match self {
             Self::Custom => Some(CUSTOM),
@@ -123,8 +116,6 @@ impl UsageTemplate {
         }
     }
 
-    /// Keep native account queries on their dedicated path, then honor an explicit
-    /// template. Legacy New API fields take precedence over URL-based detection.
     pub fn select(
         saved: Option<Self>,
         account: Option<AccountUsage>,
@@ -149,8 +140,6 @@ impl UsageTemplate {
         }
     }
 
-    /// Saved source can customize any script template. Native templates bypass
-    /// source and parameter handling entirely.
     pub fn prepare<'a>(
         self,
         saved_source: Option<&str>,
@@ -194,14 +183,11 @@ impl UsageTemplate {
                 })
             {
                 let value = value.ok_or(TemplateError::MissingParameter(parameter))?;
-                // The same escapes work in single quotes, double quotes and template
-                // literals. No value can introduce a delimiter or a ${...} expression.
                 for unit in value.encode_utf16() {
                     write!(rendered, "\\u{unit:04x}").expect("writing to String cannot fail");
                 }
                 remaining = tail;
             } else {
-                // Preserve arbitrary JavaScript, including nested blocks.
                 rendered.push('{');
                 remaining = &remaining[prefix.len() + 1..];
             }

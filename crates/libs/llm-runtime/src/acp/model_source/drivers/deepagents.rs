@@ -1,8 +1,6 @@
-//! Reviewed DeepAgents 0.1.42 uses an explicit OpenAI Chat model and private relay.
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
-/// Production skill selection requires a reviewed session-model launch.
 pub const fn supports_session_view_target() -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
 }
@@ -61,7 +59,6 @@ pub fn configure(
     ]))?;
     #[cfg(windows)]
     {
-        // Keep the exact installed argv; bind model/workspace in a private file.
         return profile.overlay_environment(HashMap::from([(
             "SHIJU_DEEPAGENTS_CONFIG".into(),
             private_config.to_string_lossy().into_owned(),

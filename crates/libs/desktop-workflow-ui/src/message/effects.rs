@@ -1,4 +1,3 @@
-//! Workflow file, gateway and image export tasks. Desktop injects gateway access.
 use super::{WorkflowMessage, WorkflowSaveTarget};
 use desktop_workflow_model::*;
 use desktop_workflow_state::state::*;

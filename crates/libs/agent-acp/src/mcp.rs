@@ -1,4 +1,3 @@
-//! 入站会话 MCP 配置的传输与名称验证。
 use std::collections::HashSet;
 use agent_client_protocol::McpServer;
 use acp_server::server::BackendError;
@@ -38,7 +37,6 @@ use plugin_mcp::mcp_connections::McpSessionConnections;
 use mcp_client::server_name;
 pub type SessionToolset = session_port::SessionToolset<ToolCatalogSnapshot, McpSessionConnections>;
 
-/// 完整探测所有配置；任何一项失败都不返回部分工具。
 pub async fn prepare_session_tools(
     servers: &[McpServer],
     connections: Arc<McpSessionConnections>,

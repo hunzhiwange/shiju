@@ -1,4 +1,3 @@
-//! Gateway adapters for public voice services.
 pub mod realtime;
 pub mod realtime_handoff;
 #[cfg(test)]
@@ -10,8 +9,6 @@ use vw_api_voice::VoiceErrorCode;
 use config_voice::VoiceConfig;
 
 impl TranscriptionProvider {
-    /// Resolves only gateway-owned API credentials in the caller's tenant/project scope.
-    /// ChatGPT OAuth credentials are deliberately not accepted for the public audio API.
     pub async fn from_config(config: &VoiceConfig) -> Result<Self, TranscriptionError> {
         config
             .validate()
@@ -30,7 +27,6 @@ impl TranscriptionProvider {
 mod transcription_tests;
 
 impl realtime::RealtimeSession {
-    /// A fresh no-tool session, without chat history or input audio.
     pub async fn preview_from_config(config: &VoiceConfig) -> Result<Self, VoiceErrorCode> {
         let (base, key) =
             voice_credentials(config).await.map_err(|_| VoiceErrorCode::ProviderAuth)?;
@@ -50,7 +46,6 @@ impl realtime::RealtimeSession {
         );
         Self::connect_preview(&base, &key, builder, config, provider, id).await
     }
-    /// Caller establishes tenant/project scope before resolving the provider reference.
     pub async fn from_config(
         config: &VoiceConfig,
         voice_session_id: vw_api_voice::VoiceId,

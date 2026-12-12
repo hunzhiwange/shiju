@@ -1,5 +1,3 @@
-// 验证调度器开关、任务上限与并发数的边界处理。
-
 use super::*;
 use super::update as domain_update;
 

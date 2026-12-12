@@ -1,4 +1,3 @@
-//! Preferences share the gateway settings database, never execution-host files.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use axum::{

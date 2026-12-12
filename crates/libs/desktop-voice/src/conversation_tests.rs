@@ -151,7 +151,6 @@ async fn voice_task_11_end_cancels_pending_gateway_connection() {
         let mut request = [0; 4096];
         assert!(pending.read(&mut request).await.unwrap() > 0);
         ready.send(()).unwrap();
-        // Drain any remaining request bytes, then observe socket destruction.
         loop {
             if pending.read(&mut request).await.unwrap() == 0 {
                 break;

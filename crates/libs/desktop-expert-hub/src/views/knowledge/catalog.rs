@@ -1,4 +1,3 @@
-//! 两级目录均从服务端 total 计算分页；加载时禁用翻页和重复刷新。
 use super::super::styles;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style,

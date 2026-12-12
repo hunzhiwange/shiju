@@ -1,4 +1,3 @@
-//! 工具循环领域回归与真实宿主端口场景。泛型场景由宿主测试传入实际服务。
 #[cfg(test)]
 use anyhow::Result;
 #[cfg(test)]

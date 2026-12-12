@@ -1,6 +1,5 @@
 use super::*;
 
-/// 校验详情目标、项目范围和安装目标后开始一次安装请求。
 pub fn begin_install(
     state: &mut PublicSkillMarketState,
     project_path: Option<&str>,
@@ -86,7 +85,6 @@ pub(super) fn install_selection(
     SkillMarketInstallSelectionDto { target, scope }
 }
 
-/// 为当前选中的已安装技能启动批量启停或删除操作。
 pub fn begin_batch_action(
     state: &mut PublicSkillMarketState,
     project_path: Option<&str>,

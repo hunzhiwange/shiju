@@ -1,5 +1,3 @@
-//! 验证插件来源发现、禁用过滤、去重优先级与无效目录处理。
-
 use super::{DiscoveredPlugin, PluginDiscoveryOptions, discover_plugins};
 use serde_json::json;
 use std::collections::HashSet;
@@ -7,7 +5,6 @@ use std::fs;
 use std::path::Path;
 use config_plugins::PluginsConfig;
 
-// 每个来源使用独立清单夹具，以便验证来源排序和名称冲突。
 fn write_plugin_manifest(plugin_root: &Path, name: &str) {
     let manifest_dir = plugin_root.join(".vibewindow-plugin");
     fs::create_dir_all(&manifest_dir).expect("manifest dir");
@@ -108,7 +105,6 @@ fn plugin_loader_accepts_absolute_configured_source_and_deduplicates_canonical_s
 }
 
 #[test]
-// 工作区显式选择优先于全局副本，测试锁定最终被选择的根目录。
 fn plugin_loader_prefers_workspace_source_for_duplicate_name() {
     let dir = tempfile::tempdir().expect("temp dir");
     let workspace_dir = dir.path().join("workspace");

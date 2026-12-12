@@ -1,5 +1,3 @@
-//! Real CLI acceptance orchestration; callers supply actual host configuration writes.
-//! No simulated runtime or permission implementation is provided here.
 use super::host::{Host, HostFuture};
 use serde_json::Value;
 use std::path::Path;

@@ -1,6 +1,3 @@
-//! 验证聊天消息视图构建。
-//! 测试聚焦消息类型与渲染输出的映射，防止 UI 回归影响可读性。
-
 use super::should_use_user_message_editor;
 use crate::host_module_5_tests::fixture::RenderFixture as App;
 use crate::host_module_5_tests::message_view;

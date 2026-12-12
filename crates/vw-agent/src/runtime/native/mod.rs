@@ -1,4 +1,3 @@
-//! Native runtime compatibility exports.
 pub use agent_runtime::native::*;
 
 #[cfg(test)]

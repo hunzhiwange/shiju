@@ -36,8 +36,6 @@ pub fn normalize_system_settings_config(
     cfg
 }
 
-// The gateway merges objects recursively. Null deletes an object key, while arrays
-// and scalars are replaced as a whole.
 pub fn retain_changed_settings(before: &Value, after: &mut Value) -> bool {
     match (before, after) {
         (Value::Object(before), Value::Object(after)) => {
@@ -79,8 +77,6 @@ pub fn legacy_gateway_client_bootstrap_cache_path(&self) -> Option<std::path::Pa
     self.legacy_config_dir.as_ref().map(|d| d.join("gateway-client-bootstrap.json"))
 }
 
-/// 模块内可见函数，执行 load_gateway_client_bootstrap_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_gateway_client_bootstrap_config(&self) -> GatewayClientSystemSettingsConfig {
     #[cfg(target_arch = "wasm32")]
     {
@@ -108,7 +104,6 @@ pub fn load_gateway_client_bootstrap_config(&self) -> GatewayClientSystemSetting
         .unwrap_or_default()
 }
 
-/// 保存供原生启动或浏览器重载使用的本机连接配置。
 pub fn save_gateway_client_bootstrap_config(&self,
     config: &GatewayClientSystemSettingsConfig,
 ) -> Result<(), String> {
@@ -161,8 +156,6 @@ pub async fn patch_desktop_system_settings_via_gateway(&self,
     let client = self.gateway_client()?;
     gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_system_settings_patch(patch).await
 }
-/// 公开函数，执行 load_system_settings_config_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn load_system_settings_config_async(&self) -> Result<AppSystemSettingsConfig, String> {
     match self.fetch_desktop_system_settings_via_gateway().await {
         Ok(Some(config)) => {
@@ -187,8 +180,6 @@ pub async fn load_system_settings_config_async(&self) -> Result<AppSystemSetting
         }
     }
 }
-/// 公开函数，执行 update_system_settings_config_result_async 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub async fn update_system_settings_config_result_async(&self,
     update: impl FnOnce(&mut AppSystemSettingsConfig) + Send,
 ) -> Result<(), String> {
@@ -207,8 +198,6 @@ pub async fn update_system_settings_config_result_async(&self,
     }
     self.patch_desktop_system_settings_via_gateway(&patch).await
 }
-/// 公开函数，执行 load_system_settings_config 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn load_system_settings_config(&self) -> AppSystemSettingsConfig {
     run_gateway_call(self.load_system_settings_config_async()).unwrap_or_else(|err| {
         if gateway_http::is_gateway_unavailable_error(&err) {

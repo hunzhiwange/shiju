@@ -1,5 +1,3 @@
-//! AGY MCP configuration on the authorized execution host.
-
 use crate::{
     mcp::{
         native_file::{JsonServerEdit, JsonServerPatch, NativeFile},
@@ -49,11 +47,8 @@ impl From<WriteError> for AgyMcpError {
 }
 
 pub enum AgyMcpEdit<'a> {
-    /// Publish a new binding. An existing same-name service conflicts.
     Insert(&'a McpConnectionDefinition),
-    /// Replace connection fields and enable a verified binding.
     Update(&'a McpConnectionDefinition),
-    /// Keep a verified binding and its options in the native file.
     Disable,
     Remove,
 }
@@ -66,8 +61,6 @@ pub struct AgyNativeServer {
 pub struct AgyMcp(AppWriteGuard);
 
 impl AgyMcp {
-    /// The executor supplies the authorized installation's host home.
-    /// AGY shares this configuration between native and provisioned profiles.
     pub fn open(home: &Path) -> Result<Self, WriteError> {
         Self::open_existing(home)?.ok_or(WriteError::InvalidResource)
     }
@@ -87,7 +80,6 @@ impl AgyMcp {
         NativeFile::new(&mut self.0, OsStr::new("mcp_config.json"))
     }
 
-    /// Keep these candidates on the host until catalog credential policy has been applied.
     pub fn read(
         &mut self,
     ) -> Result<BTreeMap<String, Result<AgyNativeServer, AgyMcpError>>, WriteError> {
@@ -101,8 +93,6 @@ impl AgyMcp {
             .collect())
     }
 
-    /// Supply host-private definitions with resolved credential values. Recheck the
-    /// saved revision and ownership before publishing updates, disables or removals.
     pub fn apply(
         &mut self,
         transactions: &ProviderTransactions,
@@ -140,7 +130,6 @@ impl AgyMcp {
             AgyMcpEdit::Disable | AgyMcpEdit::Remove => JsonServerEdit::Remove,
         };
         let patch = JsonServerPatch { section: SERVERS, id, edit };
-        // A no-op on AGY's initial blank file must keep the original bytes.
         let after = patch.apply(config)?.or_else(|| before.map(<[u8]>::to_vec));
         file.commit(transactions, tenant, before, &WholeFile::new(before, after), preflight)?;
         Ok(())
@@ -181,7 +170,6 @@ fn import_server(value: Value) -> Result<AgyNativeServer, AgyMcpError> {
         Some(Value::Bool(disabled)) => !disabled,
         Some(_) => return Err(AgyMcpError::InvalidDefinition),
     };
-    // Native options remain in the file. Only connection fields go into the catalog.
     fields.retain(|key, _| CONNECTION_FIELDS.contains(&key.as_str()));
     if let Some(url) = fields.remove("serverUrl")
         && fields.insert("url".into(), url).is_some()

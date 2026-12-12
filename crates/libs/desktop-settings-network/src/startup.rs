@@ -1,4 +1,3 @@
-//! Gateway startup snapshots and endpoint-scoped retry state.
 use iced::Task;
 use std::collections::HashMap;
 use desktop_config::config_desktop::{preferences_scope, PreferencesScope};
@@ -186,7 +185,6 @@ async fn load_snapshot(endpoint: GatewayEndpoint, loaded: Loaded) -> StartupGate
             let global = global.as_ref().map_err(Clone::clone)?;
             let mut settings = global.pointer("/app_ui/system_settings").cloned();
             if let Some(fields) = settings.as_mut().and_then(Value::as_object_mut) {
-                // The desktop connects using its local bootstrap file.
                 fields.remove("gateway_client");
             }
             let system = settings
@@ -260,8 +258,6 @@ async fn load_agent_snapshot(
     client: &GatewayClient,
     global: Config,
 ) -> Result<StartupAgentSnapshot, String> {
-    // The global API encrypts secrets. Keep the runtime config API for Agent settings,
-    // and use the global Gateway subtree as the Gateway settings loader did.
     let config_client = gateway_config::GatewayConfigClient::new(client.transport().clone());
     let (runtime, acp_catalog) =
         tokio::join!(config_client.config_get(None), config_client.global_acp_config_get());

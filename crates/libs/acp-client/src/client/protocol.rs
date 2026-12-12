@@ -1,8 +1,3 @@
-//! ACP 协议级会话调用。
-//!
-//! 本模块集中处理 initialize、session/new、session/load、session/resume 以及
-//! 会话策略解析。actor 只负责何时调用这些操作，以及如何维护运行时生命周期。
-
 use super::*;
 
 const MAX_REVIEWED_LINUX_MCP_SERVICES: usize = 16;
@@ -58,8 +53,6 @@ impl AcpClient {
                 .meta(Map::from_iter([("compass.owner-approval.v1".into(), json!(true))]));
         }
         if self.agent_name == "autohand" {
-            // The host owns workspace preparation and verification. Native ACP
-            // permission callbacks remain active; this does not select yolo mode.
             capabilities = capabilities
                 .meta(Map::from_iter([("autohandWorkspaceSetup".into(), json!("agent-managed"))]));
         }
@@ -179,7 +172,6 @@ impl AcpClient {
             })
             && crate::access_policy::qwen::verified_entry(&self.config.command, &self.config.args);
         self.actor_state.lock().qwen_confirmed_session = None;
-        // These managed adapters authenticate through their request-owned relay.
         if managed_claude_settings(&self.config).is_none()
             && !(self.agent_name == "antigravity" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))
         {
@@ -204,8 +196,6 @@ impl AcpClient {
             | SessionStrategy::LoadOrNew(id) => self.ensure_session_controls_ready(id)?,
         }
         let session_id = match session_strategy {
-            // actor 已验证连接健康且 cwd 未变。活跃会话的历史仍在对端，
-            // 重复 resume/load 不仅多余，还可能失败或重放旧输出。
             SessionStrategy::ResumeOrLoad(session_id)
             | SessionStrategy::ResumeLoadOrNew(session_id)
             | SessionStrategy::LoadOrNew(session_id)
@@ -226,9 +216,6 @@ impl AcpClient {
                     .await?;
                 session_id.clone()
             }
-            // A mount selection (including explicit revocation) must restore the
-            // original history. A failed restore is never permission to create
-            // a replacement session with a different native skill collection.
             SessionStrategy::ResumeLoadOrNew(session_id) if self.skill_mounts.is_some() => {
                 self.resolve_existing_session(conn, cwd, session_id.clone(), expected_session_id)
                     .await?;
@@ -738,8 +725,6 @@ impl AcpClient {
         cwd: &Path,
         session_id: String,
     ) -> Result<SessionInfo, AcpError> {
-        // Restore Kiro and Nova through load so the current client approval
-        // contract accompanies restoration.
         #[cfg(all(
             target_os = "linux",
             target_env = "gnu",

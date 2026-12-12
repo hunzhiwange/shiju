@@ -1,8 +1,3 @@
-//! HTTP 请求工具的 URL、方法、安全策略测试。
-//!
-//! 这些测试重点覆盖 SSRF 防护边界、域名 allowlist 归一化、只读模式阻断，
-//! 以及响应截断等不需要真实外网访问的本地逻辑。
-
 use super::{HttpRequestTool, Arc};
 use tool_types::Tool;
 use agent_security::{AutonomyLevel, SecurityPolicy};
@@ -14,7 +9,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 fn test_tool(allowed_domains: Vec<&str>) -> HttpRequestTool {
-    // 测试工具默认处于受监督模式，便于只聚焦 URL allowlist 和方法校验。
     let security = Arc::new(SecurityPolicy {
         autonomy: AutonomyLevel::Supervised,
         ..SecurityPolicy::default()

@@ -1,5 +1,3 @@
-//! 数据目录与日志的既有行为测试。
-
 use super::*;
 use std::fs;
 use std::path::{Path, PathBuf};

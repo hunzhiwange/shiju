@@ -2065,9 +2065,6 @@ async fn run_workflow_dhb_demo_yaml_runs_end_to_end() {
     assert_eq!(requests[0].top_k, 10);
 }
 
-/// 精简等价于 `dhb-zhishiku.yml`：start → knowledge-retrieval → llm → answer，
-/// 保留检索节点原生 `query_variable_selector` 与 `multiple_retrieval_config.top_k:10`，
-/// dataset_ids 为本地 UUID，LLM 节点模型为 `deepseek/deepseek-v4-pro`。
 fn dhb_demo_workflow() -> String {
     r#"
 workflow:

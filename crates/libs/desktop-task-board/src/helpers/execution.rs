@@ -1,33 +1,21 @@
 use desktop_task_model::{Task, TaskStatus, TaskBoardSettings, TaskType};
 use desktop_task_model::workflow::{DEFAULT_TASK_WORKFLOW_ID, TaskWorkflow, task_workflow_by_id};
 use desktop_task_executor::TaskLogStream;
-/// TASK_LOG_UI_MAX_ENTRY_CHARS 使用的固定配置值。
 pub const TASK_LOG_UI_MAX_ENTRY_CHARS: usize = 1200;
-/// TASK_LOG_UI_MAX_DETAIL_CHARS 使用的固定配置值。
 pub const TASK_LOG_UI_MAX_DETAIL_CHARS: usize = 2000;
-/// TASK_LOG_FLUSH_INTERVAL_MS 使用的固定配置值。
 pub const TASK_LOG_FLUSH_INTERVAL_MS: u64 = 800;
-/// TASK_EXECUTION_SCAN_BUDGET_MS 使用的固定配置值。
 pub const TASK_EXECUTION_SCAN_BUDGET_MS: u64 = 8;
-/// TASK_RUNNING_LOG_SCAN_BATCH 使用的固定配置值。
 pub const TASK_RUNNING_LOG_SCAN_BATCH: usize = 6;
-/// TASK_TIMEOUT_SCAN_BATCH 使用的固定配置值。
 #[allow(dead_code)]
 pub const TASK_TIMEOUT_SCAN_BATCH: usize = 32;
 #[allow(dead_code)]
-/// TASK_BOARD_REFRESH_INTERVAL_SECS 使用的固定配置值。
 pub const TASK_BOARD_REFRESH_INTERVAL_SECS: u64 = 60;
 #[allow(dead_code)]
-/// TASK_SCHEDULER_TICK_INTERVAL_SECS 使用的固定配置值。
 pub const TASK_SCHEDULER_TICK_INTERVAL_SECS: u64 = 1;
-/// TASK_AUTO_MERGE_TICK_INTERVAL_SECS 使用的固定配置值。
 pub const TASK_AUTO_MERGE_TICK_INTERVAL_SECS: u64 = 10;
-/// Agent Scheduler 命令飞行中状态同步延迟，避免命令卡住时日志面板也停住。
 pub const AGENT_SCHEDULER_COMMAND_IN_FLIGHT_SYNC_DELAY_SECS: u64 = 2;
 #[allow(dead_code)]
-/// TASK_AUTO_PROMOTE_TICK_INTERVAL_SECS 使用的固定配置值。
 pub const TASK_AUTO_PROMOTE_TICK_INTERVAL_SECS: u64 = 30;
-/// TASK_BOARD_WORKTREE_SNAPSHOT_INTERVAL_MS 使用的固定配置值。
 pub const TASK_BOARD_WORKTREE_SNAPSHOT_INTERVAL_MS: u64 = 15_000;
 #[allow(dead_code)]
 pub(super) const TASK_RUNNING_TIMEOUT_GRACE_LOG_MARKER: &str = "超时保活";
@@ -274,7 +262,6 @@ mod execution_tests;
 
 pub use super::timeouts::apply_execution_timeouts;
 
-/// 轮询运行任务日志；计划文件写入通过窄回调交给宿主。
 pub fn flush_running_task_logs(
     logs: &mut super::logs::TaskLogsState<'_>,
     executor: &mut desktop_task_executor::executor::state::TaskExecutorState,
@@ -323,7 +310,6 @@ pub fn log_flush_due(last: u64, force: bool, now: u64) -> bool {
     force || now.saturating_sub(last) >= TASK_LOG_FLUSH_INTERVAL_MS
 }
 
-/// 扫描超时并释放对应的本地运行标记。
 pub fn apply_execution_timeouts_and_finish(
     tasks: &mut [Task], settings: &TaskBoardSettings,
     executor: &mut desktop_task_executor::executor::state::TaskExecutorState,

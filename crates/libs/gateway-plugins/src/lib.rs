@@ -1,4 +1,3 @@
-//! Gateway plugin catalog and local management handlers.
 #![cfg(not(target_arch = "wasm32"))]
 
 use anyhow::{Result, bail};
@@ -19,7 +18,6 @@ use agent_plugins::{
 };
 mod artwork;
 
-/// 构建前端中立的插件 API 路由表。
 pub fn router<S, H: PluginHost>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -47,7 +45,6 @@ pub struct PluginSetEnabledRequest {
     pub enabled: bool,
 }
 
-/// 获取已发现插件目录。
 async fn catalog_get<H: PluginHost>() -> Result<Json<Vec<DesktopPluginCatalogEntryDto>>, ApiError> {
     let config = agent_config::runtime::get().await;
     let workspace_dir = config.workspace_dir.clone();
@@ -64,7 +61,6 @@ async fn catalog_get<H: PluginHost>() -> Result<Json<Vec<DesktopPluginCatalogEnt
     Ok(Json(items))
 }
 
-/// 获取单个插件详情。
 pub async fn detail_get<H: PluginHost>(
     Query(query): Query<PluginDetailQuery>,
 ) -> Result<Json<DesktopPluginDetailDto>, ApiError> {
@@ -85,7 +81,6 @@ pub async fn detail_get<H: PluginHost>(
     Ok(Json(detail))
 }
 
-/// 设置本地插件启用状态。
 pub async fn set_enabled_post<H: PluginHost>(
     Json(body): Json<PluginSetEnabledRequest>,
 ) -> Result<Json<DesktopPluginPathDto>, ApiError> {
@@ -106,7 +101,6 @@ pub async fn set_enabled_post<H: PluginHost>(
     Ok(Json(DesktopPluginPathDto { path }))
 }
 
-/// 删除本地插件目录。
 pub async fn delete_post<H: PluginHost>(
     Json(body): Json<PluginMutationRequest>,
 ) -> Result<Json<DesktopPluginPathDto>, ApiError> {
@@ -280,7 +274,6 @@ fn path_string(path: &Path) -> String {
 mod operations;
 pub use operations::Pending;
 
-/// Mutations use the authenticated running gateway state, never a client-supplied install root.
 pub fn stateful_router<H: PluginHost>() -> Router<H::State> {
     operations::router::<H>()
 }

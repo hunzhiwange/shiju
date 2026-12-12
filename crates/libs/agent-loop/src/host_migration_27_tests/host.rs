@@ -1,4 +1,3 @@
-//! Limited context for scripted loop tests; real executor and history rules are reused.
 use std::{path::{Path, PathBuf}, sync::Arc};
 use serde_json::Value;
 use tool_context::{context::ToolUseContext, host::ContextHost, PermissionDecision};

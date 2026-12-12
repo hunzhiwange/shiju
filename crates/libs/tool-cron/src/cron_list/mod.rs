@@ -1,7 +1,3 @@
-//! Cron 任务列表工具
-//!
-//! 列出所有已计划的定时任务。
-
 use tool_types::{Tool, ToolResult};
 use agent_config::runtime::Config;
 use agent_cron as cron;

@@ -1,4 +1,3 @@
-//! 移动外壳；全局通知、认证和审批浮层由 App::view 统一挂载。
 use crate::app::assets::{Icon, get_icon};
 use crate::app::message::ViewMessage;
 #[cfg(not(target_arch = "wasm32"))]
@@ -93,7 +92,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     dialogs::view(app, base)
 }
 
-/// 原生窗口控制区与页面导航分行，避免窄屏下挤占返回按钮。
 fn header<'a>(app: &App, title: &'a str) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let controls = row![
@@ -119,7 +117,6 @@ fn header<'a>(app: &App, title: &'a str) -> Element<'a, Message> {
     let controls = container(controls)
         .padding(crate::app::components::top_bar::windows_caption_insets(app))
         .into();
-    // macOS 使用透明标题栏，原生红黄绿按钮仍占用顶部 28px。
     #[cfg(target_os = "macos")]
     {
         let titlebar = iced::widget::mouse_area(
@@ -134,7 +131,6 @@ fn header<'a>(app: &App, title: &'a str) -> Element<'a, Message> {
     controls
 }
 
-/// 通栏底部导航：图标在上、标签在下，背景延伸至页面底边。
 fn bottom_navigation(app: &App) -> Element<'_, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let mine = app.mobile_layout.mine_open;
@@ -223,7 +219,6 @@ fn bottom_tab(
                 ..Default::default()
             }
         });
-    // 当前项目页重复点击保持打开，避免底部标签像抽屉开关一样关闭页面。
     if selected { button.into() } else { button.on_press(message).into() }
 }
 
@@ -253,7 +248,6 @@ fn navigation_icon(
     header_icon(get_icon(icon), label, message)
 }
 
-/// 顶部图标共用尺寸、命中区域、交互反馈及下方提示。
 fn header_icon(
     icon: iced::widget::svg::Handle,
     label: &'static str,
@@ -278,7 +272,6 @@ fn header_icon(
     tooltip(control, tip, tooltip::Position::Bottom).gap(6).into()
 }
 
-/// 页面铺满视口；限宽只应用于标题和内容，底栏始终通栏。
 pub(crate) fn narrow_view(app: &App) -> Element<'_, Message> {
     view(app)
 }

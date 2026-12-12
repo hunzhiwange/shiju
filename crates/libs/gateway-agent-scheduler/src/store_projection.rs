@@ -1,4 +1,3 @@
-//! Scheduler DTO projections, validation and public error mapping.
 use super::*;
 pub fn start_command_is_idempotent_for_status(status: AgentTaskStatus) -> bool {
     matches!(

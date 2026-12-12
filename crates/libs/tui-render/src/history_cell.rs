@@ -1,10 +1,6 @@
-//! 历史展示单元的共享渲染协议。
-
 use ratatui::prelude::*;
 use ratatui::widgets::{Paragraph, Wrap};
 
-/// 复制版 Codex 转录中的单个展示单元。
-/// A single display unit in the copied Codex transcript.
 pub trait HistoryCell: std::fmt::Debug + Send + Sync + std::any::Any {
     fn display_lines(&self, width: u16) -> Vec<Line<'static>>;
 

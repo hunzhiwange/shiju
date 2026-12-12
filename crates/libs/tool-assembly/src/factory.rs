@@ -1,4 +1,3 @@
-//! Tool selection and ordered factory assembly. The host only constructs concrete tools.
 use crate::Tool;
 use crate::toolset::boxed_registry_from_arcs;
 use crate::discovery::ToolDiscoveryCatalog;
@@ -229,8 +228,6 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
                 && context.delegated_security().is_none()
         })
         .map(|context| {
-            // System Settings and the scheduler resolve the shared cron directory
-            // without a project root. Each job still carries its execution project.
             let tenant = context.tenant_scope();
             let global = match H::block_on(async move {
                 agent_config::runtime::get_global_for_tenant_without_env(&tenant).await
@@ -386,7 +383,6 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
 
     register_search::<H>(&mut tool_arcs);
 
-    // A paid media submission requires its own runtime call ID for replay.
     let batch_tools = Arc::new(
         tool_arcs.iter().filter(|tool| tool.name() != crate::ids::MEDIA_SUBMIT_TOOL_ID)
             .cloned().collect(),

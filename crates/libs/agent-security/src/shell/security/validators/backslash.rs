@@ -1,8 +1,3 @@
-//! 反斜杠混淆 validator。
-//!
-//! 阻断用反斜杠隐藏空白或 shell 操作符的命令，因为这类写法会让审阅文本与实际
-//! shell token 边界不一致。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

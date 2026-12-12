@@ -1,4 +1,3 @@
-//! Reachability is deliberately separate from billable model and streaming checks.
 use desktop_ui_controls::system_settings_common::*;
 use super::{model::{self, Event}, model_state::*};
 type Message = Event;

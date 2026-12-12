@@ -1,4 +1,3 @@
-//! Explicit construction port: records selected tool IDs; never executes a fake tool.
 use super::host::Host;
 use crate::{Tool, ToolResult, factory::*, runtime::*, discovery::ToolDiscoveryCatalog};
 use std::{sync::Arc, path::{Path, PathBuf}, collections::HashMap};

@@ -1,5 +1,3 @@
-//! 与 Codex 调用形态兼容的判定逻辑。
-
 use std::path::Path;
 
 fn basename_token(value: &str) -> String {

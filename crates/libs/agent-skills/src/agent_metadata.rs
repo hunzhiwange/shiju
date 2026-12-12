@@ -1,5 +1,3 @@
-//! Plugin skill declarations are metadata, never delegated-agent or tool grants.
-
 use serde::Serialize;
 use std::path::PathBuf;
 

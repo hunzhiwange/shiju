@@ -244,7 +244,6 @@ async fn acp_diagnostic_ignores_stale_results_render_both_themes() {
     }
 }
 
-/// Exercise shaping and layout with overflowing fields, rather than only building Element.
 #[tokio::test(flavor = "multi_thread")]
 async fn acp_configuration_flow_regression_long_editor_keeps_actions_visible() {
     use iced::advanced::renderer::Headless;

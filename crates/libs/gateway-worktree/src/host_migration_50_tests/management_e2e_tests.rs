@@ -13,8 +13,6 @@ use {
 };
 use config_worktree::WorktreeSettings;
 
-// A process owns all lazy stores and environment variables. Never mutate a live
-// test runner's environment or share tenant databases with a parallel fixture.
 fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_WORKTREE_E2E_CHILD";
     if std::env::var(CHILD).as_deref() == Ok(test) {
@@ -149,12 +147,9 @@ async fn worktree_management_e2e_create_chat_and_delete() {
         .await
         .unwrap_err();
     assert!(super::environment::ensure_ready(directory.to_str().unwrap()).is_err());
-    // A failed initializer is protected until a successful retry.
     let (_, items) = f.call("GET", "managed-worktrees", json!({})).await;
     assert_eq!(items["items"][0]["worktree"]["status"], "error");
-    // Retry the same failed command must remain an error, never fake readiness.
     assert!(super::environment::retry(directory.to_str().unwrap(), &project.id).await.is_err());
-    // A separate ready checkout exercises the confirmed deletion path.
     let old = f.checkout("ready").await;
     super::environment::prepare(
         old.directory.to_str().unwrap(),

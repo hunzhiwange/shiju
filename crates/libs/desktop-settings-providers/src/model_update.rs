@@ -159,7 +159,6 @@ pub fn update(state: &mut crate::state::ModelSettingsState, message: ModelMessag
     }
 }
 
-/// Apply a save effect through the existing gateway boundary.
 pub fn persist_status_effect(
     state: &mut crate::state::ModelSettingsState,
     effect: ModelEffect,

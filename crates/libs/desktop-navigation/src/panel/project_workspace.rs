@@ -1,4 +1,3 @@
-//! Project activation owns tab and preview bookkeeping; runtime resources stay in the host.
 use super::tabs::State;
 use crate::components::top_bar::types::AppTab;
 use crate::ui_types::Screen;
@@ -37,13 +36,11 @@ impl State {
         (id, added)
     }
 
-    /// Returns the previous path for session and terminal switching.
     pub fn begin_project(&mut self, path: &str) -> Option<String> {
         let path = path.to_string();
         if self.active_tab_id.as_deref() == Some("apps") {
             self.open_tabs.retain(|tab| tab.id != "apps");
         }
-        // 创建或切换到项目标签页
         let (tab_id, _) = self.ensure_project_tab(&path);
         self.deferred_project_tabs.remove(&tab_id);
         self.active_tab_id = Some(tab_id);

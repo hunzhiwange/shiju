@@ -1,5 +1,3 @@
-//! CLI 工作区摘要与 Git porcelain 解析测试。
-
 use cli_interaction_model::GitWorkspaceStatus;
 
 use super::session::{

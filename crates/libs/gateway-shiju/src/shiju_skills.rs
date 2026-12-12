@@ -1,9 +1,3 @@
-//! SHIJU 私有技能网关接口，处理检索、详情、版本与安装操作。
-//!
-//! 安装与卸载由技能客户端执行，本层只解析分页、凭据和路由参数并映射错误。
-//!
-//! SHIJU private-skill gateway API.
-
 use std::sync::Arc;
 
 use axum::extract::{Extension, Path, Query};
@@ -16,7 +10,6 @@ use {gateway_shiju_account::SHIJU_CREDENTIAL_HEADER, gateway_shiju_account::Shij
 use gateway_types::ApiError;
 
 
-/// 上游技能服务端口；宿主注入真实客户端并保留原错误映射。
 pub trait ShijuSkillService: Send + Sync + 'static {
     fn search(&self,
         credential: &ShijuCredential,

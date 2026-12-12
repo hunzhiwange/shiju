@@ -10,7 +10,6 @@ use crate::Downloads;
 
 pub fn install(webview: &wry::WebView, downloads: Downloads) {
     let Some(context) = webview.webview().context() else { return };
-    // Related popup views use the same context and this same download handler.
     context.connect_download_started(move |_, download| {
         let destination = Rc::new(RefCell::new(None));
         let succeeded = Rc::new(Cell::new(true));

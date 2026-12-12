@@ -1,4 +1,3 @@
-//! Host authorization preserves the application tenant, project and credential boundaries.
 pub(crate) struct NativeHost;
 impl llm_runtime::aisdk::host::Host for NativeHost {
     fn begin_usage(&self, provider: &str, model: &str) -> Option<agent_usage::native::NativeRequest> {

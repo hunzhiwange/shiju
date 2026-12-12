@@ -1,12 +1,3 @@
-//! 补丁应用工具。
-//!
-//! `apply_patch` 保留现有的补丁解析、统一收集、及路径安全能力，
-//! 但对 Claude Tools V2 运行时返回结构化结果：
-//! - 结构化变更列表
-//! - 结构化 patch hunks
-//! - render hint / telemetry
-//! - 精确的 read_state 更新与失效
-
 use tool_context::context::{
     current_read_state_for_path, current_tool_use_context, invalidate_current_read_state,
     note_current_read_state,
@@ -29,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vw_api_tools::{StructuredPatchHunkDto, ToolResultContentDto};
 
-/// `apply_patch` 工具。
 pub struct ApplyPatchTool<H: FileToolHost> {
     host: std::marker::PhantomData<H>,
     security: Arc<SecurityPolicy>,

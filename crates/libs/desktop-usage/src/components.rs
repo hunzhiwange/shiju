@@ -1,9 +1,6 @@
-//! 用量视图的共享组件，封装统计卡片、列表和辅助展示元素。
-
 use iced::advanced::{Clipboard, Layout, Shell, Widget, widget};
 use iced::{Element, Event, Point, Rectangle, Theme, mouse};
 
-/// RightClickArea 数据结构，承载当前模块对外传递的显式状态。
 pub struct RightClickArea<'a, MessageT, ThemeT = Theme, RendererT = iced::Renderer> {
     content: Element<'a, MessageT, ThemeT, RendererT>,
     on_right_click: Box<dyn Fn(Point) -> MessageT + 'a>,

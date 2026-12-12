@@ -1,5 +1,3 @@
-//! Runs the shared plan engine with scheduler-owned chat routing and step authority.
-
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},

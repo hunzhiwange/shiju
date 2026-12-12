@@ -1,6 +1,5 @@
 use super::*;
 
-/// 账号切换后清除账号范围内的技能状态，并按当前页面重新加载。
 pub fn account_changed(app: &mut SkillUpdate<'_>) -> Task<Message> {
     let account_id = app.active_account.map(|account| account.id().to_string());
     app.clear_expert_hub_account(account_id.clone());
@@ -158,7 +157,6 @@ pub(super) fn mine_company_tag_option_order(app: &SkillUpdate<'_>) -> Vec<u64> {
     ids
 }
 
-/// 从已提交的“我的技能”筛选状态构造稳定网关查询。
 pub fn mine_query(state: &crate::skill_hub::ExpertHubState) -> ShijuMaintainedSkillQuery {
     let keyword = state.mine_filter.submitted_keyword.clone();
     ShijuMaintainedSkillQuery {
@@ -389,7 +387,6 @@ pub(super) fn load_featured_skills(app: &mut SkillUpdate<'_>, refresh: bool) -> 
     )
 }
 
-/// 从市场关键词与两类单选标签构造首批查询。
 pub fn marketplace_query(state: &crate::skill_hub::ExpertHubState) -> ShijuSkillSearchQuery {
     let query = state.submitted_search.clone();
     ShijuSkillSearchQuery {

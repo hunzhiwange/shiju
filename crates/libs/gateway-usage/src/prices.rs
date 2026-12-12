@@ -1,4 +1,3 @@
-//! Scoped price and display operations over the host-owned usage database.
 use std::{collections::BTreeMap, path::PathBuf, sync::{Arc, Mutex}};
 use axum::{Extension, Json, Router, extract::Path, http::{HeaderMap, StatusCode}, routing::{get, post}};
 use serde::Deserialize;
@@ -159,7 +158,6 @@ async fn sync_request(p: Policy, t: TenantScope, h: HeaderMap, force: bool) -> R
     let result_slot=Arc::new(Mutex::new(None));
     let saved_result=result_slot.clone();
     operation.start_task(async move {
-        // Dropping the fetch future on cancellation prevents a later price commit.
         tokio::select! {
             biased;
             _ = worker.cancelled() => Err(OperationFailure::Cancelled),
@@ -179,8 +177,6 @@ async fn storage_info(Extension(p): Extension<Policy>,Extension(t): Extension<Te
 async fn open_storage(Extension(p): Extension<Policy>,Extension(t): Extension<TenantScope>,h: HeaderMap) -> Response { storage_action(p,t,h,true).await }
 async fn storage_action(p: Policy,t: TenantScope,h: HeaderMap,open: bool) -> Response {
     tokio::task::spawn_blocking(move || {
-        // Paths are resolved only after local maintenance authorization.
-        // The request never supplies a path, and the desktop never opens this path itself.
         authorize(&p,t,&h,true)?;
         let db = (p.1.database)().map_err(unavailable)?;
         let path = db.sqlite_path().map_err(|_| StatusCode::NOT_IMPLEMENTED)?.canonicalize().map_err(unavailable)?;

@@ -2,7 +2,6 @@ use iced::widget::text_editor;
 use std::collections::HashSet;
 use {vw_api_knowledge::KnowledgeChunkDto, vw_api_knowledge::KnowledgeChunkingMode, vw_api_knowledge::KnowledgeDatasetDto, vw_api_knowledge::KnowledgeDocumentDto, vw_api_knowledge::KnowledgeDocumentStatus, vw_api_knowledge::KnowledgeEmbeddingPresetDto, vw_api_knowledge::KnowledgeEmbeddingStatusDto, vw_api_knowledge::KnowledgeEmbeddingTestResponse, vw_api_knowledge::KnowledgeIndexJobStatus, vw_api_knowledge::KnowledgeIndexingMode, vw_api_knowledge::KnowledgeRetrievalMode, vw_api_knowledge::KnowledgeRuntimeStatus};
 
-/// 知识库详情页签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KnowledgeDetailTab {
     #[default]
@@ -12,7 +11,6 @@ pub enum KnowledgeDetailTab {
     Settings,
 }
 
-/// 添加文档页的输入方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KnowledgeDocumentInputTab {
     #[default]
@@ -20,7 +18,6 @@ pub enum KnowledgeDocumentInputTab {
     Text,
 }
 
-/// 创建知识库弹窗的配置页签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KnowledgeCreateDatasetTab {
     #[default]
@@ -29,7 +26,6 @@ pub enum KnowledgeCreateDatasetTab {
     Retrieval,
 }
 
-/// 新知识库使用嵌入配置的方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum KnowledgeDatasetEmbeddingSelection {
     #[default]
@@ -37,7 +33,6 @@ pub enum KnowledgeDatasetEmbeddingSelection {
     LockCurrent,
 }
 
-/// 桌面端文件入库草稿，只保存传输所需的文件元数据和 base64 载荷。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnowledgeFileImportDraft {
     pub filename: String,
@@ -46,7 +41,6 @@ pub struct KnowledgeFileImportDraft {
     pub content_base64: String,
 }
 
-/// 桌面端正在轮询的异步文件入库作业。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnowledgeImportPollingJob {
     pub job_id: String,
@@ -93,7 +87,6 @@ impl KnowledgeCreateDatasetTab {
     }
 }
 
-/// 桌面端知识库工作台状态。
 #[derive(Debug)]
 pub struct KnowledgeUiState {
     pub datasets: Vec<KnowledgeDatasetDto>,
@@ -446,7 +439,6 @@ impl KnowledgeUiState {
                 }
                 let status = effective_document_status(document);
                 if self.document_status_filter.is_empty() {
-                    // 未选择任何状态时，默认隐藏已归档文档。
                     status != KnowledgeDocumentStatus::Archived
                 } else {
                     self.document_status_filter.contains(&status)

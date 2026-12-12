@@ -1,55 +1,15 @@
-/// 系统设置标签页枚举
-///
-/// 定义系统设置面板中所有可用的配置分类标签页。
-/// 每个变体对应一个独立的配置模块，用户可通过点击标签页切换查看。
-///
-/// # 变体说明
-///
-/// - `General` - 常规设置，包含界面、终端与编辑器配置项
-/// - `DialogueFlow` - 对话流设置，控制对话流程行为
-/// - `Editor` - 兼容旧入口，选择时转入常规设置的编辑器标签
-/// - `Providers` - 提供商设置，配置 AI 服务提供商
-/// - `Models` - 模型设置，管理可用 AI 模型
-/// - `ModelRoutes` - 模型路由设置，配置模式到模型的映射
-/// - `QueryClassification` - 查询模型分类设置，配置匹配规则与模型路由目标
-/// - `Agents` - 对话流及相关运行配置
-/// - `Reliability` - 可靠性设置，配置容错与恢复机制
-/// - `Channels` - 通道设置，配置 CLI 与外部消息通道
-/// - `Memory` - 记忆设置，配置记忆后端和向量检索参数
-/// - `Runtime` - 运行时设置，配置执行环境与隔离选项
-/// - `Acp` - ACP 设置，配置外部智能体后端
-/// - `Mcp` - MCP 设置，配置全局 MCP 服务器
-/// - `Autonomy` - 自治设置，配置代理自治能力
-/// - `Security` - 安全设置，配置安全策略
-/// - `Observability` - 可观测性设置，配置日志与监控
-/// - `Storage` - 存储设置，配置持久化存储 provider 与连接参数
-/// - `Proxy` - 代理设置，配置网络代理
-/// - `Tunnel` - 隧道设置，配置网关公网暴露 provider
-/// - `Skills` - 技能设置，配置代理可用技能
-/// - `Hooks` - 钩子设置，配置运行时 hooks 与内置钩子
-/// - `WebSearch` - Web 搜索设置，配置搜索 provider、凭据与请求参数
-/// - `HttpRequest` - HTTP 请求设置，配置 http_request 工具白名单与网络限制
-/// - `Browser` - 浏览器设置，配置 browser/browser_open 工具与后端
-/// - `HttpRequest` - HTTP 请求设置，配置 http_request 工具白名单与请求限制
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemTab {
     #[cfg(not(target_arch = "wasm32"))]
     ComputerControl,
     #[cfg(not(target_arch = "wasm32"))]
     Voice,
-    /// 应用目录与安装诊断
     Apps,
-    /// 授权中心的只读账号列表
     #[cfg(not(target_arch = "wasm32"))]
     Auth,
-    /// 常规设置标签页
     General,
-    /// 兼容旧主题入口，选择时转入常规设置的主题标签
     Themes,
-    /// 编辑器设置标签页
     Editor,
-    /// 项目设置标签页
-    /// 当前网关所有项目的原生归档会话。
     ArchivedChats,
     TaskWorkflow,
     TaskLabels,
@@ -57,37 +17,21 @@ pub enum SystemTab {
     TaskModules,
     TaskProperties,
     TaskQuickActions,
-    /// 提供商设置标签页
     Providers,
-    /// 模型设置标签页
     Models,
-    /// 对话流配置标签页
     Agents,
-    /// 通道配置标签页
     Channels,
-    /// 记忆配置标签页
     Memory,
-    /// 执行权限标签页
     Autonomy,
-    /// 安全配置标签页
     Security,
-    /// 客户端网关连接标签页
     GatewayClient,
-    /// 网关配置标签页
     Gateway,
-    /// 可观测性配置标签页
     Observability,
-    /// 代理配置标签页
     Proxy,
-    /// 隧道配置标签页
     Tunnel,
-    /// 钩子配置标签页
     Hooks,
-    /// 网页搜索配置标签页
     WebSearch,
-    /// 网络请求配置标签页
     HttpRequest,
-    /// 浏览器配置标签页
     Browser,
 }
 
@@ -129,7 +73,6 @@ impl SystemTab {
             SystemTab::Browser => "浏览器配置",
         }
     }
-    /// 按侧边栏分组顺序列出一级设置页。
     pub fn all() -> impl Iterator<Item = SystemTab> {
         GROUPS.iter().flat_map(|(_, tabs)| tabs.iter().copied())
     }
@@ -147,18 +90,6 @@ pub fn is_network_tab(tab: SystemTab) -> bool {
 }
 
 impl std::fmt::Display for SystemTab {
-    /// 格式化标签页为中文名称
-    ///
-    /// 将每个标签页变体转换为对应的中文显示名称，
-    /// 用于在 UI 界面中渲染标签页标题。
-    ///
-    /// # 参数
-    ///
-    /// - `f` - 格式化器引用
-    ///
-    /// # 返回值
-    ///
-    /// 返回 `fmt::Result`，表示格式化操作的结果。
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.label())
     }
@@ -253,7 +184,6 @@ pub enum GeneralSettingsTab {
 #[path = "settings_navigation_tests.rs"]
 mod tests;
 
-/// Tabs in the workspace agent management module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentManagementPage {
     Agents,
@@ -277,7 +207,6 @@ impl AgentManagementPage {
     }
 }
 
-/// Pages within the third-party area; native agent settings retain their own targets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ThirdPartyPage {
     AppsCatalog,

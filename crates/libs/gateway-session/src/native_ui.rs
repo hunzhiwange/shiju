@@ -1,4 +1,3 @@
-//! Native UI persistence; instance bootstrap remains supplied by the host.
 pub struct NativeUiHost<H>(std::marker::PhantomData<H>);
 impl<H: crate::message_host::MessageHost> crate::message_host::MessageHost for NativeUiHost<H> {
     fn current_tenant_scope() -> vw_api_transport::TenantScope { H::current_tenant_scope() }

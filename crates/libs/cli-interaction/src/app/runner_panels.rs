@@ -1,5 +1,3 @@
-//! 运行器面板请求。
-
 use super::{
     ActiveHookMutation,
     ActiveRunner,
@@ -55,8 +53,6 @@ impl ActiveRunner {
             let _ = sender.send(HostMessage::EditorFinished(result));
         });
         if let Err(error) = spawn {
-            // Use the same completion path so the draft stays intact and the
-            // event loop restores terminal ownership on the next drain.
             let _ = self.host_sender.send(HostMessage::EditorFinished(Err(error.to_string())));
         }
     }

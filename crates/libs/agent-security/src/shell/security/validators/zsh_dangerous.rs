@@ -1,8 +1,3 @@
-//! zsh 专有危险展开 validator。
-//!
-//! 阻断 `=cmd`、历史替换和下标 glob 等 zsh 专有语法，避免在不同 shell 审阅模型之间
-//! 产生能力差异。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

@@ -1,4 +1,3 @@
-//! Explicit isolated production gateway for manual DeepAgents desktop acceptance.
 use axum::Router;
 use serde_json::json;
 use std::sync::Arc;
@@ -8,7 +7,6 @@ use std::sync::Arc;
 async fn acp_onboarding_deepagents_desktop_gateway_fixture() {
     let root = std::path::PathBuf::from(std::env::var("VW_DEEPAGENTS_WINDOW_ROOT").unwrap());
     assert!(root.is_absolute() && root.is_dir());
-    // Match the native acceptance fixture: isolate databases and use real transport.
     struct Restore(Vec<(&'static str, Option<std::ffi::OsString>)>);
     impl Drop for Restore {
         fn drop(&mut self) {

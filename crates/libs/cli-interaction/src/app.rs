@@ -1,8 +1,3 @@
-//! 将 Gateway 会话运行时、TUI 状态与活动聊天界面连接起来的组装根。
-//!
-//! 子模块按启动、终端循环、会话、面板和活动运行器职责组织；
-//! Gateway 事件到界面事件的语义转换留在 `bridge`，不在主循环中重复。
-
 use cli_interaction_model::snapshots::{CronDetailView, CronJobSnapshot, OrchestrationSnapshot};
 use cli_gateway_transport::stream_adapter::terminal_from_error_message;
 use anyhow::{Result, anyhow};
@@ -138,7 +133,6 @@ struct ActiveHookMutation {
     trusted: bool,
 }
 
-/// 外部编辑器调用边界；输入当前草稿，返回替换文本或用户取消。
 pub(crate) type EditorAction = dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync;
 
 enum HostMessage {
@@ -257,14 +251,12 @@ enum HostMessage {
     },
 }
 
-/// 事件循环执行一次操作后的继续或退出指示。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RunnerControl {
     Continue,
     Quit,
 }
 
-/// 在渲染 crate 之外统一管理活跃流、transcript 和本地副作生命周期。
 pub(crate) struct ActiveRunner {
     active_stream: Option<ActiveStream>,
     chat_submission: Option<(String, Vec<V3Attachment>)>,
@@ -303,7 +295,6 @@ fn push_runner_error(app: &mut V3GatewayApp, message: impl Into<String>) {
     app.widget_mut().push_history(V3DisplayEvent::Error { message: message.into() });
 }
 
-/// Gateway 驱动的 TUI 组装根，持有运行时、状态、控制器与渲染部件。
 #[derive(Debug)]
 pub(crate) struct DirectorySwitchBootstrap {
     runtime: GatewayUiRuntime,

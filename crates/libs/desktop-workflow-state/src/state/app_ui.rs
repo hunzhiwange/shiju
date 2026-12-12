@@ -1,7 +1,3 @@
-//! # Workflow 应用界面状态
-//!
-//! 该模块处理应用级 UI 状态，包括右键菜单、应用信息编辑和当前应用快照持久化。
-
 use super::*;
 
 impl WorkflowState {

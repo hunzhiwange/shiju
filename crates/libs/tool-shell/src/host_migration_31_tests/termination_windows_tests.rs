@@ -25,7 +25,6 @@ fn shell_process_windows_fixture() {
     let ready = PathBuf::from(std::env::var_os("VW_SHELL_TREE_TEST_READY").unwrap());
     std::fs::write(&ready, child.id().to_string()).unwrap();
     if role == "exit" {
-        // Intentionally leave a descendant holding the inherited output pipes.
         let release = ready.with_extension("release");
         wait_for(|| release.exists());
         std::process::exit(7);
@@ -50,12 +49,9 @@ fn fixture(
 fn descendant(ready: &Path) -> OwnedHandle {
     wait_for(|| std::fs::read_to_string(ready).is_ok_and(|pid| pid.parse::<u32>().is_ok()));
     let pid = std::fs::read_to_string(ready).unwrap().parse().unwrap();
-    // SAFETY: request only synchronization access; never signal a numeric PID.
     let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
     assert!(!raw.is_null(), "{}", std::io::Error::last_os_error());
-    // SAFETY: OpenProcess returned a fresh handle owned by this value.
     let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
-    // SAFETY: the owned process handle remains valid during the nonblocking probe.
     assert_eq!(unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }, WAIT_TIMEOUT);
     handle
 }
@@ -81,7 +77,6 @@ fn shell_process_windows_cleanup_stops_descendants() {
             "cancel" => {
                 let result = rt.block_on(host.cancel(&owner, &started.process_id)).unwrap();
                 assert_eq!(result.state, ShellProcessState::Cancelled);
-                // Repeated cancellation must remain safe after the Job handle closes.
                 assert_eq!(
                     rt.block_on(host.cancel(&owner, &started.process_id)).unwrap().state,
                     result.state
@@ -106,7 +101,6 @@ fn shell_process_windows_cleanup_stops_descendants() {
         if action == "exit" {
             assert_eq!(result.exit_code, Some(7));
         }
-        // SAFETY: this retained handle identifies the original descendant even after PID reuse.
         assert_eq!(
             unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
             WAIT_OBJECT_0,

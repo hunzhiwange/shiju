@@ -1,11 +1,3 @@
-//! 本模块集中实现 `file_search_popup` 在底部面板中的职责。
-//! 关键声明 `MAX_POPUP_ROWS`、`FileSearchPopup`、`new`、`set_query` 共同界定本文件的对外交互面。
-//! 状态读取与更新均沿用既有类型，不在渲染路径中引入额外业务副作用。
-//! 交互分支通过明确枚举或返回值向上层传递选择结果。
-//! 空数据、越界索引与不可用选项按现有分支保持可预期的回退。
-
-//! 确定性的 VibeWindow 提供的匹配项搜索弹窗
-//! File-search popup over deterministic VibeWindow-provided matches.
 use tui_widgets::scroll_state::ScrollState;
 use tui_widgets::selection_popup_common::{GenericDisplayRow, render_rows};
 use tui_contracts::action::{V3Action, V3FileSearchMatch};

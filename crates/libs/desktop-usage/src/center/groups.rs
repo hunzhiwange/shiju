@@ -1,4 +1,3 @@
-//! Presentation of server aggregates; never recompute billing or performance.
 use super::{
     log_columns::{Column, Preferences, column_menu},
     logs::{COLUMN_GAP, TABLE_INSET, log_row_style, table_header_style, usage_detail_drawer},
@@ -251,7 +250,6 @@ fn compare(a: &GroupStats, b: &GroupStats, sort: Sort) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let order = match sort.column {
         SortColumn::Requests => a.counts.total_requests.cmp(&b.counts.total_requests),
-        // Missing amounts always follow known subtotals, in either direction.
         SortColumn::Cost => match (cost(a), cost(b)) {
             (Some(a), Some(b)) => a.total_cmp(&b),
             (None, None) => Ordering::Equal,

@@ -1,14 +1,7 @@
-//! 技能目录发现与来源合并。
-//!
-//! 每次发现都从磁盘重建目录列表，避免将启动时的结果缓存为静态技能集。
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-/// 返回来源目录下所有含技能清单的目录，按路径确定性排序。
-///
-/// 符号链接不跟随；加载器仍会对每个结果执行安全审计。
 pub fn discover_skill_directories(skills_dir: &Path) -> Vec<PathBuf> {
     if !skills_dir.is_dir() {
         return Vec::new();

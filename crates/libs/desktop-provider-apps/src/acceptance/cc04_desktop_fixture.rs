@@ -1,4 +1,3 @@
-//! Loopback-only responses for the explicit Desktop native window case.
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 pub struct Fixture {

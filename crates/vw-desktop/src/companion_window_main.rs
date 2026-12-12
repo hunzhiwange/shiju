@@ -1,4 +1,3 @@
-//! Explicit native companion acceptance; all gateway traffic is isolated to loopback port 9.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;
@@ -24,7 +23,7 @@ fn main() -> iced::Result {
 }
 
 fn boot() -> (App, Task<Message>) {
-    let (mut app, _) = App::new(); // Discard startup tasks: never start a real agent.
+    let (mut app, _) = App::new();
     app.appearance.app_theme =
         if std::env::args().any(|arg| arg == "--light") { Theme::Light } else { Theme::Dark };
     let count = argument("--tasks=").unwrap_or(3);
@@ -96,7 +95,6 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
                 }),
         );
     }
-    // Native acceptance shortcuts publish the same messages as the visible production controls.
     if let Message::View(app::message::ViewMessage::GlobalKeyPressed(
         iced::keyboard::Key::Named(key),
         _,
@@ -121,7 +119,6 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
             return app.update(Message::View(action));
         }
     }
-    // Keep production UI/window routing; fixture sessions must never dispatch agent requests.
     if matches!(message, Message::Chat(_) | Message::Project(_)) {
         return Task::none();
     }
@@ -161,7 +158,6 @@ fn subscription(app: &App) -> iced::Subscription<Message> {
     }
 }
 
-// Drive actual production messages between native frames; never dispatch fixture agent work.
 fn scripted_scene(app: &mut App, scene: usize) -> Task<Message> {
     use app::message::ViewMessage as V;
     use app::state::TaskPetAvatarKind as Avatar;

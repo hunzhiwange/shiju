@@ -1,4 +1,3 @@
-//! 智能体目录页面；不读取桌面 App。
 use crate::agents_state::AgentsSettingsState;
 use crate::{
     catalog,

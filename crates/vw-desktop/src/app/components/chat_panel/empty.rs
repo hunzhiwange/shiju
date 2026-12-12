@@ -1,4 +1,3 @@
-//! 桌面空状态的只读数据装配。
 use super::utils::{current_branch_label, relative_modified_label};
 use crate::app::{App, Message, message};
 use chrono::Timelike;

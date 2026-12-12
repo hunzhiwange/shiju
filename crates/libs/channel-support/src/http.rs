@@ -1,5 +1,3 @@
-//! 通道普通 HTTP 请求的期限；长轮询和媒体传输在请求处显式覆盖。
-
 use std::time::Duration;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

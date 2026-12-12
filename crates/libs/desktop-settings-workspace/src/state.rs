@@ -1,4 +1,3 @@
-//! Gateway-owned worktree policy and its unsubmitted editor draft.
 use config_worktree::WorktreeSettings;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -114,7 +113,6 @@ pub struct ManagedWorktreesState {
     pub git_deleting: bool,
 }
 
-/// Results are scoped to the same view epoch as the managed checkout list.
 #[derive(Debug, Clone, Default)]
 pub struct WorktreeCleanupState {
     pub generation: u64,

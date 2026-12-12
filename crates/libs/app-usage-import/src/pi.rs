@@ -1,5 +1,3 @@
-//! Pi/OMP main-session usage projection. The host resolves authorized files and binds
-//! scope/file identity before saving; no discovery or child-session traversal here.
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -17,7 +15,6 @@ use vw_api_usage::{
 const MAX_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_ENTRIES: usize = 500_000;
 
-/// Shared JSONL engine with application-specific carriers and request identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flavor { Pi, Omp }
 
@@ -32,7 +29,6 @@ pub struct PiUsageMessage {
     pub response_model: String,
     pub tokens: UsageTokens,
     pub cost: UsageCost,
-    /// Fixed status only: never copy upstream error payloads into the ledger.
     pub failed: bool,
 }
 
@@ -70,14 +66,10 @@ pub(crate) fn revision(file: &mut File) -> io::Result<PiFileRevision> {
     })
 }
 
-/// Apply the complementary ownership rule before parsing a shared store.
 pub fn own_files(files: Vec<std::path::PathBuf>, shared_with_omp: bool) -> io::Result<Vec<std::path::PathBuf>> {
     super::omp::select_files(files, shared_with_omp, false)
 }
 
-/// Revisions detect same-size repairs and deferred tails. A changed revision may
-/// be parsed again; request IDs never depend on revision, offsets or usage totals.
-/// Persist them through the shared ledger's durable source identity deduplication.
 pub fn parse_file(path: &Path) -> io::Result<PiUsageSnapshot> {
     parse_file_for(path, Flavor::Pi)
 }
@@ -93,8 +85,6 @@ pub(crate) fn parse_file_for(path: &Path, flavor: Flavor) -> io::Result<PiUsageS
     Ok(PiUsageSnapshot { revision: before, messages, incomplete_tail })
 }
 
-/// Only direct carriers are visited; retained snapshots and child tool details
-/// must never be recursively counted. Partial final lines wait for the next scan.
 pub fn parse_reader(reader: impl BufRead) -> io::Result<(Vec<PiUsageMessage>, bool)> {
     parse_reader_for(reader, Flavor::Pi)
 }
@@ -110,7 +100,6 @@ pub(crate) fn parse_reader_for(mut reader: impl BufRead, flavor: Flavor) -> io::
     let mut first_json = true;
     loop {
         line.clear();
-        // Bound allocations even for a malformed file with no newlines.
         let read = Read::by_ref(&mut reader).take(MAX_BYTES.saturating_sub(bytes) + 1)
             .read_until(b'\n', &mut line)?;
         if read == 0 { break; }
@@ -158,8 +147,6 @@ pub(crate) fn parse_reader_for(mut reader: impl BufRead, flavor: Flavor) -> io::
         if !failed && ![tokens.input, tokens.output, tokens.cache_read, tokens.cache_creation]
             .into_iter().flatten().any(|n| n > 0) && !amount.is_some_and(|n| n > Decimal::ZERO) { continue; }
         let session_id = session.as_ref().ok_or_else(invalid)?.clone();
-        // Canonical JSON fallback supports old records without entry IDs. Native
-        // IDs deliberately exclude mutable token/cost snapshots.
         let (request_tag, legacy_tag, prefix) = match flavor {
             Flavor::Pi => ("pi-request-v1", "pi-legacy-v1", "pi_session"),
             Flavor::Omp => ("omp-request-v1", "omp-legacy-v1", "omp_session"),
@@ -218,8 +205,6 @@ fn timestamp(value: &Value) -> Option<UsageUnixSeconds> {
         .then_some(UsageUnixSeconds(millis.div_euclid(1000)))
 }
 
-// Object order is not semantic, including when another workspace dependency
-// enables serde_json's preserve_order feature.
 pub(crate) fn canonical_json(value: &Value) -> Value {
     match value {
         Value::Object(fields) => {

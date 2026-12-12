@@ -1,5 +1,3 @@
-//! 归档提取、产物定位与原子替换。
-
 use anyhow::{Context, Result, bail};
 #[cfg(not(target_arch = "wasm32"))]
 use std::{env, fs, path::{Path, PathBuf}, process::Command};

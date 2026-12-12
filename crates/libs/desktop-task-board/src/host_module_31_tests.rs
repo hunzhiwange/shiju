@@ -1,4 +1,3 @@
-//! Task-board initialization contracts moved with their production state.
 #[test]
 fn legacy_task_board_switches_are_ignored_after_capability_cutover() {
     let cfg = serde_json::json!({

@@ -1,5 +1,3 @@
-//! 验证插件 MCP 配置的解析、合并顺序、去重与错误归属。
-
 use super::PluginDiscoveryOptions;
 use super::mcp::{
     load_plugin_mcp_servers_from_path,
@@ -12,7 +10,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use config_plugins::PluginsConfig;
 
-// MCP 路径由插件清单间接引用，夹具刻意分开写入两类文件。
 fn write_plugin_manifest(plugin_root: &Path, name: &str, mcp_path: &str) {
     let manifest_dir = plugin_root.join(".vibewindow-plugin");
     fs::create_dir_all(&manifest_dir).expect("manifest dir");
@@ -193,7 +190,6 @@ fn disabled_plugin_mcp_servers_are_skipped() {
 }
 
 #[test]
-// 用户配置先于插件配置，确保显式设置在名称冲突时保持优先。
 fn plugin_mcp_servers_merge_after_user_config() {
     let dir = tempfile::tempdir().expect("temp dir");
     let workspace_dir = dir.path().join("workspace");
@@ -225,7 +221,6 @@ fn plugin_mcp_servers_merge_after_user_config() {
 }
 
 #[test]
-// 多个插件声明同名服务时保留首个定义，避免发现顺序被后写覆盖。
 fn duplicate_plugin_mcp_server_keeps_first_declaration() {
     let dir = tempfile::tempdir().expect("temp dir");
     let workspace_dir = dir.path().join("workspace");
@@ -274,7 +269,6 @@ fn merge_enabled_plugin_mcp_servers(servers: &mut Vec<McpServer>, options: &Plug
     })
 }
 
-// Lifecycle validation belongs to plugin discovery, without a running session.
 #[test]
 fn codex_plugin_compat_t18_rejects_invalid_input() {
     let root = tempfile::tempdir().unwrap();

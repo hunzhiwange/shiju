@@ -1,5 +1,3 @@
-//! Inline Markdown, web links, and GFM tables in assistant replies.
-
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -76,7 +74,6 @@ fn trim_url_punctuation(mut candidate: &str) -> &str {
 #[derive(Default)]
 struct InlineBuilder {
     spans: Vec<Inline>,
-    // An invalid Markdown link still suppresses detection inside its label.
     link: Option<Option<LinkTarget>>,
     image_depth: usize,
     image_target: Option<LinkTarget>,
@@ -339,7 +336,6 @@ pub fn inline_spans<'a>(
                 }
                 if style.italic {
                     font.style = iced::font::Style::Italic;
-                    // The bundled CJK face lacks italics. Keep emphasis visible with color.
                     if !part.text.is_ascii() {
                         value = value.color(emphasis_color);
                     }
@@ -360,7 +356,6 @@ pub fn inline_spans<'a>(
 use iced::{Element, Length};
 use iced::widget::{responsive, scrollable, table};
 use iced::widget::scrollable::{Direction, Scrollbar};
-/// The host supplies selection-aware cells; this owner controls table geometry.
 pub fn table_view<'a, M: 'a>(
     data: &'a MarkdownTable,
     cell: impl Fn(usize, usize, &'a [Inline], Length, Horizontal) -> Element<'a, M> + 'a,

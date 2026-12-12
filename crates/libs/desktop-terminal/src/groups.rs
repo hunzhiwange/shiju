@@ -27,7 +27,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         self.group_resources.get(&id).copied()
     }
 
-    /// Groups in one resource tab, or dock groups when `resource` is `None`.
     pub fn group_ids_for_resource(&self, resource: Option<u64>) -> impl Iterator<Item = u64> + '_ {
         self.groups()
             .map(|(id, _)| id)
@@ -126,7 +125,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             return false;
         }
 
-        // Select a surviving group only after removing the other targets.
         let active = self.active_group;
         for &id in targets.iter().filter(|&&id| id != active) {
             self.close_group(id);

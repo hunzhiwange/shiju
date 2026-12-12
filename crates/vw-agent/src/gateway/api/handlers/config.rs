@@ -1,4 +1,3 @@
-//! Configuration route composition and host integration tests.
 use crate::app::agent::gateway::AppState;
 use axum::{
     Json, Router,

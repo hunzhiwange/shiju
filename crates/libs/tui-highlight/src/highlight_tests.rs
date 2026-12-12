@@ -9,8 +9,6 @@
     use syntect::highlighting::ThemeSettings;
 
     fn write_minimal_tmtheme(path: &Path) {
-        // Minimal valid .tmTheme plist (enough for syntect to parse).
-        // 构造足以让 syntect 解析的最小有效 `.tmTheme` plist。
         std::fs::write(
             path,
             r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -64,8 +62,6 @@
         std::fs::write(path, contents).unwrap();
     }
 
-    /// Reconstruct plain text from highlighted Lines.
-    /// 从高亮行重新拼接纯文本，便于验证内容未改变。
     fn reconstructed(lines: &[Line<'static>]) -> String {
         lines
             .iter()
@@ -75,7 +71,7 @@
     }
 
     fn unique_foreground_colors_for_theme(theme_name: &str) -> Vec<String> {
-        let theme = resolve_theme_by_name(theme_name, /*codex_home*/ None)
+        let theme = resolve_theme_by_name(theme_name, None)
             .unwrap_or_else(|| panic!("expected built-in theme {theme_name} to resolve"));
         let lines = highlight_to_line_spans_with_theme(
             "fn main() { let answer = 42; println!(\"hello\"); }\n",
@@ -131,8 +127,6 @@
         let lines = highlight_code_to_lines(code, "rust");
         assert_eq!(reconstructed(&lines), code);
 
-        // The `fn` keyword should have a non-default style (some color).
-        // `fn` 关键字应获得非默认颜色，证明 Rust 语法被识别。
         let fn_span = lines[0].spans.iter().find(|sp| sp.content.as_ref() == "fn");
         assert!(fn_span.is_some(), "expected a span containing 'fn'");
         let style = fn_span.map(|s| s.style).unwrap_or_default();
@@ -147,8 +141,6 @@
         let code = "some random text";
         let lines = highlight_code_to_lines(code, "xyzlang");
         assert_eq!(reconstructed(&lines), code);
-        // Should be plain text with no styling.
-        // 未知语言应保持无样式纯文本。
         for line in &lines {
             for span in &line.spans {
                 assert_eq!(
@@ -162,10 +154,6 @@
 
     #[test]
     fn fallback_trailing_newline_no_phantom_line() {
-        // pulldown-cmark sends code block text ending with '\n'.
-        // The fallback path (unknown language) must not produce a phantom
-        // empty trailing line from that newline.
-        // pulldown-cmark 会在代码块末尾附加换行；回退路径不得因此生成多余空行。
         let code = "hello world\n";
         let lines = highlight_code_to_lines(code, "xyzlang");
         assert_eq!(
@@ -192,9 +180,6 @@
 
     #[test]
     fn highlight_crlf_strips_carriage_return() {
-        // Windows-style \r\n line endings must not leave a trailing \r in
-        // span text — that would propagate into rendered code blocks.
-        // Windows 的 CRLF 不得把尾随 `\r` 留在 span 中，否则会污染渲染文本。
         let code = "fn main() {\r\n    println!(\"hi\");\r\n}\r\n";
         let lines = highlight_code_to_lines(code, "rust");
         for (i, line) in lines.iter().enumerate() {
@@ -218,22 +203,14 @@
         };
         let rt = convert_style(syn);
         assert_eq!(rt.fg, Some(RtColor::Rgb(255, 128, 0)));
-        // Background is intentionally skipped.
-        // 背景色按设计不写入终端样式。
         assert_eq!(rt.bg, None);
         assert!(rt.add_modifier.contains(Modifier::BOLD));
-        // Italic is intentionally suppressed.
-        // 斜体按设计被抑制。
         assert!(!rt.add_modifier.contains(Modifier::ITALIC));
         assert!(!rt.add_modifier.contains(Modifier::UNDERLINED));
     }
 
     #[test]
     fn convert_style_suppresses_underline() {
-        // Dracula (and other themes) set FontStyle::UNDERLINE on type scopes,
-        // producing distracting underlines on type names in terminal output.
-        // convert_style must suppress underline, just like it suppresses italic.
-        // Dracula 等主题会给类型作用域加下划线；转换器应像斜体一样将其抑制。
         let syn = SyntectStyle {
             foreground: syntect::highlighting::Color { r: 100, g: 200, b: 150, a: 255 },
             background: syntect::highlighting::Color { r: 0, g: 0, b: 0, a: 0xFF },
@@ -294,13 +271,13 @@
 
     #[test]
     fn ansi_palette_color_maps_ansi_white_to_gray() {
-        assert_eq!(ansi_palette_color(/*index*/ 0x07), RtColor::Gray);
+        assert_eq!(ansi_palette_color(0x07), RtColor::Gray);
     }
 
     #[test]
     fn ansi_family_themes_use_terminal_palette_colors_not_rgb() {
         for theme_name in ["ansi", "base16", "base16-256"] {
-            let theme = resolve_theme_by_name(theme_name, /*codex_home*/ None)
+            let theme = resolve_theme_by_name(theme_name, None)
                 .unwrap_or_else(|| panic!("expected built-in theme {theme_name} to resolve"));
             let lines = highlight_to_line_spans_with_theme(
                 "fn main() { let answer = 42; println!(\"hello\"); }\n",
@@ -329,9 +306,6 @@
 
     #[test]
     fn ansi_family_foreground_palette_snapshot() {
-        // VibeWindow adaptation: keep exercising the copied Codex snapshot
-        // after the library crate was renamed for the v3 package.
-        // VibeWindow 适配：库 crate 为 v3 包改名后仍运行复制而来的 Codex 快照用例。
         let mut settings = insta::Settings::clone_current();
         settings.set_prepend_module_to_snapshot(false);
         let mut out = String::new();
@@ -381,9 +355,6 @@
 
     #[test]
     fn highlight_large_input_falls_back() {
-        // Input exceeding MAX_HIGHLIGHT_BYTES should return None (plain text
-        // fallback) rather than attempting to parse.
-        // 超过字节上限的输入应返回 `None` 触发纯文本回退，不再尝试解析。
         let big = "x".repeat(MAX_HIGHLIGHT_BYTES + 1);
         let result = highlight_code_to_styled_spans(&big, "rust");
         assert!(result.is_none(), "oversized input should fall back to None");
@@ -400,8 +371,6 @@
 
     #[test]
     fn highlight_many_lines_falls_back() {
-        // Input exceeding MAX_HIGHLIGHT_LINES should return None.
-        // 超过行数上限的输入应返回 `None`。
         let many_lines = "let x = 1;\n".repeat(MAX_HIGHLIGHT_LINES + 1);
         let result = highlight_code_to_styled_spans(&many_lines, "rust");
         assert!(result.is_none(), "too many lines should fall back to None");
@@ -409,12 +378,8 @@
 
     #[test]
     fn highlight_many_lines_no_trailing_newline_falls_back() {
-        // A snippet with exactly MAX_HIGHLIGHT_LINES+1 lines but no trailing
-        // newline has only MAX_HIGHLIGHT_LINES newline bytes.  The guard must
-        // count actual lines, not newline bytes, to catch this.
-        // 无尾换行的上限加一输入只有上限个换行字节，因此护栏必须计算实际行数。
         let mut code = "let x = 1;\n".repeat(MAX_HIGHLIGHT_LINES);
-        code.push_str("let x = 1;"); // line MAX_HIGHLIGHT_LINES+1, no trailing \n
+        code.push_str("let x = 1;");
         assert_eq!(code.lines().count(), MAX_HIGHLIGHT_LINES + 1);
         let result = highlight_code_to_styled_spans(&code, "rust");
         assert!(
@@ -425,8 +390,6 @@
 
     #[test]
     fn find_syntax_resolves_languages_and_aliases() {
-        // Languages resolved directly by two-face's extended syntax set.
-        // 验证 two-face 扩展语法集可直接解析的语言名称。
         let languages = [
             "javascript",
             "typescript",
@@ -464,8 +427,6 @@
         for lang in languages {
             assert!(find_syntax(lang).is_some(), "find_syntax({lang:?}) returned None");
         }
-        // Common file extensions.
-        // 验证常用文件扩展名的解析。
         let extensions = [
             "rs", "py", "js", "ts", "rb", "go", "sh", "md", "yml", "kt", "ex", "hs", "pl", "php",
             "css", "html", "cs",
@@ -473,8 +434,6 @@
         for ext in extensions {
             assert!(find_syntax(ext).is_some(), "find_syntax({ext:?}) returned None");
         }
-        // Patched aliases that two-face cannot resolve on its own.
-        // 验证本模块为 two-face 缺失项补充的别名。
         for alias in [
             "csharp", "c-sharp", "cu", "cuh", "cppm", "CPPM", "cxxm", "CxXm", "ixx", "IXX",
             "golang", "python3", "shell",
@@ -544,7 +503,7 @@
 
     #[test]
     fn bundled_theme_can_provide_diff_scope_backgrounds() {
-        let theme = resolve_theme_by_name("github", /*codex_home*/ None)
+        let theme = resolve_theme_by_name("github", None)
             .expect("expected built-in GitHub theme to load");
         let rgbs = diff_scope_background_rgbs_for_theme(&theme);
         assert!(
@@ -644,15 +603,13 @@
 
     #[test]
     fn validate_theme_name_none_for_bundled() {
-        // Bundled themes should never produce a warning.
-        // 任何内置主题都不应产生配置警告。
-        assert!(validate_theme_name(Some("dracula"), /*codex_home*/ None).is_none());
+        assert!(validate_theme_name(Some("dracula"), None).is_none());
         assert!(validate_theme_name(Some("nord"), Some(Path::new("/nonexistent"))).is_none());
     }
 
     #[test]
     fn validate_theme_name_none_when_no_override() {
-        assert!(validate_theme_name(/*name*/ None, /*codex_home*/ None).is_none());
+        assert!(validate_theme_name(None, None).is_none());
     }
 
     #[test]
@@ -736,20 +693,14 @@
     fn parse_theme_name_is_exhaustive() {
         use two_face::theme::EmbeddedLazyThemeSet;
 
-        // Every variant in the embedded set must be reachable via parse_theme_name.
-        // 内置主题集中的每个枚举值都必须能由名称解析函数抵达。
         let all_variants = EmbeddedLazyThemeSet::theme_names();
 
-        // Guard: if two-face adds themes, this test forces us to update the mapping.
-        // 若 two-face 新增主题，此护栏会要求同步更新映射表。
         assert_eq!(
             all_variants.len(),
             32,
             "two-face theme count changed — update parse_theme_name"
         );
 
-        // Build the set of variants reachable through our kebab-case mapping.
-        // 构造通过本地 kebab-case 映射可以到达的主题枚举集合。
         let kebab_names = [
             "ansi",
             "base16",
@@ -789,8 +740,6 @@
             .map(|k| parse_theme_name(k).unwrap_or_else(|| panic!("unmapped kebab name: {k}")))
             .collect();
 
-        // Every variant from two-face must appear in our mapped set.
-        // two-face 提供的每个主题枚举都必须出现在映射集合中。
         for variant in all_variants {
             assert!(
                 mapped.contains(variant),

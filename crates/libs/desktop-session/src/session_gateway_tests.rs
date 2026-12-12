@@ -1,5 +1,3 @@
-//! 会话网关领域行为测试。
-
 #[cfg(not(target_arch = "wasm32"))]
 async fn stop_stub(
     status: &'static str,

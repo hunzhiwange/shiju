@@ -1,5 +1,3 @@
-//! The seated employee portraits and desk used by the employee boards.
-
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Duration;

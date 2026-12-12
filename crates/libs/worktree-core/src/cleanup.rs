@@ -1,4 +1,3 @@
-//! Cleanup proposals and guarded host maintenance; proposals never authorize deletion.
 use super::registry::Record;
 use serde::{Deserialize, Serialize};
 use vw_api_transport::id::ProjectScope;
@@ -77,7 +76,6 @@ fn fingerprint(entry: &Observation, settings: &WorktreeSettings) -> String {
     use sha2::{Digest, Sha256};
     let record = &entry.record;
     let mut hash = Sha256::new();
-    // Length-delimited components preserve native path bytes without JSON path panics.
     for bytes in [
         b"shiju-cleanup-v1".as_slice(),
         record.id.as_bytes(),
@@ -122,8 +120,6 @@ pub fn read_snapshot(scope: &ProjectScope) -> Result<ProtectionSnapshot, Error> 
     crate::host::read_snapshot(scope)
 }
 
-/// Only proposes candidates under the existing repository lock. Callers must re-plan
-/// and compare fingerprints under the use/removal guard immediately before deletion.
 pub async fn propose(
     scope: &ProjectScope,
     primary: &Path,
@@ -267,7 +263,6 @@ pub(super) fn repository_is_shared(
             return Ok(true);
         }
     }
-    // Foreign managed checkouts also protect the physical repo before their first chat.
     let repo = git2::Repository::open(primary).map_err(invalid)?;
     for name in repo.worktrees().map_err(invalid)?.iter() {
         let Some(name) = name.map_err(invalid)? else { continue };
@@ -282,7 +277,6 @@ pub(super) fn repository_is_shared(
     Ok(false)
 }
 
-/// Result of one host maintenance pass, persisted for management clients.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct FlowStatus {
     pub proposal: Proposal,
@@ -291,7 +285,6 @@ pub struct FlowStatus {
     pub running: Option<String>,
     pub errors: std::collections::BTreeMap<String, String>,
 }
-// Older cleanup reports stored deletion IDs as map keys.
 fn deleted_ids<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<std::collections::BTreeSet<String>, D::Error> {
@@ -312,7 +305,6 @@ pub async fn refresh(
     settings: &WorktreeSettings,
     stop: &tokio_util::sync::CancellationToken,
 ) -> Result<FlowStatus, Error> {
-    // Per-scope nonblocking host pass lock prevents overlapping startup/create/timer passes.
     let root = config_runtime_paths::home_config_dir(&crate::global::paths().home)
         .join("storage")
         .join("worktree-cleanup");
@@ -372,7 +364,6 @@ pub async fn flow_status(scope: &ProjectScope) -> Result<FlowStatus, Error> {
                     .create(true)
                     .truncate(false)
                     .open(root.join(format!("{}.lock", registry::key(scope))))?;
-                // No pass owns this scope: a persisted running item belongs to an interrupted host.
                 if lock.try_lock().is_ok() {
                     report = crate::storage::read(&["worktree-cleanup", &registry::key(scope)])
                         .await

@@ -1,5 +1,3 @@
-//! Scoped supplier binding mutations on the management chain.
-
 #[cfg(target_os = "macos")]
 use super::auth_access::AuthAccountHost;
 use super::{
@@ -42,7 +40,6 @@ use {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BindingRequest {
-    // An omitted field is invalid. Only explicit null removes a binding.
     #[serde(deserialize_with = "Option::<String>::deserialize")]
     account_id: Option<String>,
 }
@@ -95,7 +92,6 @@ pub(super) async fn put(
         ) {
             return Err(AuthErrorCode::Unsupported.into());
         }
-        // Both the blocking transactions and the async Kimi commit can finish after disconnect.
         let result = async {
             let pending = tokio::task::spawn_blocking(move || {
                 let database = match database {

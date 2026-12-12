@@ -1,13 +1,7 @@
-//! 维护运行时工具选择器状态及其回归测试。
-//!
-//! 注释说明当前文件的职责边界，帮助调用方理解数据流与错误传播，
-//! 不改变任何运行时行为。
-
 use desktop_settings_skills::types::SkillsDirectoryScope;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-/// 描述 SessionToolBucket 支持的离散状态或消息分支。
 pub enum SessionToolBucket {
     ReadOnly,
     Edit,
@@ -18,13 +12,11 @@ pub enum SessionToolBucket {
 }
 
 impl SessionToolBucket {
-    /// ALL 使用的固定配置值。
     pub const ALL: [Self; 6] =
         [Self::ReadOnly, Self::Edit, Self::Execution, Self::Browser, Self::Agent, Self::Other];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-/// 描述 SessionToolGroup 支持的离散状态或消息分支。
 pub enum SessionToolGroup {
     Files,
     Search,
@@ -38,7 +30,6 @@ pub enum SessionToolGroup {
 }
 
 impl SessionToolGroup {
-    /// ALL 使用的固定配置值。
     pub const ALL: [Self; 9] = [
         Self::Files,
         Self::Search,
@@ -51,10 +42,6 @@ impl SessionToolGroup {
         Self::Other,
     ];
 
-    /// 执行 label 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub const fn label(self) -> &'static str {
         match self {
             Self::Files => "文件",
@@ -69,10 +56,6 @@ impl SessionToolGroup {
         }
     }
 
-    /// 执行 description 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub const fn description(self) -> &'static str {
         match self {
             Self::Files => "读取、写入和修改工作区文件。",
@@ -89,7 +72,6 @@ impl SessionToolGroup {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 描述 SessionToolSelectorTab 支持的离散状态或消息分支。
 pub enum SessionToolSelectorTab {
     Agent,
     Tools,
@@ -97,10 +79,6 @@ pub enum SessionToolSelectorTab {
 }
 
 impl SessionToolSelectorTab {
-    /// 执行 label 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub const fn label(self) -> &'static str {
         match self {
             Self::Agent => "智能体",
@@ -111,17 +89,12 @@ impl SessionToolSelectorTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 描述 AdvancedToolSurfaceState 支持的离散状态或消息分支。
 pub enum AdvancedToolSurfaceState {
     Available,
     Planned,
 }
 
 impl AdvancedToolSurfaceState {
-    /// 执行 label 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub const fn label(self) -> &'static str {
         match self {
             Self::Available => "available",
@@ -131,17 +104,11 @@ impl AdvancedToolSurfaceState {
 }
 
 #[derive(Debug, Clone, Copy)]
-/// 表示 AdvancedToolSurfaceSpec 相关的应用状态或派生数据。
 pub struct AdvancedToolSurfaceSpec {
-    /// str 使用的共享静态数据。
     pub label: &'static str,
     pub state: AdvancedToolSurfaceState,
 }
 
-/// 执行 explicit_advanced_tool_surface_spec 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn explicit_advanced_tool_surface_spec(
     tool_id: &str,
 ) -> Option<AdvancedToolSurfaceSpec> {
@@ -152,7 +119,6 @@ pub fn explicit_advanced_tool_surface_spec(
 }
 
 #[derive(Debug, Clone)]
-/// 表示 SessionToolSelectorState 相关的应用状态或派生数据。
 pub struct SessionToolSelectorState {
     enabled_buckets: BTreeSet<SessionToolBucket>,
     explicit_allowed_tools: Option<BTreeSet<String>>,
@@ -182,66 +148,34 @@ impl Default for SessionToolSelectorState {
 }
 
 impl SessionToolSelectorState {
-    /// 执行 active_tab 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn active_tab(&self) -> SessionToolSelectorTab {
         self.active_tab
     }
 
-    /// 执行 select_tab 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn select_tab(&mut self, tab: SessionToolSelectorTab) {
         self.active_tab = tab;
     }
 
-    /// 执行 query 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn query(&self) -> &str {
         &self.query
     }
 
-    /// 执行 set_query 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn set_query(&mut self, query: String) {
         self.query = query;
     }
 
-    /// 执行 skill_directory_scope 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn skill_directory_scope(&self) -> SkillsDirectoryScope {
         self.skill_directory_scope
     }
 
-    /// 执行 select_skill_directory_scope 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn select_skill_directory_scope(&mut self, scope: SkillsDirectoryScope) {
         self.skill_directory_scope = scope;
     }
 
-    /// 执行 is_bucket_enabled 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn is_bucket_enabled(&self, bucket: SessionToolBucket) -> bool {
         self.enabled_buckets.contains(&bucket)
     }
 
-    /// 执行 reset 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn reset(&mut self) {
         self.enabled_buckets = SessionToolBucket::ALL.into_iter().collect();
         self.explicit_allowed_tools = None;
@@ -251,10 +185,6 @@ impl SessionToolSelectorState {
         self.query.clear();
     }
 
-    /// 执行 toggle_bucket 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn toggle_bucket(&mut self, bucket: SessionToolBucket) -> bool {
         if self.enabled_buckets.contains(&bucket) {
             if self.enabled_buckets.len() == 1 {
@@ -267,10 +197,6 @@ impl SessionToolSelectorState {
         true
     }
 
-    /// 执行 has_custom_tool_selection 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     #[cfg(test)]
     pub fn has_custom_tool_selection(&self) -> bool {
         self.explicit_allowed_tools.is_some()
@@ -281,10 +207,6 @@ impl SessionToolSelectorState {
             || self.enabled_buckets.len() != SessionToolBucket::ALL.len()
     }
 
-    /// 执行 has_manual_context_selection 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn has_manual_context_selection(&self) -> bool {
         !self.manual_tools.is_empty()
             || !self.manual_skills.is_empty()
@@ -297,10 +219,6 @@ impl SessionToolSelectorState {
         self.selected_shiju_skills.clear();
     }
 
-    /// 执行 toggle_manual_tool 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn toggle_manual_tool(&mut self, tool_id: &str) {
         let tool_id = tool_id.trim();
         if tool_id.is_empty() {
@@ -311,26 +229,14 @@ impl SessionToolSelectorState {
         }
     }
 
-    /// 执行 is_manual_tool_selected 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn is_manual_tool_selected(&self, tool_id: &str) -> bool {
         self.manual_tools.contains(tool_id)
     }
 
-    /// 执行 selected_manual_tools 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn selected_manual_tools(&self) -> Vec<String> {
         self.manual_tools.iter().cloned().collect()
     }
 
-    /// 执行 toggle_manual_skill 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn toggle_manual_skill(&mut self, skill_id: &str) {
         let skill_id = skill_id.trim();
         if skill_id.is_empty() {
@@ -348,18 +254,10 @@ impl SessionToolSelectorState {
         }
     }
 
-    /// 执行 is_manual_skill_selected 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn is_manual_skill_selected(&self, skill_id: &str) -> bool {
         self.manual_skills.contains(skill_id)
     }
 
-    /// 执行 selected_manual_skills 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn selected_manual_skills(&self) -> Vec<String> {
         self.manual_skills.iter().cloned().collect()
     }
@@ -379,10 +277,6 @@ impl SessionToolSelectorState {
         self.selected_shiju_skills.values().cloned().collect()
     }
 
-    /// 执行 select_all_tools 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn select_all_tools(&mut self, tools: &[String]) {
         let bucket_filtered_tools = self.bucket_filtered_tools(tools);
         if bucket_filtered_tools.is_empty() {
@@ -394,10 +288,6 @@ impl SessionToolSelectorState {
         self.normalize_explicit_tools(&bucket_filtered_tools);
     }
 
-    /// 执行 invert_tools 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn invert_tools(&mut self, tools: &[String]) -> bool {
         let bucket_filtered_tools = self.bucket_filtered_tools(tools);
         if bucket_filtered_tools.len() <= 1 {
@@ -420,27 +310,15 @@ impl SessionToolSelectorState {
         true
     }
 
-    /// 执行 reconcile_tools 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn reconcile_tools(&mut self, tools: &[String]) {
         let bucket_filtered_tools = self.bucket_filtered_tools(tools);
         self.normalize_explicit_tools(&bucket_filtered_tools);
     }
 
-    /// 执行 is_group_collapsed 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn is_group_collapsed(&self, group: SessionToolGroup) -> bool {
         self.collapsed_groups.contains(&group)
     }
 
-    /// 执行 toggle_group_collapsed 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn toggle_group_collapsed(&mut self, group: SessionToolGroup) {
         if !self.collapsed_groups.insert(group) {
             self.collapsed_groups.remove(&group);
@@ -468,10 +346,6 @@ impl SessionToolSelectorState {
         }
     }
 
-    /// 执行 available_tools_for_group 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn available_tools_for_group(
         &self,
         tools: &[String],
@@ -483,10 +357,6 @@ impl SessionToolSelectorState {
             .collect()
     }
 
-    /// 执行 toggle_tool 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn toggle_tool(&mut self, tools: &[String], tool_id: &str) -> bool {
         let bucket_filtered_tools = self.bucket_filtered_tools(tools);
         if !bucket_filtered_tools.iter().any(|candidate| candidate == tool_id) {
@@ -511,10 +381,6 @@ impl SessionToolSelectorState {
         true
     }
 
-    /// 执行 toggle_group_tools 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn toggle_group_tools(&mut self, tools: &[String], group: SessionToolGroup) -> bool {
         let group_tools = self.available_tools_for_group(tools, group);
         if group_tools.is_empty() {
@@ -549,10 +415,6 @@ impl SessionToolSelectorState {
         true
     }
 
-    /// 执行 filter_tools 对应的领域操作。
-    ///
-    /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-    /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
     pub fn filter_tools(&self, tools: &[String]) -> Vec<String> {
         let bucket_filtered_tools = self.bucket_filtered_tools(tools);
         let Some(selected_tools) = self.explicit_allowed_tools.as_ref() else {
@@ -643,10 +505,6 @@ pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
     }
 }
 
-/// 执行 tool_group 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn tool_group(tool_id: &str) -> SessionToolGroup {
     match tool_id {
         "read" | "file_read" | "pdf_read" | "write" | "file_write" => {
@@ -691,10 +549,6 @@ pub fn tool_group(tool_id: &str) -> SessionToolGroup {
     }
 }
 
-/// 执行 tool_display_name 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn tool_display_name(tool_id: &str) -> String {
     match tool_id {
         "read" | "file_read" => "读取文件".to_string(),

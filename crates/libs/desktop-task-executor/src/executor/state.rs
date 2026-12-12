@@ -1,7 +1,5 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
-//! 任务执行器的 state.rs 子模块。
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};

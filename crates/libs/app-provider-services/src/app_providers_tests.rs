@@ -137,7 +137,6 @@ fn cc_apps_provider_launch_isolation_store_reopen_tenant_app_and_host_boundaries
     prepare(&a, &request, "host").unwrap().run().unwrap();
     let private = std::fs::read_to_string(root.path().join("private-path")).unwrap();
     assert!(!Path::new(&private).exists());
-    // Same ID in another tenant selects only that tenant's key; fixture rejects it.
     assert!(prepare(&b, &request, "host").unwrap().run().is_err());
 }
 

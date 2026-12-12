@@ -1,9 +1,3 @@
-//! GitLab Duo account grants and project-scoped workflow discovery.
-//!
-//! Set `SHIJU_GITLAB_OAUTH_CLIENTS` on the gateway to a JSON object mapping each
-//! instance URL to its own non-confidential OAuth application ID. Register
-//! `http://127.0.0.1:8174/oauth/gitlab/callback` exactly and enable the `api` scope.
-
 use super::{
     ApiError, ConnectionCredential, FlowOperation, HostFuture, Method, Registry, StatusCode,
     invalid_input, on_storage_thread, unavailable, unsupported,
@@ -114,8 +108,6 @@ pub(super) fn instance(value: &str) -> Option<Url> {
 }
 
 fn registrations() -> BTreeMap<String, Registration> {
-    // The gateway operator registers a public client independently with each issuer.
-    // No consumer-supplied issuer or foreign application's client ID is trusted.
     let registrations = std::env::var("SHIJU_GITLAB_OAUTH_CLIENTS")
         .ok()
         .and_then(|value| serde_json::from_str::<BTreeMap<String, String>>(&value).ok())
@@ -624,7 +616,6 @@ impl Account {
         let id = self.connection.clone();
         let instance = self.instance.clone();
         let revision = self.selection_revision.clone();
-        // Once a rotation starts, persist its replacement even if the caller disconnects.
         tokio::spawn(async move {
             let _lock = lock.lock().await;
             let (issuer, grant, previous) = on_storage_thread({
@@ -727,8 +718,6 @@ impl Account {
                 )),
             )
             .await?;
-        // The legacy OAuth fallback applies only to a server that lacks the project argument.
-        // PAT discovery requires a project-scoped response.
         if !self.is_pat
             && response["errors"].as_array().is_some_and(|errors| {
                 !errors.is_empty()
@@ -839,7 +828,6 @@ fn model_id(reference: &str) -> String {
     if reference.starts_with("__default__") {
         return "duo-workflow-default".into();
     }
-    // Retain readable GitLab slugs without merging distinct references such as a/b and a_b.
     let slug = reference.replace(['/', '_'], "-");
     let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(reference.as_bytes()));
     let slug = slug

@@ -31,27 +31,21 @@ pub fn chat_secondary_muted_text_color(theme: &Theme) -> Color {
     }
 }
 pub fn chat_scroll_direction() -> Direction {
-    // Direction 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))
 }
 pub fn eye_icon_button_style(
     theme: &Theme,
-    // status 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     iced::widget::button::Style {
         background: None,
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },
-        // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         text_color: chat_secondary_text_color(theme),
         ..Default::default()
     }
 }
 pub fn eye_icon_svg_style(theme: &Theme, _status: svg::Status) -> svg::Style {
-    // svg 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     svg::Style {
-        // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         color: Some(if is_dark_theme(theme) {
             theme.palette().text.scale_alpha(0.92)
         } else {
@@ -71,27 +65,18 @@ pub fn simplified_block_style(theme: &Theme) -> iced::widget::container::Style {
 pub fn simplified_code_block_style(theme: &Theme) -> iced::widget::container::Style {
     let is_dark = is_dark_theme(theme);
     iced::widget::container::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: Some(Background::Color(if is_dark {
-            // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Color::from_rgba8(24, 25, 29, 0.90)
         } else {
-            // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Color::from_rgba8(247, 248, 250, 1.0)
         })),
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border {
-            // width 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             width: 1.0,
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: if is_dark {
-                // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 Color::from_rgba8(45, 48, 54, 0.90)
             } else {
-                // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 Color::from_rgba8(226, 231, 237, 1.0)
             },
-            // radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             radius: 14.0.into(),
         },
         ..Default::default()
@@ -102,7 +87,6 @@ use iced::{Element, Alignment};
 use iced::widget::{button as button_widget, text};
 pub fn file_button_style(
     theme: &Theme,
-    // status 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let mut style = button_widget::secondary(theme, status);
@@ -118,11 +102,8 @@ pub fn additions_pill<'a, Message: 'static>(count: usize) -> Element<'a, Message
             let fg = ext.success.base.color;
             let bg = fg.scale_alpha(0.16);
             iced::widget::container::Style {
-                // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 background: Some(Background::Color(bg)),
-                // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },
-                // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 text_color: Some(fg),
                 ..Default::default()
             }
@@ -138,11 +119,8 @@ pub fn deletions_pill<'a, Message: 'static>(count: usize) -> Element<'a, Message
             let fg = ext.danger.base.color;
             let bg = fg.scale_alpha(0.14);
             iced::widget::container::Style {
-                // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 background: Some(Background::Color(bg)),
-                // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },
-                // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 text_color: Some(fg),
                 ..Default::default()
             }
@@ -150,7 +128,6 @@ pub fn deletions_pill<'a, Message: 'static>(count: usize) -> Element<'a, Message
         .into()
 }
 pub fn change_pills<'a, Message: 'static>(adds: usize, dels: usize) -> Element<'a, Message> {
-    // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     iced::widget::row![additions_pill(adds), deletions_pill(dels)]
         .spacing(6)
         .align_y(Alignment::Center)

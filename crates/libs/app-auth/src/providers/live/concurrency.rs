@@ -1,4 +1,3 @@
-//! Transaction publication with bounded conflict replanning.
 pub use app_config_write::concurrency::Guarded;
 use super::{stage::digest, write_guard::WriteError};
 
@@ -12,9 +11,6 @@ use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 const MAX_REPLANS: usize = 3;
 
 impl ProviderTransactions {
-    /// The guard and durable intent stay owned by commit. Each rename is preceded
-    /// by a descriptor-relative reread. External writers do not share our lock:
-    /// this bounds detected races, but cannot provide a filesystem-wide CAS.
     pub(super) fn publish_checked(
         &self,
         batch: &mut StagedBatch<'_>,
@@ -47,7 +43,6 @@ impl ProviderTransactions {
                         .iter()
                         .find(|change| change.name == batch.revisions[index].source)
                         .ok_or(WriteError::InvalidResource)?;
-                    // Guarded patches reject here on their first changed snapshot.
                     let after = change.patch.apply(current.as_deref())?;
                     if after.as_ref().is_some_and(|bytes| bytes.len() > 1024 * 1024) {
                         return Err(WriteError::InvalidResource);
@@ -67,8 +62,6 @@ impl ProviderTransactions {
                         updated.version = updated.version.max(2);
                     }
                     updated.files[index].staged = replacement.temp.as_bytes().to_vec();
-                    // save can rename pending then fail its directory fsync. Keep
-                    // both candidates on error so either durable record is valid.
                     replacement.retain = true;
                     self.save(pending.app, "pending", &updated)?;
                     *pending = updated;
@@ -77,17 +70,12 @@ impl ProviderTransactions {
                     drop(old);
                     batch.writes[index].directory.sync_all().map_err(|_| WriteError::Io)?;
                 }
-                // A replan can discover the external writer already produced
-                // the desired bytes. Its unused temporary is no longer durable
-                // recovery input and must be removed on normal return/unwind.
                 batch.writes[index].retain = false;
                 checkpoint(self, pending.app, Phase::FilePublished)?;
             }
             Ok(())
         })();
         if result.is_err() && !published_any {
-            // A clean rejection must never later settle this target via recovery.
-            // Persist discard semantics before removing intent or staged bytes.
             pending.published = false;
             self.save(pending.app, "pending", pending)?;
             self.clear_pending(pending.app)?;

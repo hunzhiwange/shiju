@@ -1,5 +1,3 @@
-//! Read-only model presets scoped to a selected Hermes or Mcode deployment.
-
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -20,12 +18,9 @@ pub struct HermesMcodePreset {
     pub icon_color: Option<String>,
     #[serde(default)]
     pub is_official: bool,
-    /// The source's explicit provider key, when declared.
     pub provider_key: Option<String>,
-    /// Hermes' provider name or Mcode's native config name.
     pub config_name: String,
     pub base_url: String,
-    /// Native Hermes API mode or Mcode API format.
     pub api: String,
     pub models: Vec<HermesMcodePresetModel>,
     pub suggested_model: Option<HermesPresetDefault>,
@@ -36,12 +31,10 @@ pub struct HermesMcodePreset {
 pub struct HermesMcodePresetModel {
     pub id: String,
     pub name: String,
-    /// Hermes context_length or Mcode limit.context.
     pub context_window: Option<u64>,
     pub max_output_tokens: Option<u64>,
     pub input_modalities: Option<Vec<String>>,
     pub output_modalities: Option<Vec<String>>,
-    /// Hermes' per-model declaration. Absence leaves vision unspecified.
     pub supports_vision: Option<bool>,
     pub reasoning: Option<bool>,
     pub compat: Option<BTreeMap<String, McodeCompatValue>>,
@@ -63,7 +56,6 @@ pub struct HermesPresetDefault {
 }
 
 impl HermesMcodePreset {
-    /// Look up an exact model ID at this selected preset's declared base URL.
     pub fn model_at_endpoint(
         &self,
         endpoint: &str,

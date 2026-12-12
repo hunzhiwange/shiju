@@ -1,4 +1,3 @@
-//! Persist immutable bindings and permission choices in tenant/project scope.
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use vw_api_transport::{DEFAULT_USER_ID, TenantScope};
@@ -29,7 +28,6 @@ pub async fn load_scoped(home: PathBuf, tenant: TenantScope, project: &str, sess
     agent_database::run_isolated(move || read_binding(&store(&home)?, &tenant, &key)).await?
 }
 
-/// Read scoped roles on the caller's isolated database thread, opening one settings store.
 pub fn load_scoped_agent_keys<'a>(
     home: &Path,
     tenant: &TenantScope,
@@ -39,7 +37,6 @@ pub fn load_scoped_agent_keys<'a>(
     project_scoped_bindings(home, tenant, project, sessions, |binding| binding.agent)
 }
 
-/// Read the display identity of each requested session in order.
 pub fn load_scoped_agent_identities<'a>(
     home: &Path,
     tenant: &TenantScope,
@@ -102,7 +99,6 @@ pub async fn save_scoped(
     .await?
 }
 
-/// Immutable agent binding and the persisted session permission choice.
 pub struct SessionSettings {
     pub binding: Option<AgentBinding>,
     pub full_access: Option<bool>,
@@ -173,7 +169,6 @@ impl SessionSettings {
     }
 }
 
-/// Read a persisted permission choice for automation without granting or storing a default.
 pub async fn confirmed_full_access(home: PathBuf, tenant: TenantScope, project: &str, session: &str) -> Result<bool> {
     let key = storage_key(&tenant, project, session)?;
     agent_database::run_isolated(move || {
@@ -190,7 +185,6 @@ pub async fn confirmed_full_access(home: PathBuf, tenant: TenantScope, project: 
     .await?
 }
 
-// Persist the session choice separately from the immutable agent defaults snapshot.
 static FULL_ACCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn resolve_full_access_scoped(

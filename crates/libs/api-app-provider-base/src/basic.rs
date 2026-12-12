@@ -1,4 +1,3 @@
-//! Basic catalog editor. Credentials are write-only; application configuration stays on the executor.
 use super::create::{AppProviderCreate, ProviderSecretWrite};
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

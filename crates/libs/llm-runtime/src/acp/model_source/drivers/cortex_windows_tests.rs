@@ -48,7 +48,6 @@ fn windows_cortex_code_rejects_managed_launch_before_writing_relay_config() {
         model: "provider/model".into(),
         generation: 0,
     };
-    // Reuse the Windows private profile constructor to exercise the driver directly.
     let mut profile = AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
     let initial_env = profile.config().env.clone();
     let error = configure(&mut profile, "http://127.0.0.1:12345/", ".").unwrap_err();

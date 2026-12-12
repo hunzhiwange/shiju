@@ -142,7 +142,6 @@ async fn cc_apps_settings_launch_sdk_roundtrip_dropped_reply_and_redirect_never_
                         if redirect {
                             write!(stream,"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{port}/replayed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                         }
-                        // Closing without a reply models an accepted write whose acknowledgement was lost.
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         if first_seen

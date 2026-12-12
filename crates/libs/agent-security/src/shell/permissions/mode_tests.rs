@@ -1,5 +1,3 @@
-//! 权限模式测试，覆盖各模式下命令自动放行的边界。
-
 use super::mode::PermissionMode;
 
 #[test]

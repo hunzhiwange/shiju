@@ -1,4 +1,3 @@
-//! Host resolution of trusted ACP agent defaults.
 #[cfg(test)]
 use acp_types::PermissionMode;
 use serde_json::Value;
@@ -6,7 +5,6 @@ use crate::config;
 use super::{Error, ParsedAcpOptions};
 pub(crate) use llm_runtime::acp::config::{normalize_acp_agent_config, build_acp_command_line, lookup_acp_command};
 
-/// Resolve defaults through the session engine with host-scoped IO.
 pub(super) async fn apply_agent_defaults(
     cfg: &config::schema::Config, options: &Value, backend: &str,
     cwd: &std::path::Path, parsed: &mut ParsedAcpOptions, messages: &Value,
@@ -85,7 +83,6 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
     }
     let owner = vw_api_transport::ProjectScope::new(tenant, project.id.as_str().into())?;
     if matches!(backend, "aionrs" | "sigit") && parsed.mcp_servers.is_empty() {
-        // These launch paths require an explicit project selection to prepare MCP.
         if gateway_project.is_some() {
             verify_reviewed_gateway_session(&owner, session, &cwd)?;
         }

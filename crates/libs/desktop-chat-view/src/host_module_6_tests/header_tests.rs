@@ -1,6 +1,3 @@
-//! 验证聊天标题栏的会话状态、工作区标记、返回操作与主题样式。
-//! fixture 组合近期会话、项目缓存和运行态队列，覆盖父会话回退查找与空标识拒绝。
-
 use super::header_fixture::HeaderFixture as App;
 use crate::header::*;
 use desktop_assets::assets::Icon;

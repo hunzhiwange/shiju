@@ -1,5 +1,3 @@
-//! Expand the authorized snapshot in place on provider and account cards.
-
 use chrono::{DateTime, TimeZone, Utc};
 use iced::widget::{Column, Row, Text, button, column, progress_bar, row, text, tooltip};
 use iced::{Alignment, Element, Font, Length, font};
@@ -401,7 +399,6 @@ fn amount(label: &str, value: Option<UsageNumber>, unit: Option<&str>) -> Option
     })
 }
 
-// Use the same local time zone for query times, resets, and expiry groups.
 fn display_time(at: DateTime<Utc>, now: &DateTime<impl TimeZone>) -> String {
     at.with_timezone(&now.timezone()).fixed_offset().format("%F %T %:z").to_string()
 }

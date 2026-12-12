@@ -41,7 +41,6 @@ impl std::fmt::Debug for Event {
 }
 
 
-// The desktop edits a selection draft; the SDK owns every persistent operation.
 use super::provider_update::{State,Effect as Message};
 use crate::{state::icons::{Draft,Form}};
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,7 +93,6 @@ pub async fn execute(
                 .map(Outcome::Saved);
         }
     };
-    // Both reads matter after deletion: the row is gone, but saved provider images are copies.
     let providers = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone());
     let (rows, current) =
         tokio::join!(icons.custom_icons_list(), providers.app_provider_icon(app, &provider));
@@ -117,11 +115,9 @@ pub fn finish(form: &mut Form, result: Result<Outcome, String>) {
                     error.clone()
                 });
             }
-            // Failed reads must not discard the last usable list or saved icon.
             if let Ok(rows) = rows {
                 form.rows = Some(rows);
             } else if let Some(deleted) = &deleted {
-                // The delete already succeeded even when the follow-up download failed.
                 if let Some(rows) = &mut form.rows {
                     rows.retain(|row| &row.id != deleted);
                 }
@@ -201,7 +197,6 @@ async fn pick() -> Result<Outcome, String> {
     {
         let path = file.path().to_owned();
         tokio::task::spawn_blocking(move || {
-            // Cap local reads before encoding. The service decides which submitted PNGs it accepts.
             let mut bytes = Vec::new();
             std::fs::File::open(path)
                 .and_then(|file| file.take((MAX_ICON_BYTES + 1) as u64).read_to_end(&mut bytes))

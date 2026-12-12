@@ -1,5 +1,3 @@
-//! 覆盖通知消息处理的本地列表、编辑器和反馈状态。
-
 use super::NotificationMessage;
 use super::Notification;
 use desktop_ui_controls::toast::{Toast, ToastKind};

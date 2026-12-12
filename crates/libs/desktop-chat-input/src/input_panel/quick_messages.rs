@@ -1,5 +1,3 @@
-//! 聊天输入编辑器上方的分组快捷消息条。
-
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::AboveOverlay;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
@@ -1216,7 +1214,6 @@ fn input_strip_control_order(
     controls
 }
 
-/// 渲染快捷控件，把场景分类放在多模态入口之后。
 pub fn view(
     app: QuickInput<'_>,
     starter: Option<(ComposerScene, Option<usize>)>,

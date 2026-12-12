@@ -1,4 +1,3 @@
-//! Register the validated selection in Corust's request-local HOME.
 use super::super::{Error, host::SkillLease, to_api_error};
 use std::path::Path;
 
@@ -34,8 +33,6 @@ fn publish_links(directory: &Path, workspace: &Path, root: &Path) -> anyhow::Res
     fs::create_dir(&config)?;
     let skills = config.join("skills");
     fs::create_dir(&skills)?;
-    // The sandbox can resolve project targets directly. It cannot enumerate
-    // the external lease directory, so mirror the lease entries individually.
     for (name, source) in entries {
         symlink(source, skills.join(name))?;
     }

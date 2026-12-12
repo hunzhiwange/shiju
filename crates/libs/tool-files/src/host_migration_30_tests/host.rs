@@ -1,4 +1,3 @@
-//! No active session or skills; security and filesystem checks use the real domain implementations.
 #![allow(unused_variables)]
 use std::{path::{Path, PathBuf}, sync::Arc};
 use serde_json::Value;

@@ -69,7 +69,6 @@ async fn auth6_sdk_read_commits_expected_scoped_result() {
         .unwrap()
     };
     let company_a = client_for_company("company-a", "unrelated-skey");
-    // A malformed bearer credential also has no effect on a Basic-authenticated request.
     let company_b = client_for_company("company-b", "unrelated\nskey");
     let credentials_b = AgentAppsAuthCredentials { principal_token: TOKEN_B, ..CREDENTIALS };
     let accounts = company_a

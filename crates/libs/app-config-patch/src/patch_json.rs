@@ -1,5 +1,3 @@
-//! Named JSON/JSONC object-key edits. Comments and trailing commas are accepted;
-//! JSON5 identifiers/single quotes are deliberately rejected. Untouched bytes survive.
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -12,17 +10,12 @@ pub enum PatchError {
 
 #[derive(Default)]
 pub struct JsonPatch {
-    /// Explicit targets win over remove; missing object ancestors are created.
     pub set: Vec<(Vec<String>, Value)>,
     pub remove: Vec<Vec<String>>,
-    /// Write only absent keys. Existing null is a value, not absence.
     pub seed: Vec<(Vec<String>, Value)>,
 }
 
 impl JsonPatch {
-    /// Pure preparation: callers own file selection, authorization, locks and commit.
-    /// Missing files start as {}; existing empty/malformed files are rejected.
-    /// Errors never return partial output or include configuration payloads.
     pub fn apply(&self, pre: Option<&[u8]>) -> Result<Vec<u8>, PatchError> {
         let mut source = pre.unwrap_or(b"{}").to_vec();
         parse(&source)?;
@@ -52,22 +45,18 @@ impl JsonPatch {
     }
 }
 
-/// Read the same validated JSON/JSONC object used by byte-preserving edits.
 pub fn object_value(source: &[u8]) -> Result<Value, PatchError> {
     parse(source)?;
     serde_json::from_slice(&without_trailing_commas(&masked(source)?))
         .map_err(|_| PatchError::Parse)
 }
 
-/// Read JSONC with duplicate-key validation, including documents rooted at an array.
-/// Callers bound the source size before parsing.
 pub fn document_value(source: &[u8]) -> Result<Value, PatchError> {
     let (bytes, value) = decode(source)?;
     node(&bytes, &mut 0)?;
     Ok(value)
 }
 
-/// Replace one root member, retaining trivia inside compatible objects and arrays.
 #[cfg(target_os = "macos")]
 pub fn replace_member_preserving_trivia(
     source: &[u8],
@@ -92,7 +81,6 @@ pub fn replace_member_preserving_trivia(
     Ok(result)
 }
 
-/// Reconcile an entire root object while retaining file and value trivia.
 #[cfg(target_os = "macos")]
 pub fn replace_object_preserving_trivia(
     source: &[u8],
@@ -175,7 +163,6 @@ fn reconcile_array(
         let comma = masked[pos] == b',';
         if let Some(next) = desired.get(index) {
             result.extend(reconcile(source, masked, &child, old, next)?);
-            // Insert a new separator before trailing trivia (which may be a line comment).
             if !comma && index + 1 < desired.len() {
                 result.push(b',');
             }
@@ -203,7 +190,6 @@ fn reconcile_array(
 struct Node {
     start: usize,
     end: usize,
-    // None distinguishes scalar/array values from an empty object.
     members: Option<Vec<Member>>,
 }
 
@@ -234,8 +220,6 @@ fn string_end(bytes: &[u8], pos: &mut usize) {
     }
 }
 
-/// Mask trivia in a copy, retaining every original byte offset. String escapes
-/// are skipped before looking for comment markers (including URLs and Unicode).
 fn masked(source: &[u8]) -> Result<Vec<u8>, PatchError> {
     std::str::from_utf8(source).map_err(|_| PatchError::Parse)?;
     let mut bytes = source.to_vec();
@@ -315,7 +299,6 @@ fn decode(source: &[u8]) -> Result<(Vec<u8>, Value), PatchError> {
     Ok((bytes, value))
 }
 
-/// Called only after serde_json validation (including its nesting limit).
 fn node(bytes: &[u8], pos: &mut usize) -> Result<Node, PatchError> {
     skip(bytes, pos);
     let start = *pos;
@@ -338,7 +321,7 @@ fn node(bytes: &[u8], pos: &mut usize) -> Result<Node, PatchError> {
                     return Err(PatchError::Shape);
                 }
                 skip(bytes, pos);
-                *pos += 1; // colon
+                *pos += 1;
                 let value = node(bytes, pos)?;
                 skip(bytes, pos);
                 let comma = (bytes[*pos] == b',').then_some(*pos);
@@ -401,7 +384,6 @@ fn edit(
             }
             if let Some(value) = value {
                 if !seed {
-                    // Semantic no-ops keep escaped strings/numbers and inner comments.
                     let old = masked(&source[member.value.start..member.value.end])?;
                     let strict = without_trailing_commas(&old);
                     let old: Value =
@@ -417,7 +399,6 @@ fn edit(
                     source.remove(comma);
                 } else if index > 0 {
                     let comma = members[index - 1].comma.ok_or(PatchError::Parse)?;
-                    // Remove the value first so the earlier comma's offset stays valid.
                     source.drain(member.start..member.value.end);
                     source.remove(comma);
                     return Ok(());
@@ -442,7 +423,6 @@ fn edit(
         if trailing {
             insertion.push(b',');
         }
-        // Insert after existing trivia so comments are never duplicated or consumed.
         source.splice(current.end - 1..current.end - 1, insertion);
         if let Some(last) = members.last().filter(|member| member.comma.is_none()) {
             source.insert(last.value.end, b',');

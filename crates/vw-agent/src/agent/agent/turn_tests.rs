@@ -1,4 +1,3 @@
-//! Real host loop integration; assertions and fixtures belong to agent-loop.
 #[tokio::test]
 async fn turn_uses_ephemeral_system_reminder_and_enriches_user_message() {
     agent_loop::agent::test_support::turn_tests::turn_uses_ephemeral_system_reminder_and_enriches_user_message::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;

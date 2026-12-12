@@ -10,7 +10,6 @@ fn fixed_time() -> DateTime<Utc> {
 
 #[test]
 fn usage_coding_volcengine_sign_returns_expected_result() {
-    // The upstream fixed-time fixture, with the full signature pinned independently.
     let request = sign_volcengine_request(
         "AKLTtest",
         "secretkey",

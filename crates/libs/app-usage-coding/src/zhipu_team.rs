@@ -1,5 +1,3 @@
-//! Zhipu Team Coding Plan quota queries against the official domestic endpoint.
-
 use reqwest::{
     ClientBuilder,
     header::{ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_TYPE, HeaderValue},
@@ -23,8 +21,6 @@ pub struct ZhipuTeamCredentials<'a> {
     pub project_id: Option<&'a str>,
 }
 
-/// Queries only a provider resolved through explicit team selection. The caller must authorize
-/// the query and resolve the credentials on the execution host.
 pub async fn query_zhipu_team(
     provider: CodingPlanProvider,
     credentials: ZhipuTeamCredentials<'_>,
@@ -61,7 +57,6 @@ async fn query_at(
 
     let (queried_at, result) = match request {
         Ok(request) => {
-            // An upstream rejection remains a team failure even when it reports no plan.
             let result = read_json::<PlanResponse>(request)
                 .await
                 .and_then(PlanResponse::into_data)

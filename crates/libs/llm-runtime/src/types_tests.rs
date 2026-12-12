@@ -1,5 +1,3 @@
-//! 验证 LLM 请求、流事件、用量和错误类型的克隆与显示契约。
-
 use agent_provider::provider;
 use message_types as message;
 use tool_types::ToolSpec;
@@ -129,7 +127,6 @@ fn stream_input_keeps_all_request_fields() {
 }
 
 #[test]
-// 克隆请求保留显式空选项，并共享可观察的中止接收端状态。
 fn stream_input_clone_preserves_empty_options_and_observes_abort_updates() {
     let (abort_tx, abort_rx) = tokio::sync::watch::channel(false);
     let input = StreamInput {
@@ -263,7 +260,6 @@ fn error_display_formats_provider_abort_and_unknown_variants() {
 }
 
 #[test]
-// 结构化助手错误的显示文本属于跨层诊断契约。
 fn error_display_serializes_each_structured_assistant_error_variant() {
     let cases = [
         (

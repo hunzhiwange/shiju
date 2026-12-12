@@ -1,5 +1,3 @@
-//! DSH Web and Desktop share one host-authorized sessions source (`dsh`).
-//! Only complete JSONL lines / independent zstd frames advance the cursor.
 use std::{collections::BTreeMap, fs::File, io::{Read, Seek, SeekFrom}};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -17,7 +15,6 @@ use super::{
 const MAX_BYTES: u64 = 128 * 1024 * 1024;
 #[derive(Default, Serialize, Deserialize)]
 struct State {
-    // String keys allow portable JSON persistence of (turn, step).
     starts: BTreeMap<String, i64>,
 }
 fn invalid() -> UsageCursorError { UsageCursorError::InvalidRecord }
@@ -37,10 +34,6 @@ fn file_fingerprint(file: &mut File, end: u64) -> Result<Vec<u8>, UsageCursorErr
     Ok(fingerprint(&bytes))
 }
 
-/// The host supplies the same stable source/instance identity for both entry
-/// points, an already-authorized file, and its native session ID. No discovery or
-/// client paths are accepted here. Initialize shared ledger/cursor schemas first.
-/// `compressed` describes the native file format, not an optional capability.
 pub fn scan_dsh_file(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -89,7 +82,6 @@ pub fn scan_dsh_file(
             let mut text = Vec::new();
             decoder.take(MAX_BYTES + 1).read_to_end(&mut text)?;
             if text.len() as u64 > MAX_BYTES { return Err(invalid()); }
-            // A complete frame with a partial JSONL event must be retried whole.
             if !text.is_empty() && !text.ends_with(b"\n") { break; }
             (text, size)
         } else {
@@ -109,7 +101,6 @@ pub fn scan_dsh_file(
     if file.metadata()?.len() != metadata.len() || file.metadata()?.modified()? != metadata.modified()? {
         return Err(UsageCursorError::SourceChangedDuringScan);
     }
-    // Re-read the consumed prefix to reject rewrites during parsing.
     file.seek(SeekFrom::Start(base))?;
     let mut current = Vec::new();
     (&mut *file).take(offset as u64).read_to_end(&mut current)?;

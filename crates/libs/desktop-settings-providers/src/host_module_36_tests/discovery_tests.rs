@@ -89,8 +89,6 @@ fn catalog_desktop_discovery_cancel_keeps_previous_catalog() {
 
         cancel(fixture);
         assert!(matches!(fixture.form().discovery.phase, DiscoveryPhase::Stopping));
-        // The upstream GET and even the DELETE can report a completed task
-        // when discovery finished just as the user clicked cancel.
         let late = complete(fixture, "Vendor/Late");
         fixture.reply(late.clone());
         assert!(fixture.request(DELETE).is_none());
@@ -163,7 +161,6 @@ fn catalog_desktop_discovery_retry_ignores_a_previous_runs_completion() {
         fixture.reply(complete(fixture, "Vendor/Old"));
         let stale = run.next();
         run.ended();
-        // Completion reached the desktop but was still queued when the user cancelled.
         cancel(fixture);
         assert!(matches!(fixture.form().discovery.phase, DiscoveryPhase::Cancelled));
 

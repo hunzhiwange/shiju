@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// 选项题中的单个可选项描述。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OptionInfo {
     pub label: String,
@@ -10,7 +9,6 @@ pub struct OptionInfo {
     pub preview: Option<String>,
 }
 
-/// 单个提问项的展示与交互定义。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Info {
     pub question: String,
@@ -22,7 +20,6 @@ pub struct Info {
     pub custom: Option<bool>,
 }
 
-/// 触发提问的工具调用元信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolMeta {
     #[serde(rename = "messageID")]
@@ -31,14 +28,12 @@ pub struct ToolMeta {
     pub call_id: String,
 }
 
-/// 可信 MCP 请求的服务器来源及原始受支持 schema；不包含用户回答。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpForm {
     pub server: String,
     pub schema: serde_json::Value,
 }
 
-/// 发给前端的问题请求载荷。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -51,16 +46,13 @@ pub struct Request {
     pub tool: Option<ToolMeta>,
 }
 
-/// 单个问题的一组回答值。
 pub type Answer = Vec<String>;
 
-/// 用户对整组问题的回复内容。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Reply {
     pub answers: Vec<Answer>,
 }
 
-/// 在内部发起提问时使用的输入结构。
 #[derive(Debug, Clone)]
 pub struct AskInput {
     pub session_id: String,
@@ -68,14 +60,12 @@ pub struct AskInput {
     pub tool: Option<ToolMeta>,
 }
 
-/// 在内部提交回答时使用的输入结构。
 #[derive(Debug, Clone)]
 pub struct ReplyInput {
     pub request_id: String,
     pub answers: Vec<Answer>,
 }
 
-/// 表示用户主动关闭或拒绝了当前提问。
 #[derive(Debug, Clone)]
 pub struct RejectedError;
 

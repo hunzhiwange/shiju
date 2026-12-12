@@ -1,4 +1,3 @@
-//! Grok Build MCP projection for the authorized host's .grok/config.toml.
 use crate::{
     mcp::{
         native_file::NativeFile,
@@ -38,9 +37,7 @@ impl From<WriteError> for GrokMcpError {
 
 pub enum GrokMcpEdit<'a> {
     Insert(&'a McpConnectionDefinition),
-    /// The executor must verify ownership of this binding.
     Update(&'a McpConnectionDefinition),
-    /// Disable or delete a verified binding. An absent entry is already revoked.
     Remove,
 }
 
@@ -51,8 +48,6 @@ fn native_file(guard: &mut AppWriteGuard) -> Result<NativeFile<'_>, WriteError> 
     Ok(NativeFile::new(guard, OsStr::new("config.toml")))
 }
 
-/// Read import candidates on the host. Definitions can contain credentials and
-/// must pass catalog import policy before storage or public projection.
 pub fn read(
     guard: &mut AppWriteGuard,
 ) -> Result<BTreeMap<String, Result<McpConnectionDefinition, GrokMcpError>>, GrokMcpError> {
@@ -77,8 +72,6 @@ fn import_entry(id: &str, entry: &toml::Value) -> Result<McpConnectionDefinition
     Ok(connection)
 }
 
-/// Publish one edit through the supplier transaction guard. Definitions are
-/// host-private; env and header values must already have been resolved.
 pub fn apply(
     guard: &mut AppWriteGuard,
     transactions: &ProviderTransactions,
@@ -154,8 +147,6 @@ fn project(connection: &McpConnectionDefinition) -> Result<Table, GrokMcpError> 
                 table.insert("headers", Item::Table(literal_fields(headers)?));
             }
         }
-        // The pinned source writes both remote transports as url + headers.
-        // Reading that shape can only recover StreamableHttp.
         McpConnectionDefinition::Sse { .. } => return Err(GrokMcpError::UnsupportedTransport),
     }
     Ok(table)

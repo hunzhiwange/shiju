@@ -1,12 +1,9 @@
-// 覆盖模型探测目标解析及错误类别的诊断映射。
-
 use super::model_probe::{
     ModelProbeOutcome, classify_model_probe_error, doctor_model_targets,
     report_model_probe_targets, resolve_model_probe_targets, run_models,
 };
 use agent_config::runtime::Config;
 
-// 诊断断言同时检查严重级别与可操作提示，避免只有返回值正确而用户指引失真。
 #[test]
 fn classify_model_probe_error_marks_unsupported_as_skipped() {
     let outcome = classify_model_probe_error("Provider does not support live model discovery yet");
@@ -130,6 +127,5 @@ async fn doctor_model_targets_without_override_returns_sorted_provider_keys() {
 }
 
 async fn provider_keys() -> anyhow::Result<Vec<String>> {
-    // 目录查询由宿主注入；目标解析测试不依赖进程级宿主或租户配置。
     Ok(vec!["zai".to_string(), "openai".to_string(), "anthropic".to_string()])
 }

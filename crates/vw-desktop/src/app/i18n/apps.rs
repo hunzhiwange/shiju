@@ -1,6 +1,5 @@
 use super::I18n;
 
-/// Refresh only built-in hub titles; user-authored tab names remain unchanged.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn refresh_hub_titles(app: &mut crate::app::App) {
     crate::app::digital_employees::refresh_titles(app);
@@ -23,7 +22,6 @@ pub(crate) fn refresh_hub_titles(_app: &mut crate::app::App) {}
 #[cfg(test)]
 pub use desktop_i18n::apps::*;
 
-/// Built-in shell labels are cached on tabs, independently of their current screen.
 pub(crate) fn refresh_builtin_titles(app: &mut crate::app::App) {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     desktop_i18n::apps::refresh_hub_titles(
@@ -40,7 +38,6 @@ pub(crate) fn refresh_builtin_titles(app: &mut crate::app::App) {
             (crate::app::webview_runtime::download_tab::TAB_ID, "下载记录"),
         ],
     );
-    // Search labels identify tabs in display order, not the number of search matches.
     for tab in &mut app.navigation_tabs.open_tabs {
         if let Some(id) = tab.id.strip_prefix("find:") {
             if let Some(index) = app.project_find.find_results_tabs.iter().position(|result| result.id == id) {

@@ -1,4 +1,3 @@
-//! Main-tab selection and preview restoration.
 use crate::components::top_bar::types::AppTab;
 use crate::ui_types::Screen;
 use desktop_editor::preview::PreviewTab;
@@ -45,7 +44,6 @@ pub struct State {
     pub project_path: Option<String>,
     pub project_preview_tabs: HashMap<String, Vec<PreviewTab>>,
     pub preview_tabs: Vec<PreviewTab>,
-    /// Standalone editors parked while the current project owns `preview_tabs`.
     pub standalone_preview_tabs: Vec<PreviewTab>,
     pub standalone_preview_active_path: Option<String>,
     pub project_preview_active_path: HashMap<String, Option<String>>,
@@ -57,7 +55,6 @@ pub struct State {
     pub home_apps_bar_scroll_x: f32,
     pub home_apps_bar_scroll_id: Id,
     pub open_tabs: Vec<AppTab>,
-    /// Project tabs restored from preferences have no runtime until selected.
     pub deferred_project_tabs: std::collections::HashSet<String>,
     pub hovered_tab_id: Option<String>,
 }
@@ -171,7 +168,6 @@ pub fn update(
 }
 
 impl State {
-    /// Move to the target's slot without moving Home or internal search entries.
     fn move_tab(&mut self, id: &str, target: &str) {
         if id == target || !is_closable_main_tab(id) || !is_closable_main_tab(target) {
             return;

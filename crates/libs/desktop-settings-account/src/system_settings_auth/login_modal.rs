@@ -1,5 +1,3 @@
-//! Device and browser authorization challenge presentation.
-
 use crate::{Event, LinkAction, types::*};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;

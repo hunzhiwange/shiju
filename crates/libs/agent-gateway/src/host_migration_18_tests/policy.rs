@@ -17,7 +17,6 @@ impl Provider for StaticProvider {
     }
 }
 
-// 认证状态显式控制配对开关与令牌集合，避免从用户环境读取隐式配置。
 fn auth_state(require_pairing: bool, paired_tokens: &[String]) -> AppState {
     AppState {
         config: Arc::new(Mutex::new(Config::default())),

@@ -16,7 +16,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         let new_pane = crate::panes::split_grid(&mut grid, pane, direction)
             .ok_or(SplitError::MissingPane)?;
 
-        // Alacritty can silently ignore an invalid working directory on Unix.
         if cwd.as_ref().is_some_and(|path| !path.is_dir()) {
             return Err(SplitError::Spawn);
         }

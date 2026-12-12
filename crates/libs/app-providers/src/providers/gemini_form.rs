@@ -1,4 +1,3 @@
-//! Safe catalog projection and write-only credentials for the Gemini editor.
 use serde_json::Value;
 use vw_api_app_provider_base::create::ProviderSecretWrite;
 use vw_api_app_provider_profiles::gemini::*;

@@ -1,4 +1,3 @@
-//! Narrow maintenance endpoints; no caller-controlled command or snapshot payload.
 use super::*;
 use axum::{extract::Path, routing::{delete, post}};
 use vw_api_project_profiles::ProjectProfileId;
@@ -94,7 +93,6 @@ async fn run(
             executor.clone(),
         ).map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"))?;
         store.with_operation(project.tenant_scope(), |op| {
-            // Target lookup and version validation precede every entity mutation.
             let (id, version) = match &action {
                 Maintenance::Rename(id, version, _) | Maintenance::Resnapshot(id, version)
                 | Maintenance::Delete(id, version) => (Some(id), Some(*version)),
@@ -119,8 +117,6 @@ async fn run(
                     op.clear(&project, &executor, context.scope)?;
                     Ok(serde_json::json!({"profileId": op.current(&project, &executor, context.scope)?}))
                 }
-                // As with creation, native effective-state readers are not wired.
-                // Reject before any write rather than accepting supplied snapshots.
                 Maintenance::Resnapshot(_, _) => anyhow::bail!("snapshot_unavailable"),
             }
         }).map_err(|error| {

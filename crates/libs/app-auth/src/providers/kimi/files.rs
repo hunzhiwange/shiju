@@ -31,13 +31,11 @@ impl KimiFiles {
         for component in components(home)? {
             let name =
                 std::ffi::CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed single child of the retained authorized directory.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),

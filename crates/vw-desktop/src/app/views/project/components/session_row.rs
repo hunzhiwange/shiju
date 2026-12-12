@@ -11,7 +11,6 @@ pub(in crate::app::views::project) fn status_for_session(app: &App, id: &str) ->
  runtime.is_some_and(|r| r.has_unseen_success),
  )
 }
-/// Build sidebar-only rows for drafts that can be reopened.
 pub(in crate::app::views::project) fn running_draft_sessions(
     app: &App,
 ) -> impl Iterator<Item = (&str, Info)> {

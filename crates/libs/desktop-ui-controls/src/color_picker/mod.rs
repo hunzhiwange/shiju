@@ -1,5 +1,3 @@
-//! 颜色选择器属性模块，负责颜色解析、格式转换和拾色控件渲染。
-
 use iced::widget::text_input;
 use iced::{Background, Theme};
 
@@ -60,7 +58,6 @@ fn prop_text_input_style(theme: &Theme, status: text_input::Status) -> text_inpu
     }
 }
 
-/// Events produced by the color controls; the desktop maps these to application actions.
 #[derive(Debug, Clone)]
 pub enum Message {
     None,

@@ -1,4 +1,3 @@
-//! Quick-message persistence and desktop feedback adapter.
 use crate::app::{App, Message};
 use iced::Task;
 use super::{SettingsMessage, QuickMessagesMessage};

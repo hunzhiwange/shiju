@@ -1,5 +1,3 @@
-//! Exercise native mouse selection against the real Markdown layout.
-
 use super::fixture::{Message, RenderFixture};
 use crate::message_view::markdown_selection::Fragments;
 use iced::advanced::{Layout, Shell, layout, renderer, widget::Tree};

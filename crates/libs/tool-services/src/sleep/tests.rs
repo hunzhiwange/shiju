@@ -1,7 +1,3 @@
-//! Sleep 工具测试。
-//!
-//! 覆盖正常等待和超长等待阻断，确保工具不会无界占用执行资源。
-
 use super::SleepTool;
 use tool_types::Tool;
 use serde_json::json;

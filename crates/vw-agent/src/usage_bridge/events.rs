@@ -1,4 +1,3 @@
-//! Scope-local usage invalidations.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use agent_usage::events::{CacheChange, cache_channel, cache_updated};
 

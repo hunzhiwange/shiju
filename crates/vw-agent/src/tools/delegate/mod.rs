@@ -1,4 +1,3 @@
-//! 宿主具体类型组合与集成测试注册。
 pub type DelegateTool = tool_agents::delegate::DelegateTool<super::agent_hosts::ToolAgentHost>;
 #[cfg(test)]
 use tool_agents::delegate::DELEGATE_TIMEOUT_SECS;

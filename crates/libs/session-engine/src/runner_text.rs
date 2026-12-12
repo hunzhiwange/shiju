@@ -1,4 +1,3 @@
-//! Session runner implementation; instantiated with the concrete IO host.
 use super::*;
 
 #[allow(clippy::too_many_arguments)]

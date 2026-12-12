@@ -1,4 +1,3 @@
-//! JSON Stream is upstream-only; stdout exposes ACP JSON-RPC exclusively.
 use std::ffi::OsStr;
 
 #[tokio::main(flavor = "current_thread")]
@@ -16,7 +15,6 @@ async fn main() {
         }
     }
     #[cfg(windows)]
-    // A partial managed binding must not fall through to the unrestricted CLI.
     if [
         "SHIJU_AIONRS_SANDBOX",
         "SHIJU_AIONRS_MCP",

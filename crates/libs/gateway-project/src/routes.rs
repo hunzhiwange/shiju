@@ -1,9 +1,3 @@
-//! 项目管理相关的 HTTP 路由模块
-//!
-//! 项目解析与 Git 元数据（分支、是否有未提交变更）走 git2，不启动系统 Git。
-//! 仍依赖 Git CLI 的范围外能力：`/v1/git/command`、普通 worktree fetch/submodule、
-//! skill clone/pull、snapshot 等。
-
 use axum::Json;
 use axum::Router;
 use axum::extract::{Extension, Path, Query};
@@ -417,8 +411,6 @@ async fn resolve_project(
         && matches!(info.vcs, Some(project::Vcs::Git))
         && normalize_path(&info.worktree) != normalize_path(&body.directory)
     {
-        // Older discovery stored the parent of the Git directory as the project
-        // root for submodules, and put the actual checkout in sandboxes.
         let directory = body.directory.clone();
         let worktree = info.worktree.clone();
         let stale_root = tokio::task::spawn_blocking(move || {

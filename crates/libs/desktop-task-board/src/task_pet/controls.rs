@@ -1,4 +1,3 @@
-//! Companion dock, composer and compact voice controls.
 use desktop_assets::assets::{self, Icon};
 use desktop_i18n::I18n;
 use desktop_ui_controls::overlays::BelowOverlay;
@@ -35,7 +34,6 @@ pub(super) fn toolbar<'a>(app: PetView<'a>) -> Element<'a, Message> {
     let split = !morphing
         && matches!(dock.mode, DockMode::Actions | DockMode::VoiceConnecting | DockMode::Voice);
     let content = match dock.mode {
-        // Mount the composer immediately so the focus operation can find it.
         DockMode::Composer => composer(i18n, app),
         DockMode::Voice if !morphing => voice_controls(app, i18n),
         DockMode::Idle if dock.height <= 22.0 => Space::new().into(),
@@ -273,7 +271,6 @@ fn project_select<'a>(i18n: I18n, app: PetView<'a>) -> Element<'a, Message> {
             .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(3))),
     ]
     .spacing(6))
-        // Leave space to the right of the list for the tooltip in the compact window.
         .width(164)
         .max_height(210)
         .padding(7)

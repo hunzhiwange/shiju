@@ -1,7 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-// 验证启用频道汇总、配置构建与持久化前置校验。
-
 use super::*;
 use crate::state::ChannelsSettingsState as App;
 use super::super::toggles;

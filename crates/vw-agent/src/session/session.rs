@@ -1,4 +1,3 @@
-//! Session lifecycle composition and turn-fork compatibility.
 pub use session_engine::session_lifecycle::{event, now_ms, Session, Message, Role, Error, Info, RevertInfo, ShareInfo, Summary, TimeInfo, CreateInput, create_slug, is_default_title, lock_metadata_writes, children, children_including_pending};
 use super::session_io::NativeSessionIo;
 #[path = "turn_fork.rs"]

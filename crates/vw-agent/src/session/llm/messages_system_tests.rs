@@ -1,5 +1,3 @@
-//! Real host system prompt composition and unified marker contracts.
-
 use super::build_system_messages;
 use super::messages_tests::{test_input, test_model};
 
@@ -42,7 +40,6 @@ fn build_system_messages_keeps_pre_rendered_runtime_prompt_once() {
 }
 
 #[test]
-// 空的可选上下文不生成占位消息，供应商系统提示仍保持原顺序。
 fn build_system_messages_filters_blank_optional_sources_and_keeps_provider_prompt() {
     let model = test_model("test-provider", "custom-model", "openai-compatible");
     let provider_prompt = crate::app::agent::session::system::provider(&model).join("\n");

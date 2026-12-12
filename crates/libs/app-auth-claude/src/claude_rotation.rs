@@ -1,4 +1,3 @@
-//! Claude credential generation and expiration rules.
 use app_config_write::write_guard::WriteError;
 use serde_json::Value;
 use vw_api_transport::TimestampMs;
@@ -12,8 +11,6 @@ pub fn check_generation(
     }
     let incoming_expiry = expiry(incoming.and_then(|oauth| oauth.get("expiresAt")))?;
     let Some(before_expiry) = expiry(before.and_then(|oauth| oauth.get("expiresAt")))? else {
-        // Older Claude snapshots may lack a generation timestamp. The locked
-        // default slot remains authoritative for these same-owner snapshots.
         return Ok(());
     };
     let incoming_expiry = incoming_expiry.ok_or(WriteError::Conflict)?;

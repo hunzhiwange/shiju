@@ -1,5 +1,3 @@
-//! Resolve scoped logout targets against the host's existing account stores.
-
 use super::{
     AuthAccountScope, AuthAccountStore, AuthErrorCode, AuthFlows, AuthService,
     defaults::MANAGED_DEFAULT_NAMESPACE,
@@ -12,7 +10,6 @@ use vw_agent_apps::auth::{
     logout::{LogoutSelection, check_revocation_support, clear_managed_credentials},
 };
 
-/// The execution host supplies native targets resolved from trusted policy.
 pub enum NativeAccountLogout<'a> {
     Agy(AgyNativeTarget<'a>),
     Dsh(DshAccount<'a>),
@@ -20,8 +17,6 @@ pub enum NativeAccountLogout<'a> {
 }
 
 impl AuthAccountStore {
-    /// Clear local credentials while preserving account metadata and provider bindings.
-    /// Invoke this blocking operation through `tokio::task::spawn_blocking` when using a native Kimi target.
     pub fn logout_accounts(
         &self,
         flows: &AuthFlows,
@@ -92,7 +87,6 @@ impl AuthAccountStore {
         }
     }
 
-    /// DSH revocation is the only remote account invalidation supported by the source.
     pub async fn revoke_account(
         &self,
         flows: &AuthFlows,

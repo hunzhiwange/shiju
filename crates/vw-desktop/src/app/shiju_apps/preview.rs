@@ -1,5 +1,3 @@
-//! Places the authenticated app WebView below its in-app controls.
-
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -344,7 +342,6 @@ fn action(icon: Icon, label: &'static str, event: Option<Event>) -> Element<'sta
         .style(toolbar_button_style)
         .on_press_maybe(event.map(Message::ShijuAppPreview));
     let tip = container(text(label).size(11).line_height(iced::Pixels(14.0))).padding([2, 6]);
-    // Keep tooltips above the native WebView, which starts at the toolbar's bottom edge.
     tooltip(control, tip, tooltip::Position::Top)
         .gap(1)
         .padding(0)
@@ -359,7 +356,6 @@ fn toolbar_button_style(theme: &Theme, status: button::Status) -> button::Style 
     style
 }
 
-// Use the actual Iced content slot so the native view follows the sidebar and toolbar.
 struct Viewport {
     generation: u64,
     fullscreen: bool,
@@ -451,7 +447,6 @@ pub(crate) fn sync(app: &mut App) -> Option<Task<Message>> {
             error,
         ));
     }
-    // Keep the native window hidden until the first page is ready and focus is confirmed.
     let bounds = bounds.filter(|_| !preview.is_loading());
     preview.place(bounds, window_focused).err().map(|_| disconnected(app))
 }

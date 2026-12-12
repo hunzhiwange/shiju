@@ -1,6 +1,3 @@
-//! 测试单轮模型调用的工具解析、多模态降级、钩子、用量与取消处理。
-//! 脚本化供应商、OCR 与钩子夹具记录实际输入，以验证降级路径而非仅验证返回文本。
-
 use super::*;
 use agent_hooks::HookHandler;
 use agent_multimodal::ocr::{ImageTextExtractor};
@@ -18,7 +15,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[allow(clippy::too_many_arguments)]
-// 集中装配单轮依赖，个别场景只替换供应商能力、OCR 或取消条件。
 async fn run_test_round(
     provider: &TestProvider,
     observer: &RecordingObserver,
@@ -264,18 +260,11 @@ async fn run_llm_round_with_extractor(
     agent_loop::core::llm_round::run_llm_round_with_extractor(&services(), provider, history, observer, provider_name, model, temperature, channel_name, multimodal_config, cancellation_token, hooks, tool_specs, use_native_tools, turn_id, iteration, extractor).await
 }
 
-/// 为文本回退解析出的工具调用补齐稳定 id。
-///
-/// 参数 `iteration` 用于保证同一轮内 id 可读且跨轮不冲突。
 #[cfg(test)]
 fn assign_fallback_tool_call_ids(calls: &mut [ParsedToolCall], iteration: usize) {
     agent_loop::core::llm_round::assign_fallback_tool_call_ids(calls, iteration, |call| &mut call.tool_call_id);
 }
 
-/// 构造写入会话历史的助手消息内容。
-///
-/// 返回值会保留 provider 原生工具调用或从文本解析出的工具调用信息，确保后续
-/// tool result 能与模型上下文正确配对。
 #[cfg(test)]
 fn build_assistant_history(text: &str, parsed: &[ParsedToolCall], native: &[ToolCall], reasoning: Option<&str>, use_native: bool) -> String {
     agent_loop::core::llm_round::build_assistant_history(&services(), text, parsed, native, reasoning, use_native)

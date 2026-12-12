@@ -1,7 +1,3 @@
-//! Incremental JSONL scanning over host-authorized, already-open log files.
-//!
-//! This module never opens a client-supplied path. The host must resolve the
-//! application whitelist and scope before supplying a file and stable identity.
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
@@ -16,7 +12,6 @@ use super::store::{
 
 const TAIL_BYTES: u64 = 4096;
 
-/// File identity is supplied by the host registry, never a display path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageCursorKey {
     pub target_host: String,
@@ -30,7 +25,6 @@ pub struct UsageCursor {
     pub byte_offset: u64,
     pub line_offset: u64,
     pub tail_fingerprint: Vec<u8>,
-    /// Parser context at the committed complete-line boundary only.
     pub parser_state: Option<String>,
 }
 
@@ -46,7 +40,6 @@ pub enum UsageCursorError {
 
 impl std::fmt::Display for UsageCursorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Do not expose file paths, log contents or parser state.
         f.write_str(match self {
             Self::Storage(_) => "Usage cursor storage unavailable",
             Self::Io(_) => "Usage source read failed",
@@ -68,7 +61,6 @@ fn storage(_: rusqlite::Error) -> UsageCursorError {
     UsageCursorError::Storage(UsageStoreError::StorageUnavailable)
 }
 
-/// Invoke from the host schema migration, after initializing the ledger.
 pub fn initialize_usage_cursors(connection: &Connection) -> Result<(), UsageCursorError> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS usage_scan_cursors (
@@ -86,8 +78,6 @@ fn key(scope: &ProjectScope, source: &UsageCursorKey) -> Result<String, UsageCur
     serde_json::to_string(&(scope, source)).map_err(|_| UsageCursorError::InvalidCursor)
 }
 
-/// Missing cursor is distinct from an unreadable or corrupt cursor. Never fall
-/// back to scanning from zero after a storage error.
 pub fn load_usage_cursor(
     connection: &Connection,
     scope: &ProjectScope,
@@ -122,18 +112,9 @@ fn fingerprint(file: &mut File, end: u64) -> Result<Vec<u8>, UsageCursorError> {
 pub struct UsageScanOutcome {
     pub cursor: UsageCursor,
     pub records: usize,
-    /// Truncated/rewritten history was pinned without replay, preserving archived
-    /// accounting. The host must surface this as a source warning.
     pub history_changed: bool,
 }
 
-/// Parse complete lines and commit records, parser context and cursor atomically.
-/// `parse` receives bytes including the newline and may emit no usage record.
-/// Parser errors abort the entire transaction. It must not perform external writes.
-///
-/// A non-append mutation pins to the last complete line without importing history:
-/// blindly replaying it could double count records already rolled into archives.
-/// Concurrent scanners serialize on the caller's existing SQLite database.
 pub fn scan_usage_file<F>(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -148,9 +129,6 @@ where
     scan_usage_file_with_finish(connection, scope, source, file, parse, |_| Ok(Vec::new()))
 }
 
-/// Variant for snapshot-based formats: select representative records after all
-/// complete lines have been parsed, inside the same cursor/ledger transaction.
-/// `finish` is not called when rewritten history is pinned without replay.
 pub fn scan_usage_file_with_finish<F, G>(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -168,7 +146,6 @@ where
     let cursor_key = key(scope, source)?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
-    // Preferences may restrict a host-authorized source, never grant access.
     let settings = super::source_settings::load_source_settings(
         &transaction, scope, &source.target_host, &source.app,
     ).map_err(|_| UsageStoreError::StorageUnavailable)?;
@@ -193,8 +170,6 @@ where
     };
     file.seek(SeekFrom::Start(cursor.byte_offset))?;
     let mut records = 0;
-    // Bound this scan to the observed EOF; an actively appended partial line is
-    // retried next time, with the parser context unchanged.
     {
         let mut reader = BufReader::new((&mut *file).take(length - cursor.byte_offset));
         let mut line = Vec::new();
@@ -229,7 +204,6 @@ where
             records += 1;
         }
     }
-    // Detect common concurrent truncation/rewrite races before publishing a cursor.
     if file.metadata()?.len() < length || file.metadata()?.modified()? != metadata.modified()? {
         return Err(UsageCursorError::SourceChangedDuringScan);
     }

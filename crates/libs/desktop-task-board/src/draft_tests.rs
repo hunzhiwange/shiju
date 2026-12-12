@@ -1,5 +1,3 @@
-// 验证任务草稿默认值、执行器选择与导入提示生成。
-
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());
@@ -134,7 +132,7 @@ fn task_lifecycle_cache_updates_status_helpers() {
     );
     assert_eq!(
         TaskStatus::Custom("cache_execute").next_for_workflow_id("cache_ops"),
-        None // 任务执行结果不再隐式推进看板步骤。
+        None
     );
     assert_eq!(
         super::initial_task_status_for_workflow_id("cache_ops"),

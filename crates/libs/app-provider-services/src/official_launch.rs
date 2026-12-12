@@ -1,4 +1,3 @@
-//! Isolated execution of an explicitly scoped Claude or Codex supplier account.
 use super::*;
 use agent_app_services::auth_accounts::{AuthAccountLaunch, AuthAccountScope, AuthAccountStore};
 use vw_agent_apps::apps::launch::request::LaunchMaterial;

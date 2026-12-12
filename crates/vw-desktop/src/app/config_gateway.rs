@@ -1,5 +1,3 @@
-//! 组装桌面端网关配置、主代理覆盖项与客户端连接任务。
-
 use crate::app::{Message, message::SettingsMessage};
 use iced::Task;
 use {gateway_endpoint::{GatewayEndpoint}, {vw_gateway_client::GatewayClient}};
@@ -35,7 +33,6 @@ pub fn spawn_gateway_task(
     })
 }
 
-/// 从当前活动服务配置构造带认证与租户范围的网关端点。
 pub fn gateway_client_endpoint() -> GatewayEndpoint {
     gateway_client_endpoint_from_config(&load_gateway_client_bootstrap_config())
 }
@@ -46,12 +43,10 @@ pub(crate) fn is_native_loopback_gateway(endpoint: &GatewayEndpoint) -> bool {
 
 pub(super) use desktop_config::config_gateway::gateway_client_endpoint_from_config;
 
-/// 创建当前桌面配置对应的网关客户端。
 pub fn gateway_client() -> Result<GatewayClient, String> {
     GatewayClient::new(gateway_client_endpoint())
 }
 
-/// 同步加载静态工具标识；连接失败时返回空列表并过滤动态 MCP 工具。
 pub fn load_tools_list_via_gateway() -> Vec<String> {
     config_access().load_tools_list_via_gateway()
 }

@@ -1,4 +1,3 @@
-//! Common write validation. Errors contain no request data, paths or upstream parser details.
 use reqwest::header::{HeaderName, HeaderValue};
 use std::collections::BTreeMap;
 use vw_api_app_provider_base::validation::ProviderRequestOptions;
@@ -82,9 +81,7 @@ pub fn header_value(value: &str) -> Result<HeaderValue, &'static str> {
     HeaderValue::from_bytes(value.as_bytes()).map_err(|_| "invalid provider request header value")
 }
 
-/// Resolve only an explicitly supplied value. An absent or blank value leaves the request alone.
 pub fn custom_user_agent(value: Option<&str>) -> Result<Option<HeaderValue>, &'static str> {
-    // Keep illegal control characters at the edges so the header parser can reject them.
     let value = value.map(|value| {
         value.trim_matches(|c: char| c.is_whitespace() && (!c.is_ascii_control() || c == '\t'))
     });
@@ -126,7 +123,6 @@ pub fn validate(app: AppId, options: &ProviderRequestOptions) -> Result<(), Stri
     }
     Ok(())
 }
-/// Partial updates preserve each omitted member.
 pub fn merge(
     app: AppId,
     old: Option<&ProviderRequestOptions>,
@@ -152,8 +148,6 @@ pub fn merge(
     }
     Ok(result)
 }
-/// Frozen source meta can be observed by the editor; validate only common members,
-/// retaining all application-owned metadata without inventing its schema.
 pub fn metadata(app: AppId, meta: Option<&serde_json::Value>) -> Result<(), String> {
     let Some(meta) = meta.and_then(serde_json::Value::as_object) else {
         return Ok(());
@@ -169,8 +163,6 @@ pub fn metadata(app: AppId, meta: Option<&serde_json::Value>) -> Result<(), Stri
     validate(app, &options)
 }
 
-/// Validate common fields from an already selected native request table.
-/// Selection, model semantics and all other application schema stay in projection owners.
 pub fn native_request(
     url: Option<&toml_edit::Item>,
     values: Option<&toml_edit::Item>,

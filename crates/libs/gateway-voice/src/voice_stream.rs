@@ -1,4 +1,3 @@
-//! Native, single-connection voice transport. Dropping the socket ends the gateway lease.
 use gateway_http::apply_request_context;
 use gateway_endpoint::GatewayEndpoint;
 use crate::VoiceApiError;
@@ -14,8 +13,6 @@ use tokio_tungstenite::{
 use vw_api_voice::*;
 type Result<T> = std::result::Result<T, VoiceApiError>;
 
-/// Bound to the endpoint and tenant passed at creation. The desktop must close/drop
-/// this connection before switching tenants; it must never reuse it for another chat.
 pub struct VoiceStream {
     socket: WebSocketStream<reqwest::Upgraded>,
     session: VoiceSessionStarted,
@@ -25,8 +22,6 @@ pub struct VoiceStream {
     closed: bool,
 }
 impl VoiceStream {
-    /// A fresh desktop connection identifier prevents channels sharing a skey from mixing.
-    /// The existing endpoint is HTTP-only, so recordings are restricted to loopback.
     pub async fn connect(endpoint: &GatewayEndpoint, start: &VoiceSessionStart) -> Result<Self> {
         if !endpoint.is_loopback() {
             return Err(VoiceApiError::Service(VoiceErrorCode::UnsupportedCapability));
@@ -72,7 +67,6 @@ impl VoiceStream {
             }
             let session: VoiceSessionStarted =
                 serde_json::from_slice(&bytes).map_err(|_| VoiceApiError::InvalidResponse)?;
-            // Never follow a service-supplied host, path, redirect or query token.
             let id = session.voice_session_id.as_ref();
             if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                 || session.stream_path != format!("/api/voice/sessions/{id}/stream")
@@ -163,9 +157,6 @@ impl VoiceStream {
     pub fn generation(&self) -> VoiceCounter {
         self.generation
     }
-    /// Preserve the generation attached before queuing capture/control data; stale
-    /// samples must never be retagged after an interruption. UI/device queues must
-    /// stay bounded and prioritize stop/interrupt.
     pub async fn send(&mut self, generation: VoiceCounter, event: VoiceEvent) -> Result<()> {
         if self.closed || generation != self.generation {
             return Err(VoiceApiError::Service(VoiceErrorCode::Cancelled));

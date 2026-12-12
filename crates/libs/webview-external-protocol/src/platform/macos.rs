@@ -12,7 +12,6 @@ pub struct Parent(Retained<NSWindow>);
 
 impl Parent {
     pub(super) fn from_window(window: &tao::window::Window) -> Option<Self> {
-        // Tao owns this NSWindow on the current UI thread.
         let window = unsafe { Retained::retain(window.ns_window().cast::<NSWindow>()) }?;
         window.isVisible().then_some(Self(window))
     }
@@ -34,7 +33,6 @@ impl Parent {
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(message));
         if confirm {
-            // Escape cancels regardless of the system language.
             let cancel = alert.addButtonWithTitle(&NSString::from_str(i18n.__("取消")));
             cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
             let open = alert.addButtonWithTitle(&NSString::from_str(i18n.__("打开")));

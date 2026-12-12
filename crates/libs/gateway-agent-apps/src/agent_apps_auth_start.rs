@@ -1,5 +1,3 @@
-//! Versioned authorization mutations on the management authentication chain.
-
 use super::{
     auth_access::{AuthStartHost, authorize_auth_flow_start},
     agent_apps_auth_read::PolicyFile,

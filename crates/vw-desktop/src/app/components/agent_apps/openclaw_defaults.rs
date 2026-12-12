@@ -1,4 +1,3 @@
-//! Desktop connection and message mapping for the domain editor.
 use crate::app::{App, Message, state::AgentAppsContext};
 use desktop_apps_ui::{Connection, Notice, agent_apps::openclaw_defaults as domain};
 pub(crate) use domain::State;

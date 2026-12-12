@@ -1,4 +1,3 @@
-//! 领域视图测试的最小存储；不构造桌面 App。
 use std::collections::{HashMap, HashSet};
 use iced::widget::text_editor::Content;
 #[derive(Default)]

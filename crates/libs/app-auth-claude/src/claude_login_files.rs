@@ -1,4 +1,3 @@
-//! Descriptor-relative access to fixed login/profile/journal children.
 use app_config_write::write_guard::WriteError;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
@@ -140,8 +139,6 @@ impl Directory {
     }
 }
 
-/// Cooperates with Claude's proper-lockfile directories. Only our dead PID markers
-/// can be reclaimed; unknown or live CLI locks are never removed.
 pub struct CliLock {
     parent: File,
     name: CString,

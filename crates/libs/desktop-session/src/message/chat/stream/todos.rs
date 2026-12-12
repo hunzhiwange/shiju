@@ -1,4 +1,3 @@
-//! 待办会话隔离与面板状态更新；返回是否需要动画 tick。
 pub struct TodoPanel<'a> {
  pub active_session_id: Option<&'a str>,
  pub chat_todo_session_id: &'a mut Option<String>,

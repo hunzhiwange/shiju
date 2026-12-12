@@ -1,4 +1,3 @@
-//! Authorized native runtime model discovery.
 #![cfg(target_os = "macos")]
 pub mod discovery_agy;
 pub mod discovery_opencode;

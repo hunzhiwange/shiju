@@ -1,5 +1,3 @@
-//! 项目与 worktree 远程命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -20,10 +18,8 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// 项目与 worktree 接口族。
 #[derive(Subcommand, Debug)]
 pub enum ProjectCommands {
-    /// 分页列出项目。
     List {
         #[arg(long)]
         cursor: Option<String>,
@@ -34,29 +30,24 @@ pub enum ProjectCommands {
         #[arg(long, value_enum)]
         status: Option<ProjectStatusArg>,
     },
-    /// 从 JSON 输入按目录解析项目。
     Resolve {
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 读取项目详情。
     Detail {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
     },
-    /// 从 JSON 输入更新项目。
     Update {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 读取项目在当前目录的变更记录。
     ChangeRecords {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
     },
-    /// 管理项目 worktree。
     Worktree {
         #[command(subcommand)]
         command: WorktreeCommands,
@@ -80,29 +71,24 @@ impl From<ProjectStatusArg> for ProjectStatus {
     }
 }
 
-/// Worktree 生命周期操作。
 #[derive(Subcommand, Debug)]
 pub enum WorktreeCommands {
-    /// 列出项目 worktree。
     List {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
     },
-    /// 从 JSON 输入创建 worktree。
     Create {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 读取 worktree 详情。
     Detail {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
         #[arg(value_parser = parse_required_value)]
         worktree_id: String,
     },
-    /// 从 JSON 输入删除 worktree。
     Delete {
         #[arg(value_parser = parse_required_value)]
         project_id: String,
@@ -111,7 +97,6 @@ pub enum WorktreeCommands {
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入重置 worktree。
     Reset {
         #[arg(value_parser = parse_required_value)]
         project_id: String,

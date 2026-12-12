@@ -8,7 +8,6 @@ fn is_context_window_overflow_error_matches_known_provider_phrases() {
 
 #[test]
 fn is_context_window_overflow_error_matches_every_known_hint_case_insensitively() {
-    // 覆盖全部已知提示，并验证不区分大小写匹配（输入使用大写）。
     for phrase in [
         "this prompt EXCEEDS THE CONTEXT WINDOW",
         "CONTEXT WINDOW OF THIS MODEL is 8k",

@@ -1,8 +1,6 @@
-//! Scoped host adapter; persistence and catalog validation live in session-store.
 use anyhow::Result;
 pub use session_store::dynamic_tool_store::{PersistentToolPolicy, PersistedDynamicTools, rebind, interrupt_part};
 
-/// Load only after the lifecycle boundary has checked session ownership.
 pub(crate) fn load_scoped(
     project_id: &str,
     session_id: &str,

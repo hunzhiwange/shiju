@@ -1,4 +1,3 @@
-//! 当前文件的互斥工具浮层；宿主只占工具图标的尺寸。
 use super::Message;
 use super::controls::{overlay_icon_button_style, preview_control_tooltip};
 use super::super::styles::small_icon_svg;
@@ -60,8 +59,6 @@ pub fn tools<'a>(
             .style(overlay_icon_button_style)
             .on_press(Message::TogglePopover(kind));
         let show = popover == Some(kind);
-        // BelowOverlay 没有键盘捕获接口；PointBelowOverlay 复用现有 Escape
-        // 与外部点击拦截，锚点是当前按钮底部，不扩大正文布局。
         tools = tools.push(
             PointBelowOverlay::new(
                 preview_control_tooltip(trigger.into(), i18n.__(label)),
@@ -127,7 +124,6 @@ fn panel(editor: Option<&iced_code_editor::CodeEditor>, read_only: bool, i18n: d
         .into()
 }
 
-/// 上下文菜单、设置弹窗和导航菜单优先于工具弹层。
 pub fn visible_popover(
     popover: Option<EditorPopover>, context_menu: bool, settings: bool, navigation: bool,
 ) -> Option<EditorPopover> {

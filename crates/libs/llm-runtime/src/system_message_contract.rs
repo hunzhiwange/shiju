@@ -1,5 +1,3 @@
-//! Assertions over real host-rendered system messages, without a replacement renderer.
-
 pub fn merged_sources(system: &[String]) {
     assert_eq!(system.len(), 1);
     let joined = &system[0];

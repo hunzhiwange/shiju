@@ -1,4 +1,3 @@
-//! Isolated loopback service for explicit native provider acceptance.
 use vw_api_app_identity::AppId;
 mod cc04_desktop_fixture;
 mod cc04_endpoints_fixture;
@@ -535,7 +534,6 @@ pub fn fixture(
     (port, stop, server)
 }
 
-/// Initial create form used by the isolated edit case.
 pub fn create_draft() -> vw_api_app_provider_base::create::AppProviderCreate {
     use vw_api_app_provider_base::{ProviderProtocol, create::*};
     AppProviderCreate {

@@ -1,5 +1,3 @@
-//! Tenant-scoped icon library storage through the shared gateway settings backend.
-
 use agent_database::config::DatabaseProvider;
 use anyhow::Result;
 use vw_agent_apps::icons::library;
@@ -15,7 +13,6 @@ use agent_database::GlobalDatabase;
 pub(super) const ICON_NAMESPACE: &str = "agent_apps.custom_icons";
 pub(super) const ICON_KEY: &str = "default";
 
-/// Fixed-key icon storage; callers cannot select arbitrary settings keys.
 #[derive(Debug, Clone)]
 pub struct IconLibraryStore {
     settings: GatewaySettingsStore,
@@ -23,12 +20,10 @@ pub struct IconLibraryStore {
 }
 
 impl IconLibraryStore {
-    /// Open the configured SQLite or PostgreSQL gateway settings backend.
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         Ok(Self { settings: GatewaySettingsStore::new(database.clone())?, database })
     }
 
-    /// Add or deduplicate an image. IDs and timestamps are supplied by the caller.
     pub fn add_icon(
         &self,
         tenant: &TenantScope,
@@ -40,7 +35,6 @@ impl IconLibraryStore {
         self.mutate(tenant, |icons| library::add_icon(icons, name, data, id, created_at))
     }
 
-    /// Rename an existing icon while preserving its image and identity.
     pub fn rename_icon(
         &self,
         tenant: &TenantScope,
@@ -63,7 +57,6 @@ impl IconLibraryStore {
         })
     }
 
-    /// Delete matching entries; missing IDs are successful no-ops.
     pub fn delete_icon(&self, tenant: &TenantScope, id: &str) -> Result<(), AgentAppsErrorCode> {
         self.mutate(tenant, |icons| Ok(((), library::delete_icon(icons, id))))
     }
@@ -81,7 +74,6 @@ impl IconLibraryStore {
         }
     }
 
-    /// Read in stored order, tolerating malformed shapes but rejecting unsafe image payloads.
     pub fn read_icons(&self, tenant: &TenantScope) -> Result<Vec<CustomIconEntry>> {
         let Some(raw) = self.settings.get(tenant, ICON_NAMESPACE, ICON_KEY)? else {
             return Ok(Vec::new());

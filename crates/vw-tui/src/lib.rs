@@ -1,4 +1,3 @@
-//! Terminal compatibility exports; implementations belong to the tui-* libraries.
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 #![deny(clippy::disallowed_methods)]
 

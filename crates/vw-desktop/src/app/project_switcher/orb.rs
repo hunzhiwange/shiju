@@ -81,7 +81,6 @@ impl canvas::Program<super::Message> for Orb {
             path.quadratic_curve_to(point(-2.85 + bend, -0.3), point(-5.7, 5.5));
             path.move_to(point(0.0, -6.1));
             path.quadratic_curve_to(point(2.85 + bend, -0.3), point(5.7, 5.5));
-            // Keep the crossbar attached to both legs while the curves bend.
             path.move_to(point(-5.7 * cross + cross_bend, cross_y));
             path.quadratic_curve_to(
                 point(cross_bend, cross_y + 0.85 * (phase * 1.47 + 0.7).sin()),

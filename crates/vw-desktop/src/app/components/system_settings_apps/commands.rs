@@ -1,4 +1,3 @@
-//! Copy-only commands and authorized installation diagnostics.
 use app_lifecycle::manual_commands::{commands_for, ManualAction, ManualMethod, ManualPlatform};
 use crate::app::{App, Message, state::AppsCatalogState, message::settings::AppsCatalogMessage};
 use desktop_ui_controls::system_settings_common::*;
@@ -56,7 +55,6 @@ pub(crate) fn update(app: &mut App, value: Event) -> Task<Message> {
             let state = &mut app.apps_catalog.commands;
             state.invalidate();
             state.panel = Some(panel);
-            // No target-host evidence: use an explicitly labelled, switchable default.
             state.platform = defaults.map(|v| v.0).unwrap_or(2);
             state.method = defaults.and_then(|v| v.1).unwrap_or(0);
             state.inferred = defaults.is_some_and(|v| v.1.is_some());

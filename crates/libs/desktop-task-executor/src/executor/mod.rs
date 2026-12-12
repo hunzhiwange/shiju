@@ -1,4 +1,3 @@
-//! 不依赖桌面 App 的命令执行与输出处理。
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

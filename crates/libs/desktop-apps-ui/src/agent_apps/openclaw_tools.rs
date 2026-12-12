@@ -1,4 +1,3 @@
-//! OpenClaw tools section editor; writes remain on the authorized executor.
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error, success};
 use desktop_ui_controls::system_settings_common::*;
 use vw_api_openclaw_settings::*;

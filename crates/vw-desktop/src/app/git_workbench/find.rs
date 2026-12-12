@@ -1,4 +1,3 @@
-//! 复用文件管理器的搜索交互，通过网关搜索当前检出目录。
 use super::{Workbench, files, message};
 use crate::app::Message;
 use desktop_file_tree::{ProjectMessage, state::FindInFolderMatch};

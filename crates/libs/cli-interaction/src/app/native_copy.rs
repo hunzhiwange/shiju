@@ -1,6 +1,3 @@
-//! Static transcript snapshot. Native selection belongs to the terminal emulator;
-//! page navigation intentionally replaces the selection. No dynamic redraws.
-
 use std::io::{self, Write};
 use std::time::Duration;
 
@@ -10,8 +7,6 @@ use ratatui::text::Line;
 use super::{ActiveRunner, V3GatewayApp};
 
 pub(super) fn run(app: &mut V3GatewayApp, runner: &mut ActiveRunner) -> io::Result<()> {
-    // Freeze source lines once; background stream drains can mutate the live view
-    // without changing either this snapshot or its reading position.
     let snapshot = app.transcript_lines(u16::MAX, true);
     vw_tui::with_native_selection(app.terminal_mode(), || {
         let mut size = terminal::size()?;
@@ -23,8 +18,6 @@ pub(super) fn run(app: &mut V3GatewayApp, runner: &mut ActiveRunner) -> io::Resu
             if !event::poll(if busy { Duration::ZERO } else { Duration::from_millis(50) })? {
                 continue;
             }
-            // Consume every event here, including paste and mouse reports that
-            // were already queued before mouse capture was disabled.
             let mut repaint = false;
             match event::read()? {
                 Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
@@ -72,8 +65,6 @@ pub(crate) fn wrap(lines: &[Line<'_>], width: u16) -> Vec<String> {
                 used = 0;
                 continue;
             }
-            // Preserve grapheme clusters, including emoji and combining marks;
-            // never execute transcript control sequences in the terminal.
             let symbol: String = grapheme.symbol.chars()
                 .map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
             let cells = ratatui::text::Span::raw(symbol.as_str()).width();

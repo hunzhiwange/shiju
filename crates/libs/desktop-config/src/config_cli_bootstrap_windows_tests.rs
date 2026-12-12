@@ -145,7 +145,6 @@ fn healthy_full_daemon_is_reused_without_launching_cli() {
 #[test]
 fn shared_log_paths_cannot_block_desktop_daemon_startup() {
     let dir = tempfile::tempdir().unwrap();
-    // Make the old shared log paths impossible to open as files.
     fs::create_dir_all(dir.path().join("logs/daemon.stdout.log")).unwrap();
     fs::create_dir_all(dir.path().join("logs/daemon.stderr.log")).unwrap();
     let cli = test_cli(dir.path(), "echo daemon-started; exit 7");
@@ -192,7 +191,6 @@ fn exclusively_locked_scheduled_task_logs_do_not_block_desktop_launch() {
         Duration::ZERO,
     )
     .unwrap_err();
-    // Reaching spawn proves both log opens succeeded while the original files are locked.
     assert!(error.contains("启动完整服务失败"), "{error}");
     assert!(
         dir.path().join(format!("logs/desktop-{}.daemon.stdout.log", std::process::id())).is_file()

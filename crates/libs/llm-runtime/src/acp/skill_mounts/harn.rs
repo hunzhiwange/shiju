@@ -1,4 +1,3 @@
-//! Publish only the request-owned Harn skill selection.
 use super::super::host::SkillLease;
 use super::super::model_source::profile::AcpLaunchProfile;
 use super::Error;

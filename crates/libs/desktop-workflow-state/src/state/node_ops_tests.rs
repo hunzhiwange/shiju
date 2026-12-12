@@ -1,5 +1,3 @@
-//! Workflow 节点操作测试，覆盖编辑器、节点插入、自动连线与失效边清理。
-
 use super::*;
 use desktop_workflow_model::{
     WorkflowDocument, WorkflowEdge, WorkflowHandle, WorkflowHandleKind,

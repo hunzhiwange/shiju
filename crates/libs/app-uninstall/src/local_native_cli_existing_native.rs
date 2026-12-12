@@ -1,4 +1,3 @@
-//! Prepare official releases in a private directory before changing the authorized entry.
 use super::*;
 use app_discovery::{local_agy as agy_receipt, local_omp as omp_receipt};
 use native_cli::existing_native::HERMES_CHECKOUT;
@@ -14,8 +13,6 @@ pub(super) fn source(app: AppId) -> AppInstallationSource {
 
 pub(super) fn validate(app: AppId, prefix: &Path) -> Result<(), String> {
     match app {
-        // Their existing receipt homes require bin to exist. The shared channel
-        // checks that an existing bin is a real directory.
         AppId::Agy if !absent(&prefix.join("bin")) => crate::local_agy::validate(prefix),
         AppId::Omp if !absent(&prefix.join("bin")) => crate::local_omp::validate(prefix),
         AppId::Agy => validate_private(&agy_receipt::private_directory(prefix)?),
@@ -71,7 +68,6 @@ fn verify_hermes_origin(stage: &Path) -> Result<(), String> {
     }
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     let mut git = if native_cli::existing_native::running_under_rosetta() {
-        // The system Git launcher needs the native Command Line Tools.
         let mut command = std::process::Command::new("/usr/bin/arch");
         command.args(["-arm64", "/usr/bin/git"]);
         command

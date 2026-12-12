@@ -1,4 +1,3 @@
-//! Session I/O adapter for the channel turn transaction.
 use super::*;
 pub(super) use channel_support::session_turn::mark_channel_reply_retryable;
 

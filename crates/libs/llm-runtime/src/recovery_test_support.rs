@@ -1,4 +1,3 @@
-//! 隔离模型恢复测试配置，不读取生产凭据。
 use std::ffi::OsString;
 
 pub struct RecoveryConfig {
@@ -28,7 +27,6 @@ impl RecoveryConfig {
             std::env::set_var("VIBEWINDOW_CONFIG_DIR", home.path().join("config"));
             std::env::remove_var("VIBEWINDOW_WORKSPACE");
         }
-        // Authentication reads the runtime snapshot, which may predate this fixture.
         match key {
             Some(key) => agent_env::set("VW_MODEL_RECOVERY_TEST_KEY", key),
             None => agent_env::remove("VW_MODEL_RECOVERY_TEST_KEY"),

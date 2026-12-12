@@ -9,7 +9,6 @@ use {
 
 fn fixture() -> (tempfile::TempDir, PathBuf, SourceRegistry, ExternalSessionIdentity) {
     let root = tempfile::tempdir().unwrap();
-    // Canonicalize the temporary root (on macOS /var can itself be a symlink).
     let directory = root.path().canonicalize().unwrap();
     fs::create_dir(directory.join("sessions")).unwrap();
     let path = directory.join("sessions/log.jsonl");

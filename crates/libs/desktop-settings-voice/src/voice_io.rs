@@ -1,4 +1,3 @@
-//! Local preferences are usable without a paired/reachable gateway.
 use super::*;
 use desktop_voice::{
     local,
@@ -16,7 +15,6 @@ pub struct LocalResources {
     pub speech_permission: Option<PermissionStatus>,
     pub warning: Option<String>,
 }
-/// Queries only: neither authorization, model download nor gateway access.
 pub fn resources(language: Option<&str>) -> LocalResources {
     let mut result = LocalResources {
         microphone_permission: Some(SystemPermissions.query(Permission::Microphone)),

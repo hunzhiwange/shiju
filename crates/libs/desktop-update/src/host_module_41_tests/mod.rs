@@ -1,4 +1,3 @@
-//! Tests drive the production update reducer and inspect its explicit host effects.
 use crate::app::desktop_update::DesktopUpdate;
 use crate::panel::{Effect, PanelMessage as ViewMessage, PanelState};
 struct Fixture {

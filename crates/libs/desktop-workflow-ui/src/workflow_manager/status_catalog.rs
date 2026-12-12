@@ -33,7 +33,6 @@ impl StatusGroup {
             Self::Unstarted => i18n.__("未开始"),
             Self::Started => i18n.__("已开始"),
             Self::Done => i18n.__("已完成"),
-            // The unqualified translation refers to a disabled setting.
             Self::Closed => i18n.__("已关闭（工作流状态）").trim_end_matches("（工作流状态）"),
         }
     }

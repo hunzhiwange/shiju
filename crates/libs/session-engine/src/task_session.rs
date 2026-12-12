@@ -1,5 +1,3 @@
-//! 可见任务会话的进程内运行状态协调器。
-
 use anyhow::{Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -27,7 +25,6 @@ struct CoordinatorInner {
     changed: watch::Sender<u64>,
 }
 
-/// 可在多个 SessionTool 实例之间共享的可见任务会话协调器。
 #[derive(Debug, Clone)]
 pub struct TaskSessionCoordinator {
     inner: Arc<CoordinatorInner>,
@@ -82,7 +79,6 @@ impl TaskSessionCoordinator {
         Ok(())
     }
 
-    /// 恢复缺失条目；仍在本进程运行的任务不会被旧磁盘状态覆盖。
     pub fn restore(&self, snapshot: TaskSessionSnapshot) {
         let mut state = self.lock_state();
         if state.tasks.contains_key(&snapshot.task_session_id) {
@@ -104,7 +100,6 @@ impl TaskSessionCoordinator {
         })
     }
 
-    /// 为已结束的任务开启新一轮；排队或运行中的任务会被明确拒绝。
     pub fn begin_turn(&self, parent_session_id: &str, task_session_id: &str) -> Result<()> {
         let version = {
             let mut state = self.lock_state();
@@ -141,7 +136,6 @@ impl TaskSessionCoordinator {
         self.finish_turn(parent_session_id, task_session_id, Some(error.into()), |_| Ok(()))
     }
 
-    /// Persist the terminal state before waiters can observe it or send another turn.
     pub fn finish_turn(
         &self,
         parent_session_id: &str,
@@ -229,7 +223,6 @@ impl Default for TaskSessionCoordinator {
     }
 }
 
-/// 返回供各轮 SessionTool 共享的进程内协调器。
 pub fn global_task_session_coordinator() -> TaskSessionCoordinator {
     static COORDINATOR: OnceLock<TaskSessionCoordinator> = OnceLock::new();
     COORDINATOR.get_or_init(TaskSessionCoordinator::new).clone()

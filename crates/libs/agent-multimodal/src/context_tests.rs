@@ -208,7 +208,6 @@ async fn legacy_loop_reuses_cached_analysis() {
     config.ocr.model_supports_images = false;
     config.ocr.model = Some("vision/reader".to_string());
 
-    // 生成可用 PNG fixture。
     let png = png_fixture();
     let path = temp.path().join("shot.png");
     std::fs::write(&path, &png).unwrap();

@@ -1,4 +1,3 @@
-//! Explicit native rendering validation, excluded from default tests.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;

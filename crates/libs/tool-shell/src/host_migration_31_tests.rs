@@ -1,4 +1,3 @@
-//! Domain regressions migrated from the agent; real registry/tenant bridges remain there.
 use crate::shell::*;
 use agent_security::SecurityPolicy;
 use tool_types::Tool;

@@ -1,4 +1,3 @@
-//! Pinned OpenClaw installation for the native ACP bridge.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, Stage};
 use serde::Deserialize;
@@ -125,7 +124,6 @@ fn verified_command(
     directory: &Path,
     contract: &managed_runtime::Contract,
 ) -> Result<(String, Vec<String>), String> {
-    // The runtime itself may not be redirected, even if its parent is an alias.
     if !managed_runtime::installed_runtime_exists(directory)? {
         return Err("Fixed OpenClaw Linux runtime is absent".into());
     }

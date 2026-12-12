@@ -1,4 +1,3 @@
-//! Exhaustive source identities, independently selected through the production catalog.
 use crate::protocol_routes::*;
 use serde_json::{Value, json};
 use model_protocols::{ModelProtocol as P, ProtocolAuthentication as A};
@@ -84,8 +83,6 @@ fn matrix() -> Value {
                         capabilities: &caps,
                     })
                     .collect();
-                // Basic-text directions implemented by the relay. HTTP/JSON/SSE and
-                // richer capability contracts are exercised by the agent evidence suite.
                 let capabilities = &caps[..];
                 let conversions: Vec<_> = PROTOCOLS
                     .into_iter()

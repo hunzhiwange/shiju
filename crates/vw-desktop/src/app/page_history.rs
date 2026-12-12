@@ -1,5 +1,3 @@
-//! Session-local history for pages in the main application shell.
-
 use super::{
     App, Message, Screen,
     message::{ViewMessage, task_board, view},
@@ -143,7 +141,6 @@ impl Page {
                 } else if let Screen::AgentManagement(page) = *screen {
                     ViewMessage::OpenAgentManagement(Some(page))
                 } else if *screen == Screen::Apps {
-                    // Opening a project automatically removes the Apps tab.
                     ViewMessage::OpenApps
                 } else {
                     return None;
@@ -157,7 +154,6 @@ impl Page {
 pub(crate) struct State {
     pages: Vec<Page>,
     index: usize,
-    // The list can be visible while a detail page's data is being loaded.
     waiting_for_page: bool,
 }
 

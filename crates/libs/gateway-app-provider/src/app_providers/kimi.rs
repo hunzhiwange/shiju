@@ -1,4 +1,3 @@
-//! Fixed Kimi operations with sensitive headers and payload-free errors.
 use crate::AgentAppsReadError as Error;
 use super::GatewayAppProviderClient;
 use vw_api_app_provider_terminal::kimi::*;

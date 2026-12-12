@@ -1,4 +1,3 @@
-//! 宿主输入装配与领域消息映射。
 use crate::app::{App, Message};
 use iced::Element;
 use desktop_settings_runtime::system_settings_reliability as domain;

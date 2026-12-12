@@ -1,4 +1,3 @@
-//! Transport fixtures shared by desktop integration tests.
 use gateway_endpoint::GatewayEndpoint;
 use std::{io::{Read, Write}, net::{TcpListener, TcpStream}, time::Duration};
 use vw_gateway_client::GatewayClient;

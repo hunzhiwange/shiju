@@ -1,10 +1,7 @@
-//! 已调用技能的可持久化会话状态与按需重放。
-
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 use std::path::{Path, PathBuf};
 
-/// 已调用技能的稳定记录；不保存技能正文或其它展开后的上下文。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InvokedSkillRecord {
     pub skill_name: String,
@@ -12,13 +9,11 @@ pub struct InvokedSkillRecord {
     pub args: Option<String>,
     #[serde(default)]
     explicitly_requested: bool,
-    // Legacy checkpoints lack preload provenance and still replay as invocations.
     #[serde(default)]
     pub(crate) automatic_preload: bool,
 }
 
 impl InvokedSkillRecord {
-    /// 从已通过调用层验证的技能文件创建可跨会话保存的记录。
     pub fn new(
         skill_name: impl Into<String>,
         source: &Path,
@@ -36,7 +31,6 @@ impl InvokedSkillRecord {
         })
     }
 
-    /// Preserve the provenance of a verified user selection, never a model tag.
     pub fn with_explicit_request(mut self, explicitly_requested: bool) -> Self {
         self.explicitly_requested = explicitly_requested;
         self
@@ -62,7 +56,6 @@ impl InvokedSkillRecord {
         self.source.to_string_lossy().to_string()
     }
 
-    /// 重新读取当前文件，而非复用调用时的旧正文。
     pub fn replay(&self) -> Result<InvokedSkillReplay, String> {
         let source = &self.source;
         if !source.is_file() {
@@ -106,7 +99,6 @@ impl InvokedSkillRecord {
     }
 }
 
-/// 从已调用技能恢复的一次临时模型上下文修改。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvokedSkillReplay {
     pub stable_id: String,

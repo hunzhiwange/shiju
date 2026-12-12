@@ -1,7 +1,3 @@
-//! # Workflow 开始节点编辑
-//!
-//! 该模块处理节点编辑器基础行为，以及开始节点变量子编辑器的打开、修改、提交与删除。
-
 use super::*;
 
 const NODE_EDITOR_DSL_HISTORY_LIMIT: usize = 100;

@@ -1,5 +1,3 @@
-//! Session-scoped gateway media job results.
-
 mod files;
 
 pub(crate) use self::files::asset_extension;
@@ -119,7 +117,6 @@ pub(crate) struct JobEntry {
     previews: HashMap<String, iced::widget::image::Handle>,
     preview_pending: HashSet<String>,
     asset_busy: HashSet<(String, AssetAction)>,
-    // Keep verified local copies available to the player and file manager.
     files: HashMap<String, Arc<tempfile::TempPath>>,
     saved_files: HashMap<String, PathBuf>,
 }
@@ -381,7 +378,6 @@ async fn load_model_catalog(
     project_id: Option<String>,
     catalog_directory: Option<String>,
 ) -> Result<MediaModels, MediaApiError> {
-    // Use the local provider catalog without opening a session or project by ID.
     let unpaired_local = crate::app::config::is_native_loopback_gateway(&endpoint)
         && endpoint.tenant_scope() == &vw_api_transport::TenantScope::default()
         && endpoint
@@ -565,7 +561,6 @@ fn attach_edit_image(app: &mut App, path: String) -> Task<Message> {
     use crate::app::i18n::format::Message as LocalizedMessage;
     use desktop_session::message::chat::session::is_supported_image_attachment;
 
-    // A regular attachment may have been added while the dialog was open.
     if local_edit_images(&app.session_state.files).next().is_some() {
         return Task::none();
     }
@@ -830,8 +825,6 @@ fn updated(
             return Task::batch([notice, continue_poll(app, key, id)]);
         }
         Err(error) => {
-            // A previously verified terminal result is replaced by a fresh GET on reopen.
-            // Hide it if the gateway no longer authorizes access.
             if matches!(
                 error,
                 MediaApiError::Service(

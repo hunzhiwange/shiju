@@ -1,4 +1,3 @@
-//! Single input-device lease, bounded PCM queue and generation-scoped recording.
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
@@ -46,7 +45,6 @@ type Result<T> = std::result::Result<T, CaptureError>;
 
 #[derive(Debug, Clone)]
 pub struct InputDevice {
-    /// Native host-local ID; never a display name or a remote host's identifier.
     pub id: String,
     pub name: String,
     pub is_default: bool,
@@ -61,7 +59,6 @@ pub struct Recording {
     pub pcm: Vec<i16>,
 }
 impl Recording {
-    /// Mono 24 kHz signed PCM16 little-endian RIFF/WAVE, bounded to 180 seconds.
     pub fn wav(&self) -> Result<Vec<u8>> {
         if self.pcm.len() > SAMPLE_RATE as usize * MAX_SECONDS as usize {
             return Err(CaptureError::Limit);
@@ -129,7 +126,6 @@ impl CaptureSink {
     }
 }
 
-/// Only the physical device boundary is replaceable. Stream destruction releases the device.
 pub(crate) trait CaptureBackend: Send + 'static {
     type Stream;
     fn open(self, device_id: Option<String>, sink: CaptureSink) -> Result<Self::Stream>;
@@ -139,8 +135,6 @@ pub(crate) fn device_lease() -> Arc<AtomicBool> {
     LEASE.get_or_init(|| Arc::new(AtomicBool::new(false))).clone()
 }
 
-/// Bounded live PCM, using the same exclusive microphone lease as dictation.
-/// No complete recording is retained for a conversation.
 pub struct LiveCapture {
     pub capture: Capture,
     frames: Receiver<LiveFrame>,
@@ -199,7 +193,6 @@ impl LiveFrames {
         }
         None
     }
-    /// Invalidate both the callback queue and the consumer queue, including in-flight frames.
     pub fn clear(&self) {
         self.epoch.fetch_add(1, Ordering::AcqRel);
         while self.frames.try_recv().is_ok() {}
@@ -213,7 +206,6 @@ impl Drop for Lease {
     }
 }
 
-/// Latest accepted PCM frame; polling does not consume audio or reset the sequence.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VolumeSummary {
     pub sequence: u64,
@@ -229,8 +221,6 @@ pub struct Capture {
     volume: Arc<AtomicU64>,
 }
 impl Capture {
-    /// One coherent latest-frame snapshot, with fixed storage and no audio consumption.
-    /// Sequence zero means no accepted samples (or capture has ended).
     pub fn volume_summary(&self) -> VolumeSummary {
         if self.state.load(Ordering::Acquire) != RUNNING {
             return VolumeSummary { sequence: 0, peak: 0.0 };
@@ -238,12 +228,9 @@ impl Capture {
         let packed = self.volume.load(Ordering::Acquire);
         VolumeSummary { sequence: packed >> 16, peak: (packed & 0xffff) as f32 / 32768.0 }
     }
-    /// None resolves the default device once; no fallback after selection/disconnection.
-    /// Recording and realtime chat must both acquire through this entry point.
     pub fn start(device_id: Option<String>) -> Result<Self> {
         Self::start_with_limit(device_id, Duration::from_secs(MAX_SECONDS))
     }
-    /// Uses the same permission gate and device lease, with a caller's shorter bound.
     pub fn start_with_limit(device_id: Option<String>, limit: Duration) -> Result<Self> {
         use voice_permissions::{SystemPermissions, VoiceCapability, VoicePermissions};
 
@@ -408,8 +395,6 @@ fn collect(
                     append(&mut pcm, frame, generation, max_samples)?;
                 }
                 if let Some(peak) = peak.filter(|_| current_epoch) {
-                    // Single writer; one atomic packs a 48-bit frame sequence and PCM16 peak.
-                    // Even the longest live capture cannot exhaust this sequence space.
                     let sequence = (volume.load(Ordering::Relaxed) >> 16) + 1;
                     volume.store((sequence << 16) | u64::from(peak), Ordering::Release);
                 }
@@ -430,8 +415,6 @@ fn append(pcm: &mut Vec<i16>, frame: Frame, generation: u64, max_samples: usize)
     Ok(())
 }
 
-/// Area resampler: average channels, then integrate sample intervals into 24 kHz bins.
-/// Handles non-integer rates across callbacks with fixed storage, no IO or allocation.
 pub(crate) struct PcmConverter {
     sink: CaptureSink,
     epoch: u64,

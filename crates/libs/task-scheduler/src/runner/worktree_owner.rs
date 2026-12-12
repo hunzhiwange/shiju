@@ -1,4 +1,3 @@
-//! Trusted scheduler ownership, passed through the existing tool context chain.
 use crate::{
     domain::{RunId, TaskId},
     store::{AgentSchedulerStore, artifacts::RecordTaskArtifactRequest},
@@ -53,7 +52,6 @@ impl tool_context::run_worktree::RunWorktreePort for SchedulerWorktreeOwner {
     fn claim_directory(&self, directory: &str) -> anyhow::Result<()> {
         use crate::runner::workspace_claim::{WorkspaceClaim, lock_root};
         let path = std::path::Path::new(directory).canonicalize()?;
-        // The original directory claim remains held throughout execution.
         if path.starts_with(self.project_path.canonicalize()?) {
             return Ok(());
         }

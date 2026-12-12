@@ -1,7 +1,3 @@
-//! 验证应用启动任务、初始导航和错误恢复流程。
-//!
-//! 启动测试区分首次任务与后续调用，确保初始化动作不会被重复安排。
-
 #[test]
 fn startup_tests_module_is_wired() {
     assert!(module_path!().ends_with("startup_tests"));
@@ -32,7 +28,6 @@ fn app_new_does_not_wait_for_gateway_configuration() {
 
         let initial_state = completion.recv_timeout(Duration::from_secs(3));
         let request = requests.try_recv().ok();
-        // Release any pending HTTP request before joining, including on the expected failure.
         drop(responses);
         thread.join().unwrap();
 
@@ -96,7 +91,6 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
         });
 
         let first_request = requests.recv_timeout(timeout).expect("startup makes real HTTP reads");
-        // A response is withheld while the main interface lays out and handles local input.
         assert!(layout_window(&app).bounds().height > 0.0);
         assert!(app.session_state.archived_session_ids.is_empty());
         let save = app.update(Message::View(ViewMessage::ToggleGitDiffSummary));
@@ -148,12 +142,11 @@ fn native_startup_backfills_once_and_retries_only_failed_reads() {
                     Some(json!(true))
                 }
                 ("GET", "/v1/session/archived") => Some(json!(["archive-1"])),
-                _ => Some(json!({})), // Ancillary startup requests do not provide config data.
+                _ => Some(json!({})),
             };
             responses.send(body.map(|value| value.to_string())).unwrap();
         };
         reply(first_request);
-        // The real startup task starts one config batch and one home-session load.
         for _ in 1..12 {
             reply(requests.recv_timeout(timeout).expect("remaining startup request"));
         }

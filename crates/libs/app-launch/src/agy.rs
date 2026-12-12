@@ -1,4 +1,3 @@
-//! Agy selects a persistent terminal profile; it has no global current provider.
 use app_auth::providers::live::{commit::*, patch_json::JsonPatch, stage::FileChange, write_guard::*};
 use crate::{provider::ProviderLaunch, request::LaunchMaterial};
 use std::{
@@ -13,7 +12,6 @@ mod files;
 pub(crate) use files::Lease;
 pub use files::catalog_lease;
 
-/// Trusted execution-host context, never deserialized from a request.
 pub struct Scope<'a> {
     pub home: &'a Path,
     pub private_root: &'a Path,
@@ -39,7 +37,6 @@ pub fn prepare(
 ) -> Result<ProviderLaunch, String> {
     prepare_checked(scope, p, m, || true)
 }
-/// Recheck the selected saved row before publication; no client paths or arbitrary link operations.
 pub fn prepare_checked(
     scope: &Scope<'_>,
     p: &AgyProfile,
@@ -87,7 +84,6 @@ pub fn prepare_checked(
             Some(model) => patch.set.push((vec!["model".into()], serde_json::json!(model))),
             None => patch.remove.push(vec!["model".into()]),
         }
-        // Link provisioning is create-only; the transaction owns settings publication and recovery.
         patch.apply(pre.as_deref()).map_err(|_| "invalid Agy settings")?;
         lease.ensure_link().map_err(safe)?;
         let apply =

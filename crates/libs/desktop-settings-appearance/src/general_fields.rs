@@ -1,5 +1,3 @@
-//! 常规设置的行标签和定位标识，由表单与搜索目录共用。
-
 use desktop_editor::components::editor_settings_fields::fields as editor_fields;
 use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 

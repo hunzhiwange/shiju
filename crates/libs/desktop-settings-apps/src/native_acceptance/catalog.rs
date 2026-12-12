@@ -3,7 +3,6 @@ use vw_api_app_identity::{
     AppInstallationId, AppInstallationRuntimeStatus, AppInstallationSource, AppPreferencesResult,
     AppReadResponse, AppRuntimeKind, AppUserPreferences,
 };
-// Real native windows shape Chinese dynamic text in both themes and a narrow viewport.
 use super::page_fixture as system_settings_apps;
 use super::page_fixture::{AppsCatalogState, Message as AppMessage};
 use crate::system_settings_apps::catalog::CatalogRow;

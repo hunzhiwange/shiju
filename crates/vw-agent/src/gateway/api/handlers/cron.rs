@@ -1,4 +1,3 @@
-//! Cron 路由的宿主组合；业务实现由 gateway-cron 提供。
 use super::super::types::{CronAddBody, CronUpdateBody};
 use crate::gateway::AppState;
 use crate::session::ui_store::with_tenant_scope;
@@ -90,7 +89,6 @@ pub async fn handle_api_cron_delete(State(state): State<AppState>, headers: Head
 #[path = "cron_tests.rs"]
 mod cron_tests;
 
-/// Managing the notification recipient is a gateway operation scoped to the authenticated account.
 #[derive(serde::Deserialize)]
 pub struct WeComBindingQuery {
     instance: Option<String>,

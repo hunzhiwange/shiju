@@ -1,5 +1,3 @@
-//! ACP 访问策略、供应商能力判定与会话偏好。
-
 pub mod access_policy;
 pub mod codex_compat;
 pub mod session_mode_preference;

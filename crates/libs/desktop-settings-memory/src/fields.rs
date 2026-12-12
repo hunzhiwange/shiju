@@ -1,5 +1,3 @@
-//! 系统设置中 memory 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::help::settings_selectable_help_label;
 
 use desktop_ui_controls::number_input::NumberInput;

@@ -1,4 +1,3 @@
-//! Concrete tool executor factories for the shared host registry.
 use std::sync::Arc;
 use super::SessionScope;
 use crate::tools::{Tool, ToolSpec};

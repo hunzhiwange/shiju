@@ -1,4 +1,3 @@
-//! Read-only content verification for managed checkout deletion.
 use super::{Error, registry};
 use git2::{Index, Oid, Repository};
 use sha2::{Digest, Sha256};
@@ -90,7 +89,6 @@ fn visit(
         if relative.as_os_str().is_empty() && entry.file_name() == ".git" {
             continue;
         }
-        // Inspect symlinks without following them and protect nested repositories.
         let metadata = std::fs::symlink_metadata(entry.path())?;
         if metadata.is_dir() {
             if entry.path().join(".git").symlink_metadata().is_ok()

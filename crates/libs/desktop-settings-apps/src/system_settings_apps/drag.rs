@@ -15,7 +15,6 @@ pub enum DragMessage {
     Cancel,
 }
 
-/// Move only installed, visible slots. Hidden and uninstalled entries keep their positions.
 pub fn reordered(
     order: &[String],
     movable: &[String],
@@ -116,7 +115,6 @@ pub fn update(state: &super::ViewState<'_>, value: DragMessage) -> DragUpdate {
     result
 }
 
-/// Observe release even if another widget captures it; cancel outside the originating window.
 pub fn subscription(
     state: &DragState,
     main: Option<iced::window::Id>,

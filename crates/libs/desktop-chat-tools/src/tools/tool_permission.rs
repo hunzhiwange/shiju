@@ -1,20 +1,11 @@
-//! 工具权限状态解析。
-//!
-//! 本模块把运行时权限请求映射到具体消息或工具调用，并生成面向用户的授权状态文案。
-
 use serde_json::Value;
 
-/// 重新导出 use super::canonical_tool_name，让上层模块通过稳定路径访问。
 use super::canonical_tool_name;
-/// 重新导出 use super::tool_meta::tool_inline_summary，让上层模块通过稳定路径访问。
 use super::tool_meta::tool_inline_summary;
-/// 重新导出 use super::tool_parse::{tool_call_id_from_raw, tool_error_text, tool_status, tool_summary_text}，让上层模块通过稳定路径访问。
 use super::tool_parse::{tool_call_id_from_raw, tool_error_text, tool_status, tool_summary_text};
 
-/// 解析或展示工具权限请求的 pending permission targets message 状态。
 pub fn pending_permission_targets_message(
     request: Option<&gateway_interaction::PendingPermissionRequestDto>,
-    // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     message_id: Option<&str>,
 ) -> bool {
     let Some(request) = request else {
@@ -30,12 +21,9 @@ pub fn pending_permission_targets_message(
     tool_meta.message_id == message_id
 }
 
-/// 解析或展示工具权限请求的 pending permission targets tool call 状态。
 pub fn pending_permission_targets_tool_call(
     request: Option<&gateway_interaction::PendingPermissionRequestDto>,
-    // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     message_id: Option<&str>,
-    // raw 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     raw: &str,
 ) -> bool {
     let Some(request) = request else {
@@ -59,12 +47,9 @@ pub fn pending_permission_targets_tool_call(
     tool_call_id_from_raw(raw).as_deref() == Some(expected_call_id)
 }
 
-/// 解析或展示工具权限请求的 pending permission request for tool call 状态。
 pub fn pending_permission_request_for_tool_call<'a>(
     requests: &'a [gateway_interaction::PendingPermissionRequestDto],
-    // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     message_id: Option<&str>,
-    // raw 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     raw: &str,
 ) -> Option<&'a gateway_interaction::PendingPermissionRequestDto> {
     let message_id = message_id?;
@@ -87,10 +72,8 @@ pub fn pending_permission_request_for_tool_call<'a>(
     None
 }
 
-/// 解析或展示工具权限请求的 pending permission request for message 状态。
 pub fn pending_permission_request_for_message<'a>(
     requests: &'a [gateway_interaction::PendingPermissionRequestDto],
-    // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     message_id: Option<&str>,
 ) -> Option<&'a gateway_interaction::PendingPermissionRequestDto> {
     let message_id = message_id?;
@@ -102,11 +85,9 @@ pub fn pending_permission_request_for_message<'a>(
     if matches.next().is_none() { Some(first) } else { None }
 }
 
-/// 解析或展示工具权限请求的 pending permission badge label 状态。
 pub fn pending_permission_badge_label(
     i18n: desktop_i18n::I18n,
     requests: &[gateway_interaction::PendingPermissionRequestDto],
-    // current_request_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     current_request_id: Option<&str>,
 ) -> String {
     if requests.len() <= 1 {
@@ -121,11 +102,9 @@ pub fn pending_permission_badge_label(
         .expect("valid approval counter template")
 }
 
-/// 解析或展示工具权限请求的 pending permission request badge label 状态。
 pub fn pending_permission_request_badge_label(
     i18n: desktop_i18n::I18n,
     requests: &[gateway_interaction::PendingPermissionRequestDto],
-    // request_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     request_id: &str,
 ) -> String {
     if requests.len() <= 1 {
@@ -141,19 +120,14 @@ pub fn pending_permission_request_badge_label(
         .expect("valid pending approval template")
 }
 
-/// ToolPermissionState 描述 tool_permission 模块支持的离散状态。
-///
-/// 新增变体时需要同步检查显式分支，避免未知状态被静默吞掉。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolPermissionState {
     ApprovalRequired,
     Rejected,
 }
 
-/// 解析或展示工具权限请求的 tool permission state 状态。
 pub fn tool_permission_state(
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<ToolPermissionState> {
     if !matches!(tool_status(value), "error" | "denied") {
@@ -213,24 +187,18 @@ pub fn tool_permission_state(
     }
 }
 
-/// 解析或展示工具权限请求的 tool permission summary 状态。
 pub fn tool_permission_summary(
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<&'static str> {
     match tool_permission_state(tool_name, value)? {
-        // ToolPermissionState 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         ToolPermissionState::ApprovalRequired => Some("需要权限批准"),
-        // ToolPermissionState 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         ToolPermissionState::Rejected => Some("权限已拒绝"),
     }
 }
 
-/// 解析或展示工具权限请求的 tool permission detail text 状态。
 pub fn tool_permission_detail_text(
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<String> {
     let request = value.get("permission_request")?;
@@ -262,10 +230,8 @@ pub fn tool_permission_detail_text(
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// 解析或展示工具权限请求的 tool permission error text 状态。
 pub fn tool_permission_error_text(
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<String> {
     let detail = tool_permission_detail_text(tool_name, value).unwrap_or_default();
@@ -281,10 +247,8 @@ pub fn tool_permission_error_text(
     }
 }
 
-/// 解析或展示工具权限请求的 tool permission target summary 状态。
 pub fn tool_permission_target_summary(
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<String> {
     value
@@ -293,31 +257,23 @@ pub fn tool_permission_target_summary(
         .and_then(|input| permission_request_input_summary(tool_name, input))
 }
 
-/// 解析或展示工具权限请求的 tool permission title 状态。
 #[cfg(test)]
 pub fn tool_permission_title(
     base_title: &str,
-    // state 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     state: ToolPermissionState,
 ) -> String {
     match state {
-        // ToolPermissionState 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         ToolPermissionState::ApprovalRequired => format!("{base_title}待批准"),
-        // ToolPermissionState 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         ToolPermissionState::Rejected => format!("{base_title}已拒绝"),
     }
 }
 
-/// 解析或展示工具权限请求的 permission request input summary 状态。
 fn permission_request_input_summary(
     tool_name: &str,
-    // input 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     input: &Value,
 ) -> Option<String> {
     let raw_input = match input {
-        // Value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Value::Null => return None,
-        // Value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Value::String(text) => text.clone(),
         other => serde_json::to_string(other).ok()?,
     };
@@ -330,7 +286,6 @@ fn permission_request_input_summary(
     }
 
     match input {
-        // Value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Value::String(text) => {
             let trimmed = text.trim();
             if trimmed.is_empty() { None } else { Some(trimmed.chars().take(80).collect()) }
@@ -339,7 +294,6 @@ fn permission_request_input_summary(
     }
 }
 
-/// Render permission state from its semantic enum without interpreting the title as a template.
 pub fn localized_tool_permission_title(
     i18n: desktop_i18n::I18n,
     base_title: &str,
@@ -355,7 +309,6 @@ pub fn localized_tool_permission_title(
 pub fn localized_tool_permission_detail_text(
     i18n: desktop_i18n::I18n,
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<String> {
     let request = value.get("permission_request")?;
@@ -396,7 +349,6 @@ pub fn localized_tool_permission_detail_text(
 pub fn localized_tool_permission_error_text(
     i18n: desktop_i18n::I18n,
     tool_name: &str,
-    // value 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     value: &Value,
 ) -> Option<String> {
     let detail = localized_tool_permission_detail_text(i18n, tool_name, value).unwrap_or_default();

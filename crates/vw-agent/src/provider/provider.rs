@@ -1,4 +1,3 @@
-//! Provider composition adapter; domain state and algorithms live in agent-provider.
 #[cfg(test)]
 use crate::config;
 #[cfg(test)]

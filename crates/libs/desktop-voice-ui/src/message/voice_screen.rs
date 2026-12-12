@@ -1,4 +1,3 @@
-//! Consent and lifecycle policy for one local screen frame.
 use desktop_voice::screen_context::{self, Ticket};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use iced::Task;
@@ -105,7 +104,6 @@ pub fn update(screen: &mut screen_context::State, event: ScreenEvent, active: bo
     Outcome::None
 }
 
-/// Permission is queried at dispatch, after the OS capture boundary has also checked it.
 pub fn receive(
     screen: &mut screen_context::State,
     current_owner: Option<Owner>,

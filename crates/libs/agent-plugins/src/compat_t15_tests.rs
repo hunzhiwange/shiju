@@ -1,5 +1,3 @@
-//! 便携 MCP 文件加载、传输声明及清单审计的局部契约。
-
 use plugin_mcp::mcp_legacy::PluginMcpDeclaration;
 use crate::mcp::{
     load_portable_mcp_declarations_from_path as load_plugin_mcp_declarations_from_path,

@@ -1,5 +1,3 @@
-//! 工作模式专属左栏，使用现有项目、会话与业务消息构建工作台导航。
-
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{
@@ -84,7 +82,6 @@ pub struct TaskPresentation {
 fn muted_project_icon(
     icon: Element<'static, sessions_panel::Message>,
 ) -> Element<'static, sessions_panel::Message> {
-    // 用侧栏底色混合整个图标，让图片和文字徽标在明暗主题下都淡化 50%。
     let tint = container(Space::new()).width(Length::Fill).height(Length::Fill).style(
         |theme: &Theme| container::Style {
             background: work_surface_style(theme).background.map(|bg| bg.scale_alpha(0.5)),
@@ -113,7 +110,6 @@ fn task_button(task: &WorkTaskItem, render: &dyn Fn(&WorkTaskItem) -> TaskPresen
     session_context_menu(content, move |position| Message::Project(ProjectMessage::SessionRightClicked(id.clone(), position.x, position.y)), menu, Message::Project(ProjectMessage::SessionMenuClose))
 }
 
-/// Shared right-click and anchored-menu layout for a sidebar task.
 pub fn session_context_menu<'a, M: Clone + 'static>(
     content: Element<'a, M>, right_click: impl Fn(Point) -> M + 'a,
     menu: Option<(Element<'a, M>, Point)>, close: M,
@@ -248,7 +244,6 @@ pub fn view<'a, M: Clone + 'static>(
     .style(sidebar_style);
 
     let (rail, spacing) = if app.work_sidebar_collapsed {
-        // 让任务栏左边框盖住折叠工具栏的右边框。
         (rail::view(app).map(map), -WORK_SIDEBAR_BORDER_OVERLAP)
     } else {
         (Space::new().into(), 0.0)

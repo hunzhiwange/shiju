@@ -1,4 +1,3 @@
-// 保留宿主契约：搜索弹窗与完整宿主组合视图的布局边界。
 use crate::app::components::editor::Editor;
 use crate::app::message::editor::{self, EditorMessage};
 use crate::app::{App, PreviewTab};

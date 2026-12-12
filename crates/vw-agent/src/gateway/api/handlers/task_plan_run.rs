@@ -1,4 +1,3 @@
-//! 任务计划路由组合与现有会话执行器适配。
 use gateway_task::PlanRunHost;
 use crate::task_plan_run::{global_plan_run_control_registry, GatewaySessionRunner, run_task_plan_with_cancellation};
 use crate::session::child_agent::coordinator::global_child_agent_coordinator;

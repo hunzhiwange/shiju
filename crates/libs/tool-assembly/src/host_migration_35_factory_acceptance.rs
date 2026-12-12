@@ -1,4 +1,3 @@
-//! Factory acceptance uses the caller's actual concrete construction ports.
 use agent_config::runtime_schema::{Config, BrowserConfig, MemoryConfig, DelegateAgentConfig};
 use agent_memory::{self as memory, Memory};
 use agent_security::SecurityPolicy;

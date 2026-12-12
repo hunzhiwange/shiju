@@ -1,12 +1,3 @@
-//! Session 路由模块
-//!
-//! 模块入口保留统一路由注册，具体实现按职责拆分到子文件：
-//! - `stream`: SSE 流式聊天与流消息持久化
-//! - `session_ops`: 会话 CRUD、状态、fork、diff、summarize 等
-//! - `message_ops`: 会话消息与消息 part 操作
-//! - `ui_ops`: UI 快照、归档、scope 等 UI store 相关处理器
-//! - `shared`: 多个处理器共享的查询体与辅助函数
-
 mod acp_options;
 mod archived_delete;
 mod mcp_tools;
@@ -42,7 +33,6 @@ use gateway_session::ui_ops::{
     session_ui_preview_meta, session_ui_previews, session_ui_save_request, session_ui_summary,
 };
 
-/// 注册会话端点，统一绑定请求用户与租户作用域。
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
@@ -140,7 +130,6 @@ mod tests;
 #[path = "session/agent_profile_acceptance_tests.rs"]
 mod agent_profile_acceptance_tests;
 
-// The subprocess isolates Git worktrees through the Unix HOME override.
 #[cfg(all(test, unix))]
 #[path = "session/fork_acceptance_tests.rs"]
 mod fork_acceptance_tests;

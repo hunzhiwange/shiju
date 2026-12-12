@@ -1,4 +1,3 @@
-//! Dictation and conversation routing. Local audio stays on the client; screen sharing is explicit.
 use super::voice_draft::{Composer, Scope};
 #[cfg(test)]
 use super::voice_draft::Phase;
@@ -76,7 +75,6 @@ pub(crate) fn cancel(app: &mut App) {
     end_conversation(app);
     desktop_voice_ui::message::voice::cancel_dictation(&mut app.voice);
 }
-/// Called before and after dispatch so a switch away and back cannot revive old work.
 pub(crate) fn invalidate(app: &mut App) {
     desktop_voice_ui::message::voice::invalidate_screen(&mut app.voice);
     super::settings::voice::invalidate(app);
@@ -97,7 +95,6 @@ pub(crate) fn invalidate(app: &mut App) {
         app.voice.draft.observe(&text);
     }
 }
-/// Retain a semantic message for known application feedback, and preserve service errors verbatim.
 pub(super) fn feedback(app: &mut App, kind: crate::app::state::ToastKind, raw: impl Into<String>) -> Task<Message> {
     let raw = raw.into();
     let task = if let Some(message) = desktop_voice_ui::feedback::message(&raw) {

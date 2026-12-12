@@ -32,7 +32,6 @@ fn task_board_drag_starts_only_after_threshold_is_exceeded() {
     );
 }
 
-// Unlike the existing populated-card fixture, this preserves the empty-inventory case.
 #[test]
 fn task_pet_reply_pressed_again_closes_editor_and_clears_draft() {
     use crate::{pet_interaction::TaskPetState, pet_state::TaskPetAvatarKind};

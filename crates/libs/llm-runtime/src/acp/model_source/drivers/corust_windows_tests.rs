@@ -39,8 +39,6 @@ fn windows_corust_agent_rejects_private_relay_before_writing_configuration() {
         model: "provider/model".into(),
         generation: 0,
     };
-    // The shared Windows allocator currently permits only GLM. Supply a profile
-    // from that allocator to exercise Corust's own guard independently.
     let mut profile = AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
     let error = configure(&mut profile, "http://127.0.0.1:12345/", r"C:\workspace").unwrap_err();
     assert_eq!(

@@ -1,8 +1,3 @@
-//! 独立窗口导航工具栏的契约测试。
-//!
-//! 验证生成的控件与图标保持稳定、安全 URL 才能进入工具栏 IPC，
-//! 并检查工具栏和内容视图在不同窗口模式下的区域划分。
-
 use crate::layout::TOOLBAR_REGION_HEIGHT;
 use crate::{
     ToolbarAction, ViewRegion, parse_toolbar_ipc_message,

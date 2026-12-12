@@ -1,7 +1,6 @@
 use crate::{WorkflowToolProvider, WorkflowToolRequest, WorkflowAgentProvider, WorkflowAgentRequest, WorkflowAgentTool};
 use std::sync::Arc;
 
-/// Invoke the real native tool adapter supplied by the host.
 pub async fn native_workflow_provider_names_preserve_tool_restrictions(tools: &dyn WorkflowToolProvider) {
     for provider in ["shiju", "vibewindow", "other"] {
         for (action, credential_id) in [(None, None), (Some("run"), None), (None, Some("secret"))] {
@@ -24,7 +23,6 @@ pub async fn native_workflow_provider_names_preserve_tool_restrictions(tools: &d
     }
 }
 
-/// Invoke the real native agent adapter, including its empty-message validation.
 pub async fn native_workflow_provider_names_preserve_agent_restrictions(native: &dyn WorkflowAgentProvider, tools: Arc<dyn WorkflowToolProvider>) {
     for provider in ["shiju", "vibewindow", "other"] {
         for (name, action, credential_id) in [

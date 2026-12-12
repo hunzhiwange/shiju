@@ -1,5 +1,3 @@
-//! 纯命令参数解析，路径约束复用网关运行库。
-
 use super::{
     COMMANDS,
     CommandRoute,

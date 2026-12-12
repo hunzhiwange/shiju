@@ -1,7 +1,3 @@
-//! MCP 工具的单行聊天流视图。
-//!
-//! 聊天流只保留 MCP 名称和详情入口，完整输入输出统一交给工具详情弹窗展示。
-
 use iced::widget::{button, container, mouse_area};
 use iced::{Element, Length, Padding, Theme};
 use serde_json::Value;

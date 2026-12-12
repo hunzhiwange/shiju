@@ -1,5 +1,3 @@
-//! 原始目录模型元数据的反序列化测试。
-
 use super::Model;
 use serde_json::{Value, json};
 

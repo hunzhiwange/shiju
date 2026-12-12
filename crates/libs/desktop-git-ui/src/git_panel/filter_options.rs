@@ -152,37 +152,6 @@ fn filter_toggle_row<'a>(
     .into()
 }
 
-/// 构建 Git 筛选选项面板视图
-///
-/// 该函数创建一个包含多种筛选选项的 UI 面板，允许用户通过以下方式筛选 Git 文件列表：
-/// - 文本查询：匹配文件路径
-/// - 状态开关：按文件的 Git 状态筛选
-///
-/// # 参数
-///
-/// - `app`: 当前筛选条件与界面语言的只读投影
-/// - `included_count`: 已包含到提交的文件数量
-/// - `excluded_count`: 已排除出提交的文件数量
-/// - `new_count`: 新增文件的数量
-/// - `modified_count`: 修改文件的数量
-/// - `deleted_count`: 删除文件的数量
-///
-/// # 返回值
-///
-/// 返回一个 `Element<FilterMessage>`，即渲染后的 UI 组件
-///
-/// # 示例
-///
-/// ```ignore
-/// let filter_view = view(
-///     &app,
-///     included_files.len(),
-///     excluded_files.len(),
-///     new_files.len(),
-///     modified_files.len(),
-///     deleted_files.len(),
-/// );
-/// ```
 pub fn view(
     app: &FilterState<'_>,
     included_count: usize,
@@ -204,7 +173,6 @@ pub fn view(
     .style(help_button_style)
     .on_press(FilterMessage::FilterHelpOpen);
 
-    // 标题栏：包含"筛选选项"文本、帮助入口和关闭按钮
     let title_text = container(
         row![
             text(desktop_i18n::I18n::new(app.desktop_locale).__("筛选选项")).size(14),
@@ -218,7 +186,6 @@ pub fn view(
 
     let title = row![
         title_text,
-        // 关闭按钮，点击后隐藏筛选选项面板
         container(
             button(
                 container(icon_svg(Icon::X, 11.0))
@@ -239,7 +206,6 @@ pub fn view(
     .spacing(8)
     .align_y(iced::Alignment::Center);
 
-    // 筛选文本输入框：用于输入文件路径查询关键字
     let filter_input = text_input(
         desktop_i18n::I18n::new(app.desktop_locale).__("筛选"),
         app.git_filter_query,
@@ -250,35 +216,26 @@ pub fn view(
     .style(settings_text_input_style)
     .width(Length::Fill);
 
-    // 各状态筛选开关
-    // 已包含到提交的文件筛选开关
     let included = toggler(app.git_filter_included).on_toggle(filter_toggle_included);
 
-    // 已排除出提交的文件筛选开关
     let excluded = toggler(app.git_filter_excluded).on_toggle(filter_toggle_excluded);
 
-    // 新增文件筛选开关
     let newf = toggler(app.git_filter_new).on_toggle(filter_toggle_new);
 
-    // 修改文件筛选开关
     let modifiedf = toggler(app.git_filter_modified).on_toggle(filter_toggle_modified);
 
-    // 删除文件筛选开关
     let deletedf = toggler(app.git_filter_deleted).on_toggle(filter_toggle_deleted);
 
-    // 清除所有筛选条件的按钮
     let clear =
         button(text(desktop_i18n::I18n::new(app.desktop_locale).__("清除筛选")).size(12))
             .padding([8, 12])
             .on_press(FilterMessage::ClearFilters)
             .style(rounded_action_btn_style);
 
-    // 组装完整的筛选选项面板
     container(
         column![
             title,
             filter_input,
-            // 各筛选选项行：开关 + 标签（含数量）
             column![
                 filter_toggle_row(
                     desktop_i18n::I18n::new(app.desktop_locale).__("已包含到提交"),

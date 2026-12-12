@@ -1,4 +1,3 @@
-//! Binds an existing official Kimi provider to its verified native grant.
 use super::*;
 use crate::providers::live::commit::{AppState, KimiBinding};
 
@@ -28,9 +27,6 @@ impl KimiNativeTarget<'_> {
         Ok(Some(binding.account_id.clone()))
     }
 
-    /// Executor-only. The scope, catalog connection and directory come from trusted owners.
-    /// A separately signed-in CLI grant must prove the same identity. Binding
-    /// neither rotates a grant nor copies it to the other credential owner.
     pub async fn bind_account(
         &self,
         credentials: &CredentialFileStore,
@@ -118,7 +114,6 @@ impl KimiNativeTarget<'_> {
                     && slot.read().is_ok_and(|latest| latest == grant)
             };
             if current == Some(&binding) {
-                // An acknowledged binding may have been followed by another model selection.
                 return unchanged().then_some(()).ok_or(AuthErrorCode::Conflict);
             }
             if current.map(|b| b.account_id.as_str()) != expected_account.as_deref() {
@@ -141,7 +136,6 @@ impl KimiNativeTarget<'_> {
         .map_err(|_| AuthErrorCode::ExecutionHostUnavailable)?
     }
 
-    /// Clear only the scoped catalog reference. The CLI retains its model and grant.
     pub fn unbind_account(
         &self,
         scope: AuthAccountScope<'_>,

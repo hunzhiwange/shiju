@@ -1,8 +1,3 @@
-//! 工具调用恢复路径测试。
-//!
-//! 本模块验证代理循环在重复工具调用、未执行工具却声称完成任务等
-//! 异常模型响应下的防护行为。
-
 use super::*;
 
 #[tokio::test]
@@ -116,8 +111,6 @@ async fn run_tool_call_loop_deduplicates_repeated_tool_calls() {
     let mut history = vec![ChatMessage::system("test-system"), ChatMessage::user("run tool calls")];
     let observer = NoopObserver;
 
-    // 同一轮中完全相同的工具调用只应执行一次；第二条结果写入跳过信息，
-    // 既避免重复副作用，也让模型知道该调用已被去重。
     let result = run_tool_call_loop(
         &provider,
         &mut history,
@@ -179,8 +172,6 @@ async fn run_tool_call_loop_retries_when_response_claims_completion_without_tool
     ];
     let observer = NoopObserver;
 
-    // 当模型声称已经完成文件系统类副作用但没有发出工具调用时，循环会
-    // 追加恢复提示再给模型一次机会，防止“口头完成”掩盖实际未执行。
     let result = run_tool_call_loop(
         &provider,
         &mut history,
@@ -228,8 +219,6 @@ async fn run_tool_call_loop_errors_when_completion_claim_repeats_without_tool_ca
     ];
     let observer = NoopObserver;
 
-    // 连续声称完成但仍不调用工具时必须硬失败，避免上层把未验证的
-    // 副作用当作真实结果展示给用户。
     let err = run_tool_call_loop(
         &provider,
         &mut history,
@@ -266,7 +255,6 @@ async fn run_tool_call_loop_errors_when_completion_claim_repeats_without_tool_ca
 
 #[test]
 fn looks_like_unverified_action_completion_without_tool_call_detects_claimed_side_effects() {
-    // 这些语句看起来已经对工作区产生副作用，因此需要工具调用证据。
     assert!(looks_like_unverified_action_completion_without_tool_call(
         "Done — I've created the `names` folder in the current working directory."
     ));
@@ -277,7 +265,6 @@ fn looks_like_unverified_action_completion_without_tool_call_detects_claimed_sid
 
 #[test]
 fn looks_like_unverified_action_completion_without_tool_call_ignores_non_side_effect_text() {
-    // 解释或建议类回复不代表外部状态变化，不应触发恢复分支。
     assert!(!looks_like_unverified_action_completion_without_tool_call(
         "Done. Here is the explanation of why that approach works."
     ));

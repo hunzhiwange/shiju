@@ -47,7 +47,6 @@ pub(super) const RECIPES: &[Recipe] = &[
     },
 ];
 
-// Standalone GitHub releases. The ACP launcher and patched engine have separate identities.
 const HARN_MACOS_ARM64: &[Archive] = &[
     Archive {
         version: "0.10.204",

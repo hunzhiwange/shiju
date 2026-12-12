@@ -1,4 +1,3 @@
-//! Session usage expansion, raw payload requests and modal state.
 use std::collections::{HashMap, HashSet};
 use crate::view_types::UsageStepRawModal;
 pub type Key = (String, String, u32);

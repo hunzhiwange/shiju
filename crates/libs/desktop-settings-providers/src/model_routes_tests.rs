@@ -1,5 +1,3 @@
-// 验证模型路由行的规范化、必填校验与错误定位。
-
 use super::*;
 use crate::state::ModelRoute;
 

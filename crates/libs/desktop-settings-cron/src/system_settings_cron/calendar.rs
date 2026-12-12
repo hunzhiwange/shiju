@@ -1,4 +1,3 @@
-//! Calendar grids shared by the anchored time and validity pickers.
 use crate::state::shift_month;
 use chrono::{Datelike, Days, NaiveDate};
 use desktop_i18n::I18n;

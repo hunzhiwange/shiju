@@ -1,7 +1,3 @@
-//! 识矩应用网关传输契约。
-//!
-//! 汇总应用目录、已安装应用、API 密钥绑定和启动信息，同时对敏感字段使用脱敏调试表示。
-
 use std::fmt;
 
 use serde::de::Error as _;
@@ -14,7 +10,6 @@ const CATALOG_PATH: &str = "/v1/shiju/apps/catalog";
 const APPS_PATH: &str = "/v1/shiju/apps";
 const API_KEYS_PATH: &str = "/v1/shiju/apps/api-keys";
 
-/// Application catalog returned by the local gateway.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuAppCatalogDto {
     #[serde(alias = "items")]
@@ -22,7 +17,6 @@ pub struct ShijuAppCatalogDto {
     pub apps: Vec<ShijuCatalogAppDto>,
 }
 
-/// A SHIJU application available in the catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuCatalogAppDto {
@@ -48,7 +42,6 @@ pub struct ShijuCatalogAppDto {
     pub presentation: ShijuAppPresentation,
 }
 
-/// Applications installed for the current SHIJU account.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuAppListDto {
     #[serde(alias = "items")]
@@ -62,7 +55,6 @@ impl fmt::Debug for ShijuAppListDto {
     }
 }
 
-/// An installed SHIJU application and its current runtime status.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuInstalledAppDto {
@@ -94,7 +86,6 @@ pub struct ShijuInstalledAppDto {
 }
 
 impl ShijuInstalledAppDto {
-    /// Reports runtime status independently of launch authorization and URL validation.
     pub fn runtime_ready(&self) -> bool {
         !self.installation_id.is_empty()
             && self.reconcile_status == "ready"
@@ -230,14 +221,12 @@ impl ShijuCreatedApp {
     }
 }
 
-/// The current personal API key binding for a SHIJU application installation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuAppApiKeyBindingDto {
     pub personal: ShijuAppPersonalApiKeyBindingDto,
 }
 
-/// Non-sensitive fields describing a personal SHIJU application API key binding.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuAppPersonalApiKeyBindingDto {
@@ -271,7 +260,6 @@ where
     }
 }
 
-/// IAM API keys available to the current SHIJU account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuIamApiKeyListDto {
@@ -279,7 +267,6 @@ pub struct ShijuIamApiKeyListDto {
     pub api_keys: Vec<ShijuIamApiKeyDto>,
 }
 
-/// Non-sensitive metadata for one SHIJU IAM API key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuIamApiKeyDto {
@@ -291,7 +278,6 @@ pub struct ShijuIamApiKeyDto {
     pub updated_at: Option<String>,
 }
 
-/// Selects an owned IAM API key for one SHIJU application installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShijuAppApiKeyBindingSaveRequest {
@@ -318,7 +304,6 @@ impl fmt::Debug for ShijuInstalledAppDto {
     }
 }
 
-/// A gateway-validated SHIJU application launch target.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShijuAppLaunchDto {
@@ -345,7 +330,6 @@ impl fmt::Debug for ShijuAppLaunchDto {
 struct ShijuAppLaunchRequest {}
 
 impl GatewayShijuAppClient {
-    /// Reads the SHIJU application catalog through the local gateway.
     pub async fn shiju_app_catalog(
         &self,
         credential: &ShijuCredential,
@@ -361,7 +345,6 @@ impl GatewayShijuAppClient {
             .await
     }
 
-    /// Reads applications installed for the current SHIJU account.
     pub async fn shiju_apps(
         &self,
         credential: &ShijuCredential,
@@ -505,7 +488,6 @@ impl GatewayShijuAppClient {
             .await
     }
 
-    /// Reads the personal API key binding for a SHIJU application installation.
     pub async fn shiju_app_api_key_binding(
         &self,
         credential: &ShijuCredential,
@@ -523,7 +505,6 @@ impl GatewayShijuAppClient {
             .await
     }
 
-    /// Reads IAM API keys available to the current SHIJU account.
     pub async fn shiju_app_api_keys(
         &self,
         credential: &ShijuCredential,
@@ -539,7 +520,6 @@ impl GatewayShijuAppClient {
             .await
     }
 
-    /// Saves a personal API key binding for a SHIJU application installation.
     pub async fn shiju_app_save_api_key_binding(
         &self,
         credential: &ShijuCredential,
@@ -558,7 +538,6 @@ impl GatewayShijuAppClient {
             .await
     }
 
-    /// Prepares a gateway-validated SHIJU application launch.
     pub async fn shiju_app_prepare_launch(
         &self,
         credential: &ShijuCredential,

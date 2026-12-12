@@ -1,8 +1,3 @@
-//! `/v1/git/command` 通用 Git CLI 协议。
-//!
-//! 本端点仍通过系统 `git` 可执行文件执行任意参数，故意保留在 git2 迁移范围之外。
-//! 核心本地路径（项目发现/元数据、任务池、网关 commit/merge）走 git2，不经过本模块。
-
 use std::path::Path;
 
 use axum::Json;

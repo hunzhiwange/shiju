@@ -1,9 +1,6 @@
 use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe, TarBundle};
 use vw_api_app_identity::AppId;
 
-// Kiro's standalone distribution bundles the ACP subcommand in kiro-cli.
-// The stable index binds each archive digest. The member digests bind ownership
-// of the executable after the common archive executor installs it.
 const KIRO_MACOS: &[Archive] = &[
     Archive {
         version: "3.10.1",
@@ -319,8 +316,6 @@ pub(super) const RECIPES: &[Recipe] = &[
         executable: "droid",
         platforms: super::NPM_HOSTS,
         channel: Channel::Npm {
-            // The launcher shipped with the package resolves the native dependency.
-            // Factory supports this route with scripts disabled and optional dependencies enabled.
             source: NpmReleaseSource { package: "@factory/cli", minimum_major: 1 },
             allowed_scripts: None,
         },

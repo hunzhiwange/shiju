@@ -1,4 +1,3 @@
-//! Shared tooltip appearance.
 use crate::overlays::SideOverlay;
 use desktop_i18n::I18n;
 use iced::widget::{column, container, text, tooltip};

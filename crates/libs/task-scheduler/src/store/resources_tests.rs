@@ -1,7 +1,3 @@
-//! 测试资源存储在多后端下的租约排他性、过期与作用域隔离。
-//! 公共断言在 SQLite 与可用 PostgreSQL 后端复用，另用并发屏障验证单一持有者。
-
-
 use anyhow::Result;
 use vw_api_transport::common::TimestampMs;
 

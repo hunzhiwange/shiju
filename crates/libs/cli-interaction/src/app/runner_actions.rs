@@ -1,5 +1,3 @@
-//! 运行器提交与审批操作。
-
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::{
     ActiveRunner,

@@ -1,5 +1,3 @@
-//! 稳定 JSON 与 JSONL 输出。
-
 use std::io::Write;
 
 use anyhow::Result;
@@ -28,7 +26,6 @@ pub fn write_jsonl_item(writer: &mut impl Write, value: &impl Serialize) -> Resu
     Ok(())
 }
 
-/// 原样写出文本响应，不附加或移除换行。
 pub fn write_text(writer: &mut impl Write, value: &str) -> Result<()> {
     writer.write_all(value.as_bytes())?;
     Ok(())

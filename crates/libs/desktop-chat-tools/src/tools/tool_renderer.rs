@@ -1,8 +1,4 @@
-//! 共享工具卡片分类。
 use super::tool_parse::tool_name_from_raw;
-/// SharedToolRenderKind 描述 tool_renderer 模块支持的离散状态。
-///
-/// 新增变体时需要同步检查显式分支，避免未知状态被静默吞掉。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SharedToolRenderKind {
     Bash,
@@ -23,7 +19,6 @@ pub enum SharedToolRenderKind {
     Text,
 }
 
-/// 处理 shared tool render kind 对应的局部职责。
 pub fn shared_tool_render_kind(raw: &str) -> Option<SharedToolRenderKind> {
     let tool_name = tool_name_from_raw(raw)?;
     if super::mcp_view::is_mcp_tool_raw(raw) {
@@ -43,7 +38,6 @@ pub fn shared_tool_render_kind(raw: &str) -> Option<SharedToolRenderKind> {
         "git_diff" | "git_operations" => SharedToolRenderKind::GitDiff,
         "question" | "AskUserQuestion" => SharedToolRenderKind::Question,
         "web_fetch" | "fetch_webpage" | "http_request" | "web_search" => {
-            // SharedToolRenderKind 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             SharedToolRenderKind::Web
         }
         "skill" => SharedToolRenderKind::Skill,
@@ -54,7 +48,6 @@ pub fn shared_tool_render_kind(raw: &str) -> Option<SharedToolRenderKind> {
     })
 }
 
-/// Dispatch and fallback order are shared by all hosts.
 pub fn render_shared_tool_view<T>(
     raw: &str,
     mut render: impl FnMut(SharedToolRenderKind) -> Option<T>,
@@ -73,7 +66,6 @@ pub fn render_shared_tool_view<T>(
         })
 }
 
-/// Complete local input for the shared tool renderer. Git and stored todos remain injected boundaries.
 pub struct ViewInput<'a> {
     pub card: crate::card_input::CardInput<'a>,
     pub result: super::result_input::ResultInput<'a>,

@@ -1,8 +1,3 @@
-//! MCP 工具共享逻辑测试。
-//!
-//! 这些测试覆盖 server 摘要、连接错误传播、资源读取输入校验以及 MCP 工具别名，
-//! 确保多个 MCP 工具依赖的公共行为保持一致。
-
 use super::*;
 use crate::app::agent::config::{Config, schema::ConfigExt};
 use crate::plugins::PluginDiscoveryOptions;

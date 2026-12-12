@@ -1,4 +1,3 @@
-//! Host-owned provider operations reuse task identities and terminal statuses.
 use vw_api_app_identity::AppId;
 use vw_api_transport::id::TaskId;
 use vw_api_task::TaskStatus;

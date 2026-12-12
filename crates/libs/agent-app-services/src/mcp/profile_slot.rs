@@ -1,4 +1,3 @@
-//! Project composition delegates to the MCP catalog owner, never native writes.
 use std::collections::BTreeMap;
 
 use vw_agent_apps::{
@@ -22,8 +21,6 @@ use super::{McpBindingTarget, McpCatalogStore};
 use crate::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::run_sync_database;
 
-/// Trusted execution context, assembled after project/host/installation and
-/// catalog write authorization. No field supplied by a request grants access.
 pub struct ProjectProfileMcpSlot<'a> {
     pub scope: SnapshotScope<'a>,
     pub catalog: &'a McpCatalogScope,
@@ -32,9 +29,6 @@ pub struct ProjectProfileMcpSlot<'a> {
 }
 
 impl McpCatalogStore {
-    /// Call on the authorized execution host under the outer composition
-    /// operation boundary. Do not pre-acquire the catalog/native write guards.
-    /// Each toggle keeps the existing credential policy and revision checks.
     pub async fn apply_project_profile_mcp<'a>(
         &self,
         payload: &ProjectProfilePayload,
@@ -114,8 +108,6 @@ impl McpCatalogStore {
             }
             observed.insert(id.clone(), (record.record, enabled));
         }
-        // A profile must not claim to restore an enablement set containing
-        // native entries it cannot resolve and manage through this catalog.
         if native.keys().any(|id| !observed.contains_key(id)) {
             return Err(McpFailureCode::Conflict);
         }

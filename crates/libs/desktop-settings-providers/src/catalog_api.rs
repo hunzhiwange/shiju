@@ -1,5 +1,3 @@
-//! Read and edit models in a saved application's exact deployment through the SDK.
-
 use super::{discovery, metadata_fill};
 use desktop_provider_apps::{Scope, state::{list::Snapshot, model_catalog::{CatalogContext, CatalogForm, FillState}}};
 use iced::Task;
@@ -167,7 +165,6 @@ async fn save(
         }
 
         let old_alias = row.and_then(|row| row.display_alias.as_deref()).unwrap_or_default();
-        // A blank manual alias preserves an existing entry. In edit mode, clearing it is explicit.
         let display_alias =
             alias.filter(|alias| (!adding || !alias.is_empty()) && old_alias != alias);
         if existing.insert(id.clone()) || display_alias.is_some() {

@@ -1,5 +1,3 @@
-//! Structured errors from the native directory gateway.
-/// Preserve gateway status and structured errors without replaying writes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AggregationApiError {
     Transport(String),

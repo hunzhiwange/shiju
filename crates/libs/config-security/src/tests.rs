@@ -1,6 +1,3 @@
-//! 验证顶层安全配置与各安全子系统的组合默认值。
-
-// 沙箱和系统调用告警默认关闭；显式开启 Bash 安全后各子检查仍可单独控制。
 #[test]
 fn security_defaults_disable_sandbox_and_syscall_alerting() {
     let security = super::SecurityConfig::default();

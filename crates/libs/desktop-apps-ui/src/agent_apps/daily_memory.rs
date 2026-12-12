@@ -1,4 +1,3 @@
-//! Page-scoped daily memory drafts; content is never included in diagnostics.
 use crate::{AgentAppsContext, Connection, Notice, error};
 type Message = Event;
 use desktop_ui_controls::system_settings_common::*;
@@ -136,7 +135,6 @@ pub fn update(state: &mut State, connection: Connection, event: Event, notice: &
     Task::perform(async move {message(Event::Listed(scope, client.list_daily_memory_files(&query, &token).await.map_err(|e| e.to_string())))}, |m| m)
 }
 
-/// Search shortcuts are scoped to the daily-memory list, outside its editor.
 pub fn subscription(state: &State) -> iced::Subscription<Message> {
     if !state.open || state.filename.is_some() { return iced::Subscription::none(); }
     iced::event::listen_with(|event, status, _| {

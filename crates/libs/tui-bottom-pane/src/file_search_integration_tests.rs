@@ -6,9 +6,7 @@ fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-// Exercise the public key/idle path: ASCII input is held briefly for paste detection.
 fn type_char(pane: &mut BottomPane, ch: char, query: Option<&str>, action: V3Action) {
-    // Keep separate keystrokes outside the burst interval, including after selection.
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert_eq!(pane.handle_key_event(key(KeyCode::Char(ch))), action);
     let deadline = pane.composer().next_paste_flush_deadline().expect("pending ASCII input");
@@ -58,7 +56,6 @@ fn typing_at_requests_search_and_selecting_inserts_path() {
     assert_eq!(pane.draft(), "@src/main.rs @");
     assert!(!pane.file_search_visible());
 
-    // The dismissed @ is still the active token until the buffered ! is flushed.
     type_char(
         &mut pane,
         '!',

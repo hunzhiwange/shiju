@@ -52,7 +52,6 @@ fn task_board_container_style(theme: &Theme) -> container::Style {
     container::Style { background: Some(theme.palette().background.into()), ..Default::default() }
 }
 
-/// Lazy content factories keep page assembly in the domain.
 pub struct PageBuilders<'a, M> {
     pub navigation: Option<Element<'a, M>>,
     pub board: Box<dyn Fn() -> Element<'a, M> + 'a>,

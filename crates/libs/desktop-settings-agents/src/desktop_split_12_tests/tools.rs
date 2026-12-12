@@ -1,6 +1,3 @@
-//! 验证代理工具权限、分组展示与选择消息的边界。
-//! 未知工具、继承权限和显式覆盖用于约束权限展示的优先级。
-
 use iced::advanced::widget::Tree;
 
 #[test]
@@ -26,12 +23,10 @@ fn tools_view_distinguishes_empty_and_all_grouped_tool_lists() {
     let grouped_tree = Tree::new(grouped.as_widget());
     let tools_list = &grouped_tree.children[1];
 
-    // tabs + select-all + preset section + presets + optional groups
     assert_eq!(tools_list.children.len(), 5);
     assert_eq!(tools_list.children[0].children.len(), 2);
     assert_eq!(tools_list.children[1].children.len(), 3);
     assert_eq!(tools_list.children[3].children.len(), 5);
-    // 可选项分别归入联网、协作、记忆和其他分组。
     assert_eq!(tools_list.children[4].children.len(), 4);
 }
 
@@ -49,7 +44,6 @@ fn tools_view_keeps_zero_match_presets_visible_without_grouping_them() {
     assert_eq!(tools_list.children[3].children.len(), 5);
     assert_eq!(tools_list.children[4].children.len(), 1);
     let group = &tools_list.children[4].children[0];
-    // 标题与计数共用一行，卡片列表紧随其后。
     assert_eq!(group.children.len(), 2);
     assert_eq!(group.children[1].children.len(), 1);
 }
@@ -100,7 +94,6 @@ fn tools_view_splits_optional_and_builtin_tabs() {
         let optional_view = super::tools_view(&app, &entry);
         let optional_tree = Tree::new(optional_view.as_widget());
         let optional_list = &optional_tree.children[1];
-        // tabs + select-all row + preset section + preset buttons + grouped cards
         assert!(optional_list.children.len() >= 4, "optional tab should keep preset controls");
         assert_eq!(optional_list.children[0].children.len(), 2, "optional/builtin tab buttons");
     }
@@ -159,7 +152,6 @@ fn builtin_tool_cards_are_locked_and_badged() {
     let view = super::tools_view(&app, &entry);
     let tree = Tree::new(view.as_widget());
     let tools_list = &tree.children[1];
-    // tabs + groups; first group card title row includes badge child
     let groups = &tools_list.children[1];
     let first_group = &groups.children[0];
     assert_eq!(first_group.children.len(), 2);

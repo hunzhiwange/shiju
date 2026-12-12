@@ -1,6 +1,3 @@
-//! Default-model section preparation. Publication uses the provider configuration
-//! lock and transaction; callers authorize the executor and configuration action.
-//! Shared JSON5 token edits retain non-target bytes and comments.
 use app_provider_native::providers::{
     live::{
         commit::{AppState, ProviderTransactions},
@@ -38,7 +35,6 @@ fn document(pre: Option<&[u8]>) -> Result<Value, WriteError> {
     Ok(value)
 }
 
-/// Missing section is distinct from malformed data. No filesystem side effects.
 pub fn get_default_model(pre: Option<&[u8]>) -> Result<Option<OpenClawDefaultModel>, WriteError> {
     let value = document(pre)?;
     value
@@ -48,9 +44,6 @@ pub fn get_default_model(pre: Option<&[u8]>) -> Result<Option<OpenClawDefaultMod
         .transpose()
 }
 
-/// Prepare only this section, retaining unknown fields and non-target bytes.
-/// Extra fields supplied by the caller override matching existing extensions;
-/// omitted extensions survive. Fallback order and duplicates are intentional.
 pub fn prepare_default_model(
     pre: Option<&[u8]>,
     model: &OpenClawDefaultModel,
@@ -85,9 +78,6 @@ pub fn prepare_default_model(
         .map_err(|_| WriteError::InvalidResource)
 }
 
-/// The supplied files retain the same physical lock used by provider/defaults
-/// writers. Snapshot and preparation happen under that lock. The transaction
-/// checks external edits and propagates conflicts/recovery failures unchanged.
 pub fn set_default_model(
     files: &mut OpenClawFiles,
     tx: &ProviderTransactions,

@@ -21,8 +21,6 @@ fn set_target_visibility(state: &mut Visibility, message: &Popover, visible: boo
     }
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn opening_each_popover_applies_its_existing_exclusivity_rules() {
     let cases = [

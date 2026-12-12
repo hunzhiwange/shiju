@@ -1,4 +1,3 @@
-//! 真实消息锚点驱动的历史操作；调用方持有聊天写锁和租户/项目上下文。
 use super::*;
 use session_engine::{compaction, message};
 
@@ -82,7 +81,6 @@ pub async fn handle_history_command(
             "压缩锚点必须是用户消息"
         );
     }
-    // 包含所有元数据与消息片段，避免仅靠毫秒更新时间遗漏同一毫秒内的变更。
     use sha2::{Digest, Sha256};
     let mut snapshot_value = serde_json::to_value((&info, &messages))?;
     snapshot_value.sort_all_objects();
@@ -160,7 +158,6 @@ pub async fn handle_history_command(
         _ => unreachable!(),
     };
     let history = cached_history(history);
-    // 所有持久化操作成功后再同时更新缓存和绑定，中间不再 await。
     ctx.conversation_histories.lock().unwrap_or_else(|e| e.into_inner()).insert(key, history);
     sender_session_store()
         .lock()

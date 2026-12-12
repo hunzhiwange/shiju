@@ -1,4 +1,3 @@
-//! Read-only view of a job and the effects of deleting it.
 use super::*;
 use crate::state::CronDeleteTarget;
 use desktop_ui_controls::single_line_label::SingleLineLabel;

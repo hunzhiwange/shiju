@@ -16,8 +16,6 @@ const LINUX_GNU: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
-/// OpenClaw 2026.10.10 ACP is only a bridge. Put the provider on an owned
-/// foreground Gateway, and bind the bridge explicitly to its fresh loopback port.
 pub fn configure(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,
@@ -80,8 +78,6 @@ pub(crate) fn configure_with_mcp(
         acp_agent_registry::verify_openclaw_restricted_executable(&profile.config().command)
             .map_err(anyhow::Error::msg)?;
     }
-    // The v3 scanner can combine the session projection with a physical
-    // workspace skills root. Older scanners keep their original behavior.
     let native_skill_workspace = if LINUX_GNU
         && !mcp.is_empty()
         && profile.config().env.contains_key("SHIJU_OPENCLAW_SKILL_ROOT")
@@ -167,8 +163,6 @@ pub(crate) fn configure_with_mcp(
             command.env(key, value);
         }
     }
-    // The Gateway uses the same runtime PATH as the ACP bridge, including
-    // interpreters required by native CLI launch scripts in desktop sessions.
     shell_command::apply_augmented_path_std_command(&mut command);
     command.envs(profile.config().env.iter().filter(|(key, _)| {
         key.starts_with("OPENCLAW_")
@@ -179,7 +173,7 @@ pub(crate) fn configure_with_mcp(
     if let Some(workspace) = native_skill_workspace {
         command.env(NATIVE_SKILL_WORKSPACE_ENV, workspace);
     }
-    drop(listener); // OpenClaw does not accept an inherited listening socket.
+    drop(listener);
     profile.gateway = Some(super::super::gateway::OwnedGateway::new(command, address));
     Ok(())
 }
@@ -194,8 +188,6 @@ fn state_directory_for_identity(
     identity: &model_transport::RelayIdentity,
 ) -> anyhow::Result<PathBuf> {
     anyhow::ensure!(root.is_absolute() && root.is_dir(), "invalid OpenClaw state root");
-    // Hold the verified root and each private child while creating the next one.
-    // Existing directories are checked without repairing their permissions.
     #[cfg(windows)]
     let mut guards = vec![
         config_runtime_paths::windows_private_dir::DirectoryGuard::open_private(root, false)?,
@@ -234,10 +226,6 @@ fn state_directory_for_identity(
     Ok(path)
 }
 
-/// The private Gateway executes native MCP tools without ACP permission callbacks.
-/// Only an already unrestricted host request can move its selected servers there.
-/// ACP's session tool inventory is sent as Claude metadata. OpenClaw's service
-/// selection comes from the host-resolved MCP defaults.
 pub(crate) fn project_mcp<S>(
     options: &crate::acp::options::ParsedAcpOptions<S>,
     source: AcpModelSource,

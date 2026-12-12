@@ -4,8 +4,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     configure_launch(profile, endpoint, None)
 }
 
-/// The caller owns the reviewed mounted service projection and its execution
-/// relay. This candidate is deliberately independent of public capability discovery.
 pub fn configure_host_mcp_candidate(
     profile: &mut AcpLaunchProfile,
     endpoint: &str,
@@ -28,8 +26,6 @@ pub fn configure_host_mcp_candidate(
     configure_launch(profile, endpoint, Some((server, service_url)))
 }
 
-/// Only use this decoder on the Codex-owned projection. The engine writes
-/// callId on tools/call; ordinary MCP JSON-RPC IDs do not identify approvals.
 pub fn host_mcp_call_id(params: &serde_json::Value) -> Option<&str> {
     let metadata = params.get("_meta")?.as_object()?;
     if metadata.contains_key("shijuCallId") {
@@ -86,7 +82,6 @@ fn configure_launch(
         ("MODEL_PROVIDER".into(), provider),
         ("SHIJU_CODEX_RELAY_TOKEN".into(), profile.binding.bearer_token().into()),
         ("SHIJU_CODEX_MODEL_LOCK".into(), profile.model_alias.clone()),
-        // The fixed adapter logs raw configuration/requests when this is enabled.
         ("APP_SERVER_LOGS".into(), String::new()),
         ("DEFAULT_AUTH_REQUEST".into(), String::new()),
         ("CODEX_PATH".into(), String::new()),
@@ -99,16 +94,13 @@ fn configure_launch(
     }
     profile.overlay_environment(environment)?;
     ensure_private_history(profile, &history)?;
-    // App-server startup and auxiliary threads need the same native defaults as ACP sessions.
     profile.write_config("config.toml", native.as_bytes())?;
     profile.append_arguments(&["cli".into(), "--shiju-model-source".into()])?;
     Ok(())
 }
 
-/// Apply routing overrides in memory so native Codex can keep a stable history home.
 pub fn native_relay_args(profile: &AcpLaunchProfile, endpoint: &str) -> anyhow::Result<Vec<String>> {
     let mut config: toml::Table = serde_json::from_value(relay_config(profile, endpoint, false)?)?;
-    // The explicit model takes precedence over the last model recorded in the thread.
     let mut args = vec!["--model".into(), profile.model_alias.clone()];
     let providers = config.remove("model_providers").expect("configured provider");
     for (id, provider) in providers.as_table().expect("provider table") {
@@ -148,7 +140,6 @@ fn relay_config(
         "Codex host MCP candidate requires native Responses"
     );
     use sha2::Digest;
-    // Project config cannot predefine routing headers for this request-owned provider key.
     let provider = format!(
         "shiju_session_{}",
         hex::encode(sha2::Sha256::digest(profile.binding.bearer_token().as_bytes()))
@@ -169,13 +160,11 @@ fn relay_config(
         }}
     });
     if !native_responses || host_mcp {
-        // The Chat transport and the host MCP candidate cannot use hosted search.
         config["web_search"] = "disabled".into();
     }
     Ok(config)
 }
 
-// Keep resumable state separate from the short-lived routing config and bearer lease.
 pub fn ensure_private_history(
     profile: &AcpLaunchProfile,
     history: &std::path::Path,

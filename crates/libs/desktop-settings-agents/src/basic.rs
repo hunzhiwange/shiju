@@ -2,7 +2,6 @@ use crate::help::{settings_group_heading_with_help, settings_flexible_row_with_h
 use crate::shared::section_card;
 use crate::message::{Event, AgentsMessage};
 use crate::state::*;
-// 系统设置中智能体配置页面的界面拼装与交互消息转换。
 
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{

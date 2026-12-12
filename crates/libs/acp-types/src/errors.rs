@@ -1,5 +1,3 @@
-//! 运行时、队列与权限相关的扩展错误类型集合。
-
 use std::error::Error as StdError;
 use std::fmt;
 use std::ops::Deref;

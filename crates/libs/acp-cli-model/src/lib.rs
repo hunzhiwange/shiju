@@ -1,5 +1,3 @@
-//! CLI 参数、启动计划、公共命令模型与版本解析。
-
 pub mod cli;
 pub mod cli_core;
 pub mod cli_public;

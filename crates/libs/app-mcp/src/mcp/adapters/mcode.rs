@@ -1,5 +1,3 @@
-//! MiniMax Code MCP configuration on an authorized execution host.
-
 use crate::{
     mcp::{
         native_file::{JsonServerEdit, JsonServerPatch, NativeFile},
@@ -44,7 +42,6 @@ impl From<WriteError> for McodeMcpError {
 pub enum ServerEdit<'a> {
     Insert(&'a McpConnectionDefinition),
     Update(&'a McpConnectionDefinition),
-    /// MiniMax Code distribution revokes the native entry on disable.
     Disable,
     Remove,
 }
@@ -54,8 +51,6 @@ pub struct ServerPatch<'a> {
     pub edit: ServerEdit<'a>,
 }
 
-/// Host-private import candidate. The catalog owner vets credentials and ID
-/// conflicts before persistence or preview.
 pub struct NativeServer {
     pub connection: McpConnectionDefinition,
     pub enabled: bool,
@@ -89,10 +84,6 @@ pub fn read(guard: &mut AppWriteGuard) -> Result<NativeServers, WriteError> {
     }
 }
 
-/// The executor supplies a guard for the authorized MiniMax data directory and
-/// checks binding ownership and revisions in preflight. Definitions must contain
-/// host-resolved values. The catalog commit must be atomic and leave the catalog
-/// unchanged on error so the native snapshot can be restored.
 pub fn apply(
     guard: &mut AppWriteGuard,
     tx: &ProviderTransactions,
@@ -127,8 +118,6 @@ pub fn apply(
     if let Err(catalog) = commit_catalog() {
         if before != after {
             let restore = WholeFile::new(after.as_deref(), before);
-            // Keep the guard and compare against our published bytes so rollback
-            // cannot erase a subsequent external edit.
             file(guard)?
                 .commit(tx, tenant, after.as_deref(), &restore, || Ok(()))
                 .map_err(|file| McodeMcpError::Rollback { catalog, file })?;
@@ -139,7 +128,6 @@ pub fn apply(
 }
 
 fn check_json(bytes: &[u8]) -> Result<(), WriteError> {
-    // Mcode requires strict JSON. The shared editor additionally rejects duplicate keys.
     serde_json::from_slice::<serde::de::IgnoredAny>(bytes)
         .map_err(|_| WriteError::InvalidResource)?;
     Ok(())

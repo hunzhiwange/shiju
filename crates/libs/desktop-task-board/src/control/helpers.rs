@@ -1,10 +1,7 @@
-//! 员工看板的工位状态、活动与日志投影。
-
 use desktop_task_model::agent_activity::{ActivitySlot, AgentActivity, project_activity};
 
 use crate::control::ControlView;
 
-/// 将 Worktree 槽位状态转换为中文显示标签。
 pub(super) fn worktree_state_label(
     state: desktop_task_executor::executor::state::WorktreeState,
 ) -> &'static str {
@@ -17,7 +14,6 @@ pub(super) fn worktree_state_label(
     }
 }
 
-/// 根据当前时间生成动态的点动画，用于表示运行中状态。
 pub(super) fn running_dots(now_ms: u64) -> &'static str {
     match ((now_ms / 1000) % 3) as u8 {
         0 => "·",
@@ -26,14 +22,12 @@ pub(super) fn running_dots(now_ms: u64) -> &'static str {
     }
 }
 
-/// 格式化持续时间（毫秒）为可读字符串。
 pub(super) fn format_duration_ms(duration_ms: u64) -> String {
     let secs = (duration_ms / 1000) as i64;
     let value = display_format::format_duration(secs);
     if value.is_empty() { "0s".to_string() } else { value }
 }
 
-/// 从 Worktree 槽位快照中获取关联的任务对象。
 pub(super) fn slot_task<'a>(
     app: &ControlView<'a>,
     slot: &'a desktop_task_executor::executor::state::WorktreeSlotSnapshot,
@@ -42,7 +36,6 @@ pub(super) fn slot_task<'a>(
     app.task_board_tasks.iter().find(|task| task.id == task_id)
 }
 
-/// 获取 Worktree 状态的提示文本。
 pub(super) fn worktree_state_hint(
     state: desktop_task_executor::executor::state::WorktreeState,
 ) -> &'static str {
@@ -55,7 +48,6 @@ pub(super) fn worktree_state_hint(
     }
 }
 
-/// 截断日志行到指定字符数。
 pub(super) fn truncate_log_line(value: &str, max_chars: usize) -> String {
     let trimmed = value.trim();
     let mut result = String::new();
@@ -73,7 +65,6 @@ pub(super) fn truncate_log_line(value: &str, max_chars: usize) -> String {
     if result.is_empty() { "...".to_string() } else { result }
 }
 
-/// 获取 Worktree 槽位的日志预览行。
 pub(super) fn worktree_log_preview_lines(
     app: &ControlView<'_>,
     slot: &desktop_task_executor::executor::state::WorktreeSlotSnapshot,
@@ -119,7 +110,6 @@ pub(super) fn worktree_log_preview_lines(
     lines.into_iter().skip(offset).take(visible).collect()
 }
 
-/// 沿用任务池的智能体活动投影，保留已停用或已移除的智能体标识。
 pub(super) fn employee_activity(
     app: &ControlView<'_>,
     slot: &desktop_task_executor::executor::state::WorktreeSlotSnapshot,

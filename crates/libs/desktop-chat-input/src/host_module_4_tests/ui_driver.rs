@@ -1,4 +1,3 @@
-//! 本组真实 UI 用例共享的事件、布局与截图驱动。
 use iced::advanced::widget::{Id, Operation, operation};
 use iced::advanced::{clipboard, renderer::Headless};
 use iced::keyboard::{self, Key};
@@ -137,7 +136,6 @@ pub fn capture_at<Message: Clone + std::fmt::Debug>(
     let messages =
         send(ui, renderer, point, &[Event::Window(iced::window::Event::RedrawRequested(now))]);
     assert!(messages.is_empty(), "{messages:?}");
-    // Iced rebuilds the overlay between update and draw, as it does in the application.
     ui.draw(
         renderer,
         theme,
@@ -230,7 +228,6 @@ pub fn inside(inner: Rectangle, outer: Rectangle) {
     );
 }
 
-/// 为字体与图形全局资源保留原用例的独立进程边界。
 pub fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_CHAT_INPUT_UI_CHILD";
     if std::env::var_os(CHILD).is_some() {

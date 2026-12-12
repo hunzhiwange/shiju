@@ -1,4 +1,3 @@
-//! Runner scenarios use the real entry supplied by the host.
 use agent_config::runtime::Config;
 
 
@@ -10,7 +9,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
-// 环境变量属于进程全局状态，所有修改必须持有同一把串行锁。
 fn env_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))

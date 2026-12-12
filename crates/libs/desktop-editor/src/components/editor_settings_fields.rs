@@ -1,4 +1,3 @@
-//! 系统设置与文件编辑器弹窗共用字段及消息。
 use self::fields::{self as general_fields, Field};
 use super::preview_panel::tabs::{DisplayLanguage, all_languages};
 use config_ui::PreviewAutoSaveMode;
@@ -17,7 +16,6 @@ use iced::widget::{checkbox, column, row, text};
 use iced::{Alignment, Element, Length};
 use std::borrow::Cow;
 
-/// 仅包含设置视图实际读取的值，不借用完整应用状态。
 pub struct SettingsView {
     pub locale: config_ui::DesktopLocale,
     pub editor_theme: iced::Theme,
@@ -66,7 +64,6 @@ pub fn metrics_slider<Help: Clone + 'static>(
     iced::widget::slider(range, value, on_preview).on_release(Message::CommitMetrics)
 }
 
-/// 帮助正文由调用方提供，保留跨域文本选择与复制交互。
 pub fn view<Help: Clone + 'static>(
     state: SettingsView,
     control_width: f32,
@@ -361,7 +358,6 @@ fn lsp_install_guide<Help: Clone + 'static>(
     settings_group_card(servers).into()
 }
 
-/// 设置表单与桌面搜索目录共用的标签和定位标识。
 pub mod fields {
     pub struct Field {
         pub label: &'static str,

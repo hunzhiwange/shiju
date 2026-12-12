@@ -40,7 +40,6 @@ impl ContentHover {
             return Some(next_check);
         }
 
-        // WebView2 receives mouse messages in child windows that Tao does not own.
         let mut cursor = POINT::default();
         let host = webview.hwnd();
         let inside = unsafe {

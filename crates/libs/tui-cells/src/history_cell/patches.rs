@@ -1,6 +1,3 @@
-//! 补丁历史只展示外层提供的有序文件差异，不读取或应用文件。
-//! Patch history renders ordered file diffs supplied by the outer layer without file access.
-
 use ratatui::text::Line;
 
 use super::HistoryCell;

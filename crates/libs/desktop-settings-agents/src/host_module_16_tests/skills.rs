@@ -1,4 +1,3 @@
-//! Skill directory inputs and Chinese text shaping in the profile modal.
 use super::profile_update::{ProfileFixture, dispatch};
 use crate::message::AgentsMessage;
 use crate::state::SkillsCatalogItem;

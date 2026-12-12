@@ -217,7 +217,6 @@ async fn ui_refresh_21_preserves_values_and_disabled_states() {
     );
     drop(ui);
 
-    // Help overlays keep the underlying form inactive, including its sliders.
     app.reliability_settings.show_help_modal = true;
     let size = Size::new(420, 560);
     let mut ui =

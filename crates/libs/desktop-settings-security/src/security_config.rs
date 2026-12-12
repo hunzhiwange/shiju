@@ -1,8 +1,6 @@
-//! 安全页面输入到持久配置的映射。
 use crate::security_state::SecuritySettingsState;
 use config_security::SecurityConfig;
 
-/// 将安全页面输入规范化并应用到配置；不执行持久化。
 pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &SecuritySettingsState) {
     let bash = s.bash.clone();
     let resources_max_memory_mb = s.resources_max_memory_mb.clamp(32, 65_536);
@@ -24,11 +22,9 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     let syscall_anomaly_alert_cooldown_secs = s.syscall_anomaly_alert_cooldown_secs.clamp(1, 3600);
     let syscall_anomaly_baseline_syscalls = s.syscall_anomaly_baseline_syscalls.clone();
 
-    // 提取并清理路径配置
     let audit_log_path = s.audit_log_path.trim().to_string();
     let syscall_anomaly_log_path = s.syscall_anomaly_log_path.trim().to_string();
 
-    // 配置 Bash 命令执行前安全检查
     security.bash = bash;
 
     security.sandbox.docker = s.docker.clone();
@@ -37,49 +33,32 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     }
     security.sandbox.enabled = s.sandbox_enabled;
 
-    // 配置资源限制（带边界检查）
-    // 内存限制：32 MB - 64 GB
     security.resources.max_memory_mb = resources_max_memory_mb;
-    // CPU 时间限制：1 秒 - 24 小时
     security.resources.max_cpu_time_seconds = resources_max_cpu_time_seconds;
-    // 子进程数限制：1 - 10000
     security.resources.max_subprocesses = resources_max_subprocesses;
-    // 内存监控开关
     security.resources.memory_monitoring = resources_memory_monitoring;
 
-    // 配置审计日志
     security.audit.enabled = audit_enabled;
-    // 如果路径为空，使用默认值 "audit.log"
     security.audit.log_path =
         if audit_log_path.is_empty() { "audit.log".to_string() } else { audit_log_path };
-    // 日志大小限制：1 MB - 10 GB
     security.audit.max_size_mb = audit_max_size_mb;
-    // 审计事件签名开关
     security.audit.sign_events = audit_sign_events;
 
-    // 配置系统调用异常检测
     security.syscall_anomaly.enabled = syscall_anomaly_enabled;
     security.syscall_anomaly.strict_mode = syscall_anomaly_strict_mode;
     security.syscall_anomaly.alert_on_unknown_syscall = syscall_anomaly_alert_on_unknown_syscall;
 
-    // 异常检测限流配置（防止告警风暴）
-    // 每分钟最大拒绝事件数：1 - 10000
     security.syscall_anomaly.max_denied_events_per_minute =
         syscall_anomaly_max_denied_events_per_minute;
-    // 每分钟最大总事件数：1 - 100000
     security.syscall_anomaly.max_total_events_per_minute =
         syscall_anomaly_max_total_events_per_minute;
-    // 每分钟最大告警数：1 - 10000
     security.syscall_anomaly.max_alerts_per_minute = syscall_anomaly_max_alerts_per_minute;
-    // 告警冷却时间：1 秒 - 1 小时
     security.syscall_anomaly.alert_cooldown_secs = syscall_anomaly_alert_cooldown_secs;
 
-    // 异常日志路径，如果为空使用默认值
     security.syscall_anomaly.log_path = if syscall_anomaly_log_path.is_empty() {
         "syscall-anomalies.log".to_string()
     } else {
         syscall_anomaly_log_path
     };
-    // 基线系统调用列表（白名单）
     security.syscall_anomaly.baseline_syscalls = syscall_anomaly_baseline_syscalls;
 }

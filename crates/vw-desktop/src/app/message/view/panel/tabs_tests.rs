@@ -1,5 +1,3 @@
-// 验证主面板标签选择、滚动偏移与项目预览恢复。
-
 use super::update;
 use crate::app::message::ViewMessage;
 use crate::app::message::PreviewMessage;

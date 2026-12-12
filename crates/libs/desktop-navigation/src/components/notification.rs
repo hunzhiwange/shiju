@@ -1,7 +1,3 @@
-//! 应用通知视图。
-//!
-//! 本模块把通知队列转换为可复制、可删除的紧凑通知列表。
-
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::{
     round_icon_btn_style, rounded_action_btn_style,
@@ -233,18 +229,11 @@ pub fn view<'a>(app: Input<'a>) -> Element<'a, Message> {
     opaque(mouse_area(panel))
 }
 
-/// 通知消息
-///
-/// 表示应用程序中的一个通知消息，
-/// 包含消息 ID、内容和创建时间。
 #[derive(Debug, Clone)]
 pub struct Notification {
     pub localized_message: Option<desktop_i18n::format::Message>,
-    /// 通知的唯一标识符
     pub id: usize,
-    /// 通知消息内容
     pub message: String,
-    /// 通知创建时间
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub created_at: web_time::SystemTime,
 }

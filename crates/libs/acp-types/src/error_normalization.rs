@@ -1,5 +1,3 @@
-//! 输出错误的标准化、消息整理与退出码映射。
-
 use serde_json::Value;
 
 use crate::acp_error_shapes::{

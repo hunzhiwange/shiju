@@ -1,5 +1,3 @@
-//! Trusted local computer-control policy, IPC and application observations.
-
 pub mod policy;
 
 #[cfg(unix)]

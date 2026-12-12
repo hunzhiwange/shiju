@@ -212,7 +212,6 @@ fn stream_patch_recorder_no_active_step_is_a_noop() {
     assert!(recorder.take_parts().is_empty());
 }
 
-// 步骤记录器只提交当前活跃步骤，错配事件会丢弃暂存状态而不写入快照。
 #[test]
 fn stream_patch_recorder_begin_step_records_start_and_active_step() {
     let root = tempfile::tempdir().expect("temporary root");

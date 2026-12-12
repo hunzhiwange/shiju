@@ -1,6 +1,3 @@
-//! 测试 ACP 会话中 MCP 服务的作用域、传输转换与原子失败边界。
-//! 临时 MCP 进程用于确认环境变量不泄漏，且部分准备失败不会留下半初始化工具。
-
 use tempfile::TempDir;
 
 use super::mcp::prepare_session_tools;

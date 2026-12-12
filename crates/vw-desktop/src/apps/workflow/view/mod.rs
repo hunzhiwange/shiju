@@ -1,4 +1,3 @@
-//! Map local workflow page events to desktop effects.
 use crate::app::Message;
 pub fn view(
     i18n: crate::app::i18n::I18n,

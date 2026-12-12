@@ -177,7 +177,6 @@ fn asset_fixture(mime: &str, chunks: &[&[u8]]) -> (GatewayClient, thread::JoinHa
             response.extend_from_slice(b"\r\n");
         }
         response.extend_from_slice(b"0\r\n\r\n");
-        // Rejecting the response MIME can close the socket.
         let _ = socket.write_all(&response);
         request_line
     });

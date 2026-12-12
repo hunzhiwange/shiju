@@ -1,4 +1,3 @@
-//! 从代理宿主迁回的完整领域用例。
 #[path = "host_migration_51_control_tests.rs"]
 mod control_tests;
 #[path = "host_migration_51_goal_tests.rs"]

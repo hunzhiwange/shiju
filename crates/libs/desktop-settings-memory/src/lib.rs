@@ -1,4 +1,3 @@
-//! Memory, storage and backup settings.
 pub mod state;
 pub mod messages;
 pub mod fields;

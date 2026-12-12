@@ -1,5 +1,3 @@
-//! Hermes config.yaml projection for the authorized execution host.
-
 use crate::{
     mcp::{
         native_file::NativeFile,
@@ -23,7 +21,6 @@ use vw_api_app_identity::{AppId};
 const SERVER_SECTION: &str = "mcp_servers";
 const CONNECTION_FIELDS: [&str; 6] = ["command", "args", "env", "url", "headers", "transport"];
 
-/// The executor resolves and locks the authorized Hermes directory through the provider path layer.
 pub fn file(guard: &mut AppWriteGuard) -> Result<NativeFile<'_>, WriteError> {
     if guard.app() != AppId::Hermes {
         return Err(WriteError::InvalidResource);
@@ -47,8 +44,6 @@ pub struct NativeServer {
 
 pub type NativeServers = BTreeMap<String, Result<NativeServer, HermesError>>;
 
-/// Keep the imported connection on the host. The catalog import owner must vet
-/// sensitive values before including anything in previews or managed storage.
 pub fn read_servers(snapshot: Option<&[u8]>) -> Result<NativeServers, HermesError> {
     server_map(snapshot)?
         .into_iter()
@@ -120,9 +115,7 @@ fn read_server(value: &Yaml) -> Result<NativeServer, HermesError> {
 
 pub enum ServerEdit<'a> {
     Insert(&'a McpConnectionDefinition),
-    /// Replace connection fields while keeping the current enabled state.
     Update(&'a McpConnectionDefinition),
-    /// Replace the connection and enable the binding in the same transaction.
     Enable(&'a McpConnectionDefinition),
     Disable,
     Remove,
@@ -135,15 +128,12 @@ enum PatchEdit {
     Remove,
 }
 
-/// A patch of one binding. The executor must check ownership and revision in
-/// NativeFile's preflight before using Update, Disable or Remove.
 pub struct ServerPatch {
     id: String,
     edit: PatchEdit,
 }
 
 impl ServerPatch {
-    /// Use a host-private definition whose credential references have already been resolved.
     pub fn new(id: &str, edit: ServerEdit<'_>) -> Result<Self, HermesError> {
         validate_id(id)?;
         let edit = match edit {

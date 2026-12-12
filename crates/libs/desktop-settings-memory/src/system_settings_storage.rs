@@ -1,5 +1,3 @@
-//! 系统设置中 storage 配置页面的界面拼装与交互消息转换。
-
 use crate::fields::{field_row_with_help, text_row_with_help};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style, settings_divider, settings_group_card,

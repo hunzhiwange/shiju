@@ -1,5 +1,3 @@
-//! PTY（伪终端）HTTP 和 WebSocket 路由模块
-
 use std::time::Duration;
 
 use axum::Json;

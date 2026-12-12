@@ -1,6 +1,5 @@
 use super::*;
 
-// Keep the real profile resolver and gateway transport; only the external ACP peer is controlled.
 pub(super) fn assert_acp_profile<H: ProfileAcceptanceHost>(
     runtime: &tokio::runtime::Runtime,
     workspace: &std::path::Path,
@@ -35,8 +34,6 @@ for line in sys.stdin:
         .unwrap(),
     )
     .unwrap();
-    // Only the external process is replaced. The native receipt verifier, catalog,
-    // persisted configuration and gateway routing remain production code.
     let command = if backend == "amp-acp" {
         std::env::var("SHIJU_AMP_REAL_ENTRY")
             .expect("Amp acceptance requires the installed reviewed runtime")
@@ -213,7 +210,7 @@ for line in sys.stdin:
     if profile == "acp-amp-acp"
         || (profile == "acp-sigit" && std::env::var_os("SHIJU_SIGIT_REAL_ENTRY").is_some())
     {
-        return; // Native model-wire evidence is owned by the separate loopback fixture.
+        return;
     }
 
     let requests: Vec<Value> = std::fs::read_to_string(capture)

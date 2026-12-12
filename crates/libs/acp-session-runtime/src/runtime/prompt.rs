@@ -1,8 +1,3 @@
-//! 会话提示词运行流程。
-//!
-//! 该模块负责把持久化会话记录、ACP 客户端、事件写入器和输出 formatter
-//! 串联起来，执行一次会话提示词或一次性执行，并在失败路径中保存可恢复状态。
-
 use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::sync::Arc;
@@ -50,61 +45,30 @@ use super::state::{
 #[path = "prompt_tests.rs"]
 mod prompt_tests;
 
-/// 提示词真正进入 agent turn 时触发的回调。
-///
-/// 回调用于让队列所有者在代理进入活跃 turn 后再应用挂起的控制请求，
-/// 避免在客户端还未准备好时过早取消或修改会话状态。
 pub(super) type OnPromptActiveCallback = Arc<dyn Fn() + Send + Sync>;
 
-/// 运行持久化会话提示词所需的全部输入。
-///
-/// 该结构体把会话定位、权限、认证、输出和生命周期回调显式列出，
-/// 以便调用者在队列执行和直接执行之间复用同一条运行路径。
 pub(super) struct RunSessionPromptOptions<'a> {
-    /// VibeWindow 持久化会话记录 ID。
     pub(super) session_record_id: String,
-    /// 本次要发送给代理的提示词内容。
     pub(super) prompt: PromptInput,
-    /// 会话恢复策略；为空时允许恢复、加载或新建。
     pub(super) resume_policy: Option<SessionResumePolicy>,
-    /// 本次会话暴露给代理的 MCP 服务器列表。
     pub(super) mcp_servers: Option<Vec<McpServer>>,
-    /// 客户端侧权限模式。
     pub(super) permission_mode: PermissionMode,
-    /// 非交互权限策略。
     pub(super) non_interactive_permissions: Option<NonInteractivePermissionPolicy>,
-    /// ACP 认证凭据。
     pub(super) auth_credentials: Option<HashMap<String, String>>,
-    /// 认证缺失时的策略。
     pub(super) auth_policy: Option<AuthPolicy>,
-    /// 输出 formatter，用于写出 ACP 消息和最终结果。
     pub(super) output_formatter: &'a mut dyn OutputFormatter,
-    /// 原始 ACP 消息回调。
     pub(super) on_acp_message: Option<AcpMessageCallback>,
-    /// 会话更新回调。
     pub(super) on_session_update: Option<SessionUpdateCallback>,
-    /// 客户端侧操作回调。
     pub(super) on_client_operation: Option<ClientOperationCallback>,
-    /// 单次连接或提示词操作的超时时间。
     pub(super) timeout_ms: Option<u64>,
-    /// 是否抑制 SDK 控制台错误。
     pub(super) suppress_sdk_console_errors: bool,
-    /// 是否输出性能诊断。
     pub(super) verbose: bool,
-    /// 无副作用失败时允许重试的次数。
     pub(super) prompt_retries: Option<u64>,
-    /// ACP 客户端可用时提供控制器的回调。
     pub(super) on_client_available: Option<ClientAvailableCallback>,
-    /// ACP 客户端关闭后的回调。
     pub(super) on_client_closed: Option<ClientClosedCallback>,
-    /// 提示词进入活动状态时的回调。
     pub(super) on_prompt_active: Option<OnPromptActiveCallback>,
 }
 
-/// 解析最终用于启动 ACP 代理的配置。
-///
-/// 如果调用方提供结构化配置则直接使用；否则从命令行字符串解析。该函数不启动
-/// 进程，也不校验命令是否存在。
 pub(super) fn resolve_agent_config(
     agent_command: &str,
     agent_config: Option<AcpAgentConfig>,
@@ -211,10 +175,6 @@ fn should_retry_prompt(error: &SessionRuntimeError) -> bool {
     is_retryable_prompt_error_value(&value)
 }
 
-/// 将会话选项中请求的模型应用到当前 ACP 会话。
-///
-/// 返回 `Ok(true)` 表示确实发送了模型切换请求，`Ok(false)` 表示没有有效模型。
-/// 超时或代理拒绝会被包装为 [`SessionRuntimeError`]。
 pub(super) async fn apply_requested_model(
     client: &AcpClient,
     session_id: &str,
@@ -237,11 +197,6 @@ pub(super) async fn apply_requested_model(
     Ok(true)
 }
 
-/// 在持久化会话中执行一次提示词。
-///
-/// 函数会加载会话记录、创建事件写入器、构造 ACP 客户端、执行提示词并回写记录。
-/// 成功时返回更新后的会话发送结果；失败时尽量刷新已收到输出并保存检查点，
-/// 以便后续恢复和诊断。
 pub(super) async fn run_session_prompt(
     options: RunSessionPromptOptions<'_>,
 ) -> Result<SessionSendResult, SessionRuntimeError> {
@@ -460,10 +415,6 @@ pub(super) async fn run_session_prompt(
     })
 }
 
-/// 使用临时 ACP 会话执行一次提示词。
-///
-/// 该路径不会依赖持久化会话记录，适合 CLI 的一次性执行模式。成功返回 stop
-/// reason、session id 和权限统计；失败时会先回放已缓存的 ACP 输出，再关闭客户端。
 pub async fn run_once(options: RunOnceOptions<'_>) -> Result<RunPromptResult, SessionRuntimeError> {
     let on_acp_message = options.on_acp_message.clone();
     let on_acp_message_for_output = on_acp_message.clone();

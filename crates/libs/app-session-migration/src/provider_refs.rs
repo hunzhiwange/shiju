@@ -1,4 +1,3 @@
-//! Executor-only trusted legacy template migration. No provider store or completion marker.
 use app_auth::providers::live::{
     commit::{AppState, PendingTarget, ProviderTransactions},
     record_publication::{ProviderRecordChange, ProviderRecordParticipant},
@@ -70,9 +69,6 @@ fn selector(item: Option<&Item>) -> Option<&str> {
     item.and_then(Item::as_str).map(str::trim).filter(|id| !id.is_empty())
 }
 
-/// Collect from a saved provider loaded by the authorized configuration owner,
-/// including templates already normalized to custom. Never accept request IDs as
-/// evidence of trust; callers union these sets across scoped nonofficial rows.
 pub fn collect_source_model_provider_ids(
     provider_id: &str,
     config: &str,
@@ -126,9 +122,6 @@ pub fn collect_source_model_provider_ids(
     Ok(ids)
 }
 
-/// Contains native configuration and possibly credentials. Never serialize or log.
-/// Source IDs are suitable for the scoped rollout/state_db migration primitives;
-/// they do not authorize filesystem access or grant lifecycle exclusion.
 pub struct TemplateMigration {
     before: String,
     after: String,
@@ -142,11 +135,6 @@ impl TemplateMigration {
         &self.source_ids
     }
 
-    /// The authorized executor retains native-writer lifecycle exclusion throughout
-    /// configuration publication and subsequent history maintenance. This guard is
-    /// only for this publication; drop it before rollout/state_db acquire their own.
-    /// Saved template changes must be supplied by the existing record owner, with
-    /// its conditional participant. No independent provider persistence is created.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(
         &self,
@@ -191,9 +179,6 @@ impl TemplateMigration {
     }
 }
 
-/// Only executor-loaded nonofficial templates qualify. Unknown custom selectors
-/// survive unchanged. Conflicting legacy tables are rejected instead of silently
-/// routing profiles to a different endpoint. OAuth/official rows never qualify.
 pub fn plan(
     config: &str,
     official_or_oauth: bool,
@@ -229,7 +214,6 @@ pub fn plan(
         .ok_or(WriteError::InvalidResource)?;
     let first = ids.iter().next().ok_or(WriteError::InvalidResource)?;
     let table = providers.get(first).cloned().ok_or(WriteError::InvalidResource)?;
-    // Compare values rather than formatting, preserving the selected table bytes.
     let canonical = |item: &Item| -> Result<toml::Value, WriteError> {
         let mut d = DocumentMut::new();
         d.insert("provider", item.clone());

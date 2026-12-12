@@ -1,4 +1,3 @@
-//! Map the workspace profile chooser into the desktop settings route.
 use crate::app::{Message, state::project_profiles::State};
 use crate::app::message::project_profiles::{Event, ApplyEvent, message};
 use desktop_workspace::components::project_profiles as domain;

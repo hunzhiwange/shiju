@@ -1,4 +1,3 @@
-//! 按文件组合代码审查差异。
 use desktop_ui_controls::system_settings_common::primary_action_btn_style;
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Background, Color, Element, Length};
@@ -43,18 +42,6 @@ pub fn build_code_review_view_from_diff(
     scrollable(container(list).width(Length::Fill)).into()
 }
 
-/// 渲染合并视图的 patch 内容
-///
-/// 将 patch 内容逐行渲染为带样式的高亮元素，
-/// 所有行在单列中垂直排列。
-///
-/// # 参数
-///
-/// - `patch`: Git patch 格式的差异字符串
-///
-/// # 返回值
-///
-/// 返回包含所有渲染行的容器元素
 fn render_unified_patch(patch: String) -> Element<'static, ReviewMessage> {
     let mut col = column![];
     for line in patch.lines() {
@@ -68,20 +55,6 @@ pub(crate) fn render_unified_patch_for_test(patch: String) -> Element<'static, R
     render_unified_patch(patch)
 }
 
-/// 渲染合并视图中的单行
-///
-/// 根据行内容（新增/删除/上下文）应用不同的样式：
-/// - 新增行：绿色背景和边框
-/// - 删除行：红色背景和边框
-/// - 上下文行：默认深色背景
-///
-/// # 参数
-///
-/// - `line`: 要渲染的行内容
-///
-/// # 返回值
-///
-/// 返回带背景色和边框样式的容器元素
 pub(crate) fn render_unified_line(line: String) -> Element<'static, ReviewMessage> {
     let (bg, fg) = unified_style_for_line(&line);
     let is_add = line.starts_with('+') && !line.starts_with("+++");
@@ -108,27 +81,6 @@ pub(crate) fn render_unified_line(line: String) -> Element<'static, ReviewMessag
         .into()
 }
 
-/// 获取合并视图中行的样式
-///
-/// 根据行的前缀判断其类型，返回对应的背景色和前景色。
-///
-/// # 参数
-///
-/// - `line`: 要分析的行内容
-///
-/// # 返回值
-///
-/// 返回元组 `(背景色, 前景色)`
-///
-/// # 颜色方案
-///
-/// | 行类型            | 背景色 (RGB)      | 前景色 (RGB)      |
-/// |------------------|------------------|------------------|
-/// | 元数据行         | #0D1117          | #C9D1D9          |
-/// | Hunk 标记（@@）   | #171B22          | #79C0FF          |
-/// | 新增行（+）       | #103B1A          | #C0F2D0          |
-/// | 删除行（-）       | #4C1F1F          | #FFC2C2          |
-/// | 默认             | #0D1117          | #C9D1D9          |
 pub(crate) fn unified_style_for_line(line: &str) -> (Color, Color) {
     let bg_default = Color::from_rgb8(0x0D, 0x11, 0x17);
     let fg_default = Color::from_rgb8(0xC9, 0xD1, 0xD9);

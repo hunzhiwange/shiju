@@ -1,4 +1,3 @@
-//! Isolated Git object extraction: never checks out hooks or submodules.
 use plugin_types::{PluginIdentity, PluginManifest};
 use anyhow::{Context, Result, bail};
 use std::path::{Component, Path};

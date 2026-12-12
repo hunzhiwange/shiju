@@ -1,5 +1,3 @@
-//! Header latency for candidates resolved by the diagnostic authorization boundary.
-
 use std::time::Duration;
 
 use reqwest::{Client, Url, header};
@@ -21,9 +19,6 @@ const DEFAULT_TIMEOUT_SECS: u64 = 8;
 const MIN_TIMEOUT_SECS: u64 = 2;
 const MAX_TIMEOUT_SECS: u64 = 30;
 
-/// Submit endpoints in request order. The caller must resolve each ID to the exact candidate
-/// authorized for the same owner and provider on this execution host. Call on a blocking
-/// thread within the host runtime, as required by the job registry.
 pub fn start(
     jobs: &DiagnosticJobs,
     owner: DiagnosticJobOwner,
@@ -125,7 +120,6 @@ async fn probe(
 fn parse_endpoint(raw: &str) -> Option<Url> {
     validation::endpoint(raw).ok()?;
     let authority = raw.split_once("://")?.1.split('/').next()?;
-    // URL parsing normalizes away empty userinfo and extra slashes before the host.
     if authority.is_empty() || authority.contains('@') {
         return None;
     }

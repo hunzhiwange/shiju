@@ -388,7 +388,6 @@ pub(super) mod integration {
                 }
                 let catalog = crate::provider::provider::list().await.unwrap();
                 let provider = &catalog["snowflake-cortex"];
-                // Available only through the current Snowflake role and account.
                 assert_eq!(provider.models.len(), 1);
                 let model_id = MODELS[position];
                 assert!(provider.models.contains_key(model_id));

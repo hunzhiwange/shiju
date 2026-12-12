@@ -20,7 +20,6 @@ fn pinned_threads_path(data_dir: &Path, scope: &str) -> PathBuf {
         .join(format!("{}.json", path::session_scope_key(scope)))
 }
 
-/// Compose an unambiguous tenant and project key for pinned thread storage.
 pub fn pinned_threads_scope(platform_id: &str, company_id: &str, project_id: &str) -> String {
     format!(
         "{}:{platform_id}{}:{company_id}{}:{project_id}",
@@ -30,7 +29,6 @@ pub fn pinned_threads_scope(platform_id: &str, company_id: &str, project_id: &st
     )
 }
 
-/// Load pinned thread IDs for one tenant and project scope.
 pub fn load_pinned_threads(data_dir: &Path, scope: &str) -> std::io::Result<HashSet<String>> {
     let path = pinned_threads_path(data_dir, scope);
     let bytes = match std::fs::read(path) {
@@ -41,7 +39,6 @@ pub fn load_pinned_threads(data_dir: &Path, scope: &str) -> std::io::Result<Hash
     serde_json::from_slice(&bytes).map_err(std::io::Error::other)
 }
 
-/// Persist a pin change for one tenant and project scope.
 pub fn set_thread_pinned(
     data_dir: &Path,
     scope: &str,
@@ -50,8 +47,6 @@ pub fn set_thread_pinned(
 ) -> std::io::Result<()> {
     let path = pinned_threads_path(data_dir, scope);
     std::fs::create_dir_all(path.parent().expect("pinned threads directory"))?;
-    // Desktop and agent processes share this store. Keep the read-modify-write
-    // locked on a separate file because the data file is replaced by rename.
     #[cfg(not(target_arch = "wasm32"))]
     let _lock = {
         let file = std::fs::OpenOptions::new()
@@ -78,7 +73,6 @@ fn json_to_io_error(error: serde_json::Error) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
 }
 
-/// 保存某个步骤的会话快照文件。
 pub fn save_session_step_snapshot(
     data_dir: &Path,
     session: &ChatSession,
@@ -96,7 +90,6 @@ pub fn save_session_step_snapshot(
     Some(path)
 }
 
-/// 持久化某一步的原始 LLM 输出。
 pub fn persist_llm_raw_step(
     data_dir: &Path,
     session_id: &str,
@@ -114,7 +107,6 @@ pub fn persist_llm_raw_step(
     Some(path)
 }
 
-/// 读取某一步的原始 LLM 输出。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_llm_raw_step(
     data_dir: &Path,
@@ -162,7 +154,6 @@ pub fn load_sessions_scoped(_data_dir: &Path, _scope: Option<&str>) -> Vec<ChatS
 pub fn save_sessions_scoped(_data_dir: &Path, _sessions: &[ChatSessionMeta], _scope: Option<&str>) {
 }
 
-/// 在 WASM 场景下读取指定 scope 的会话 JSON。
 #[cfg(target_arch = "wasm32")]
 pub fn load_session_scoped(data_dir: &Path, id: &str, scope: Option<&str>) -> Option<ChatSession> {
     let path = path::session_file_path(data_dir, id, scope)?;
@@ -175,7 +166,6 @@ pub fn load_session_any(data_dir: &Path, id: &str, scope: Option<&str>) -> Optio
     load_session_scoped(data_dir, id, scope)
 }
 
-/// 在 WASM 场景下保存指定 scope 的会话 JSON。
 #[cfg(target_arch = "wasm32")]
 pub fn save_session_scoped(
     data_dir: &Path,

@@ -1,11 +1,3 @@
-//! 项目与 worktree API。
-//!
-//! 本模块封装网关提供的项目管理能力，包含：
-//! - 项目列表查询与项目解析
-//! - 单个项目详情读取与更新
-//! - 变更记录查询
-//! - worktree 的创建、读取、删除与重置
-
 use vw_api_transport::common::OperationAck;
 use vw_api_project::{
     GetProjectResponse, ListProjectChangeRecordsResponse, ListProjectsRequest,

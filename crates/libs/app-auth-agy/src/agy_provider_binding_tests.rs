@@ -11,7 +11,6 @@ fn provider_agy_binding_checks_native_reference_and_holds_the_slot() {
     let native = f.target(Some(scope));
     let check_locked = || {
         let probe = std::fs::File::open(f.home.join("Library/Keychains")).unwrap();
-        // SAFETY: probe owns a live file descriptor and LOCK_NB never waits.
         assert_eq!(unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, -1);
     };
     assert_eq!(

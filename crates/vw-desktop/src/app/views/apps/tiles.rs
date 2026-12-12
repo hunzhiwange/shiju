@@ -1,4 +1,3 @@
-//! Host projections and cross-domain navigation mapping.
 use crate::app::{App, Message};
 use crate::app::message::{ProjectMessage, ViewMessage};
 use desktop_apps_ui::apps_tiles::{self as domain, Event};

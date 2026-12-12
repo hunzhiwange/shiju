@@ -1,7 +1,3 @@
-//! 验证 HTTP 请求上下文、响应解析、错误分类与日志安全边界。
-//!
-//! 异步和阻塞路径应产生一致请求头；认证信息与敏感正文不得进入日志或错误消息。
-
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
@@ -334,7 +330,6 @@ async fn transport_error_includes_underlying_connection_failure() {
     let port = listener.local_addr().expect("local addr").port();
     drop(listener);
     let endpoint = GatewayEndpoint::new("127.0.0.1", port);
-    // This fixture must reach the closed loopback port rather than a system proxy.
     let error = reqwest::Client::builder()
         .no_proxy()
         .build()

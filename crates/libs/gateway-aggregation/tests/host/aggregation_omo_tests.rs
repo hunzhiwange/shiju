@@ -1,4 +1,3 @@
-//! Real Gateway pairing, native files and persistent OMO transactions.
 #![cfg(target_os = "macos")]
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 use axum::{
@@ -56,7 +55,6 @@ fn run_in_isolated_process() -> bool {
         return false;
     }
 
-    // The gateway resolves paths once per process. Give each case its own runtime.
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap();
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -460,7 +458,6 @@ async fn aggregation_t47_pending_selection_recovers_with_the_same_native_transac
     assert_eq!(status, 409);
     assert_eq!(error["error"]["code"], "recovery_pending");
     assert_eq!(std::fs::read(&config).unwrap(), before);
-    // Simulate a crash immediately after the durable publication mark, before rename.
     let journal = f.transaction_file("pending");
     let mut intent: Value = serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
     intent["published"] = json!(true);
@@ -522,7 +519,6 @@ async fn aggregation_t47_legacy_file_requires_its_own_writer() {
     if run_in_isolated_process() {
         return;
     }
-    // An existing legacy file, even an empty one, still needs its own writer.
     let legacy = Fixture::new();
     std::fs::remove_file(legacy.root.join(".omo/omo.jsonc")).unwrap();
     let directory = legacy.root.join(".config/opencode");

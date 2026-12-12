@@ -1,4 +1,3 @@
-//! Decode raw results before rmcp's typed model, retaining the existing owned-child lifecycle.
 use futures_util::StreamExt;
 use rmcp::{
     RoleClient,
@@ -28,8 +27,6 @@ fn nonstandard_notification(value: &Value) -> bool {
         return false;
     }
     let Some(method) = value.get("method").and_then(Value::as_str) else { return false };
-    // Preserve rmcp 0.8's non-MCP notification compatibility without its raw-frame debug log.
-    // Standard malformed messages and unsupported requests still fail decoding.
     !matches!(
         method,
         "initialize"
@@ -85,8 +82,6 @@ impl StdioTransport {
             .spawn()?;
         let input = child.stdin.take();
         let output = child.stdout.take();
-        // Transfer ownership before any await. The batch retains the child even if
-        // cancellation drops the initialization future before rmcp returns a peer.
         let child = match probe_child {
             Some(owned) => {
                 owned.replace(ProbeChild(child));
@@ -100,7 +95,6 @@ impl StdioTransport {
             responses,
             child,
             input: Arc::new(Mutex::new(Some(input))),
-            // Parse JSON here rather than using rmcp's codec, which logs malformed raw frames.
             output: FramedRead::new(output, LinesCodec::new()),
         })
     }
@@ -152,7 +146,6 @@ impl Transport<RoleClient> for StdioTransport {
     }
 
     async fn close(&mut self) -> io::Result<()> {
-        // Closing the owned pipe sends EOF; shutdown() alone does not drop a ChildStdin handle.
         self.input.lock().await.take();
         let Some(child) = &mut self.child else { return Ok(()) };
         match tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
@@ -162,7 +155,6 @@ impl Transport<RoleClient> for StdioTransport {
     }
 }
 
-/// A dedicated stdio process and, on Unix, its private process group.
 pub struct ProbeChild(Child);
 
 impl ProbeChild {
@@ -172,8 +164,6 @@ impl ProbeChild {
     }
 
     pub async fn close_and_reap(mut self) {
-        // Retain the group identity while allowing the leader to handle stdin EOF.
-        // Descendants can outlive a normally exiting launcher.
         let group = self.0.id();
         let _ = tokio::time::timeout(Duration::from_secs(3), self.0.wait()).await;
         Self::kill_process_group(group);
@@ -187,7 +177,6 @@ impl ProbeChild {
     fn kill_process_group(group: Option<u32>) {
         #[cfg(unix)]
         if let Some(pid) = group {
-            // SAFETY: this probe owns the private group created with process_group(0).
             unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
         }
         #[cfg(not(unix))]

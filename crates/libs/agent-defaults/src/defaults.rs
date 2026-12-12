@@ -1,5 +1,3 @@
-//! Shared new-session defaults. Callers supply only trusted explicit selections and
-//! capability catalogs already restricted to the current tenant/project scope.
 use permission_runtime::next::{self, Action, Ruleset};
 use anyhow::{Result, bail};
 use serde_json::Value;
@@ -15,8 +13,6 @@ pub struct DefaultSelection {
     pub mcp: Option<Vec<String>>,
 }
 
-/// Scoped stable IDs mapped to availability (false means hard disabled).
-/// An omitted ID is unknown or outside the authorized scope, never inherited.
 #[derive(Default)]
 pub struct DefaultsContext {
     pub skills: HashMap<String, bool>,
@@ -34,7 +30,6 @@ pub struct EffectiveDefaults {
 }
 
 impl EffectiveDefaults {
-    /// Evaluate both policies separately: a default can never override the ceiling.
     pub fn permission_action(&self, permission: &str, pattern: &str) -> Action {
         self.permission_action_with_aliases(permission, &[], pattern)
     }
@@ -45,7 +40,6 @@ impl EffectiveDefaults {
         aliases: &[String],
         pattern: &str,
     ) -> Action {
-        // Reuse the registered tool identities while retaining rule ordering.
         let evaluate = |rules: &Ruleset| {
             let rules = rules
                 .iter()

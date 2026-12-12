@@ -1,17 +1,3 @@
-//! 文件搜索结果组件
-//!
-//! 该模块提供文件内容搜索功能的 UI 组件，包括搜索控件和结果列表。
-//! 用户可以在项目范围内搜索关键字，并查看所有匹配结果。
-//!
-//! 主要功能：
-//! - 高级搜索选项：区分大小写、全词匹配、正则表达式
-//! - 搜索结果预览：高亮显示匹配内容
-//! - 上下文菜单：右键点击结果项可打开文件菜单
-//!
-//! # 组件结构
-//!
-//! - [`build_find_results_list`][]: 构建搜索结果列表，包含搜索控件和匹配项列表
-
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{
@@ -29,28 +15,15 @@ use crate::ProjectMessage;
 use crate::state::{FindInFolderMatch, ReplaceAction, ReplaceState, find_results_page_bounds};
 use crate::{FileTreeView, Message};
 
-/// 搜索匹配高亮样式枚举
-///
-/// 定义搜索结果中匹配文本的高亮显示风格，参考 VSCode 的两种常见高亮配色。
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
 enum FindMatchHighlightStyle {
-    /// VSCode 风格的黄色高亮
-    /// - 深色主题：金黄色半透明
-    /// - 浅色主题：淡黄色半透明
     VscodeYellow,
-    /// VSCode 风格的蓝色高亮
-    /// - 深色主题：天蓝色半透明
-    /// - 浅色主题：淡蓝色半透明
     VscodeBlue,
 }
 
-/// 当前使用的高亮样式
 const FIND_MATCH_HIGHLIGHT_STYLE: FindMatchHighlightStyle = FindMatchHighlightStyle::VscodeYellow;
 
-/// 搜索结果数量上限
-///
-/// 为避免性能问题，当搜索结果达到此数量时将停止继续搜索。
 const FIND_RESULTS_LIMIT: usize = 3000;
 pub const FIND_RESULTS_SCROLLBAR_GUTTER: f32 = 10.0;
 pub const FIND_RESULTS_TAB_HEIGHT: f32 = 30.0;
@@ -69,23 +42,6 @@ pub const FIND_REGEX_SHORTCUT: &str = "⌥⌘X";
 #[cfg(not(target_os = "macos"))]
 pub const FIND_REGEX_SHORTCUT: &str = "Ctrl+Alt+X";
 
-/// 将绝对路径转换为相对于项目根目录的相对路径
-///
-/// # 参数
-///
-/// - `project_root`: 项目根目录的绝对路径
-/// - `path`: 需要转换的绝对路径
-///
-/// # 返回值
-///
-/// 返回相对路径字符串，路径分隔符统一为 `/`。如果无法剥离前缀，则返回原路径。
-///
-/// # 示例
-///
-/// ```ignore
-/// let rel = to_relative_path("/home/user/project", "/home/user/project/src/main.rs");
-/// // rel = "src/main.rs"
-/// ```
 pub fn to_relative_path(project_root: &str, path: &str) -> String {
     let normalized_root = project_root.trim().replace('\\', "/").trim_end_matches('/').to_string();
     let normalized_path = path.trim().replace('\\', "/");
@@ -113,49 +69,24 @@ pub fn find_scope_input_value(project_root: &str, scope_path: &str) -> String {
         .to_string()
 }
 
-/// 根据主题计算搜索匹配高亮的背景颜色
-///
-/// 该函数根据当前主题的明暗模式，选择合适的高亮颜色，确保在深色和浅色主题下
-/// 都有良好的可读性和对比度。
-///
-/// # 参数
-///
-/// - `theme`: 当前的 iced 主题引用
-///
-/// # 返回值
-///
-/// 返回用于高亮匹配文本的背景颜色
-///
-/// # 算法说明
-///
-/// 1. 使用亮度公式计算背景颜色的感知亮度：
-///    `luma = 0.2126 * R + 0.7152 * G + 0.0722 * B`
-/// 2. 根据 `luma` 值判断是深色还是浅色主题（阈值为 0.5）
-/// 3. 根据配置的高亮样式（黄色/蓝色）返回对应的颜色
 pub fn find_match_highlight_bg(theme: &Theme) -> Color {
     let p = theme.extended_palette();
     let base = p.background.base.color;
-    // 使用 ITU-R BT.709 标准计算感知亮度
     let luma = 0.2126 * base.r + 0.7152 * base.g + 0.0722 * base.b;
-    // 亮度低于 0.5 认为是深色主题
     let is_dark = luma < 0.5;
 
     match FIND_MATCH_HIGHLIGHT_STYLE {
         FindMatchHighlightStyle::VscodeYellow => {
             if is_dark {
-                // 深色主题：金黄色，透明度 34%
                 Color::from_rgba8(0xEA, 0xD5, 0x6B, 0.34)
             } else {
-                // 浅色主题：淡黄色，透明度 70%
                 Color::from_rgba8(0xFF, 0xE8, 0x9A, 0.70)
             }
         }
         FindMatchHighlightStyle::VscodeBlue => {
             if is_dark {
-                // 深色主题：天蓝色，透明度 34%
                 Color::from_rgba8(0x4F, 0x99, 0xFF, 0.34)
             } else {
-                // 浅色主题：淡蓝色，透明度 78%
                 Color::from_rgba8(0xB8, 0xD7, 0xFF, 0.78)
             }
         }
@@ -175,7 +106,6 @@ pub(super) fn find_preview_fragments(item: &FindInFolderMatch) -> [String; 3] {
         None => [source.as_str(), "", ""],
     };
 
-    // 合并跨片段的连续空白。空白本身命中时，将合并后的空格归给高亮片段。
     let mut compact = [String::new(), String::new(), String::new()];
     let mut pending_space: Option<usize> = None;
     let mut has_text = false;
@@ -365,7 +295,6 @@ fn build_find_tab_menu<'a>(app: FileTreeView<'_>, tab_id: &str) -> Element<'a, M
         .into()
 }
 
-/// 构建搜索结果标签页栏，允许在多个搜索会话之间切换。
 pub fn build_find_results_tabs(app: FileTreeView<'_>) -> Element<'_, Message> {
     let mut tabs = row![].spacing(4).width(Length::Fill).height(Length::Fixed(28.0));
     let selection_locked = app.find_results_tabs.iter().any(|tab| {
@@ -598,49 +527,7 @@ pub fn find_option_button<Message: Clone + 'static>(
     Tooltip::new(trigger, tip, TooltipPosition::Bottom).gap(6).into()
 }
 
-/// 构建搜索结果列表面板
-///
-/// 创建完整的搜索界面，包含搜索控件和结果列表。该函数是搜索功能的主 UI 入口。
-///
-/// # 参数
-///
-/// - `app`: 应用状态引用，包含搜索配置、结果数据和 UI 状态
-///
-/// # 返回值
-///
-/// 返回包含搜索控件和结果列表的 UI 元素。如果没有活动搜索标签页，返回空状态提示。
-///
-/// # UI 结构
-///
-/// ```text
-/// ┌────────────────────────────────────────┐
-/// │ [搜索输入框]                            │
-/// │ [替换输入框（可选）]                     │
-/// │ [Aa] [wd] [.*]                          │
-/// │ [       搜索       ] [      全部替换     ] │
-/// │ [错误信息（如有）]                       │
-/// │ 搜索选项摘要                            │
-/// ├────────────────────────────────────────┤
-/// │ 3000 条 · 第 1/30 页               [‹][›] │
-/// │ 结果已达上限 3000 条，已停止搜索。         │
-/// │ [文件图标] 文件路径:相对路径    行号:列号 │
-/// │            匹配上下文预览（高亮显示）      │
-/// │ [文件图标] 文件路径:相对路径    行号:列号 │
-/// │            匹配上下文预览（高亮显示）      │
-/// │ ...                                    │
-/// └────────────────────────────────────────┘
-/// ```
-///
-/// # 功能特性
-///
-/// - 多行搜索输入支持
-/// - Enter 键触发搜索（无修饰键时）
-/// - 可选的文本替换功能
-/// - 搜索选项：区分大小写、全词匹配、正则表达式
-/// - 结果数量限制保护
-/// - 右键菜单和拖拽支持
 pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
-    // 检查是否有活动的搜索标签页
     let Some(tab_id) = app.active_find_results_tab_id.as_deref() else {
         return column![
             text(desktop_i18n::I18n::new(app.desktop_locale).__("无查找结果")).size(13)
@@ -659,7 +546,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let root = app.project_path.as_deref().unwrap_or("");
     let active_id = tab.id.clone();
 
-    // 构建搜索输入框
     let query_input = text_editor(&tab.query_editor)
         .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("搜索关键字"))
         .on_action({
@@ -671,17 +557,14 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 ))
             }
         })
-        // 自定义键盘绑定：Enter 键触发搜索
         .key_binding({
             let active_id = active_id.clone();
             move |kp| {
-                // 检测 Enter 键（包括命名键和字符形式）
                 if matches!(
                     kp.key,
                     iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
                 ) || matches!(kp.key, iced::keyboard::Key::Character(ref c) if c == "\n" || c == "\r")
                 {
-                    // 仅在无修饰键时触发搜索
                     if !kp.modifiers.shift()
                         && !kp.modifiers.control()
                         && !kp.modifiers.alt()
@@ -716,7 +599,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             }
         });
 
-    // 构建替换输入框（可选功能）
     let replace_input = text_editor(&tab.replace_editor)
         .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("替换词语（可选）"))
         .on_action({
@@ -746,7 +628,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             }
         });
 
-    // 构建搜索选项图标按钮组
     let options = row![
         find_option_button(
             "Aa",
@@ -846,7 +727,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     .spacing(6)
     .width(Length::Fill);
 
-    // 显示错误信息（如果存在）
     let error_line: Element<'_, Message> = if let Some(err) = &tab.error {
         text(desktop_i18n::project::search_error(
             desktop_i18n::I18n::new(app.desktop_locale),
@@ -873,7 +753,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         Space::new().height(Length::Fixed(2.0)).into()
     };
 
-    // 组合所有控件到控制面板
     let controls = column![query_input, replace_input, options, scope_input, actions, error_line]
         .spacing(6)
         .width(Length::Fill);
@@ -930,7 +809,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         left: 0.0,
     });
 
-    // 结果状态保持在滚动列表上方，翻页或滚动时始终可见。
     let mut results_status = column![results_header].spacing(4).width(Length::Fill);
     if tab.running {
         results_status = results_status.push(text(i18n.__("搜索中...")).size(12));
@@ -947,25 +825,20 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         );
     }
 
-    // 构建搜索结果列表
     let mut results = column![].spacing(4).width(Length::Fill);
 
     if tab.matches.is_empty() && !tab.running && tab.replace_state != ReplaceState::Running {
-        // 无匹配结果
         results = results
             .push(text(desktop_i18n::I18n::new(app.desktop_locale).__("没有匹配项")).size(13));
     } else {
-        // 同一路径可能命中多行，只在当前页渲染一个重命名输入框。
         let mut rename_rendered = false;
         let match_highlight = find_match_highlight_bg(app.app_theme);
-        // 每次只构建当前页，避免大量复杂结果项阻塞 UI 主线程。
         for item in &tab.matches[visible_range] {
             if !rename_rendered && app.file_tree_rename_path.as_deref() == Some(&item.path) {
                 results = results.push(super::inline_rename::view(app, 0, false, false));
                 rename_rendered = true;
                 continue;
             }
-            // 构建标题行：文件图标 + 相对路径 + 行号:列号
             let rel = to_relative_path(root, &item.path);
             let path_label: String =
                 rel.chars().map(|ch| if is_preview_space(ch) { ' ' } else { ch }).collect();
@@ -989,7 +862,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             .align_y(iced::Alignment::Center);
 
             let [before, matched, after] = find_preview_fragments(item);
-            // 同一段落共享整列宽度，高亮片段和普通文字一起换行。
             let preview = rich_text::<(), _, _, _>([
                 span(before),
                 span(matched)
@@ -1001,20 +873,16 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             .width(Length::Fill)
             .wrapping(text::Wrapping::WordOrGlyph);
 
-            // 保存点击所需的数据
             let path = item.path.clone();
             let line = item.line;
             let column = item.column;
-            // 生成菜单源标识符，用于区分不同位置的右键菜单
             let menu_source = format!("find:{}:{}:{}", item.path, line, column);
 
-            // 构建结果项按钮
             let btn = button(column![title, preview].spacing(2).width(Length::Fill))
                 .width(Length::Fill)
                 .padding([6, 8])
                 .style(|theme: &Theme, status| {
                     let p = theme.palette().primary;
-                    // 悬停和按下时使用半透明主色作为背景
                     let hover_bg = Color::from_rgba(p.r, p.g, p.b, 0.06);
                     let pressed_bg = Color::from_rgba(p.r, p.g, p.b, 0.10);
                     let bg = match status {
@@ -1037,12 +905,10 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                     column,
                 }));
 
-            // 为右键菜单和拖拽功能准备数据
             let abs_for_right_click = item.path.clone();
             let menu_source_for_right_click = menu_source.clone();
             let drag_path = item.path.clone();
 
-            // 包装按钮以支持右键点击和拖拽
             let right_click = Element::new(RightClickArea::new(
                 btn.into(),
                 Box::new(move |pos| {
@@ -1060,11 +926,9 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 (app.drag_enabled).then_some(Message::Project(ProjectMessage::FileTreeDragEnd)),
             ));
 
-            // 检查是否需要显示右键菜单
             let item = if app.file_tree_menu_path.as_deref() == Some(item.path.as_str())
                 && app.file_tree_menu_source.as_deref() == Some(menu_source.as_str())
             {
-                // 显示带有菜单覆盖层的结果项
                 file_tree_menu_overlay(app, right_click, false)
             } else {
                 right_click
@@ -1073,7 +937,6 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         }
     }
 
-    // 组合控制面板和结果列表到最终布局
     column![
         controls,
         results_status,

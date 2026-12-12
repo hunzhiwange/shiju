@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use desktop_session::session_gateway::{
     gateway_hook_audit_async, gateway_hook_revoke_async, gateway_hook_trust_async,
     gateway_hooks_async,

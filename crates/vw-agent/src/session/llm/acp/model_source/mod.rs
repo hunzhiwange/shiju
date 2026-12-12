@@ -1,4 +1,3 @@
-//! Runtime-only CLI model launch boundary; local CLI configuration bypasses this module.
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod aionrs_linux_mcp;
 pub(super) mod drivers;
@@ -65,8 +64,6 @@ async fn prepare_with_mounts(
             &identity, cwd, servers,
         ).await?;
     }
-    // Resolve the current catalog on every issue/reissue; persisted launch records
-    // cannot supply a Provider snapshot or resurrect removed models.
     let resolved = if let Some(connection) = model.connection() {
         provider::get_provider_for_bound_model(&model.provider_id, &model.id, connection, &model.api)
             .await?
@@ -201,8 +198,6 @@ async fn prepare_with_mounts(
     }
     #[cfg(target_os = "linux")]
     let server = if agent == "vtcode" {
-        // The launch and mount validators above must have accepted the fixed
-        // Linux artifacts before their request can acquire a listener.
         RelayServer::start_vtcode_unix(profile.binding.clone(), backend, context, routes, catalog).await?
     } else if agent == "auggie" {
         #[cfg(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -433,7 +428,6 @@ async fn prepare_mcp_projection(
             .ok_or_else(|| anyhow::anyhow!("Managed Linux MCP requires a host-selected tool policy"))?;
         policy.allowed_tools = serde_json::from_value(selected_policy["allow"].clone())?;
         policy.denied_tools = serde_json::from_value(selected_policy["deny"].clone())?;
-        // Request policy may only narrow the independent review.
         let mut allowed = Vec::new();
         for name in review.allowed_tools() {
             let id = tool_mcp::mcp_tool::mcp_tool_id(&service.name, name)?;
@@ -472,8 +466,6 @@ async fn prepare_mcp_projection(
         if servers.is_empty() {
             return Ok((None, None));
         }
-        // A Windows projection must supply an independently reviewed worker
-        // and a revocable project selection. The Darwin executor cannot run here.
         anyhow::bail!("Windows MiMo MCP has no verified native worker or private tool candidate");
     }
     let _ = agent;

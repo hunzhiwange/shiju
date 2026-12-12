@@ -1,7 +1,3 @@
-//! # Workflow YAML 辅助
-//!
-//! 该模块提供 YAML 映射、列表、提示词、变量值和类型校验等通用辅助方法。
-
 use super::*;
 
 pub(super) use crate::parse_mapping_yaml;

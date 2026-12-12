@@ -1,4 +1,3 @@
-//! Managed MCP catalog storage and authorized native application projection.
 use serde::{Deserialize, Serialize};
 use vw_api_transport::id::TenantScope;
 use vw_api_mcp_management::{McpCatalogRecord, McpCatalogScope, McpCliBinding, McpConnectionDefinition, McpFailureCode};
@@ -53,7 +52,6 @@ impl McpCatalogStore {
             .map_err(|_| McpFailureCode::StorageUnavailable)
     }
 
-    /// List the public projections in the authorized scope, excluding deleted entries.
     pub fn list(
         &self,
         authorized_scope: &McpCatalogScope,
@@ -61,7 +59,6 @@ impl McpCatalogStore {
         self.read_catalog(authorized_scope, None).map(|(records, _)| records)
     }
 
-    /// Return the catalog and desired bindings visible on the authorized host in one read.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn list_for_host(
         &self,
@@ -71,7 +68,6 @@ impl McpCatalogStore {
         self.read_catalog(authorized_scope, Some(host))
     }
 
-    /// Preserve ownership of a native entry synchronized by an older desktop version.
     #[cfg(target_os = "macos")]
     pub fn legacy_native_owners(
         &self,

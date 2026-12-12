@@ -1,5 +1,3 @@
-//! 推理、JSON SSE 与 WebSocket chat 客户端。
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vw_api_agent_scheduler::AgentSchedulerScopeDto;

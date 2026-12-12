@@ -1,5 +1,3 @@
-//! Codex hook declarations. Parsing never grants trust or executes a handler.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -82,7 +80,6 @@ pub struct CodexHookDiagnostic {
 }
 
 impl CodexHooksManifest {
-    /// Keep load failures alongside declarations rather than silently losing handlers.
     pub fn diagnostics(&self) -> Vec<CodexHookDiagnostic> {
         let mut diagnostics = Vec::new();
         for (&event, groups) in &self.hooks {

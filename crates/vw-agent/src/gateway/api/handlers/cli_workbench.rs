@@ -1,4 +1,3 @@
-//! Gateway-owned CLI workbench sessions and request projections.
 use std::{collections::HashMap, path::Path as FsPath, sync::LazyLock, time::Duration};
 
 use axum::{
@@ -117,7 +116,6 @@ impl Session {
             }
             return;
         }
-        // Employee peers are intentionally closed between turns.
         if self.info.state == ProcessState::Ready
             && self.employee_scope().is_none()
             && llm_runtime::acp::session::logical_session_exited(
@@ -295,7 +293,6 @@ fn legacy_submodule_checkout(project: &agent_project::Info) -> Option<String> {
         return None;
     }
     let recorded = recorded.canonicalize().ok()?;
-    // Older Git discovery stored the parent of the common Git directory as the worktree.
     let mut checkouts = project.sandboxes.iter().filter_map(|sandbox| {
         let checkout = FsPath::new(sandbox).canonicalize().ok()?;
         let repository = git_discovery::git_repository::discover(&checkout)?;
@@ -344,7 +341,6 @@ async fn resolve_project(
     if let Ok((project, _)) = agent_project::from_directory_with_work_properties(&tenant, &canonical, None).await {
         return Ok(Json(project.id.as_str().to_owned()));
     }
-    // Another request may have registered the same directory while this one was creating it.
     let records = agent_project::accessible_projects(&tenant).await.map_err(|_| unavailable())?;
     find_project(&records).map(Json).ok_or_else(unavailable)
 }
@@ -631,7 +627,6 @@ async fn validate_acp_start(
     {
         return Err(invalid("ACP recovery is unavailable for this profile"));
     }
-    // The authenticated employee host owns its model, independently of external CLI drivers.
     let employee_backend = backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND;
     if !employee_backend && !llm_runtime::acp::model_source::drivers::capabilities(&backend)
         .contains(&AcpModelSourceCapability::Supported { source })
@@ -1278,7 +1273,6 @@ fn append_tool_update(message: &mut CliWorkbenchMessage, mut tool: GatewayChatTo
     let available = MAX_OUTPUT.saturating_sub(tool_bytes);
     let mut block = tool.legacy_delta();
     if block.len() > available {
-        // Keep the tool status visible when its payload is larger than the preview can carry.
         tool.payload = json!({
             "toolCallId": tool.call_id,
             "status": tool.payload["status"],

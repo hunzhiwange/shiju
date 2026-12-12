@@ -1,5 +1,3 @@
-//! 协调识矩技能列表、详情、安装、版本操作与本地缓存同步消息。
-
 use super::skill_gateway::*;
 use super::{Effect, HubPage, Message, SkillUpdate, ToastKind};
 use crate::skill_hub::{
@@ -46,13 +44,9 @@ pub use lists::{
     reload_local_shiju_package_version,
 };
 
-/// 专家中心在主标签栏中的稳定标识。
 pub const EXPERT_HUB_TAB_ID: &str = "expert_hub";
-/// 专家中心标签的用户可见标题。
 pub const EXPERT_HUB_TITLE: &str = "专家·技能·连接器";
-/// 识矩技能兼容入口的稳定标签标识。
 pub const SHIJU_SKILLS_TAB_ID: &str = "shiju_skills";
-/// 识矩技能兼容入口的用户可见标题。
 pub const SHIJU_SKILLS_TITLE: &str = "识矩技能";
 const SHIJU_PAGE_SIZE: u32 = 20;
 pub use crate::skill_operations::*;
@@ -61,7 +55,6 @@ pub use crate::skill_operations::*;
 mod skill_message;
 pub use skill_message::{SkillCatalogMessage, SkillHubMessage};
 
-/// 归约技能中心消息，并用请求代次与账号 ID 屏蔽迟到的异步响应。
 pub fn update(app: &mut SkillUpdate<'_>, message: SkillHubMessage) -> Task<Message> {
     if (app.expert_hub.function_upgrade.is_some() || app.expert_hub.main_upgrade.is_some())
         && matches!(
@@ -603,7 +596,6 @@ pub fn update(app: &mut SkillUpdate<'_>, message: SkillHubMessage) -> Task<Messa
     }
 }
 
-/// 打开或激活专家中心标签，并保留当前分区选择。
 pub fn show_skill_error(
     app: &mut SkillUpdate<'_>,
     kind: ToastKind,

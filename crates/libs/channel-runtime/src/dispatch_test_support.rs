@@ -1,4 +1,3 @@
-//! 真实宿主调度验收共享的通道记录夹具。
 use channel_support::runtime_state::ChannelRuntimeContext;
 use channel_types::{Channel, SendMessage, self as traits};
 use agent_approval::ApprovalManager;

@@ -1,4 +1,3 @@
-//! Terminal application provider contracts.
 pub mod dsh;
 #[cfg(test)]
 mod dsh_tests;

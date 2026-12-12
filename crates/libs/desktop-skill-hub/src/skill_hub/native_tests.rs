@@ -1,5 +1,3 @@
-//! 原生技能准备的真实临时文件、账户切换及目录边界回归。
-
 use super::*;
 use std::fs;
 use zip::write::SimpleFileOptions;

@@ -1,6 +1,3 @@
-
-
-
 pub use crate::schema::automation;
 pub use crate::schema::channels;
 pub use crate::schema::provider;
@@ -20,7 +17,6 @@ pub use crate::schema::config_secrets;
 pub mod config_validate;
 pub use crate::schema::workspace;
 
-// Re-export domain-owned configuration types for backward compatibility.
 pub use config_agent as agent;
 pub use config_gateway as gateway;
 pub use config_hooks as hooks;
@@ -29,7 +25,6 @@ pub use config_observability as observability;
 pub use config_reliability as reliability;
 pub use config_routing as routing;
 
-// Re-export types for backward compatibility and ease of use
 pub use agent::*;
 pub use automation::*;
 pub use channels::*;

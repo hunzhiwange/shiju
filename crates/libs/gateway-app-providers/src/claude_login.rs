@@ -1,4 +1,3 @@
-//! Bound native login orchestration for the existing Claude transaction.
 use super::*;
 use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use app_provider_services::{claude_binding_matches, managed_claude_binding};

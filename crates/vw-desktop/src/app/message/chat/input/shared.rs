@@ -1,6 +1,3 @@
-//! 处理聊天输入区的局部消息。
-//! 本模块将编辑器操作、文件检索和工具细节限制在输入面板边界内。
-
 use crate::app::components::chat_panel::message_view::{
     build_render_cache_entry, deduped_tool_last_indices,
 };

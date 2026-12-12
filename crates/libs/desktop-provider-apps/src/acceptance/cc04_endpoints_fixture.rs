@@ -1,4 +1,3 @@
-//! Loopback responses for the explicit endpoints window; no user configuration access.
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 #[derive(Default)]

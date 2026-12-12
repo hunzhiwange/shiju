@@ -1,4 +1,3 @@
-//! Authorized destructive operations share native dispatch and host lifecycle locks.
 use super::catalog::{Policy, Snapshots};
 use axum::{
     Extension, Json,
@@ -58,15 +57,12 @@ async fn execute(
     }
     ToolLifecycleCoordinator
         .run(tools, move || {
-            // Authorization, source discovery and activity checks all run while the
-            // real host write guard is retained, even if the HTTP waiter disconnects.
             let mut registries = HashMap::new();
             for request in &requests {
                 registries
                     .entry(request.identity.clone())
                     .or_insert_with(|| registry(&policy, &headers, &request.identity));
             }
-            // Invalidate before dispatch: a native adapter can fail after partial cleanup.
             for request in &requests {
                 if registries.get(&request.identity).is_some_and(|r| r.is_ok()) {
                     snapshots
@@ -83,8 +79,6 @@ async fn execute(
                 },
                 cache::global(),
                 active,
-                // This synchronous endpoint has no cancellation operation ID;
-                // disconnects must not interrupt an in-flight native deletion.
                 || false,
                 &uuid::Uuid::new_v4().to_string(),
             );

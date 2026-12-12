@@ -1,5 +1,3 @@
-//! App-bundle executable. Production macOS launches authenticate a Unix socket.
-//! Credentials and policy never pass through argv, environment, or persistent files.
 #[cfg(unix)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use computer_control::{
@@ -41,7 +39,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if unsafe { libc::fcntl(3, libc::F_GETFD) } == -1 {
                 return Err(std::io::Error::last_os_error().into());
             }
-            // SAFETY: The direct launch contract passes an owned Unix socket in fd 3.
             let channel = unsafe { std::os::unix::net::UnixStream::from_raw_fd(3) };
             channel.set_nonblocking(true)?;
             tokio::net::UnixStream::from_std(channel)?
@@ -92,8 +89,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         };
-        // Launcher death/revocation closes the private channel; session expiry also
-        // terminates the app. Keeping this channel open is required for the lease.
         let running = service.run(host.clone(), shutdown.clone(), execute);
         tokio::pin!(running);
         tokio::select! {

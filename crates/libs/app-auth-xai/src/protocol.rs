@@ -1,5 +1,3 @@
-//! Host-side xAI OAuth protocol boundaries.
-
 use app_auth_core::response::{read_json_limited, send};
 use reqwest::{Client, Request, Url};
 use serde::Deserialize;

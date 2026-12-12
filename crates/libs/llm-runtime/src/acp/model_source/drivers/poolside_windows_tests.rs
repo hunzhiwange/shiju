@@ -93,7 +93,6 @@ fn windows_poolside_rejects_unreviewed_launch_before_injecting_relay_configurati
         error.to_string(),
         "private ACP launch directory ACL verification unavailable for this adapter"
     );
-    // GLM is the only Windows profile constructor using the private DACL path today.
     let mut profile = AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
     let original_env = profile.config().env.clone();
     let directory = profile.directory().to_path_buf();

@@ -1,4 +1,3 @@
-//! Native directory and host-owned provider operation contracts.
 mod preview;
 pub use preview::*;
 mod directory;

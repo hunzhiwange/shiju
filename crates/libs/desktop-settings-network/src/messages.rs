@@ -1,4 +1,3 @@
-//! 浏览器与网关设置的局部消息。
 use iced::widget::text_editor;
 use crate::state::GatewaySettingsTab;
 

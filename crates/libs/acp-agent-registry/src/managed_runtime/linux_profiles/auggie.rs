@@ -1,4 +1,3 @@
-//! Fixed Auggie/Node/Ubuntu payload and its request-derived Linux contract.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{
     LinuxRuntimeContract, LinuxRuntimeEntry, LinuxRuntimeFile, Stage, publish_linux_runtime, root,
@@ -188,8 +187,6 @@ fn prepare_install_root(root: &Path) -> Result<(), String> {
         .mode(0o700)
         .create(root)
         .map_err(|_| "Cannot create private Auggie runtime root")?;
-    // Never repair or adopt a redirected/shared root. The source attestation
-    // applies the same owner and ancestry checks before any download occurs.
     crate::managed_runtime::linux_session_runtime::directory_id(root, true).map(|_| ())
 }
 

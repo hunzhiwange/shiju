@@ -41,10 +41,9 @@ async fn cron_wecom_delivery_configuration_and_reload_fail_closed() {
             to: Some("user".into()),
             best_effort: false,
         };
-        // Missing stored configuration may never reuse an in-memory secret.
         assert!(delivery::validate_saved(&config, &delivery).await.is_err());
         save(&config).await;
-        delivery::validate_saved(&config, &delivery).await.unwrap(); // Does not require a live socket.
+        delivery::validate_saved(&config, &delivery).await.unwrap();
         let mut saved = config.clone();
         saved.channels_config.wecom = None;
         save(&saved).await;
@@ -55,7 +54,6 @@ async fn cron_wecom_delivery_configuration_and_reload_fail_closed() {
                 .to_string()
                 .contains("未配置")
         );
-        // Real persistent corrupt ciphertext, independently of the launch snapshot.
         let store = crate::config::SystemConfigStore::new(
             crate::global_database::GlobalDatabase::for_home(crate::global::paths().home.clone())
                 .unwrap(),

@@ -1,4 +1,3 @@
-//! Git 主视图组合。宿主只提供现有子视图与只读字段投影。
 use iced::{Element, Border, Length};
 use iced::widget::{Space, button, container, column, row, text};
 use std::collections::{HashMap, HashSet};
@@ -85,10 +84,8 @@ pub struct FileProjection {
     pub new_count: usize, pub modified_count: usize, pub deleted_count: usize,
 }
 pub fn project_files(app: &ViewInput<'_>) -> FileProjection {
-    // 获取所有变更文件的元数据
     let diff_files_all = app.git_diff_file_metas;
 
-    // 收集所有已暂存选择的文件路径到集合中，用于后续过滤
     let mut included_files: HashSet<String> = HashSet::new();
     for f in app.staged_files_selected {
         included_files.insert(f.clone());
@@ -106,30 +103,24 @@ pub fn project_files(app: &ViewInput<'_>) -> FileProjection {
 
     let mut diff_files = diff_files_all.clone();
 
-    // 统计各类文件数量，用于过滤选项面板显示
     let included_count = diff_files_all.iter().filter(|m| included_files.contains(&m.path)).count();
     let excluded_count = diff_files_all.len().saturating_sub(included_count);
-    // 统计新增文件数量（包括新添加和未跟踪文件）
     let new_count = diff_files_all
         .iter()
         .filter(|m| matches!(m.status, utils::FileStatus::Added | utils::FileStatus::Untracked))
         .count();
-    // 统计修改文件数量（包括修改和重命名文件）
     let modified_count = diff_files_all
         .iter()
         .filter(|m| matches!(m.status, utils::FileStatus::Modified | utils::FileStatus::Renamed))
         .count();
-    // 统计删除文件数量
     let deleted_count =
         diff_files_all.iter().filter(|m| matches!(m.status, utils::FileStatus::Deleted)).count();
 
-    // 应用搜索关键词过滤
     if !app.git_filter_query.trim().is_empty() {
         let q = app.git_filter_query.to_lowercase();
         diff_files.retain(|m| m.path.to_lowercase().contains(&q));
     }
 
-    // 应用已暂存/未暂存过滤（互斥）
     let inc = app.git_filter_included;
     let exc = app.git_filter_excluded;
     if inc ^ exc {
@@ -137,7 +128,6 @@ pub fn project_files(app: &ViewInput<'_>) -> FileProjection {
         diff_files.retain(|m| included_files.contains(&m.path) == want_included);
     }
 
-    // 应用状态过滤（新增/修改/删除，可多选）
     let status_filters_active =
         app.git_filter_new || app.git_filter_modified || app.git_filter_deleted;
     if status_filters_active {
@@ -195,10 +185,8 @@ pub fn project_files(app: &ViewInput<'_>) -> FileProjection {
 }
 pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProjection, mut slots: ViewSlots<'a, E>) -> Element<'a, ViewMessage<E>> {
     let FileProjection { diff_files, .. } = projection;
-    // 渲染头部组件
     let header = slots.header;
 
-    // 根据当前主题确定 diff 配色方案
     let effective_theme =
         if is_dark_theme(app.app_theme) { DiffTheme::Monokai } else { DiffTheme::GitHub };
     let (
@@ -212,16 +200,13 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
         _header_fg,
     ) = get_diff_colors(effective_theme);
 
-    // 构建主列表容器
     let mut list = column![].spacing(10).width(Length::Fill);
 
-    // 如果显示过滤选项，添加过滤面板
     if app.show_git_filter_options {
         let options = slots.filter_options.take().expect("visible filter options");
         list = list.push(options);
     }
 
-    // 渲染自定义 diff 模态框（如果激活）
     if app.show_git_custom_diff_modal {
         let diff_view = slots.custom_diff.take().expect("custom diff slot");
         let diff_view = container(diff_view)
@@ -230,9 +215,7 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             .style(container::rounded_box)
             .padding(6);
 
-        // 根据是否隐藏输入区域，渲染不同的头部和编辑器布局
         let (header, editors) = if app.git_custom_diff_hide_inputs {
-            // 隐藏输入模式：仅显示标题和关闭按钮
             let header = row![
                 text(app.git_custom_diff_title)
                     .size(16)
@@ -244,7 +227,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             .spacing(10);
             (header, None)
         } else {
-            // 显示输入模式：包含标题输入框、交换按钮、关闭按钮
             let title_input = text_input(
                 desktop_i18n::I18n::new(app.desktop_locale).__("标题"),
                 app.git_custom_diff_title,
@@ -278,7 +260,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             .align_y(iced::Alignment::Center)
             .spacing(10);
 
-            // 左侧旧文本编辑器
             let before_editor = text_editor(app.git_custom_diff_before_editor)
                 .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("旧文本…"))
                 .on_action(|a| ViewMessage::CustomDiffBeforeEditorAction(a))
@@ -287,7 +268,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
                 .font(iced::Font::with_name("JetBrains Mono"))
                 .style(settings_text_editor_style);
 
-            // 右侧新文本编辑器
             let after_editor = text_editor(app.git_custom_diff_after_editor)
                 .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("新文本…"))
                 .on_action(|a| ViewMessage::CustomDiffAfterEditorAction(a))
@@ -307,7 +287,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             (header, Some(editors))
         };
 
-        // 组合头部、编辑器和 diff 视图
         let block = if let Some(editors) = editors {
             column![header, editors, diff_view].spacing(12).width(Length::Fill)
         } else {
@@ -318,7 +297,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             .push(container(block).width(Length::Fill).style(container::rounded_box).padding(12));
     }
 
-    // 渲染聊天文本 diff 视图（如果有）
     if let Some(elem) = slots.chat_diff.take() { list = list.push(elem); }
 
     if diff_files.is_empty() && !app.has_chat_diff {
@@ -411,7 +389,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
         list = list.push(file_cards);
     }
 
-    // 提交表单位于滚动区域下方，浏览变更时仍可操作。
     let diff = scrollable(container(list).width(Length::Fill).padding([0, 7]))
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .id(app.git_diff_scroll_id.clone())
@@ -426,7 +403,6 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
     let diff = drag_scroll::view(diff, slots.drag_scroll_active);
     let col = column![header, slots.toolbar, diff, slots.commit_panel].spacing(10);
 
-    // 包装为 MouseArea 以处理拖拽选择结束事件
     let base_content: Element<'_, ViewMessage<E>> = iced::widget::MouseArea::new(col.height(Length::Fill))
         .on_release(ViewMessage::DiffDragSelectEnd)
         .into();

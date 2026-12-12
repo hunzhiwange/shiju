@@ -1,11 +1,5 @@
 #![cfg(target_os = "windows")]
 
-//! Windows PowerShell 工具实现。
-//!
-//! 本模块只在 Windows 目标启用，负责把 agent 工具调用转换为受安全策略约束的
-//! PowerShell 命令执行。复用 ShellTool 的权限、环境、进程会话和输出解码；
-//! 仍保留 PowerShell 工具 ID、cwd 参数及只读模式下的拒绝行为。
-
 use super::shell::ShellTool;
 use tool_context::host::ContextHost;
 use tool_types::{Tool, ToolCallResult, ToolResult, ToolSpec};
@@ -28,9 +22,6 @@ struct Args {
 }
 
 #[derive(Clone)]
-/// 在 Windows 上执行 PowerShell 命令的工具。
-///
-/// 工具持有共享安全策略，用于限制命令执行权限、工作目录解析和高风险命令审批。
 pub struct PowerShellTool<H: ContextHost> {
     security: Arc<SecurityPolicy>,
     runtime: Arc<NativeRuntime>,
@@ -38,15 +29,6 @@ pub struct PowerShellTool<H: ContextHost> {
 }
 
 impl<H: ContextHost> PowerShellTool<H> {
-    /// 创建新的 PowerShell 工具。
-    ///
-    /// # 参数
-    ///
-    /// - `security`: 当前 agent 会话的安全策略。
-    ///
-    /// # 返回值
-    ///
-    /// 返回绑定该安全策略的工具实例。
     pub fn new(security: Arc<SecurityPolicy>) -> Self {
         let runtime = Arc::new(NativeRuntime::for_powershell());
         let shell = Arc::new(ShellTool::new(security.clone(), runtime.clone()));
@@ -137,8 +119,6 @@ impl<H: ContextHost> Tool for PowerShellTool<H> {
         if !self.runtime.has_shell_access() {
             anyhow::bail!("PowerShell is unavailable: install PowerShell or add it to PATH");
         }
-        // Share authorization, filtered environment, owned process lifetime and
-        // streaming decoding with shell calls; record the action only once.
         let mut result = self.shell.call(self.shell_input(input)?).await?;
         if let Some(hint) = &mut result.render_hint {
             hint.title = Some("PowerShell".into());

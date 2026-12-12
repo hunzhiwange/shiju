@@ -1,11 +1,8 @@
-//! Daily memory metadata on the authorized executor, never the desktop HOME.
 use std::{io::Read, path::Path, time::UNIX_EPOCH};
 
 use app_workspace_paths::{PathError, WorkspaceArea, WorkspaceDirectory};
 use vw_api_workspace_memory::{DailyMemoryFileInfo, DailyMemoryFilename};
 
-/// The caller must authorize content reading: previews contain memory content.
-/// Missing directories are empty; actual enumeration/read errors are visible.
 pub fn list_daily_memory_files(
     authorized_host: &str,
     executor_host: &str,

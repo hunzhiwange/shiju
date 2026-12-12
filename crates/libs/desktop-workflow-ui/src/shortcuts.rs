@@ -1,4 +1,3 @@
-//! Workflow keyboard commands, independent of the desktop router.
 use iced::Vector;
 
 pub fn workflow_key_message(

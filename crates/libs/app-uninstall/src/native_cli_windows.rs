@@ -1,5 +1,3 @@
-//! Windows native CLI lifecycle. The policy owns the local prefix and Node
-//! distribution. Neither shell text nor an ACP launcher is an installer.
 use crate::native_cli_windows_contract::{executable, package_bin, pe_matches, selection};
 use app_discovery::{
     native_cli::{self as identity, LocalReadEnvironment},
@@ -275,7 +273,6 @@ fn external(
         }
         return found;
     }
-    // Never bypass a failed receipt check by rediscovering a managed entry via PATH.
     let private_root = write.map(|w| path_key(&w.prefix));
     let paths: Vec<_> = env
         .search_paths
@@ -321,7 +318,6 @@ fn external(
                 continue;
             };
         if app == AppId::Junie && assets::identify(app, &real).is_none() {
-            // The vendor shim can apply pending updates, even during --version.
             continue;
         }
         if app == AppId::Harn
@@ -393,7 +389,6 @@ fn owned(
     }
     let observed = process::probe(app, &real, node.as_deref(), Some(version))?;
     let mut instance = observation(app, host, &path, &real, source, Some(observed));
-    // The executable can live in a versioned subdirectory of the vendor bundle.
     instance.id = identity::installation_id(host, app, &path_key(root));
     Ok(Some(Installed {
         instance,
@@ -582,8 +577,6 @@ fn check_cancelled() -> Result<(), String> {
     Ok(())
 }
 
-/// Install into a fresh private generation. Keep the previous one outside
-/// automatic temp cleanup until the published entry has passed its own probe.
 pub fn run(plan: Plan, env: LocalReadEnvironment, write: WriteEnvironment) -> Result<(), String> {
     check_cancelled()?;
     let _prefix = DirectoryGuard::open_private(&write.prefix, false)

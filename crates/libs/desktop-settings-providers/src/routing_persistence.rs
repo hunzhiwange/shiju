@@ -1,5 +1,3 @@
-//! 两个路由设置页共用有效快照、停顿合并和单个在途 PATCH。
-
 use desktop_config::ConfigAccess;
 use config_routing::{ModelRouteConfig, QueryClassificationConfig};
 #[derive(Debug, Clone)]
@@ -8,7 +6,6 @@ pub enum Message {
     Loaded(u64, Result<(Vec<ModelRouteConfig>, QueryClassificationConfig), String>),
 }
 
-/// Only accepted completions produce feedback; stale responses have no effects.
 pub struct SaveOutcome {
     pub task: Task<Message>,
     pub clear_errors: bool,
@@ -50,8 +47,6 @@ fn same_gateway(left: &GatewayEndpoint, right: &GatewayEndpoint) -> bool {
             == right.auth.as_ref().and_then(|auth| auth.skey.as_ref())
 }
 
-// Only three top-level domains are queued. Classification is replaced as a pair;
-// classification-only edits must retain the pending app_ui and model_routes fields.
 fn merge(older: &mut Value, newer: Value) {
     older
         .as_object_mut()
@@ -135,8 +130,6 @@ pub fn saved(state: &mut RoutingPersistence, current: &GatewayEndpoint, revision
     state.failed = result.is_err();
     let mut clear_errors = false;
     if result.is_err() {
-        // Keep failed fields for the next valid edit or explicit refresh. A newer
-        // classification selection wins, including when the failed PATCH had routes.
         if let Some(next) = state.pending.front_mut()
             && same_gateway(&saved.endpoint, &next.endpoint)
         {
@@ -175,7 +168,6 @@ pub fn refresh(state: &mut RoutingPersistence, endpoint: GatewayEndpoint) -> Tas
         }
         return state.start_next();
     }
-    // Switching tabs must not discard either an invalid draft or queued valid edits.
     if state.dirty || state.saving.is_some() || !state.pending.is_empty() {
         return Task::none();
     }

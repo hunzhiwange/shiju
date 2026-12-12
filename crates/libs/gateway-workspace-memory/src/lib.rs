@@ -1,4 +1,3 @@
-//! 授权执行主机的工作区文件与每日记忆客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayWorkspaceMemoryClient {
     transport: gateway_http::GatewayTransport,

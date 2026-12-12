@@ -1,8 +1,5 @@
-//! Task reaction choices shared by clients and the gateway.
-
 pub struct TaskReactionGroup {
     pub label: &'static str,
-    /// Each entry contains the exact emoji and search keywords.
     pub emoji: &'static [(&'static str, &'static str)],
 }
 

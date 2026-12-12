@@ -3,7 +3,6 @@ use super::content::{build_channel_message, compose_message_content};
 use ring::signature::Ed25519KeyPair;
 use serde_json::{Value, json};
 
-/// 从密钥生成 QQ Ed25519 签名种子。
 fn qq_seed_from_secret(secret: &str) -> Option<[u8; 32]> {
     let bytes = secret.as_bytes();
     if bytes.is_empty() {
@@ -17,7 +16,6 @@ fn qq_seed_from_secret(secret: &str) -> Option<[u8; 32]> {
     Some(seed)
 }
 
-/// 生成 QQ Webhook 验证签名。
 fn qq_webhook_validation_signature(
     app_secret: &str,
     event_ts: &str,
@@ -32,7 +30,6 @@ fn qq_webhook_validation_signature(
 }
 
 impl QQChannel {
-    /// 解析分发消息事件。
     pub(super) async fn parse_dispatch_message_event(
         &self,
         event_type: &str,
@@ -95,7 +92,6 @@ impl QQChannel {
         }
     }
 
-    /// 构建 Webhook 验证响应。
     pub fn build_webhook_validation_response(&self, payload: &Value) -> Option<Value> {
         let op = payload.get("op").and_then(Value::as_u64).unwrap_or_default();
         if op != 13 {
@@ -121,7 +117,6 @@ impl QQChannel {
         }))
     }
 
-    /// 解析 Webhook 载荷。
     pub async fn parse_webhook_payload(
         &self,
         payload: &Value,

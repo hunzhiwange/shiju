@@ -1,17 +1,3 @@
-//! 本模块集中实现 `approval_overlay` 在底部面板中的职责。
-//! 关键声明 `ApprovalOverlay`、`new`、`build_list`、`decision_for` 共同界定本文件的对外交互面。
-//! 状态读取与更新均沿用既有类型，不在渲染路径中引入额外业务副作用。
-//! 交互分支通过明确枚举或返回值向上层传递选择结果。
-//! 空数据、越界索引与不可用选项按现有分支保持可预期的回退。
-
-//! 通过 VibeWindow 拥有的行为边界复制了审批表面。
-//! Copied approval surface with a VibeWindow-owned action boundary.
-//!
-//! The overlay owns presentation and focus only.  It receives read-only security data and emits
-//! [`V3Action::ResolveApproval`]; it never builds a permission reply, calls a client, or silently
-//! turns a dismissal into approval.  Every request keeps explicit allow, custom, deny, and cancel
-//! choices supplied by the bridge.
-
 use tui_widgets::bottom_pane_view::BottomPaneView;
 use tui_widgets::list_selection_view::{
     ListSelectionView, SelectionItem, SelectionViewParams,

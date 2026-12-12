@@ -1,8 +1,3 @@
-//! 委派工具的执行入口。
-//!
-//! 本模块负责校验委派参数、执行安全策略、创建模型 provider，并根据代理配置
-//! 选择普通聊天或 agentic 执行路径。
-
 use crate::ports::DelegateHost;
 use tool_types::ToolResult;
 use super::{DELEGATE_TIMEOUT_SECS, DelegateTool};
@@ -93,8 +88,6 @@ pub async fn execute_with_provider_factory<H: DelegateHost>(
         });
     }
 
-    // 直接调用 delegate 属于主动行为；由 AgentTool 内部转发时，上层已经完成了
-    // 操作权限判断，避免重复拦截同一次委派。
     if !called_via_agent_tool
         && let Err(error) = tool.security.enforce_tool_operation(ToolOperation::Act, "delegate")
     {
@@ -125,8 +118,6 @@ pub async fn execute_with_provider_factory<H: DelegateHost>(
     } else {
         format!("[Context]\n{context}\n\n[Task]\n{prompt}")
     };
-    // The legacy Provider signature requires a number. SessionLlmProvider
-    // ignores this argument and leaves sampling to the gateway.
     let temperature = 0.7;
     let merged_system_prompt =
         tool.merged_system_prompt(agent_name, agent_config.system_prompt.as_deref());
@@ -146,8 +137,6 @@ pub async fn execute_with_provider_factory<H: DelegateHost>(
         return Ok(result);
     }
 
-    // 非 agentic 路径没有内部迭代边界，因此在外层包一层超时，防止 provider
-    // 长时间无响应占住工具执行槽。
     let result = tokio::time::timeout(
         Duration::from_secs(DELEGATE_TIMEOUT_SECS),
         provider.chat_with_system(

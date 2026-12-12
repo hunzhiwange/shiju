@@ -1,5 +1,3 @@
-//! WebView 工具栏资源、安全 IPC 与纯布局。
-
 mod ipc;
 mod layout;
 mod page_find;

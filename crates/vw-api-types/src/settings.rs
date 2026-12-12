@@ -1,5 +1,3 @@
-//! 设置契约的兼容重导出。
-
 pub use vw_api_settings::{
     AutonomyLevelDto,
     ShellRedirectPolicyDto,

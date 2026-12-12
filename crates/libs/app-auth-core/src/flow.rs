@@ -1,5 +1,3 @@
-//! Execution-host registry for scoped authorization attempts.
-
 use app_provider_validation::validate_identity;
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -22,7 +20,6 @@ use {
     vw_api_transport::id::TenantScope,
 };
 
-/// Resolve this scope from authorized tenant membership, principal and host policy.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct AuthAccountScope<'a> {
     pub tenant: &'a TenantScope,
@@ -40,16 +37,12 @@ impl AuthAccountScope<'_> {
     }
 }
 
-/// Host-derived timing. The UTC timestamp is for display; eligibility uses the
-/// monotonic deadline so changes to the system clock cannot extend a flow.
 pub struct AuthFlowTiming {
     pub expires_at: TimestampMs,
     pub deadline: Instant,
     pub retry_after_seconds: u64,
 }
 
-/// The host adapter translates the upstream response before returning it.
-/// A successful exchange may carry private data for the scoped commit only.
 pub enum AuthDevicePoll<T> {
     Pending,
     SlowDown,
@@ -102,8 +95,6 @@ fn next_poll(now: Instant, interval: u64, deadline: Instant) -> Instant {
     now.checked_add(Duration::from_secs(interval)).map_or(deadline, |next| next.min(deadline))
 }
 
-/// One registry per host runtime. Challenges and upstream secrets stay in
-/// their host service adapter; only scoped, redacted state lives here.
 #[derive(Default)]
 pub struct AuthFlows {
     records: Mutex<HashMap<String, Arc<FlowRecord>>>,
@@ -112,9 +103,6 @@ pub struct AuthFlows {
 }
 
 impl AuthFlows {
-    /// Run from the execution host's maintenance loop, independent of client
-    /// requests. Keep terminal snapshots readable and retry failed cleanup on
-    /// the next tick. Cleanup can block, so do not call on an async worker.
     pub fn reap_expired(&self, now: Instant) -> Result<(), AuthErrorCode> {
         let records: Vec<_> = self
             .records
@@ -132,9 +120,6 @@ impl AuthFlows {
         first_error.map_or(Ok(()), Err)
     }
 
-    /// Advance a due device exchange on the execution host. Status reads use
-    /// `snapshot` and never send a request. Do not hold locks across HTTP;
-    /// check cancellation and expiry again at the scoped commit.
     pub async fn poll_device<T, F: Future<Output = AuthDevicePoll<T>>>(
         &self,
         scope: AuthAccountScope<'_>,
@@ -197,7 +182,6 @@ impl AuthFlows {
         Ok(state.snapshot.clone())
     }
 
-    /// Register a start with no local resources to stop on cancellation.
     pub fn start(
         &self,
         scope: AuthAccountScope<'_>,
@@ -207,13 +191,6 @@ impl AuthFlows {
         self.register(scope, request, timing, None)
     }
 
-    /// Register a start after the service validates its challenge and policy
-    /// (including any normalized domain or region, and the target's ownership).
-    ///
-    /// Bind the adapter's local resource handles to this attempt. Cleanup must
-    /// stop the listener or process and wait for it to exit before returning
-    /// success. It may be retried after an error and must not call `cancel` on
-    /// the same flow. The host also runs it when reaping expired attempts.
     pub fn start_with_cleanup(
         &self,
         scope: AuthAccountScope<'_>,
@@ -224,7 +201,6 @@ impl AuthFlows {
         self.register(scope, request, timing, Some(Box::new(cleanup)))
     }
 
-    /// Preserve providers' single pending attempt within the authorized scope.
     #[cfg(target_os = "macos")]
     pub fn replace_with_cleanup(
         &self,
@@ -328,7 +304,6 @@ impl AuthFlows {
         Ok(self.find(scope, flow_id)?.state_at(clock)?.0.snapshot.clone())
     }
 
-    /// Gate an operation that can only reach the live attempt.
     pub fn require_pending(
         &self,
         scope: AuthAccountScope<'_>,
@@ -343,9 +318,6 @@ impl AuthFlows {
         Ok(())
     }
 
-    /// Invalidate the attempt before teardown and report cancellation only
-    /// after local cleanup succeeds. A failed teardown leaves the attempt
-    /// ineligible for completion and allows cancellation to be retried.
     pub fn cancel(
         &self,
         scope: AuthAccountScope<'_>,
@@ -367,7 +339,6 @@ impl AuthFlows {
             }
         };
 
-        // A worker being stopped may itself be trying to complete this flow.
         if let Some(stop) = cleanup.as_mut() {
             stop()?;
         }
@@ -379,8 +350,6 @@ impl AuthFlows {
         Ok(())
     }
 
-    /// Cancel the already registered attempts for this authorized selection.
-    /// A targeted logout leaves attempts without an assigned account pending.
     #[cfg(target_os = "macos")]
     pub fn cancel_for_logout(
         &self,
@@ -411,7 +380,6 @@ impl AuthFlows {
             drop(state);
             let result = if pending {
                 match self.cancel(scope, &id, || now) {
-                    // A concurrently completed attempt's credentials are removed by logout.
                     Err(AuthErrorCode::Conflict)
                         if !matches!(
                             record.state_at(|| now)?.0.snapshot,
@@ -432,10 +400,6 @@ impl AuthFlows {
         first_error.map_or(Ok(()), Err)
     }
 
-    /// Complete a host exchange at most once. The adapter must verify the
-    /// canonical upstream identity and any account generation against the bound
-    /// scope and request, then commit credentials and metadata before returning
-    /// success. Keep network exchanges outside this per-flow commit lock.
     pub fn complete(
         &self,
         scope: AuthAccountScope<'_>,

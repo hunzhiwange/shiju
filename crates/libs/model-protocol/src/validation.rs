@@ -1,4 +1,3 @@
-//! Strict shared wire-shape validation.
 use axum::http::StatusCode;
 use serde_json::Value;
 

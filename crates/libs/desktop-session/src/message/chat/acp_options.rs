@@ -7,7 +7,6 @@ use gateway_session::GatewaySessionClient;
 use vw_api_acp_model::acp_model_source::{AcpModelSourceCapability, AcpModelSourceUpdate};
 use vw_api_acp_model::acp_session::AcpSessionOptions;
 
-/// Refresh capabilities without consulting an inherited binding for draft sessions.
 pub async fn load_source_options(
     client: &GatewaySessionClient,
     session_id: &str,
@@ -20,7 +19,6 @@ pub async fn load_source_options(
         Some(options) => options,
         None => client.acp_session_options(session_id, directory).await?,
     };
-    // Installing a reviewed runtime can change capabilities without changing the draft.
     if draft || options.model_source_capabilities.is_empty() {
         let capabilities = client.acp_model_source_capabilities(agent).await?;
         if options.selected_model.is_none() && !options.connected {
@@ -33,7 +31,6 @@ pub async fn load_source_options(
     Ok(options)
 }
 
-/// Ask the gateway to validate a draft choice or validate and persist an existing session choice.
 pub async fn save_source_options(
     client: &GatewaySessionClient,
     session_id: &str,
@@ -48,7 +45,6 @@ pub async fn save_source_options(
     client.acp_session_model_source(session_id, Some(directory), update).await
 }
 
-/// Per-session pending and confirmed ACP controls.
 #[derive(Debug, Clone, Default)]
 pub struct AcpOptionsState {
     pub options: AcpSessionOptions,
@@ -79,7 +75,6 @@ impl AcpOptionsState {
                 Ok(())
             }
             Err(error) => {
-                // A failed control must not leave an earlier native success on screen.
                 if let Some(status) = self.options.access_status.as_mut() {
                     status.support = vw_api_acp_model::acp_session::AcpAccessSupport::Failed;
                     status.explanation =
@@ -91,7 +86,6 @@ impl AcpOptionsState {
     }
 }
 
-/// Confirmed preferences for the host's shared session model projection.
 pub struct ConfirmedSource {
     pub source: vw_api_acp_model::acp_model_source::AcpModelSource,
     pub model: Option<String>,
@@ -114,7 +108,6 @@ fn confirmed_source(options: &AcpSessionOptions) -> ConfirmedSource {
 }
 
 impl AcpOptionsState {
-    /// None denotes a stale response or a busy session whose confirmed projection is unchanged.
     pub fn apply_source_loaded(
         &mut self,
         request_id: u64,
@@ -246,14 +239,12 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
     ) -> Result<(), String> {
         self.acp_options_state.apply_loaded_options(result)?;
         let options = &self.acp_options_state.options;
-        // An options response without a binding still updates capability and access evidence.
         if options.selected_model.is_some() {
             self.apply_confirmed_source(confirmed_source(options));
         }
         Ok(())
     }
 
-    /// Reserve the refresh generation and isolate unstarted fork capabilities.
     pub fn begin_acp_source_refresh(
         &mut self,
         session_id: &str,
@@ -303,7 +294,6 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
 }
 
 impl<R> crate::session::agent::SessionRuntimeState<R> {
-    /// Apply a persisted selection; host effects synchronize preferences and toast.
     pub fn confirm_acp_source_saved(&mut self, confirmed: ConfirmedSource) -> (bool, bool) {
         let boundary = self.acp_model_source != confirmed.source;
         self.acp_model_source = confirmed.source;

@@ -1,5 +1,3 @@
-// 本文件验证渠道输出清理、内部进度识别与投递提示生成。
-
 use crate::format::*;
 use model_types::ChatMessage;
 use tool_types::Tool;
@@ -49,7 +47,6 @@ fn strip_tool_call_tags_handles_aliases_unclosed_json_and_sentinel() {
 }
 
 #[test]
-// 无法可靠识别的未闭合块宁可保留，避免清理逻辑吞掉正文。
 fn strip_tool_call_tags_preserves_unparseable_unclosed_blocks() {
     let original = "before <tool>not-json";
 

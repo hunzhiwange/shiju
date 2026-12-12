@@ -234,7 +234,6 @@ pub struct ProjectDeletePlan {
     pub next: Option<(u64, Info)>,
     pub summary: Option<(bool, String)>,
 }
-/// Accept only a current batch result, then describe host cache and gateway effects.
 pub fn prepare(
     i18n: desktop_i18n::I18n,
     state: &mut ArchivedChatsState,

@@ -1,5 +1,3 @@
-//! Local administrator-reviewed GNU stdio selections. Supplier metadata grants nothing.
-
 use serde::{Deserialize, Serialize};
 use vw_api_mcp_management::{
     McpCatalogRecord, McpCatalogScope, McpConnectionDefinition, McpFailureCode,
@@ -20,7 +18,6 @@ pub(super) struct StdioReview {
 }
 
 impl McpCatalogStore {
-    /// The gateway must authorize both project catalog writes and local host configuration writes.
     pub fn configure_linux_stdio(
         &self,
         project: &ProjectScope,
@@ -72,8 +69,6 @@ impl McpCatalogStore {
             .ok_or(McpFailureCode::NotFound)?;
         let selected: StoredSelection =
             serde_json::from_str(&payload).map_err(|_| McpFailureCode::StorageUnavailable)?;
-        // Transport scopes omit the authenticated user from serialization. These
-        // entries are project-wide, so compare the persisted company and project.
         let scope = McpCatalogScope::Project { scope: catalog_project(project)? };
         if selected.scope != scope || selected.record.id.0 != name || selected.linux_stdio.is_none()
         {

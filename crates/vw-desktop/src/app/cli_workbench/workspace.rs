@@ -62,7 +62,6 @@ struct SavedTab {
 pub(in crate::app) fn storage_dir(endpoint: &GatewayEndpoint) -> Option<PathBuf> {
     let dirs = crate::app::project_dirs()?;
     let tenant = endpoint.tenant_scope();
-    // The key scopes view preferences without including authentication material.
     let scope = serde_json::json!([
         endpoint.normalized_host(),
         endpoint.port,
@@ -111,11 +110,9 @@ impl Store {
     }
 
     pub(super) fn dismiss_agent(&mut self, project: String, session: String) {
-        // Keep the dismissal effective while a failed layout write waits for the next checkpoint.
         self.dirty |= self.saved.dismissed_agents.entry(project).or_default().insert(session);
     }
 
-    // Only agents opened in a project terminal belong to its layout.
     pub(super) fn tracks_session(&self, project_id: &str, project: &Project, session: &str) -> bool {
         project.tabs.contains_key(session)
             || self.saved.projects.get(project_id).is_some_and(|layout| layout.tabs.contains_key(session))
@@ -224,7 +221,6 @@ impl ProjectLayout {
         if !self.groups.contains_key(&self.active) || self.groups.keys().any(|&id| id == u64::MAX) {
             return;
         }
-        // A saved pane stays in place while its gateway session is unavailable.
         let mut placed = HashSet::new();
         for layout in self.groups.values() {
             layout.collect_tabs(&mut placed);
@@ -235,7 +231,6 @@ impl ProjectLayout {
             }
             let saved = self.tabs.get(&id);
             let target = saved.map_or(CliWorkbenchTarget::Shell, |tab| tab.target.clone());
-            // A saved layout cannot authorize an employee conversation for the current account.
             if super::update::employee_target(&target) {
                 continue;
             }
@@ -336,7 +331,6 @@ impl Project {
         {
             return;
         }
-        // An old layout may have only a stable ID and a generic Shell placeholder.
         if tab.missing {
             tab.session.target.clone_from(&record.target);
             tab.session.directory.clone_from(&record.directory);

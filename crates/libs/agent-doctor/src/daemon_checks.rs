@@ -1,9 +1,3 @@
-//! Daemon 运行状态诊断。
-//!
-//! 本模块读取 daemon 写出的状态快照，检查主心跳、调度器与各 channel 的
-//! 最近成功时间。诊断只消费本地状态文件，不主动连接 daemon，因此适合在
-//! 故障排查时提供低风险的只读健康信号。
-
 use super::{
     CHANNEL_STALE_SECONDS, DAEMON_STALE_SECONDS, DiagItem, SCHEDULER_STALE_SECONDS,
     utils::parse_rfc3339,
@@ -11,15 +5,6 @@ use super::{
 use agent_config::runtime::Config;
 use chrono::{DateTime, Utc};
 
-/// 检查 daemon 状态文件并追加诊断项。
-///
-/// 参数：
-/// - `config`：用于定位 daemon 状态文件的运行配置。
-/// - `items`：收集诊断结果的输出列表。
-///
-/// 错误处理：
-/// 本函数不会向调用者返回错误；状态文件缺失、读取失败、JSON 解析失败或时间戳
-/// 无效都会转换为 `DiagItem::error`，让 doctor 汇总输出保持完整。
 pub(super) fn check_daemon_state(config: &Config, items: &mut Vec<DiagItem>) {
     let cat = "daemon";
     let state_file = agent_daemon::state_file_path(config);
@@ -84,8 +69,6 @@ pub(super) fn check_daemon_state(config: &Config, items: &mut Vec<DiagItem>) {
                 ));
             }
         } else {
-            // 旧版本 daemon 可能尚未上报调度器组件；这里用警告保留兼容信号，
-            // 避免把“未接入观测”误判为运行失败。
             items.push(DiagItem::warn(cat, "scheduler component not tracked yet"));
         }
 

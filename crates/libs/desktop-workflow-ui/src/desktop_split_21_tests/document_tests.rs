@@ -1,6 +1,3 @@
-//! 工作流文档消息的测试，覆盖加载、导入、保存和历史快照。
-//! fixture 验证错误路径不会污染当前文档，并保持脏状态语义准确。
-
 use crate::message::{self, WorkflowMessage};
 use desktop_workflow_model::*;
 use desktop_workflow_state::state::*;

@@ -1,43 +1,10 @@
-//! 文件树自定义组件模块
-//!
-//! 本模块提供了文件树组件所需的底层交互组件实现，包括：
-//! - 右键菜单支持
-//! - 左键拖拽识别
-//! - 鼠标事件转发
-
 use iced::advanced::{Clipboard, Layout, Shell, Widget, mouse, widget};
 use iced::{Element, Event, Length, Point, Rectangle, Theme, Vector};
 
-/// 右键点击区域组件
-///
-/// 该组件包装一个内部元素，为其添加右键菜单和左键拖拽支持。
-/// 组件会智能区分点击和拖拽操作，只有当鼠标移动超过阈值时才触发拖拽。
-///
-/// # 类型参数
-///
-/// * `'a` - 组件的生命周期，与内部元素的生存期绑定
-/// * `Message` - 组件产生的事件消息类型
-/// * `ThemeT` - 主题类型，默认为 iced::Theme
-/// * `RendererT` - 渲染器类型，默认为 iced::Renderer
-///
-/// # 示例
-///
-/// ```ignore
-/// let area = RightClickArea::new(
-///     content.into(),
-///     Box::new(|pos| Message::RightClick(pos)),
-///     Some(Message::LeftPress),
-///     Some(Message::LeftRelease),
-/// );
-/// ```
 pub struct RightClickArea<'a, Message, ThemeT = Theme, RendererT = iced::Renderer> {
-    /// 被包装的内部内容元素
     content: Element<'a, Message, ThemeT, RendererT>,
-    /// 右键点击回调，接收相对于组件的本地坐标
     on_right_click: Box<dyn Fn(Point) -> Message + 'a>,
-    /// 左键按下时发送的消息（仅在识别为拖拽时触发）
     on_left_press: Option<Message>,
-    /// 左键释放时发送的消息（仅在之前触发了拖拽时发送）
     on_left_release: Option<Message>,
     drop_messages: Option<(Message, Message)>,
     surface_messages: Option<(Message, Message)>,
@@ -48,18 +15,11 @@ pub struct RightClickArea<'a, Message, ThemeT = Theme, RendererT = iced::Rendere
     on_select: Option<Box<dyn Fn(iced::keyboard::Modifiers) -> Message + 'a>>,
 }
 
-/// 右键点击区域的状态数据
-///
-/// 用于跟踪鼠标按下和拖拽的状态，以便区分点击和拖拽操作。
-/// 拖拽阈值设置为 3 像素（移动距离的平方 >= 9）。
 #[derive(Default)]
 struct RightClickAreaState {
     row_identity: Option<(&'static str, String)>,
-    /// 左键按下时相对于滚动视口的鼠标位置
     press_pos: Option<Point>,
-    /// Only the surface outside the scrollable stores a window position.
     event_position: Option<Point>,
-    /// 是否已经开始拖拽（移动距离超过阈值）
     dragging_started: bool,
     drop_consumed: bool,
     modifiers: iced::keyboard::Modifiers,
@@ -67,29 +27,6 @@ struct RightClickAreaState {
 }
 
 impl<'a, Message, ThemeT, RendererT> RightClickArea<'a, Message, ThemeT, RendererT> {
-    /// 创建新的右键点击区域组件
-    ///
-    /// # 参数
-    ///
-    /// * `content` - 被包装的内容元素
-    /// * `on_right_click` - 右键点击回调，参数为相对于组件边界的本地坐标点
-    /// * `on_left_press` - 左键按下消息（可选），仅在识别为拖拽时发送
-    /// * `on_left_release` - 左键释放消息（可选），仅在之前触发了拖拽时发送
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置好的 RightClickArea 实例
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// let area = RightClickArea::new(
-    ///     text("文件名").into(),
-    ///     Box::new(|pos| Message::ShowContextMenu(pos)),
-    ///     Some(Message::StartDrag),
-    ///     Some(Message::EndDrag),
-    /// );
-    /// ```
     pub fn new(
         content: Element<'a, Message, ThemeT, RendererT>,
         on_right_click: Box<dyn Fn(Point) -> Message + 'a>,
@@ -110,13 +47,11 @@ impl<'a, Message, ThemeT, RendererT> RightClickArea<'a, Message, ThemeT, Rendere
             on_select: None,
         }
     }
-    /// 仅用于普通文件树的目录行；消息包含本次拖动的路径快照。
     pub fn file_tree_drop(mut self, hover: Message, request: Message) -> Self {
         self.drop_messages = Some((hover, request));
         self
     }
 
-    /// 原生投递以事件路径和当前可见区域为准，不依赖 hover 或鼠标释放。
     pub fn external_file_drop(
         mut self,
         callback: impl Fn(std::path::PathBuf) -> Message + 'a,
@@ -125,13 +60,11 @@ impl<'a, Message, ThemeT, RendererT> RightClickArea<'a, Message, ThemeT, Rendere
         self
     }
 
-    /// 文件树外围在子行命中前清空旧落点；取消覆盖窗口失焦和 Escape。
     pub fn file_tree_surface(mut self, clear: Message, cancel: Message) -> Self {
         self.surface_messages = Some((clear, cancel));
         self
     }
 
-    /// Resolve batched mouse events before Scrollable translates and clips the cursor.
     pub fn track_window_cursor(mut self) -> Self {
         self.tracks_window_cursor = true;
         self
@@ -142,7 +75,6 @@ impl<'a, Message, ThemeT, RendererT> RightClickArea<'a, Message, ThemeT, Rendere
         self
     }
 
-    /// Capture modifiers with the press, keeping click selection independent of view rebuilds.
     pub fn on_select(
         mut self,
         callback: impl Fn(iced::keyboard::Modifiers) -> Message + 'a,
@@ -157,22 +89,16 @@ impl<'a, Message, ThemeT, RendererT> RightClickArea<'a, Message, ThemeT, Rendere
     }
 }
 
-/// 为 RightClickArea 实现 Iced Widget trait
-///
-/// 该实现委托大部分功能给内部 content 元素，
-/// 同时拦截鼠标事件以实现右键菜单和拖拽识别功能。
 impl<'a, Message, ThemeT, RendererT> Widget<Message, ThemeT, RendererT>
     for RightClickArea<'a, Message, ThemeT, RendererT>
 where
     RendererT: iced::advanced::Renderer,
     Message: Clone,
 {
-    /// 返回状态类型标签，用于类型识别
     fn tag(&self) -> widget::tree::Tag {
         widget::tree::Tag::of::<RightClickAreaState>()
     }
 
-    /// 创建组件状态实例
     fn state(&self) -> widget::tree::State {
         widget::tree::State::new(RightClickAreaState {
             row_identity: self.row_identity.clone(),
@@ -180,14 +106,11 @@ where
         })
     }
 
-    /// 返回子组件树，包含内部 content 元素
     fn children(&self) -> Vec<widget::Tree> {
         vec![widget::Tree::new(&self.content)]
     }
 
-    /// 对比并更新子组件树的差异
     fn diff(&self, tree: &mut widget::Tree) {
-        // A refresh can put another row at the same index while the button is down.
         if tree.state.downcast_ref::<RightClickAreaState>().row_identity != self.row_identity {
             *tree = widget::Tree::new(self as &dyn Widget<Message, ThemeT, RendererT>);
             return;
@@ -195,22 +118,10 @@ where
         tree.diff_children(&[&self.content]);
     }
 
-    /// 返回组件的尺寸需求
     fn size(&self) -> iced::Size<Length> {
         self.content.as_widget().size()
     }
 
-    /// 执行布局计算
-    ///
-    /// # 参数
-    ///
-    /// * `tree` - 组件树，包含状态和子组件
-    /// * `renderer` - 渲染器引用
-    /// * `limits` - 布局限制条件
-    ///
-    /// # 返回值
-    ///
-    /// 返回布局节点，描述组件的位置和大小
     fn layout(
         &mut self,
         tree: &mut widget::Tree,
@@ -230,9 +141,6 @@ where
         self.content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, operation);
     }
 
-    /// 绘制组件
-    ///
-    /// 委托给内部 content 元素进行实际绘制。
     fn draw(
         &self,
         tree: &widget::Tree,
@@ -254,28 +162,6 @@ where
         );
     }
 
-    /// 处理事件并更新状态
-    ///
-    /// 该方法实现以下交互逻辑：
-    ///
-    /// 1. **左键按下检测**：记录按下位置和状态
-    /// 2. **拖拽识别**：当左键按下后移动超过 3 像素时，触发拖拽
-    ///    - 移动距离的平方 >= 9（即距离 >= 3 像素）
-    ///    - 首次识别为拖拽时，发送 on_left_press 消息
-    /// 3. **右键点击**：直接触发 on_right_click 回调，传递相对于组件的本地坐标
-    /// 4. **左键释放**：如果之前开始了拖拽，发送 on_left_release 消息
-    /// 5. **事件转发**：普通点击继续转发，拖动释放重置按钮，避免误触
-    ///
-    /// # 参数
-    ///
-    /// * `tree` - 组件树，包含状态和子组件
-    /// * `event` - 待处理的事件
-    /// * `layout` - 组件的布局信息
-    /// * `cursor` - 鼠标光标状态
-    /// * `renderer` - 渲染器引用
-    /// * `clipboard` - 剪贴板接口
-    /// * `shell` - 消息外壳，用于发布消息
-    /// * `viewport` - 视口矩形
     fn update(
         &mut self,
         tree: &mut widget::Tree,
@@ -325,7 +211,6 @@ where
                 shell.publish(message.clone());
             }
             if !self.tracks_window_cursor {
-                // Reset the pressed button without resetting the scrollable's state.
                 tree.children[0] = widget::Tree::new(&self.content);
             }
             state.press_pos = None;
@@ -374,8 +259,6 @@ where
             cursor
         };
         #[cfg(target_os = "macos")]
-        // Resolve once at the tree surface, then pass the same native position
-        // through all directory rows, including their viewport hit tests.
         let cursor = if self.surface_messages.is_some()
             && matches!(event, Event::Window(iced::window::Event::FileDropped(_)))
         {
@@ -390,7 +273,6 @@ where
             .position()
             .is_some_and(|point| visible.is_some_and(|bounds| bounds.contains(point)));
 
-        // Measure motion relative to the viewport so scrolling itself cannot start a drag.
         let viewport_origin = if viewport.x.is_finite() && viewport.y.is_finite() {
             Vector::new(viewport.x, viewport.y)
         } else {
@@ -408,8 +290,6 @@ where
             state.dragging_started = false;
         }
 
-        // 处理鼠标移动：检测是否开始拖拽
-        // 拖拽阈值：移动距离 >= 3 像素（距离平方 >= 9）
         if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }))
             && !state.dragging_started
             && let Some(anchor) = state.press_pos
@@ -425,7 +305,6 @@ where
             }
         }
 
-        // 处理右键点击：计算相对于组件边界的本地坐标
         if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event
             && matches!(button, mouse::Button::Right)
             && !self.tracks_window_cursor
@@ -433,13 +312,11 @@ where
             && hit
         {
             let bounds = layout.bounds();
-            // 转换为相对于组件左上角的本地坐标
             let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
             shell.publish((self.on_right_click)(local));
         }
 
         let mut suppress_release = false;
-        // 处理左键释放：如果之前开始了拖拽，发送释放消息
         if let Event::Mouse(mouse::Event::ButtonReleased(button)) = event
             && matches!(button, mouse::Button::Left)
         {
@@ -463,7 +340,6 @@ where
         }
 
         if suppress_release {
-            // A drag must not release the pressed inner button as a click.
             tree.children[0] = widget::Tree::new(&self.content);
         } else {
             self.content.as_widget_mut().update(
@@ -485,7 +361,6 @@ where
             shell.publish(callback(path.clone()));
             shell.capture_event();
         }
-        // Children get first refusal, so nested targets cannot also activate a parent.
         if !cancelled
             && hit
             && !state.drop_consumed
@@ -507,9 +382,6 @@ where
         }
     }
 
-    /// 返回鼠标交互状态
-    ///
-    /// 委托给内部 content 元素决定鼠标光标样式。
     fn mouse_interaction(
         &self,
         tree: &widget::Tree,

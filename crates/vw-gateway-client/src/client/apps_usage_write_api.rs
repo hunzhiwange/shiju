@@ -1,5 +1,3 @@
-//! Submit usage refreshes, manage their operations, and configure usage scripts.
-
 use super::{
     AppsUsageSettings, GatewayClient,
 };

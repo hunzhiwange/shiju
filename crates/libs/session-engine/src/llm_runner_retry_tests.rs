@@ -1,4 +1,3 @@
-//! Scripted model recovery contracts; no tenant, provider, network or environment state.
 use super as runner;
 use super::StreamEvent as CollectorStreamEvent;
 use crate::llm_stream as llm;

@@ -1,5 +1,3 @@
-//! 可插拔的进程沙箱接口与操作系统隔离后端。
-
 pub mod traits;
 #[cfg(windows)]
 pub mod windows;

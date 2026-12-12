@@ -1,4 +1,3 @@
-//! Borrowed domain views and real reducers for appearance rendering tests.
 use crate::system_settings_themes::{
     self as themes, messages::ThemesMessage, state::ThemesSettingsState,
 };

@@ -1,4 +1,3 @@
-//! Bounded extraction into a private temporary directory, followed by audited installation.
 use crate::{PluginIdentity, PluginInstallResult, load_plugin_manifest};
 use plugin_types::NpmPluginArchive;
 use anyhow::{Context, Result, bail};
@@ -66,7 +65,6 @@ pub fn install_archive(
             fs::set_permissions(&output, fs::Permissions::from_mode(mode))?;
         }
     }
-    // Drain to validate gzip CRC and bound even padding/extension overhead.
     let mut remaining = tar.into_inner();
     std::io::copy(&mut remaining, &mut std::io::sink())?;
     if remaining.limit() == 0 {
@@ -110,7 +108,6 @@ pub fn install(
     let package = package.to_owned();
     let version = version.map(str::to_owned);
     let registry = registry.map(str::to_owned);
-    // The existing installation API is synchronous and may be invoked inside a Tokio runtime.
     let archive = std::thread::spawn(move || {
         tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(
             super::npm_source::fetch_npm_plugin(&package, version.as_deref(), registry.as_deref()),

@@ -1,4 +1,3 @@
-//! Shared fixture for actual host execution-loop boundary tests.
 use crate::{hooks::HookRunner, tools::ToolUseContext};
 use serde_json::json;
 use std::sync::Arc;

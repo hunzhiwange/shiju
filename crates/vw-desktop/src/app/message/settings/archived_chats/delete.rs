@@ -1,9 +1,7 @@
-//! Restricted archived deletion and post-commit cache cleanup.
 use super::*;
 
 pub(super) fn sync_deleted_sessions(app: &mut App, ids: &[String]) {
     if !ids.is_empty() {
-        // A pending navigation may target an inactive deleted root or child.
         app.session_state.session_view_cache.navigation_generation += 1;
     }
     app.session_state.sessions.retain(|row| !ids.contains(&row.id));
@@ -26,7 +24,6 @@ pub(super) fn sync_deleted_sessions(app: &mut App, ids: &[String]) {
         app.session_state.session_previews.remove(id);
     }
     if app.session_state.active_session_id.as_ref().is_some_and(|id| ids.contains(id)) {
-        // Invalidate pending navigation and history replies before clearing the deleted view.
         app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
         app.session_state.active_session_id = None;
         app.chat_view.chat.clear();
@@ -38,8 +35,6 @@ pub(super) fn sync_deleted_sessions(app: &mut App, ids: &[String]) {
     }
 }
 
-// A failed tree delete can have committed some descendants. Reconcile only this
-// tree against the next successful full gateway snapshot, never against a filter.
 pub(super) fn delete_candidates(app: &App, root: &str) -> Vec<String> {
     let rows: Vec<_> = app
         .archived_chats

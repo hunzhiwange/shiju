@@ -1,4 +1,3 @@
-//! Session step projection and provider cost resolution.
 use gateway_chat_stream::{GatewayChatToolEvent, GatewayChatToolEventKind};
 use session_ui_types as models;
 pub fn upsert_step_start(
@@ -249,7 +248,6 @@ pub fn pause_llm_timer_at(
     lifecycle.llm_timer.pause_at(now);
 }
 
-/// Merge asynchronous pricing without clearing existing optional values.
 pub fn apply_step_cost(
     session: &mut models::ChatSession,
     step_index: u32,

@@ -1,4 +1,3 @@
-//! Exact native Codex history lookup for a workbench launch.
 use std::{
     ffi::CString,
     fs::{self, File, OpenOptions},
@@ -30,8 +29,6 @@ fn matches_id(path: &Path, id: Uuid) -> bool {
     plain.starts_with("rollout-") && plain.ends_with(&format!("-{id}.jsonl"))
 }
 
-/// Open the reported rollout through directory descriptors so intermediate symlink
-/// replacements cannot redirect the read. Only the first native metadata row is read.
 pub fn verify(root: &Path, path: &Path, id: Uuid, cwd: &Path) -> io::Result<()> {
     if id.is_nil() || !matches_id(path, id) || !rollout::is_rollout_file(path) {
         return Err(invalid());
@@ -52,7 +49,6 @@ pub fn verify(root: &Path, path: &Path, id: Uuid, cwd: &Path) -> io::Result<()> 
         let Component::Normal(name) = component else { return Err(invalid()) };
         let name = CString::new(name.as_bytes())?;
         let directory = if components.peek().is_some() { libc::O_DIRECTORY } else { 0 };
-        // The descriptor stays open until openat has resolved its immediate child.
         let fd = unsafe {
             libc::openat(
                 file.as_raw_fd(),
@@ -63,7 +59,6 @@ pub fn verify(root: &Path, path: &Path, id: Uuid, cwd: &Path) -> io::Result<()> 
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
-        // openat returned a new, owned descriptor.
         file = unsafe { File::from_raw_fd(fd) };
     }
     let metadata = file.metadata()?;
@@ -97,7 +92,6 @@ pub fn verify(root: &Path, path: &Path, id: Uuid, cwd: &Path) -> io::Result<()> 
     Ok(())
 }
 
-/// Resolve only a known UUID. Refuse ambiguity across different logical rollouts.
 pub fn find(root: &Path, id: Uuid, cwd: &Path) -> io::Result<PathBuf> {
     if id.is_nil() || root.canonicalize()? != root {
         return Err(invalid());

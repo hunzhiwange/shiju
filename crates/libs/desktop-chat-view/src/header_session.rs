@@ -1,4 +1,3 @@
-//! 会话标题栏的只读派生状态与操作。
 use super::header::{HeaderInput, HeaderAction};
 use desktop_i18n::I18n;
 use iced::Color;
@@ -72,7 +71,6 @@ pub fn get_session_status(app: &HeaderInput<'_>) -> (bool, usize, bool, f32, Col
     if let Some(session_id) = &app.active_session_id {
         let (is_running, queued, has_unseen_success) = app.runtime;
 
-        // 使用 FNV-1a 哈希算法为会话 ID 生成相位偏移
         let session_phase = session_id
             .bytes()
             .fold(0u32, |acc, b| acc.wrapping_mul(16777619).wrapping_add(b as u32));

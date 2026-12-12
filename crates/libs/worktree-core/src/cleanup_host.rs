@@ -1,4 +1,3 @@
-//! One host maintenance loop over existing tenant-scoped managed registries.
 use super::{Error, cleanup, registry};
 use std::{collections::HashSet, sync::LazyLock, time::Duration};
 use tokio::sync::Notify;
@@ -18,8 +17,6 @@ impl Drop for HostCleanup {
     }
 }
 impl HostCleanup {
-    /// OS ownership deduplicates gateways sharing a home, independent of UI connections.
-    /// Dropping the owner cancels future passes; an in-flight removal finishes safely.
     pub fn start() -> Result<Self, Error> {
         let root = config_runtime_paths::home_config_dir(&crate::global::paths().home)
             .join("storage")
@@ -52,7 +49,6 @@ impl HostCleanup {
                     _ = interval.tick() => {},
                     _ = CREATED.notified() => {},
                 }
-                // Coalesce creation bursts, including notifications received during a pass.
                 tokio::select! {
                     biased;
                     _ = stopped.cancelled() => break,
@@ -93,13 +89,11 @@ async fn maintain(stop: &CancellationToken) -> Result<(), Error> {
             if !visited.insert(record.scope.clone()) {
                 continue;
             }
-            // Registry metadata never grants access to a project absent from its tenant.
             let scope = record.scope;
             let result = async {
                 let Some(project) =
                     crate::project::get(&scope).await.map_err(|e| Error::Invalid(e.to_string()))?
                 else {
-                    // Removed projects can leave registry receipts; never act on them.
                     return Ok(());
                 };
                 let settings = crate::config::get_global_for_tenant(scope.tenant_scope())

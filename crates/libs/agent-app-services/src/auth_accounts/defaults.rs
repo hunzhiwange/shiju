@@ -1,5 +1,3 @@
-//! Persist managed defaults and delegate native selection to the execution host.
-
 use super::{AuthAccountScope, AuthAccountStore, AuthErrorCode, AuthService};
 use vw_agent_apps::auth::{
     accounts::{managed_default_key, set_managed_default},
@@ -8,7 +6,6 @@ use vw_agent_apps::auth::{
 
 pub(super) const MANAGED_DEFAULT_NAMESPACE: &str = "agent_apps.auth_defaults.v2";
 
-/// The execution host resolves native targets from trusted host policy.
 pub enum NativeAccountDefault<'a> {
     Agy(AgyNativeTarget<'a>),
     #[cfg(target_os = "macos")]
@@ -21,8 +18,6 @@ pub enum NativeAccountDefault<'a> {
 }
 
 impl AuthAccountStore {
-    /// Set the default for an authorized scope. The native slot is the sole
-    /// publication point for AGY and Kimi.
     pub async fn set_default_account(
         &self,
         scope: AuthAccountScope<'_>,
@@ -75,8 +70,6 @@ impl AuthAccountStore {
         })
     }
 
-    /// Read the explicit managed default in this scope through the storage owner.
-    /// Run this blocking read outside the async runtime.
     pub fn managed_default_account(
         &self,
         scope: AuthAccountScope<'_>,

@@ -1,9 +1,3 @@
-//! 通过本地 gateway 会话流式能力实现的 LLM provider。
-//!
-//! `SessionLlmProvider` 把通用 provider trait 的请求转换为 gateway chat stream 请求。
-//! 原生目标直接走 `gateway_chat_stream`；wasm 目标不支持本地 gateway 流式调用，因此显式
-//! 返回错误，避免表现为半可用的 provider。
-
 #[cfg(not(target_arch = "wasm32"))]
 use agent_multimodal::DISABLE_OCR_OPTION;
 use model_types::{
@@ -17,25 +11,20 @@ use futures_util::{StreamExt, stream};
 #[path = "session_llm_output.rs"]
 mod output;
 
-/// 基于当前会话 gateway 的 LLM provider。
 #[derive(Default)]
 pub struct SessionLlmProvider {
     support_vision: bool,
 }
 
 impl SessionLlmProvider {
-    /// 创建新的会话 LLM provider。
     pub fn new() -> Self {
         Self { support_vision: false }
     }
 
-    /// 按运行时选项创建会话 LLM provider。
     pub fn with_options(options: &crate::ProviderRuntimeOptions) -> Self {
-        // gateway/aisdk 路径已支持多模态；未显式关闭时默认放开 vision，避免图片标记被本地误拒。
         Self { support_vision: options.model_support_vision.unwrap_or(true) }
     }
 
-    /// 创建并显式声明是否支持视觉输入。
     pub fn with_vision(support_vision: bool) -> Self {
         Self { support_vision }
     }
@@ -58,7 +47,6 @@ impl SessionLlmProvider {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// Project provider history for the gateway protocol boundary.
     pub fn build_history_messages(messages: &[ChatMessage]) -> Vec<serde_json::Value> {
         messages
             .iter()
@@ -70,7 +58,6 @@ impl SessionLlmProvider {
                     Some(serde_json::json!({"role": "tool", "content": message.content}))
                 }
                 other => {
-                    // gateway 只接受明确支持的角色；跳过未知角色比伪造角色更安全。
                     tracing::warn!(role = %other, "session llm provider skipped unsupported history role");
                     None
                 }
@@ -109,7 +96,6 @@ impl SessionLlmProvider {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// Build a gateway request that disables implicit session tools.
     pub fn gateway_chat_request(
         messages: Vec<serde_json::Value>,
         model: &str,
@@ -124,7 +110,6 @@ impl SessionLlmProvider {
             agent: None,
             allowed_tools: None,
             acp_allowed_tools: None,
-            // Provider 调用只负责一次 LLM 推理；工具编排由外层调用方负责。
             options: Some(serde_json::json!({
                 "disable_tools": true,
                 (DISABLE_OCR_OPTION): true,
@@ -156,7 +141,6 @@ impl SessionLlmProvider {
                     gateway_chat_stream::GatewayChatStreamEvent::Done {
                         usage: done_usage, ..
                     } => {
-                        // Done 事件是用量统计的唯一可靠来源，收到后即可停止阻塞流消费。
                         usage = Self::parse_usage(done_usage.as_ref());
                         return false;
                     }
@@ -172,7 +156,6 @@ impl SessionLlmProvider {
                             return false;
                         }
                         if Self::is_tool_lifecycle_event(&event) {
-                            // 嵌套 ACP 会话在工具前可能发送说明性文字；工具完成后只保留最终答复阶段。
                             output.clear();
                             calls = output::GatewayToolCalls::default();
                             projection = output::GatewayOutput::default();
@@ -241,7 +224,6 @@ impl Provider for SessionLlmProvider {
     ) -> anyhow::Result<ChatResponse> {
         let messages = if let Some(tools) = request.tools {
             if !tools.is_empty() && !self.supports_native_tools() {
-                // 当前 provider 不声明原生工具调用能力，因此把工具定义降级为系统提示。
                 let tool_instructions = match self.convert_tools(tools) {
                     ToolsPayload::PromptGuided { instructions } => instructions,
                     payload => {
@@ -336,7 +318,6 @@ impl Provider for SessionLlmProvider {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             std::thread::spawn(move || {
                 let mut projection = output::GatewayOutput::default();
-                // gateway client 是阻塞接口，放入独立线程并用 channel 桥接回异步 stream。
                 let result = gateway_chat_stream::stream_chat_blocking(
                     &endpoint,
                     None,
@@ -349,7 +330,6 @@ impl Provider for SessionLlmProvider {
                                     return true;
                                 }
                                 let chunk = if enable_count {
-                                    // 未提供真实 token 增量时，用估算值维持调用方的流式计数体验。
                                     StreamChunk::delta(delta).with_token_estimate()
                                 } else {
                                     StreamChunk::delta(delta)
@@ -424,7 +404,6 @@ impl Provider for SessionLlmProvider {
 
             std::thread::spawn(move || {
                 let mut projection = output::GatewayOutput::default();
-                // 与 system/message 入口保持相同桥接方式，确保历史消息流式路径行为一致。
                 let result = gateway_chat_stream::stream_chat_blocking(
                     &endpoint,
                     None,

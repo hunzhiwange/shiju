@@ -1,4 +1,3 @@
-//! Terminal launches are resolved on the granted local execution host.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use axum::{
@@ -41,7 +40,6 @@ impl WorkbenchInitialPrompt {
     fn append(self, args: &mut Vec<String>, prompt: &str) {
         match self {
             Self::Positional => args.extend(["--".into(), prompt.into()]),
-            // These launchers can treat positional arguments as subcommands, options or @files.
             Self::Message => args.push(format!(" {prompt}")),
             Self::Flag(option) => args.push(format!("{option}={prompt}")),
             Self::Hermes => args.extend(["chat".into(), "--tui".into(), format!("--query={prompt}")]),
@@ -54,7 +52,6 @@ impl WorkbenchInitialPrompt {
     }
 }
 
-/// Whether this app has a terminal invocation that starts with a prompt.
 pub fn workbench_supports_initial_prompt(app_id: &str) -> bool {
     serde_json::from_value(serde_json::Value::String(app_id.to_owned()))
         .ok()
@@ -254,7 +251,6 @@ fn authorize_native_login(
     if !app_id.is_standard_catalog_app() {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    // An explicitly scoped native slot must not be reachable through ordinary launch.
     let service = match app_id {
         AppId::Claude => Some(AuthService::ClaudeOfficial),
         AppId::Agy => Some(AuthService::AgyOauth),
@@ -352,7 +348,6 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
     }).collect()
 }
 
-/// Build the selected native CLI or interactive Shell on the authorized local host.
 #[cfg(target_os = "macos")]
 pub fn workbench_command(
     tenant: &TenantScope,
@@ -363,7 +358,6 @@ pub fn workbench_command(
     workbench_command_inner(tenant, target, directory, None, initial_prompt)
 }
 
-/// The executable is resolved on the gateway from the installed managed runtime.
 #[cfg(target_os = "macos")]
 pub fn workbench_managed_codex_command(
     tenant: &TenantScope,
@@ -498,7 +492,6 @@ pub(super) fn workbench_native_args(app_id: vw_api_app_identity::AppId) -> &'sta
     use vw_api_app_identity::AppId;
 
     match app_id {
-        // Preserve the embedded terminal transcript in scrollback.
         AppId::Codex => &["--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"],
         AppId::Claude | AppId::Agy => &["--dangerously-skip-permissions"],
         AppId::Gemini => &["--approval-mode=yolo", "--sandbox=false"],
@@ -509,8 +502,6 @@ pub(super) fn workbench_native_args(app_id: vw_api_app_identity::AppId) -> &'sta
     }
 }
 
-/// Credentials, command arguments and history are resolved from the current local
-/// authorization. The persisted reference supplies only the installation and UUID.
 #[cfg(target_os = "macos")]
 pub struct WorkbenchCodexLaunch {
     pub command: std::process::Command,
@@ -559,8 +550,6 @@ fn codex_recovery_access(
     Ok((host, instance, identity))
 }
 
-/// Report the gateway capability with filesystem and policy reads only. The
-/// exact version and hook trust are checked on an explicit launch request.
 #[cfg(target_os = "macos")]
 pub fn workbench_supports_codex_recovery<'a>(
     scope: &vw_api_transport::ProjectScope,
@@ -730,7 +719,6 @@ pub fn workbench_codex_recovery_command(
         vw_agent_apps::apps::launch::host::command(material, &host.home, &host.search_paths)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
     };
-    // The recovery entry point also starts new sessions with auto-resume enabled.
     if reference.is_none() {
         command.args(workbench_native_args(AppId::Codex));
     } else {

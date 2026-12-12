@@ -1,4 +1,3 @@
-//! Chat reasoning uses bridge receipts, never fabricated vendor signatures.
 use model_relay_state::RelayIdentity;
 use super::messages;
 use model_relay_state::reference_scope::{ReferenceScope, References};
@@ -65,9 +64,6 @@ impl Context {
                 && !blocks.clone().any(|b| b["type"] == "thinking")
                 && (explicitly_thinking || signed_tools)
             {
-                // Adaptive providers may legitimately omit reasoning. Only an
-                // exact message previously issued in this deployment may replay
-                // without it; stripping a signed block still fails closed.
                 let issued = self.references.resolve(
                     &ReferenceScope(self.identity.clone()),
                     &format!("shiju-unreasoned-v1:{}", self.digest(message)),
@@ -145,7 +141,6 @@ impl Context {
             reasoning.push(Some(thought));
         }
         let mut converted = messages::to_chat_thinking(&input)?;
-        // Rebuild per-message association; tool_result may expand to several Chat messages.
         let offset = usize::from(input.get("system").is_some());
         let mut cursor = offset;
         for (message, thought) in
@@ -243,7 +238,6 @@ pub async fn response(
 ) -> Result<Response, StatusCode> {
     if streaming {
         let model = model.to_owned();
-        // Dropping the client body drops this future and the upstream response.
         let stream = futures_util::stream::once(async move {
             let result = async {
                 let body =
@@ -284,7 +278,6 @@ pub async fn response(
 }
 
 fn encode_events(result: &Value) -> Result<String, StatusCode> {
-    // Thinking is buffered until its full scoped receipt can authenticate the tool round.
     let event = |value: Value| {
         format!("event: {}\ndata: {value}\n\n", value["type"].as_str().unwrap_or("error"))
     };

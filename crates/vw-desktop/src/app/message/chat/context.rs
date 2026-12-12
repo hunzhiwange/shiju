@@ -1,6 +1,3 @@
-//! 处理聊天会话相关应用消息。
-//! 本模块协调用户输入、会话缓存和网关持久化。
-
 use super::ChatMessage;
 use crate::app::ui::chat;
 use crate::app::{App, Message};

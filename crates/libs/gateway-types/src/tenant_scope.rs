@@ -1,4 +1,3 @@
-//! Shared tenant-header validation for the gateway request boundary.
 use crate::ApiError;
 use axum::{http::{HeaderMap, Method, Request}, middleware::Next, response::{IntoResponse, Response}};
 use vw_api_transport::id::{TenantScope, UserId, PLATFORM_ID_HEADER, COMPANY_ID_HEADER, USER_ID_HEADER};

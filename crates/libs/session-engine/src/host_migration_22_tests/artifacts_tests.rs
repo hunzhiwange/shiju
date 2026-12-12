@@ -1,4 +1,3 @@
-//! Raw payload construction does not depend on host persistence.
 use crate::{llm_step::LlmStep};
 use model_types::ToolCall;
 use session_port::ui_types as models;
@@ -181,7 +180,6 @@ fn raw_payload_builds_request_snapshot_and_tool_catalog() {
 }
 
 #[test]
-// 原始工件只保存允许的选项字段，防止把认证或内部配置写入记录。
 fn raw_payload_options_are_explicitly_allowlisted() {
     let session_id = unique_id("raw-options-allowlist");
     let mut req = request(&session_id, 100, true);

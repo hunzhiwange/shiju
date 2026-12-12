@@ -1,4 +1,3 @@
-//! Persistent child lifecycle uses real session and message stores.
 use super::storage::{Host, session, Context as ToolUseContext};
 use crate::message;
 use agent_project as project;
@@ -28,7 +27,6 @@ fn run_in_temporary_storage(test: &str) -> bool {
     true
 }
 
-// 父会话夹具先持久化根消息，为子会话归属和历史加载提供真实基线。
 async fn create_parent(directory: String) -> session::Info {
     project::instance::provide(directory.clone(), None, move || {
         Box::pin(async move {

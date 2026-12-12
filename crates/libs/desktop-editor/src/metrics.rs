@@ -1,4 +1,3 @@
-//! 编辑器字号预览与提交计算。
 use iced_code_editor::CodeEditor;
 
 #[derive(Default)]
@@ -9,7 +8,6 @@ pub struct MetricsPreview {
 }
 
 impl MetricsPreview {
-    /// Advance the debounce token; the host schedules its delivery after 200ms.
     pub fn schedule_commit(&mut self) -> u64 {
         self.generation = self.generation.wrapping_add(1);
         self.generation
@@ -69,7 +67,6 @@ pub fn commit(previous: Metrics, preview: &mut MetricsPreview, auto: Option<bool
     }
 
     let font_size = (next.font_size != previous.font_size).then_some(next.font_size);
-    // A font-only change in manual mode preserves each editor's existing line height.
     let line_height = (next.auto_line_height
         || manual_height.is_some()
         || next.line_height != previous.line_height)
@@ -82,7 +79,6 @@ pub fn apply(editor: &mut CodeEditor, font_size: Option<f32>, line_height: Optio
     if let Some(size) = font_size
         && size != editor.font_size()
     {
-        // The library's proportional height differs from the desktop's 1.4 ratio.
         editor.set_font_size(size, false);
     }
     if let Some(height) = line_height

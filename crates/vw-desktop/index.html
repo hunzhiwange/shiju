@@ -19,8 +19,6 @@
             padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
                      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
         }
-        /* iced_winit replaces the mount node with its canvas. Keep the safe-area
-           box outside that node; winit observes the canvas content size and owns DPR. */
         #vibe-window-app-container, #shiju-viewport > canvas {
             display: block;
             width: 100%;
@@ -38,7 +36,6 @@
             let listening = false;
             const update = () => {
                 frame = 0;
-                // Pinch zoom remains browser-owned; do not reflow the app while zooming.
                 if (viewport && Math.abs(viewport.scale - 1) > 0.01) return;
                 const width = viewport ? viewport.width : window.innerWidth;
                 const height = viewport ? viewport.height : window.innerHeight;
@@ -67,7 +64,6 @@
                 frame = 0;
                 listening = false;
             };
-            // Restore listeners when a page returns from the back/forward cache.
             window.addEventListener('pagehide', stop);
             window.addEventListener('pageshow', start);
             start();

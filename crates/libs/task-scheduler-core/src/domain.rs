@@ -1,5 +1,3 @@
-//! 定义调度领域的强类型标识、状态和值对象，并在构造边界校验外部输入。
-
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -11,14 +9,12 @@ use vw_api_agent_scheduler::{
 use vw_api_transport::common::TimestampMs;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 将 API 作用域与本地项目路径绑定的调度上下文。
 pub struct AgentSchedulerContext {
     scope: AgentSchedulerScope,
     project_path: PathBuf,
 }
 
 impl AgentSchedulerContext {
-    /// 创建上下文；空项目路径会被拒绝，避免存储退化到未限定位置。
     pub fn new(scope: AgentSchedulerScope, project_path: impl Into<PathBuf>) -> Result<Self> {
         let project_path = project_path.into();
         if project_path.as_os_str().is_empty() {
@@ -27,12 +23,10 @@ impl AgentSchedulerContext {
         Ok(Self { scope, project_path })
     }
 
-    /// 返回用于数据库隔离的平台、公司和项目作用域。
     pub fn scope(&self) -> &AgentSchedulerScope {
         &self.scope
     }
 
-    /// 返回该上下文对应的本地项目路径。
     pub fn project_path(&self) -> &Path {
         &self.project_path
     }
@@ -47,11 +41,9 @@ impl std::ops::Deref for AgentSchedulerContext {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的任务标识。
 pub struct TaskId(String);
 
 impl TaskId {
-    /// 校验并封装任务标识。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "task id")?))
     }
@@ -62,11 +54,9 @@ impl TaskId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的单次运行标识。
 pub struct RunId(String);
 
 impl RunId {
-    /// 校验并封装运行标识。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "run id")?))
     }
@@ -77,11 +67,9 @@ impl RunId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的工作节点名称。
 pub struct AssigneeId(String);
 
 impl AssigneeId {
-    /// 校验并封装工作节点名称。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "worker name")?))
     }
@@ -92,11 +80,9 @@ impl AssigneeId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的团队标识。
 pub struct TeamId(String);
 
 impl TeamId {
-    /// 校验并封装团队标识。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "team id")?))
     }
@@ -107,11 +93,9 @@ impl TeamId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的资源租约标识。
 pub struct ResourceLeaseId(String);
 
 impl ResourceLeaseId {
-    /// 校验并封装资源租约标识。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "resource lease id")?))
     }
@@ -122,11 +106,9 @@ impl ResourceLeaseId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 由资源提供者定义的非空资源种类键。
 pub struct ResourceKind(String);
 
 impl ResourceKind {
-    /// 校验并封装资源种类键。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "resource kind")?))
     }
@@ -137,11 +119,9 @@ impl ResourceKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的资源实例标识。
 pub struct ResourceId(String);
 
 impl ResourceId {
-    /// 校验并封装资源实例标识。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "resource id")?))
     }
@@ -152,11 +132,9 @@ impl ResourceId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// 已校验非空的资源持有者标识。
 pub struct HolderId(String);
 
 impl HolderId {
-    /// 校验并封装资源持有者标识。
     pub fn new(value: impl Into<String>) -> Result<Self> {
         Ok(Self(non_empty(value.into(), "holder id")?))
     }
@@ -167,7 +145,6 @@ impl HolderId {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 决定任务状态机和调度方式的任务种类。
 pub enum AgentTaskKind {
     Finite,
     Infinite,
@@ -175,7 +152,6 @@ pub enum AgentTaskKind {
 }
 
 impl AgentTaskKind {
-    /// 解析持久化任务种类键；未知值返回错误。
     pub fn parse(value: &str) -> Result<Self> {
         match value {
             "finite" => Ok(Self::Finite),
@@ -197,7 +173,6 @@ impl From<AgentTaskKindDto> for AgentTaskKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// API 任务状态在调度领域中的强类型表示。
 pub enum AgentTaskStatus {
     Draft,
     Queued,
@@ -239,7 +214,6 @@ impl From<AgentTaskStatusDto> for AgentTaskStatus {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// 经标识校验后可供调度核心使用的任务实体。
 pub struct AgentTask {
     pub id: TaskId,
     pub title: String,
@@ -307,7 +281,6 @@ impl TryFrom<AgentTaskDto> for AgentTask {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 团队任务实体内的单个依赖图节点。
 pub struct TaskDependencyNode {
     pub task_id: TaskId,
     pub title: String,
@@ -333,7 +306,6 @@ impl TryFrom<TaskDependencyNodeDto> for TaskDependencyNode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 单次代理运行从等待到终止的生命周期状态。
 pub enum AgentRunStatus {
     Pending,
     Leased,
@@ -361,7 +333,6 @@ impl From<AgentRunStatusDto> for AgentRunStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 经标识和运行者约束校验后的代理运行实体。
 pub struct AgentRun {
     pub id: RunId,
     pub task_id: TaskId,
@@ -405,7 +376,6 @@ impl TryFrom<AgentRunDto> for AgentRun {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 工作节点能力的分类，用于区分技能、模型、运行时和工具等命名空间。
 pub enum AgentCapabilityKind {
     Skill,
     RemoteSkill,
@@ -416,7 +386,6 @@ pub enum AgentCapabilityKind {
 }
 
 impl AgentCapabilityKind {
-    /// 返回持久化和筛选使用的稳定能力种类键。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Skill => "skill",
@@ -428,7 +397,6 @@ impl AgentCapabilityKind {
         }
     }
 
-    /// 解析能力种类键；未知种类会被明确拒绝。
     pub fn parse(value: &str) -> Result<Self> {
         match value {
             "skill" => Ok(Self::Skill),
@@ -456,7 +424,6 @@ impl From<AgentCapabilityKindDto> for AgentCapabilityKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// 工作节点声明的一项能力及其可扩展元数据。
 pub struct AgentCapability {
     pub kind: AgentCapabilityKind,
     pub name: String,
@@ -470,7 +437,6 @@ impl From<AgentCapabilityDto> for AgentCapability {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 资源租约从持有到释放、过期或撤销的状态。
 pub enum AgentResourceLeaseStatus {
     Active,
     Released,
@@ -490,7 +456,6 @@ impl From<AgentResourceLeaseStatusDto> for AgentResourceLeaseStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 经标识校验后的资源租约实体及其时间边界。
 pub struct AgentResourceLease {
     pub id: ResourceLeaseId,
     pub resource_kind: ResourceKind,

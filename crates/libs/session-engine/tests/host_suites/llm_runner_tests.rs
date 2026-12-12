@@ -139,8 +139,6 @@ pub(super) fn spawn_test_llm_stream_thread(
 
 
 
-// ── llm_error_message ──────────────────────────────────────────────────────
-
 
 
 

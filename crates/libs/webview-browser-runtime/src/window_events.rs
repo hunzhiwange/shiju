@@ -48,7 +48,6 @@ pub(crate) struct BrowserEvents {
     pub(crate) browser_cleared: bool,
     pub(crate) dialog_i18n: std::rc::Rc<std::cell::Cell<desktop_i18n::I18n>>,
     pub(crate) locale: config_ui::DesktopLocale,
-    /// Desired visibility until the authenticated first page has loaded.
     pub(crate) pending_visibility: Option<bool>,
 }
 impl BrowserEvents {
@@ -91,7 +90,7 @@ impl BrowserEvents {
             _ => {}
         }
 
-        #[allow(unused_mut)] // The macOS path updates the native visibility guard.
+        #[allow(unused_mut)]
         let mut set_visible = |visible, focus_view: &wry::WebView| {
             #[cfg(target_os = "macos")]
             if let Some(visibility) = embedded_visibility {

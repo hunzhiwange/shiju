@@ -1,11 +1,7 @@
-//! wasm 网关组装。
 use crate::State;
 use provider_config_reader as config;
 use std::collections::HashMap;
 
-/// 通过网关加载 provider 状态。
-///
-/// wasm 环境不直接访问本地配置与认证文件，因此改由网关提供聚合结果。
 pub(crate) async fn load_state_impl(apply_enabled_filter: bool) -> State {
     let Ok(client) = config::gateway_client() else {
         return State { providers: HashMap::new() };

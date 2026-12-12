@@ -1,4 +1,3 @@
-//! 本地执行与工作区认领。
 pub mod local;
 pub mod workspace_claim;
 #[cfg(test)]

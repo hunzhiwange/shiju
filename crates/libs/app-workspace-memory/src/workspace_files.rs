@@ -1,12 +1,8 @@
-//! OpenClaw's nine workspace files, on the already-authorized execution host.
-//! Callers supply the native resolver's workspace root and authorize each action
-//! before calling these blocking IO functions. No HOME or local-path fallback.
 use std::path::Path;
 
 use app_workspace_paths::{PathError, WorkspaceArea, WorkspaceDirectory};
 use vw_api_workspace_memory::WorkspaceFilename;
 
-/// Missing directories/files return None; empty files remain Some("").
 pub fn read_workspace_file(
     authorized_host: &str,
     executor_host: &str,
@@ -28,9 +24,6 @@ pub fn read_workspace_file(
     directory.read(filename.as_str())
 }
 
-/// Creates missing parents within the authorized HOME, then atomically replaces
-/// one private file under the shared physical write lock. Preparation/rename
-/// failures preserve the destination. Content is never included in errors.
 pub fn write_workspace_file(
     authorized_host: &str,
     executor_host: &str,

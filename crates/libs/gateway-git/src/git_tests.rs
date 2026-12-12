@@ -8,10 +8,6 @@ struct PathGuard {
 }
 
 impl PathGuard {
-    /// 用仅含失败 stub 的 PATH 屏蔽真实 `git` 可执行文件。
-    ///
-    /// 仅清空 PATH 不够：`git_std_command` 会通过补全 PATH / 常见目录
-    /// 再次解析到系统 Git。
     fn without_git() -> Self {
         let bin_dir = tempfile::TempDir::new().expect("git stub bin dir");
         #[cfg(unix)]
@@ -45,7 +41,6 @@ impl Drop for PathGuard {
     }
 }
 
-/// 测试夹具专用 CLI helper；生产 commit/merge 路径走 git2，不经过本函数。
 fn run_git(directory: &str, args: &[&str]) -> Result<String, String> {
     let output = std::process::Command::new("git")
         .current_dir(directory)
@@ -125,7 +120,6 @@ fn gateway_git2_commit_works_without_git_executable() {
     let _path = PathGuard::without_git();
     let repo = init_repo_git2();
 
-    // Initial commit on an unborn repository.
     std::fs::write(repo.path().join("created.txt"), "created\n").expect("created file");
     let mut initial = empty_commit_request();
     initial.message = "initial".to_string();
@@ -141,7 +135,6 @@ fn gateway_git2_commit_works_without_git_executable() {
         "created\n"
     );
 
-    // Full commit of a subsequent change.
     std::fs::write(repo.path().join("created.txt"), "updated\n").expect("updated file");
     let mut full = empty_commit_request();
     full.message = "full update".to_string();
@@ -152,7 +145,6 @@ fn gateway_git2_commit_works_without_git_executable() {
     assert_eq!(full_response.commit.message, "full update");
     assert_eq!(blob_at_commit(repo.path(), &full_response.commit.sha, "created.txt"), "updated\n");
 
-    // No staged changes keeps created=false and HEAD unchanged.
     let head = full_response.commit.sha.clone();
     let mut noop = empty_commit_request();
     noop.message = "noop".to_string();
@@ -198,22 +190,17 @@ fn gateway_git2_partial_commit_preserves_unselected_changes() {
     assert!(response.created);
     assert_eq!(response.commit.message, "partial");
 
-    // File selection commits the full working-tree content.
     assert_eq!(blob_at_commit(repo.path(), &response.commit.sha, "selected.txt"), "selected-new\n");
-    // Line selection of the inserted line keeps the unselected old line.
     assert_eq!(
         blob_at_commit(repo.path(), &response.commit.sha, "lines.txt"),
         "alpha\nnew\nold\nomega\n"
     );
-    // Hunk 0 selects only the first distant change.
     assert_eq!(
         blob_at_commit(repo.path(), &response.commit.sha, "hunks.txt"),
         "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
     );
-    // Completely unselected file stays at the previous committed content.
     assert_eq!(blob_at_commit(repo.path(), &response.commit.sha, "other.txt"), "base-other\n");
 
-    // Unselected working-tree changes remain dirty.
     assert_eq!(
         std::fs::read_to_string(repo.path().join("other.txt")).expect("other worktree"),
         "other-new\n"
@@ -233,10 +220,8 @@ fn gateway_git2_merge_works_without_git_executable() {
     let _path = PathGuard::without_git();
     let repo = init_repo_git2();
 
-    // Shared base commit on main.
     write_and_commit_all_git2(repo.path(), &[("base.txt", "base\n")], "initial");
 
-    // Already-merged: feature points at the same commit as main.
     create_branch_git2(repo.path(), "feature-already");
     let already =
         merge_branch_blocking(repo.path_str(), "feature-already", "main").expect("already merged");
@@ -247,7 +232,6 @@ fn gateway_git2_merge_works_without_git_executable() {
     assert_eq!(already.message, "feature-already already merged into main");
     assert!(git_is_clean(repo.path_str()).expect("clean after already-merged"));
 
-    // Fast-forward: feature is strictly ahead of main.
     create_branch_git2(repo.path(), "feature-ff");
     checkout_branch_git2(repo.path(), "feature-ff");
     write_and_commit_all_git2(repo.path(), &[("ff.txt", "ff\n")], "ff commit");
@@ -263,7 +247,6 @@ fn gateway_git2_merge_works_without_git_executable() {
     assert_eq!(commit_parent_count_git2(repo.path(), &feature_ff_oid), 1);
     assert_eq!(blob_at_commit(repo.path(), &feature_ff_oid, "ff.txt"), "ff\n");
 
-    // Two-parent merge: main and feature diverge.
     create_branch_git2(repo.path(), "feature-merge");
     checkout_branch_git2(repo.path(), "feature-merge");
     write_and_commit_all_git2(repo.path(), &[("feature-only.txt", "feature\n")], "feature side");
@@ -289,7 +272,6 @@ fn gateway_git2_merge_works_without_git_executable() {
         "chore(task): merge feature-merge into main"
     );
 
-    // Dirty target auto-save before merge.
     create_branch_git2(repo.path(), "feature-dirty");
     checkout_branch_git2(repo.path(), "feature-dirty");
     write_and_commit_all_git2(repo.path(), &[("dirty-feature.txt", "feature\n")], "dirty feature");
@@ -349,7 +331,6 @@ fn gateway_git2_core_flow_works_without_git_executable() {
     let _path = PathGuard::without_git();
     let repo = init_repo_git2();
 
-    // 项目发现 / 分支元数据：无系统 Git 时仍可解析。
     let discovered =
         git_discovery::git_repository::discover(repo.path()).expect("discover without git CLI");
     assert_eq!(
@@ -360,7 +341,6 @@ fn gateway_git2_core_flow_works_without_git_executable() {
         git_discovery::git_repository::current_branch(repo.path()).expect("branch without git CLI");
     assert_eq!(branch, "main");
 
-    // Commit via gateway git2 path.
     std::fs::write(repo.path().join("base.txt"), "base\n").expect("base file");
     let mut initial = empty_commit_request();
     initial.message = "initial".to_string();
@@ -371,7 +351,6 @@ fn gateway_git2_core_flow_works_without_git_executable() {
     assert!(initial_response.created);
     assert_eq!(initial_response.commit.message, "initial");
 
-    // 脏工作区状态元数据同样不依赖系统 Git。
     std::fs::write(repo.path().join("dirty.txt"), "dirty\n").expect("dirty file");
     let status = agent_files::status_git(repo.path());
     assert!(
@@ -380,7 +359,6 @@ fn gateway_git2_core_flow_works_without_git_executable() {
     );
     std::fs::remove_file(repo.path().join("dirty.txt")).expect("remove dirty");
 
-    // Feature commit + merge via gateway git2 path.
     create_branch_git2(repo.path(), "feature");
     checkout_branch_git2(repo.path(), "feature");
     write_and_commit_all_git2(repo.path(), &[("feature.txt", "feature\n")], "feature commit");

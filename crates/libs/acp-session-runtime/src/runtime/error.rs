@@ -1,8 +1,3 @@
-//! 会话运行时错误归一化。
-//!
-//! 该模块把队列、ACP、超时和中断等底层错误统一包装为 `SessionRuntimeError`，
-//! 并生成适合输出给调用方的结构化错误参数。
-
 use std::error::Error as StdError;
 
 use crate::error::AcpError;
@@ -18,10 +13,6 @@ use crate::types::{OutputErrorOrigin, OutputErrorParams};
 mod error_tests;
 
 #[derive(Debug)]
-/// 会话运行时的统一错误类型。
-///
-/// 它保留原始错误源、用户可见输出参数以及“输出是否已发出”等状态，便于
-/// 上层在失败路径中既能返回结构化错误，又能避免重复打印同一段错误输出。
 pub struct SessionRuntimeError {
     message: String,
     source: Option<Box<dyn StdError + Send + Sync + 'static>>,
@@ -31,10 +22,6 @@ pub struct SessionRuntimeError {
 }
 
 impl SessionRuntimeError {
-    /// 从底层错误构造运行时错误。
-    ///
-    /// 参数会被保存为错误源，并立即归一化为输出错误参数。返回值会标记错误链
-    /// 中是否包含中断错误，供调用方区分主动中断和普通失败。
     pub(super) fn from_source<E>(error: E) -> Self
     where
         E: StdError + Send + Sync + 'static,
@@ -50,15 +37,11 @@ impl SessionRuntimeError {
         }
     }
 
-    /// 标记该错误对应的输出是否已经写给调用方。
     pub(super) fn with_output_already_emitted(mut self, output_already_emitted: bool) -> Self {
         self.output_already_emitted = output_already_emitted;
         self
     }
 
-    /// 返回可序列化的输出错误参数。
-    ///
-    /// 如果构造时未能生成专门参数，会回退到通用 runtime 错误。
     pub fn output_params(&self) -> OutputErrorParams {
         self.output.as_deref().cloned().unwrap_or_else(|| OutputErrorParams {
             code: crate::OutputErrorCode::Runtime,
@@ -71,12 +54,10 @@ impl SessionRuntimeError {
         })
     }
 
-    /// 判断错误输出是否已经被发送。
     pub fn output_already_emitted(&self) -> bool {
         self.output_already_emitted
     }
 
-    /// 判断错误链中是否包含主动中断错误。
     pub fn is_interrupted(&self) -> bool {
         self.interrupted
     }
@@ -112,8 +93,6 @@ fn normalize_runtime_error(
 ) -> OutputErrorParams {
     let mut current = Some(error);
     while let Some(candidate) = current {
-        // 逐层检查 source 链可以保留外层上下文，同时让最具体的业务错误决定
-        // 输出 code、retryable 和 ACP 细节。
         if let Some(error) = candidate.downcast_ref::<QueueConnectionError>() {
             return OutputErrorParams {
                 code: error.output_code().unwrap_or(crate::OutputErrorCode::Runtime),

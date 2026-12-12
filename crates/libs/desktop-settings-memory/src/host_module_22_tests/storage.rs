@@ -1,5 +1,3 @@
-// 验证存储设置字段更新及超时值的解析边界。
-
 use super::support::*;
 
 fn app() -> Fixture {

@@ -1,11 +1,3 @@
-//! runtime 事件到状态动作的标准化桥。
-//!
-//! 本模块负责把 `UiRuntimeEvent` 进一步规整为状态层可直接消费的动作序列：
-//! - delta/step/terminal 落到既有 reducer 动作，统一汇聚成 `UiMessage`
-//! - delta 内部的 `<think>` / `<thinking>` 与 `tool <name>\n{json}` 片段在此转换为 typed UI 消息
-//! - runtime 侧尚未识别的事件，显式转换为 UI warning，而不是静默吞掉
-//! - timeout/error 终态补一条错误消息，便于 renderer 在 transcript 中稳定展示
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -22,9 +14,7 @@ use cli_interaction_model::{
 };
 use cli_interaction_model::{UiRuntimeEvent, UiRuntimeTerminalEvent};
 
-/// Canonical and API-compat thinking open tags. Prefer longer match when both could apply.
 const THINK_OPEN_TAGS: &[&str] = &["<thinking>", "<think>"];
-/// Canonical and API-compat thinking close tags.
 const THINK_CLOSE_TAGS: &[&str] = &["</thinking>", "</think>"];
 const REDACTED_THINK_OPEN_TAG: &str = "<redacted-thinking>";
 const REDACTED_THINK_CLOSE_TAG: &str = "</redacted-thinking>";
@@ -45,12 +35,10 @@ fn find_earliest_tag(haystack: &str, tags: &[&str]) -> Option<(usize, usize)> {
     best
 }
 
-/// 将单个 runtime 事件应用到状态层，并返回是否需要由宿主异步刷新交互请求。
 pub fn apply_runtime_event(state: &mut TuiState, event: UiRuntimeEvent) -> bool {
     apply_runtime_event_at(state, event, wall_clock_ms())
 }
 
-/// 使用调用方提供的确定时间应用 runtime 事件。
 pub fn apply_runtime_event_at(
     state: &mut TuiState,
     event: UiRuntimeEvent,

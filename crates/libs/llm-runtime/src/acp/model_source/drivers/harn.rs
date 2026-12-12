@@ -1,4 +1,3 @@
-//! Bind the pinned Harn natural-language pipeline to the request-owned relay.
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
@@ -58,8 +57,6 @@ pub fn configure(
         !provider.is_empty() && !provider.contains(['/', ':']),
         "Invalid Harn provider selector"
     );
-    // The built-in OpenAI selector can switch GPT models to Responses despite
-    // the Chat endpoint override. Keep the managed loopback client on Chat.
     let provider = if provider == "openai" { "shiju-relay" } else { provider };
     let quote = |value: &str| serde_json::to_string(value);
     let configuration = format!(

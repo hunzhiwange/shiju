@@ -1,4 +1,3 @@
-//! Launch only the reviewed host bridge; it isolates every supplier/MCP process.
 use super::{AcpClient, AcpError, AgentChild, PermissionMode, ProcessHandles};
 use std::{
     collections::HashMap,
@@ -102,7 +101,6 @@ fn binding_paths(
     {
         return Err(invalid());
     }
-    // Parse only the fixed loopback endpoint produced by the session model relay.
     if !env
         .get("BASE_URL")
         .and_then(|value| value.strip_prefix("http://127.0.0.1:"))
@@ -141,7 +139,6 @@ pub(super) fn spawn(
     {
         return Err(invalid());
     }
-    // This rejects forged paths, expired leases and changes to any bridge sibling.
     acp_agent_registry::verify_reviewed_linux_host_entry("aionrs", &client.config.command, &[])
         .map_err(AcpError::Initialize)?;
     let stage = private_directory(&root)?;
@@ -165,8 +162,6 @@ pub(super) fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    // Only the trusted reviewed bridge runs on the host. Its supplier engine and
-    // independent MCP workers must continue through their restricted launchers.
     unsafe {
         process.pre_exec(|| {
             if libc::setsid() == -1 {

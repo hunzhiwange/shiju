@@ -1,31 +1,21 @@
-//! 工具元数据映射。
-//!
-//! 本模块集中维护工具名称到图标、动词、标题和摘要的映射，保证聊天工具卡片文案一致。
-
 use desktop_assets::assets::Icon;
 use crate::tool_text_support::content_safe_font;
-/// 重新导出 use crate::card_style::{，让上层模块通过稳定路径访问。
 use crate::card_style::{
     bold_font, chat_secondary_muted_text_color, chat_secondary_subtle_text_color,
     chat_secondary_text_color, icon_svg,
 };
-/// 重新导出 use iced::widget::{container, row, svg, text}，让上层模块通过稳定路径访问。
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, container, row, svg, text};
-/// 重新导出 use iced::{Alignment, Color, Element, Length, Theme}，让上层模块通过稳定路径访问。
 use iced::{Alignment, Color, Element, Length, Theme};
 
-/// 重新导出 use super::canonical_tool_name，让上层模块通过稳定路径访问。
 use super::canonical_tool_name;
 
-/// 工具生命周期在 UI 中使用的稳定语义。
 pub use crate::tool_presentation::{
     ToolVisualState, ToolVisualTone, ToolVisual, tool_visual_state, tool_verb,
     tool_inline_summary, tool_inline_summary_unbounded,
 };
 pub use crate::tool_presentation::{localized_tool_inline_summary, localized_tool_inline_summary_unbounded};
 
-/// 处理 tool emoji 对应的局部职责。
 #[cfg(test)]
 pub fn tool_emoji(tool_name: &str) -> &'static str {
     let tool_name = canonical_tool_name(tool_name).to_ascii_lowercase();
@@ -71,7 +61,6 @@ pub fn tool_emoji(tool_name: &str) -> &'static str {
     }
 }
 
-/// 处理 tool icon 对应的局部职责。
 pub fn tool_icon(tool_name: &str) -> Icon {
     let tool_name = canonical_tool_name(tool_name).to_ascii_lowercase();
     match tool_name.as_str() {
@@ -109,7 +98,6 @@ pub fn tool_icon(tool_name: &str) -> Icon {
         "get_errors" => Icon::Code,
         "schedule" | "cron_add" | "cron_list" | "cron_preview" | "cron_run" | "cron_runs"
         | "cron_update" | "cron_remove" => {
-            // Icon 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Icon::Clock
         }
         "memory_store" | "memory_recall" | "memory_forget" => Icon::Box,
@@ -133,14 +121,11 @@ fn tool_icon_badge_color(theme: &Theme, is_compact_file_tool: bool, visual: Tool
     }
 }
 
-/// 处理 tool verb 对应的局部职责。
-/// 处理 tool header label 对应的局部职责。
 pub fn tool_header_label(tool_name: &str) -> String {
     let verb = tool_verb(tool_name);
     verb.to_string()
 }
 
-/// 处理 tool icon badge 对应的局部职责。
 pub fn tool_icon_badge<'a, Message: 'static>(tool_name: &str, visual: ToolVisual) -> Element<'a, Message> {
     let icon = icon_svg(tool_icon(tool_name))
         .width(Length::Fixed(tool_icon_badge_size(tool_name)))
@@ -149,9 +134,6 @@ pub fn tool_icon_badge<'a, Message: 'static>(tool_name: &str, visual: ToolVisual
             color: Some(tool_icon_badge_color(theme, false, visual)),
         });
 
-    // 图标贴左对齐正文，只保留右侧与标题之间的间距。
-    // 星形图标视觉重心偏下（下方两尖更重），几何居中后看起来比文字略低，
-    // 用底部 padding 把它向上抬一点，与文字光学居中对齐。
     let optical_bottom = if matches!(tool_icon(tool_name), Icon::Star) { 2.0 } else { 0.0 };
     container(icon)
         .height(Length::Fixed(20.0))
@@ -160,10 +142,8 @@ pub fn tool_icon_badge<'a, Message: 'static>(tool_name: &str, visual: ToolVisual
         .into()
 }
 
-/// 处理 tool header title 对应的局部职责。
 pub fn tool_header_title<'a, Message: 'static>(
     tool_name: &str,
-    // title 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     title: impl Into<String>,
     visual: ToolVisual,
 ) -> Element<'a, Message> {
@@ -193,7 +173,6 @@ fn tool_header_title_with_badge<'a, Message: 'static>(
     .into()
 }
 
-/// 构建固定 16px 的工具生命周期状态槽。
 pub fn tool_status_badge<'a, Message: 'static>(visual: ToolVisual) -> Element<'a, Message> {
     let icon = icon_svg(visual.icon)
         .width(Length::Fixed(11.0))
@@ -208,7 +187,6 @@ pub fn tool_status_badge<'a, Message: 'static>(visual: ToolVisual) -> Element<'a
         .into()
 }
 
-/// 构建基础工具统一活动头部：类型、动作、摘要、状态与动作入口。
 pub fn tool_activity_header<'a, Message: 'static>(
     tool_name: &str,
     title: impl Into<String>,
@@ -226,7 +204,6 @@ pub(super) fn tool_activity_header_with_badge<'a, Message: 'static>(
     visual: ToolVisual,
     action: Element<'a, Message>,
 ) -> iced::widget::Row<'a, Message> {
-    // 禁止自动折行仍会渲染文本里的显式换行。
     let summary = summary.into().replace(['\r', '\n'], " ");
     let summary_view: Element<'a, Message> = if summary.trim().is_empty() {
         Space::new().width(Length::Shrink).into()
@@ -254,7 +231,6 @@ pub(super) fn tool_activity_header_with_badge<'a, Message: 'static>(
     .width(Length::Fill)
 }
 
-/// 生成 tool inline summary，用于工具卡片或状态行的简短说明。
 #[cfg(test)]
 #[path = "tool_meta_tests.rs"]
 mod tool_meta_tests;

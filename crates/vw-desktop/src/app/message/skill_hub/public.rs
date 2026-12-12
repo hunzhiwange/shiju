@@ -1,4 +1,3 @@
-//! 专家领域更新的桌面映射。
 use crate::app::{App, Message};
 use iced::Task;
 pub(crate) use desktop_expert_hub::message::public::PublicSkillMessage;

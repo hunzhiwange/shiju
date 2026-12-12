@@ -1,5 +1,3 @@
-//! 工作流菜单视图模块，提供节点选择、上下文菜单按钮和错误提示的通用渲染入口。
-
 #[cfg(test)]
 pub(super) fn workflow_node_icon_badge(
     icon: WorkflowNodeIconDescriptor,

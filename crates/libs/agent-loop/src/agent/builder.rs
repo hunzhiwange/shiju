@@ -11,52 +11,6 @@ use anyhow::Result;
 use runtime_time::zones::NamedTimeZone as Tz;
 use std::sync::Arc;
 
-/// 代理构建器
-///
-/// 使用建造者模式创建 [`Agent`] 实例。该构建器允许灵活配置代理的各个组件，
-/// 并在构建时验证必需的字段是否已设置。
-///
-/// # 必需字段
-///
-/// 以下字段必须在调用 `build()` 之前设置：
-/// - `provider` - AI 模型提供商
-/// - `tools` - 工具列表
-/// - `memory` - 记忆存储
-/// - `observer` - 可观测性观察者
-///
-/// # 可选字段
-///
-/// 其他字段都有合理的默认值：
-/// - `model_name` - 未指定时使用默认模型
-/// - `temperature` - 默认为 0.7
-/// - `workspace_dir` - 默认为当前目录 "."
-/// - `prompt_builder` - 默认使用 `SystemPromptBuilder::with_defaults()`
-/// - 其他配置字段默认使用 `Default` trait 的实现
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use std::sync::Arc;
-/// use vibe_window::app::agent::agent::{Agent, AgentBuilder};
-/// use vibe_window::app::agent::providers::create_provider;
-/// use vibe_window::app::agent::tools::all_tools;
-/// use vibe_window::app::agent::memory::create_memory;
-///
-/// let provider = create_provider("openai", Some("api-key"), None)?;
-/// let tools = all_tools();
-/// let memory = Arc::new(create_memory("sqlite")?);
-/// let observer = Arc::new(vibe_window::app::agent::observability::create_observer(&Default::default()));
-///
-/// let agent = AgentBuilder::new()
-///     .provider(provider)
-///     .tools(tools)
-///     .memory(memory)
-///     .observer(observer)
-///     .model_name("gpt-4".to_string())
-///     .temperature(0.8)
-///     .build()?;
-/// # Ok::<(), anyhow::Error>(())
-/// ```
 pub struct AgentBuilder<H: super::AgentHost> {
     host: std::marker::PhantomData<H>,
     provider: Option<Box<dyn Provider>>,
@@ -85,13 +39,6 @@ impl<H: super::AgentHost> Default for AgentBuilder<H> {
 }
 
 impl<H: super::AgentHost> AgentBuilder<H> {
-    /// 创建新的代理构建器实例
-    ///
-    /// 所有字段初始化为 `None`，需要通过链式调用设置必需字段后才能构建。
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个空的 `AgentBuilder` 实例
     pub fn new() -> Self {
         Self {
             host: std::marker::PhantomData,
@@ -206,40 +153,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
         self
     }
 
-    /// 构建代理实例
-    ///
-    /// 验证必需字段并创建 `Agent` 实例。如果必需字段未设置，将返回错误。
-    ///
-    /// # 错误
-    ///
-    /// 如果以下必需字段未设置，将返回错误：
-    /// - `tools` - 工具列表
-    /// - `provider` - 模型提供商
-    /// - `memory` - 记忆存储
-    /// - `observer` - 观察者
-    ///
-    /// # 返回值
-    ///
-    /// 成功时返回构建好的 `Agent` 实例，失败时返回错误
-    ///
-    /// # 示例
-    ///
-    /// ```rust,no_run
-    /// # use std::sync::Arc;
-    /// # use vibe_window::app::agent::agent::AgentBuilder;
-    /// # let provider = todo!();
-    /// # let tools = todo!();
-    /// # let memory = todo!();
-    /// # let observer = todo!();
-    /// let agent = AgentBuilder::new()
-    ///     .provider(provider)
-    ///     .tools(tools)
-    ///     .memory(memory)
-    ///     .observer(observer)
-    ///     .model_name("gpt-4".to_string())
-    ///     .build()?;
-    /// # Ok::<(), anyhow::Error>(())
-    /// ```
     pub fn build(self) -> Result<Agent<H>> {
         let tools = self.tools.ok_or_else(|| anyhow::anyhow!("tools are required"))?;
         let tool_specs = tools.iter().map(|tool| tool.spec()).collect();

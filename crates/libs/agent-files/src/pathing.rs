@@ -1,6 +1,5 @@
 use std::path::Path;
 
-/// 检查候选路径是否包含在根目录内。
 pub(super) fn contains_path(root: &Path, candidate: &Path) -> bool {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let candidate = if candidate.exists() {
@@ -13,7 +12,6 @@ pub(super) fn contains_path(root: &Path, candidate: &Path) -> bool {
     candidate.starts_with(&root)
 }
 
-/// 根据文件扩展名判断是否为图片文件。
 pub(super) fn is_image_by_extension(filepath: &str) -> bool {
     let ext =
         Path::new(filepath).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -47,7 +45,6 @@ pub(super) fn is_image_by_extension(filepath: &str) -> bool {
     )
 }
 
-/// 根据文件扩展名获取图片的 MIME 类型。
 pub(super) fn image_mime_type(filepath: &str) -> String {
     let ext =
         Path::new(filepath).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -70,7 +67,6 @@ pub(super) fn image_mime_type(filepath: &str) -> String {
     .to_string()
 }
 
-/// 根据文件扩展名判断是否为二进制文件。
 pub(super) fn is_binary_by_extension(filepath: &str) -> bool {
     let ext =
         Path::new(filepath).extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();

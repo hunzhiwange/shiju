@@ -1,5 +1,3 @@
-//! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
-
 use super::widgets::{menu_container, menu_separator};
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_platform::menu_actions::NativeMenuAction;

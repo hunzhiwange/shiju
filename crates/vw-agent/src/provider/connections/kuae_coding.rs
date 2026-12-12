@@ -1,5 +1,3 @@
-//! KUAE Cloud Coding Plan deployment and public model catalog.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use model_transport::credential::KUAE_CODING_BASE;
 use model_types::ApiInfo;
@@ -30,7 +28,6 @@ pub(in crate::provider) fn catalog(
     if target(provider).as_ref() != Some(endpoint) {
         return None;
     }
-    // The tool configuration publishes model IDs. The generation endpoint checks account access.
     let public = crate::provider::provider::from_models_dev_provider(provider.clone());
     let model_ids = public
         .models

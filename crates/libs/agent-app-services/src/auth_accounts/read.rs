@@ -1,5 +1,3 @@
-//! Public account projection for an already authorized owner and execution host.
-
 use super::{
     AuthAccountScope, AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_NAMESPACE,
 };

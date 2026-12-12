@@ -155,7 +155,6 @@ async fn cc_apps_remote_host_isolation_sdk_install_launch_uninstall_and_cancel()
     let client_root = tempfile::tempdir().unwrap();
     let a = Gateway::new().await;
     let b = Gateway::new().await;
-    // Same host ID on two gateways intentionally stresses endpoint selection.
     for (selected, untouched) in [(&a, &b), (&b, &a)] {
         let id = selected.action(AppLifecycleAction::Install, environment()).await;
         assert_eq!(selected.wait(&id).await, TaskStatus::Completed);

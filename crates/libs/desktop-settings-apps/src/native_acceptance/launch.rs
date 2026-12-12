@@ -1,7 +1,6 @@
 use vw_api_app_identity::{
     AppId, AppInstallationId, LaunchIdentity, LaunchIdentityKind, LaunchRequest, LaunchSessionPhase,
 };
-// Explicit native shaping and screenshot evidence for production launch form.
 use super::page_fixture as system_settings_apps;
 use super::page_fixture::{AppsCatalogState, Message as AppMessage};
 use desktop_i18n::I18n;

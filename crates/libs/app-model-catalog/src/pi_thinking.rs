@@ -1,5 +1,3 @@
-//! Reviewed Pi thinking levels and their exact catalog and protocol bindings.
-
 use super::preset_pi::{PiPresetCompatValue, PiPresetProtocol};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -18,7 +16,6 @@ pub enum PiThinkingLevel {
     Max,
 }
 
-/// A null value disables a level. A missing key leaves that level to Pi.
 pub type PiThinkingLevelMap = BTreeMap<PiThinkingLevel, Option<String>>;
 
 #[derive(Deserialize)]
@@ -70,7 +67,6 @@ pub(super) fn resolve(
         .find(|binding| binding.catalog_key == catalog_key && binding.api == api)?;
     let force_adaptive_thinking =
         binding.model_compat.as_ref().is_some_and(|compat| compat.force_adaptive_thinking);
-    // The reviewed binding supplies the flag unless the deployment explicitly conflicts.
     if force_adaptive_thinking
         && adaptive_compat.is_some_and(|value| *value != PiPresetCompatValue::Flag(true))
     {

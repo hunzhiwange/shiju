@@ -1,5 +1,3 @@
-//! 聊天面板轨迹模式的瞬时交互与原始载荷补载。
-
 use super::ChatMessage;
 use desktop_chat_view::trajectory::update::{self as trajectory_update, Message as UiMessage};
 use crate::app::state::ChatPanelMode;

@@ -1,5 +1,3 @@
-//! 顶部菜单栏组件。
-
 pub mod actions;
 pub use actions::{Menu, Message};
 pub mod controls;
@@ -14,10 +12,8 @@ use iced::widget::{container, row};
 use iced::{Element, Length, Padding, Theme};
 use widgets::color_with_alpha;
 
-/// 顶部菜单栏的基本高度，不含原生窗口边框。
 pub const TOP_BAR_HEIGHT: f32 = 28.0;
 
-/// 已映射到调用者消息的顶栏分区；导航领域固定排列与布局。
 pub struct Sections<'a, M> {
     pub traffic_light_spacer: Element<'a, M>,
     pub workspace_mode: Element<'a, M>,
@@ -72,12 +68,10 @@ pub fn toolbar<'a, M: 'a>(
 pub fn top_bar_style(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
     container::Style {
-        // 半透明背景，使用弱背景色
         background: Some(iced::Background::Color(color_with_alpha(
             palette.background.weak.color,
             0.88,
         ))),
-        // 底部边框
         border: iced::Border {
             width: 1.0,
             color: palette.background.strong.color.scale_alpha(0.60),

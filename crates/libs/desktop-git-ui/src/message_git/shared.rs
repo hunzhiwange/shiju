@@ -1,4 +1,3 @@
-//! Git 消息的领域辅助逻辑；桌面负责跨域消息映射。
 use crate::git_panel::diff_view::GitDiffContextMenuState;
 use desktop_workspace::workspace_state::GitDiffSelectedLine;
 use crate::git_panel::diff_view::GitDiffLineRange;

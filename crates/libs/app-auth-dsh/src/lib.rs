@@ -1,5 +1,3 @@
-//! DeepSeek Harness execution-host browser authorization.
-
 #![cfg(target_os = "macos")]
 
 pub mod dsh_login;

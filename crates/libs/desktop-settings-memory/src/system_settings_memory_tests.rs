@@ -1,6 +1,3 @@
-//! 验证记忆后端设置的数值边界、动态标签、字段结构与保存错误。
-//! 记忆存储按后端显示连接字段，非有限数值必须限制到合法范围。
-
 use crate::view_test_support::*;
 use crate::{messages::MemoryMessage, memory_tabs::MEMORY_TABS};
 
@@ -9,7 +6,6 @@ use iced::Element;
 use iced::advanced::widget::Tree;
 use iced::widget::text;
 
-// 记忆后端由用例显式选择，验证动态标签。
 fn fixture() -> Fixture { Fixture::default() }
 
 fn element_tree(element: Element<'_, Message>) -> Tree {

@@ -1,4 +1,3 @@
-// 宿主契约：embedding/model_routes/classification/multimodal 跨域目录投影与消息映射；帮助操作依赖宿主 selectable_titled_text 的复制和外链实现。
 use super::embedded_view;
 use crate::app::components::system_settings_multimodal;
 use crate::app::i18n::I18n;
@@ -233,7 +232,6 @@ fn collect_icons(layout: Layout<'_>, icons: &mut Vec<Rectangle>) {
 }
 
 fn assert_api_key_help_actions(scene: &mut Scene<'_>, renderer: &mut Renderer, icon: Rectangle) {
-    // The API key label sits on the left, with space for the help card and menu on its right.
     let card_text = Point::new(icon.x + icon.width + 22.0, icon.y + 16.0);
     let row_height =
         f32::from(iced::advanced::text::LineHeight::default().to_absolute(12.0.into())) + 10.0;
@@ -545,7 +543,6 @@ fn assert_multimodal_help(
     assert!(scene.send(renderer, &[Event::Mouse(mouse::Event::CursorLeft)], away).is_empty());
     assert!(idle != scene.capture(renderer, theme, away, "multimodal-help-pinned"));
 
-    // Select the help text and verify the localized content from its copy message.
     let right = icon.x + icon.width + 4.0;
     let left_space = icon.x - 4.0;
     let right_space = scene.size.width as f32 - right;

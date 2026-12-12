@@ -1,4 +1,3 @@
-//! Test adapters for real provider views and reducers; no desktop App fixture.
 pub use config_ui::DesktopLocale;
 pub use desktop_i18n::I18n;
 use desktop_provider_apps as domain;

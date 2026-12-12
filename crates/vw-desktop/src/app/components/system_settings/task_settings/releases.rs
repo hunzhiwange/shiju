@@ -1,5 +1,3 @@
-//! 项目发布目录和发布编辑表单。
-
 use super::catalog;
 use crate::app::components::system_settings_common::*;
 use crate::app::i18n::I18n;

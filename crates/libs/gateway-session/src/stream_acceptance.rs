@@ -1,5 +1,3 @@
-//! Domain streaming acceptance assertions exercised with the actual native StreamHost.
-//! Environment locks, model fixtures and native wiring remain in the host tests.
 use crate::stream::*;
 use axum::{Json, extract::Query, http::{HeaderMap, StatusCode, header}, response::IntoResponse};
 use gateway_instance::host::InstanceQuery;
@@ -15,7 +13,6 @@ pub fn docs_stream_request(session_id: Option<&str>) -> GatewayChatStreamRequest
             "role": "user",
             "content": "请列出 docs 文件列表"
         })],
-        // Resolve a registered model normally before entering the local docs branch.
         model: None,
         ..GatewayChatStreamRequest::default()
     }
@@ -119,7 +116,6 @@ pub async fn gateway_first_turn_registers_parent_before_thread_tool_use<H: crate
     drop(receiver);
 }
 
-// 轨迹提交一次性持久化步骤、工具和原始产物，不依赖后续 UI 快照保存。
 pub async fn chat_stream_returns_sse_response_for_docs_request<H: crate::stream_host::StreamHost>() {
     let temp = make_docs_workspace();
     let request = docs_stream_request(None);
@@ -365,7 +361,6 @@ pub async fn gateway_first_response_replays_the_same_session_and_rejects_other_d
     let response =
         chat_stream::<H>(query(), headers.clone(), Json(request.clone())).await.unwrap().into_response();
     let session_id = response.headers()["x-vw-session-id"].to_str().unwrap().to_string();
-    // Drop the response before consuming Done. The resumable producer owns the turn.
     drop(response);
 
     let unrelated =

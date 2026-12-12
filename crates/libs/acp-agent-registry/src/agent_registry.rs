@@ -1,9 +1,3 @@
-//! ACP 内置代理注册表。
-//!
-//! 该模块集中维护 VibeWindow 可直接识别的 ACP 代理名称、启动命令、
-//! 兼容别名以及用户配置覆盖的合并逻辑。调用方通过这里把用户输入的
-//! 代理名称解析成可执行命令，或获取结构化的命令规格用于进程启动。
-
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
@@ -17,9 +11,6 @@ pub use crate::managed_runtime::{
     stage_reviewed_linux_runtime_for_entry, verify_active_linux_session_runtime,
 };
 
-/// 默认代理名称。
-///
-/// 当调用方没有显式选择 ACP 代理时，使用该名称在注册表中解析命令。
 pub const DEFAULT_AGENT_NAME: &str = "codex";
 
 const PI_ADAPTER_PACKAGE_RANGE: &str = "^0.0.22";
@@ -37,28 +28,16 @@ const QWEN_LOCAL_ARGS: &[&str] = &["--acp", "--experimental-skills"];
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-/// 一个 ACP 代理的结构化启动规格。
-///
-/// 该结构保留命令、参数和环境变量的边界，避免调用方只能处理拼接后的
-/// shell 字符串。序列化时使用 camelCase，便于和配置文件或前端模型对接。
 pub struct AgentCommandSpec {
-    /// 面向用户展示的代理名称。
     pub display_name: String,
-    /// 代理可执行文件或启动器命令。
     pub command: String,
-    /// 传递给命令的参数列表。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    /// 启动代理时额外注入的环境变量。
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub env: HashMap<String, String>,
 }
 
 impl AgentCommandSpec {
-    /// 返回兼容旧注册表格式的命令行文本。
-    ///
-    /// 返回值仅用于展示或旧接口兼容；实际执行时应优先使用结构化的
-    /// `command` 和 `args` 字段，避免重新解析 shell 文本带来的歧义。
     pub fn command_line(&self) -> String {
         std::iter::once(self.command.as_str())
             .chain(self.args.iter().map(String::as_str))
@@ -115,7 +94,6 @@ pub(super) fn resolve_local_agent_command(candidates: &[&str]) -> Option<String>
     candidates.iter().find_map(|candidate| {
         resolve_executable(candidate)
             .or_else(|| {
-                // 官方安装器通常写入用户目录；网关启动时缓存的 PATH 不会随安装刷新。
                 let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
                 let mut dirs = vec![
                     std::env::var_os("XDG_BIN_HOME")
@@ -139,7 +117,6 @@ pub(super) fn resolve_local_agent_command(candidates: &[&str]) -> Option<String>
     })
 }
 
-/// Upgrade a saved default Copilot launcher for a gateway-managed model session.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub fn reviewed_macos_copilot_session_command(
     command: &str,
@@ -173,13 +150,10 @@ fn built_in_non_windows_command(definition: &BuiltInAgentDefinition) -> (String,
     if cfg!(target_os = "linux") {
         match crate::managed_runtime::discover_linux_builtin_command(definition.name) {
             Ok(Some(command)) => return command,
-            // A packaged source-build bridge can be present before its managed runtime.
             Ok(None) if crate::managed_runtime::requires_reviewed_linux_default(definition.name) => {
                 return (String::new(), Vec::new());
             }
             Ok(None) => {}
-            // Keep the built-in key registered, with no executable. The
-            // reviewed discovery and installer APIs retain the error.
             Err(_) => return (String::new(), Vec::new()),
         }
     } else if let Ok(Some(command)) = crate::managed_runtime::reviewed_agent_command(definition.name) {
@@ -196,7 +170,6 @@ fn built_in_non_windows_command(definition: &BuiltInAgentDefinition) -> (String,
         return (command, definition.local_args.iter().map(|arg| (*arg).to_string()).collect());
     }
 
-    // An automatic npx launch would otherwise install the unreviewed package.
     if definition.command == "npx"
         && crate::managed_runtime::linux_profile_install_support(definition.name).is_some()
     {
@@ -266,8 +239,6 @@ fn normalize_agent_spec_for_name(
         env: spec.env.clone(),
     };
     normalized.env.retain(|key, _| !key.eq_ignore_ascii_case(EMPLOYEE_ACP_CREDENTIAL_ENV));
-    // Saved official fallbacks must discover a CLI installed after the profile was enabled.
-    // Only an unchanged official launcher may adopt local arguments; custom commands stay exact.
     if let Some(definition) = built_in_agent_definitions().iter().find(|definition| {
         definition.name == normalized_name
             && normalized.command == definition.command
@@ -288,14 +259,12 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
     BuiltInAgentDefinition {
         name: EMPLOYEE_ACP_BACKEND,
         display_name: "识矩数字员工",
-        // A launch can only be supplied by the authenticated request host.
         command: "",
         args: &[],
         env: &[],
         local_command_candidates: &[],
         local_args: &[],
     },
-    // Official Bun CLI: https://github.com/can1357/oh-my-pi
     BuiltInAgentDefinition {
         name: "aionrs",
         display_name: "aionrs",
@@ -314,7 +283,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["omp"],
         local_args: &["acp"],
     },
-    // Official npm launcher: https://github.com/XiaomiMiMo/MiMo-Code
     BuiltInAgentDefinition {
         name: "mimo-code",
         display_name: "MiMo Code",
@@ -324,8 +292,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["mimo"],
         local_args: &["acp"],
     },
-    // Official native ACP bridge: https://github.com/vinhnx/VTCode
-    // Keep bridge switches scoped to the child; preserve the CLI's local configuration.
     BuiltInAgentDefinition {
         name: "vtcode",
         display_name: "VT Code",
@@ -335,8 +301,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["vtcode"],
         local_args: &["acp"],
     },
-    // Official native ACP CLI: https://github.com/stakpak/agent
-    // Discover the host installation; do not substitute a same-name npm package.
     BuiltInAgentDefinition {
         name: "stakpak",
         display_name: "Stakpak",
@@ -346,8 +310,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["stakpak"],
         local_args: &["acp"],
     },
-    // Official Poolside ACP server: https://github.com/poolsideai/pool
-    // Discover the operator-installed native CLI; do not substitute an npm package.
     BuiltInAgentDefinition {
         name: "poolside",
         display_name: "Poolside",
@@ -357,8 +319,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["pool"],
         local_args: &["acp"],
     },
-    // JetBrains ACP CLI: https://junie.jetbrains.com/docs/junie-cli-acp.html
-    // Preserve the boolean option as one argv, including for host-local discovery.
     BuiltInAgentDefinition {
         name: "junie",
         display_name: "Junie",
@@ -368,9 +328,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["junie"],
         local_args: &["--acp=true"],
     },
-    // Official registry: burin-labs/harn spec/acp-registry/harn/agent.json.
-    // Standard ACP clients omit Harn's environmentPolicy extension. Explicitly
-    // isolate session environments rather than inherit the gateway's secrets.
     BuiltInAgentDefinition {
         name: "harn",
         display_name: "Harn",
@@ -380,7 +337,6 @@ const BUILT_IN_AGENT_DEFINITIONS: &[BuiltInAgentDefinition] = &[
         local_command_candidates: &["harn"],
         local_args: &["serve", "acp", "--session-environment", "isolated"],
     },
-    // Official v0.6.0 extension launches the host-local ACP binary without arguments.
     BuiltInAgentDefinition {
         name: "corust-agent",
         display_name: "Corust Agent",
@@ -726,9 +682,6 @@ const AGENT_ALIASES: &[(&str, &str)] = &[
     ("trae-cli", "trae"),
 ];
 
-/// 规范化用户输入的代理名称。
-///
-/// 参数会被去除首尾空白并转换为小写，返回值用于注册表查找和别名匹配。
 pub fn normalize_agent_name(value: &str) -> String {
     value.trim().to_lowercase()
 }
@@ -748,7 +701,6 @@ pub fn desktop_permission_agent(name: &str) -> Option<&'static str> {
     built_in_agent_key(name)
 }
 
-/// Resolve a registered backend or alias without probing installed commands.
 pub fn built_in_agent_key(name: &str) -> Option<&'static str> {
     let name = normalize_agent_name(name);
     alias_target(&name).or_else(|| {
@@ -758,7 +710,6 @@ pub fn built_in_agent_key(name: &str) -> Option<&'static str> {
     })
 }
 
-/// 根据注册 key 返回内置 ACP 名称，无需探测本机安装状态。
 pub fn built_in_agent_display_name(name: &str) -> Option<&'static str> {
     built_in_agent_definitions()
         .iter()
@@ -766,19 +717,16 @@ pub fn built_in_agent_display_name(name: &str) -> Option<&'static str> {
         .map(|definition| definition.display_name)
 }
 
-/// List official backend keys and labels without probing installed commands.
 pub fn built_in_agent_labels() -> impl Iterator<Item = (&'static str, &'static str)> {
     built_in_agent_definitions()
         .iter()
         .map(|definition| (definition.name, definition.display_name))
 }
 
-/// Return the backend of an official ACP profile without probing installations.
 pub fn built_in_backend_for_profile(key: &str) -> Option<&str> {
     key.strip_prefix("acp-").filter(|backend| built_in_agent_display_name(backend).is_some())
 }
 
-/// Keep Antigravity beside Codex in otherwise alphabetical profile lists.
 pub fn agent_profile_sort_key(key: &str) -> (&str, bool) {
     match key {
         "acp-antigravity" => ("acp-codex", true),
@@ -786,10 +734,6 @@ pub fn agent_profile_sort_key(key: &str) -> (&str, bool) {
     }
 }
 
-/// 返回所有内置 ACP 代理的结构化启动规格。
-///
-/// 返回值按代理 key 排序，且会尽量优先解析本地已安装的命令；如果找不到
-/// 本地命令，则回退到内置的 `npx` 或默认命令。
 pub fn built_in_agent_specs() -> BTreeMap<String, AgentCommandSpec> {
     built_in_agent_definitions()
         .iter()
@@ -805,7 +749,6 @@ fn built_in_agent_spec_with_command(
     definition: &BuiltInAgentDefinition,
     (command, args): (String, Vec<String>),
 ) -> AgentCommandSpec {
-    // The optional npm postinstall flags are only needed when npx installs the package.
     let env = if cfg!(target_os = "macos") && definition.name == "autohand" && command != "npx" {
         Default::default()
     } else {
@@ -831,9 +774,6 @@ fn legacy_agent_registry() -> BTreeMap<String, String> {
     ])
 }
 
-/// 返回兼容旧调用方的内置代理命令注册表。
-///
-/// 返回值将结构化规格拼接为命令行文本，并包含仍需保留的旧 key。
 pub fn built_in_agent_registry() -> BTreeMap<String, String> {
     let mut registry = if cfg!(windows) { BTreeMap::new() } else { legacy_agent_registry() };
     for (name, spec) in built_in_agent_specs() {
@@ -845,10 +785,6 @@ pub fn built_in_agent_registry() -> BTreeMap<String, String> {
     registry
 }
 
-/// 合并内置代理规格和用户覆盖项。
-///
-/// `overrides` 中的空名称或空命令会被忽略。返回值以规范化名称作为 key，
-/// 用户覆盖项会替换同名内置规格；该函数不执行命令，也不校验命令是否存在。
 pub fn merge_agent_specs(
     overrides: Option<&HashMap<String, AgentCommandSpec>>,
 ) -> BTreeMap<String, AgentCommandSpec> {
@@ -883,15 +819,12 @@ fn merge_agent_specs_with(
     merged
 }
 
-/// Prepare effective specs for a Linux installation-status response.
-/// A true flag means the source-built default still needs fresh discovery.
 #[cfg(target_os = "linux")]
 pub fn merge_linux_installation_status_specs(
     overrides: &HashMap<String, AgentCommandSpec>,
 ) -> BTreeMap<String, (AgentCommandSpec, bool)> {
     use crate::managed_runtime::requires_reviewed_linux_default;
 
-    // Resolve the effective override before reading source-built launchers.
     merge_agent_specs_with(Some(overrides), &|definition| {
         if requires_reviewed_linux_default(definition.name) {
             return (String::new(), Vec::new());
@@ -915,10 +848,6 @@ pub fn discover_linux_source_default_for_status(agent: &str) -> Result<Option<St
         .map(|entry| entry.map(|(command, _)| command))
 }
 
-/// 合并内置代理注册表和用户覆盖项，并返回命令行文本视图。
-///
-/// 参数和错误处理规则与 [`merge_agent_specs`] 一致；该函数主要服务仍使用
-/// 字符串命令的旧接口。
 pub fn merge_agent_registry(
     overrides: Option<&HashMap<String, AgentCommandSpec>>,
 ) -> BTreeMap<String, String> {
@@ -936,11 +865,6 @@ pub fn merge_agent_registry(
     merged
 }
 
-/// 将代理名称解析为可执行命令行。
-///
-/// `agent_name` 会先按规范化名称查找，再按兼容别名查找。找不到匹配项时，
-/// 返回原始输入，允许调用方显式传入自定义命令。该函数不会启动进程，也不会
-/// 对命令进行权限或存在性检查。
 pub fn resolve_agent_command(
     agent_name: &str,
     overrides: Option<&HashMap<String, AgentCommandSpec>>,
@@ -954,25 +878,16 @@ pub fn resolve_agent_command(
         .unwrap_or_else(|| agent_name.to_string())
 }
 
-/// 从内置注册表解析代理的结构化规格。
-///
-/// 返回 `None` 表示名称和别名均未命中内置代理；调用方可据此决定是否使用
-/// 自定义命令或提示用户。
 pub fn resolve_agent_spec(agent_name: &str) -> Option<AgentCommandSpec> {
     resolve_agent_spec_with_overrides(agent_name, None)
 }
 
-/// 从内置注册表和用户覆盖项中解析代理规格。
-///
-/// 用户覆盖项优先级高于内置规格。返回 `None` 表示没有任何可识别的规格，
-/// 不代表命令不可执行。
 pub fn resolve_agent_spec_with_overrides(
     agent_name: &str,
     overrides: Option<&HashMap<String, AgentCommandSpec>>,
 ) -> Option<AgentCommandSpec> {
     let normalized = normalize_agent_name(agent_name);
     let resolve = |key: &str| {
-        // Match merge_agent_specs: the last nonempty override of the normalized key wins.
         let override_spec = overrides.filter(|_| !key.is_empty() && key != EMPLOYEE_ACP_BACKEND)
             .and_then(|overrides| overrides.iter().filter_map(|(name, spec)| {
                 (normalize_agent_name(name) == key && !spec.command.trim().is_empty()).then_some(spec)
@@ -986,10 +901,6 @@ pub fn resolve_agent_spec_with_overrides(
     resolve(&normalized).or_else(|| alias_target(&normalized).and_then(resolve))
 }
 
-/// 列出当前可展示的代理名称。
-///
-/// 当传入 `overrides` 时，返回值包含用户覆盖或新增的代理 key；列表已按
-/// `BTreeMap` 的顺序稳定排序。
 pub fn list_built_in_agents(overrides: Option<&HashMap<String, AgentCommandSpec>>) -> Vec<String> {
     merge_agent_registry(overrides).into_keys().collect()
 }

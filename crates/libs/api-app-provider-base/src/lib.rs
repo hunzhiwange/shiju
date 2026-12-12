@@ -1,4 +1,3 @@
-//! Native application providers. These identities are separate from model providers.
 use vw_api_app_identity::{AppId, LaunchRequest};
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +9,6 @@ pub enum ProviderProtocol {
     Gemini,
 }
 
-/// Write-only secret input. Never return this type in an API response.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppProviderWrite {
@@ -41,7 +39,6 @@ pub struct AppProviderSummary {
     pub configured: bool,
 }
 
-/// The authenticated tenant supplies ownership; no client-supplied tenant or secrets.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderLaunchRequest {

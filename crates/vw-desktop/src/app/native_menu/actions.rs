@@ -1,4 +1,3 @@
-//! 将 App 状态投影为原生菜单输入，装配跨域消息。
 use crate::app::components::top_bar::menu_actions::NativeMenuAction;
 use crate::app::{App, Message};
 pub(crate) use desktop_navigation::native_menu::NativeMenuSnapshot;
@@ -32,7 +31,6 @@ pub(crate) fn resolve_native_menu_action(app: &App, action: NativeMenuAction) ->
         _ => None,
     };
     if let Some(direction) = direction {
-        // AppKit handles accelerators before a focused text editor processes them.
         if !app.work_browser.window_focused || app.voice.settings.recording_hotkey.is_some() {
             return None;
         }

@@ -1,5 +1,3 @@
-//! Read usage resources from the authorized execution host.
-
 use super::GatewayClient;
 
 use vw_api_apps_usage::apps_usage::{UsageSnapshotQuery, UsageSnapshotResponse};

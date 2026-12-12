@@ -1,4 +1,3 @@
-//! Runtime page behavior migrated from the desktop host.
 mod fixture;
 mod hooks_ui;
 mod multimodal_unrelated;

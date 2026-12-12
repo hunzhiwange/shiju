@@ -1,4 +1,3 @@
-//! Fixed Qwen Code 0.26.7 controls. Runtime identity and readback are separate gates.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 
 pub const FULL_MODE: &str = "yolo";
@@ -32,7 +31,6 @@ pub fn advertises_mode(options: Option<&[SessionConfigOption]>, value: &str) -> 
     })
 }
 
-/// Hash the fixed npm package, including permission implementation chunks.
 pub fn verified_entry(command: &str, args: &[String]) -> bool {
     #[cfg(windows)]
     return windows::verified_entry(command, args);
@@ -40,8 +38,6 @@ pub fn verified_entry(command: &str, args: &[String]) -> bool {
     verified_npm_entry(command, args)
 }
 
-/// The bootstrap belonging to the complete reviewed launch. For Node/JS
-/// launches this is the script, never the interpreter or a caller-supplied pin.
 pub fn verified_bootstrap(command: &str, args: &[String]) -> Option<std::path::PathBuf> {
     #[cfg(windows)]
     return windows::verified_bootstrap(command, args);
@@ -94,9 +90,7 @@ fn verified_npm_entry(command: &str, args: &[String]) -> bool {
 #[path = "qwen_windows.rs"]
 mod windows;
 
-/// Check the exact patched Linux tree, independent of the launch arguments.
 pub fn verified_linux_package(command: &str) -> bool {
-    // The Linux overlay requires the private host tool guard before initialization.
     package_fingerprint(command).as_deref()
         == Some("2dd558a0d57266248f4f9ab4412066dfed2773965fd70b9cc461487c4a06313d")
 }

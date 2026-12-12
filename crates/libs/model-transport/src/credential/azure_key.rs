@@ -1,5 +1,3 @@
-//! Azure API-key routing for a single trusted resource and API version.
-
 use model_protocols::{ModelProtocol, ProtocolAuthentication};
 use reqwest::Url;
 

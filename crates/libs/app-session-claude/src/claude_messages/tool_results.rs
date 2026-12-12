@@ -38,7 +38,6 @@ impl TranscriptBuilder {
                 }
                 match texts.len() {
                     0 => (Cow::Borrowed(""), None),
-                    // 只有一段文本时直接指向字符串，P2 不用再拼接
                     1 => {
                         let (j, text) = texts.pop().expect("len checked");
                         (text, Some(format!("{base}/{j}/text")))
@@ -77,7 +76,6 @@ impl TranscriptBuilder {
 
         let slot = self.calls.get(&call_id);
         let is_shell = slot.is_some_and(|s| s.name == "Bash");
-        // 退出码与耗时只对 Bash 有意义（其余工具的「结果时间 - 调用时间」多是排队与思考时间）
         let exit_code = parse_exit_code(&text).or_else(|| {
             let background = tool_use_result.is_some_and(|r| r.background_task_id.is_some());
             (is_shell && status == ToolStatus::Success && !background).then_some(0)
@@ -119,8 +117,6 @@ impl TranscriptBuilder {
         }
     }
 
-    /// 结果到来时回填对应 ToolCall：Edit/Write 用 `structuredPatch` 修正 diff，
-    /// 失败的改动去掉 diff；Agent 用实际模型补 detail。
     pub(super) fn backfill_call(&mut self, call_id: &str, status: ToolStatus, result: Option<&ToolUseResult>) {
         let Some(slot) = self.calls.get(call_id) else {
             return;
@@ -196,7 +192,6 @@ impl TranscriptBuilder {
         }
     }
 
-    /// `persistedOutputPath` 在会话附属目录内时，转成相对路径（`ContentRef::Sidecar`）。
     pub(super) fn sidecar_rel_path(&self, saved: &str) -> Option<String> {
         Path::new(saved)
             .strip_prefix(&self.sidecar_dir)

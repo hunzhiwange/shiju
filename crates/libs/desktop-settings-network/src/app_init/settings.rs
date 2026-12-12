@@ -1,5 +1,3 @@
-//! 从已加载配置构造本领域设置；不执行网络或宿主操作。
-
 pub fn build_browser_settings(
     full_agent_cfg: &config_aggregate::Config,
 ) -> crate::state::BrowserSettingsState {
@@ -210,7 +208,6 @@ pub fn build_tunnel_settings(
     }
 }
 
-/// 构造本机网关连接编辑状态，保留旧凭据回退规则。
 pub fn build_gateway_client_settings(
     gateway_client_cfg: &config_ui::GatewayClientSystemSettingsConfig,
 ) -> crate::state::GatewayClientSettingsState {

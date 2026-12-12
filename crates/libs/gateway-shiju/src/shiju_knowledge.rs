@@ -1,4 +1,3 @@
-//! 只读云端知识库路由，复用识矩账户凭据和上游客户端。
 use super::shiju_account::{credential_from_headers, upstream_error};
 use gateway_types::ApiError;
 use shiju_client::account::ShijuAccountClient;
@@ -32,7 +31,6 @@ pub(super) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/shiju/knowledge/read", post(read))
 }
 
-// 显式列出文档查询字段，避免 flatten 与 deny_unknown_fields 的冲突。
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DocumentsQuery {

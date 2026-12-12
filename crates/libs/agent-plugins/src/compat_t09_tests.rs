@@ -1,5 +1,3 @@
-//! 通过真实插件发现与技能加载入口验证多根、拒绝和来源隔离。
-
 use agent_config::runtime::Config;
 use agent_skills::types::{Skill, SkillLoadMode};
 use std::fs;
@@ -9,8 +7,6 @@ const MANIFEST: &[u8] = include_bytes!("../../../vw-agent/testdata/plugin_compat
 const ALPHA: &str = include_str!("../../../vw-agent/testdata/plugin_compat/t09/alpha/SKILL.md");
 const BETA: &str = include_str!("../../../vw-agent/testdata/plugin_compat/t09/beta/SKILL.md");
 
-// These fixtures have no active tool context or turn snapshot. Use the same real
-// filesystem discovery that the host runtime selects in that case.
 fn load_plugin_skills(workspace: &Path, config: &Config, mode: SkillLoadMode) -> Vec<Skill> {
     crate::skills::load_plugin_skills(workspace, config, mode, &crate::discover_plugins)
 }
@@ -302,7 +298,6 @@ fn codex_plugin_compat_t09_rejects_symlinks_without_following_resource_cycles() 
     assert_eq!(names(&inventory.skills), ["beta"]);
     assert!(inventory.diagnostics.iter().any(|d| d.message.contains("symlink")));
     assert_eq!(fs::read(external.join("SKILL.md")).unwrap(), BETA.as_bytes());
-    // 默认策略仍不得在审计时进入循环或外部资源；不改变用户配置的准入规则。
     fixture.config.skills.security.reject_symlinks = false;
     let permissive = fixture.load();
     assert_eq!(names(&permissive), ["alpha", "beta"]);

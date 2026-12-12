@@ -26,7 +26,6 @@ async fn stalled_request_times_out(client: reqwest::Client, stall_body: bool, lo
         tokio::time::timeout(Duration::from_secs(5), headers_rx).await.unwrap().unwrap();
     }
 
-    // 连接已建立后推进时钟，分别验证等响应头和等响应体时的总期限。
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(31)).await;
     tokio::task::yield_now().await;

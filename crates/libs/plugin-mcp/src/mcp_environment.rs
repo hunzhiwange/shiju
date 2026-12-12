@@ -1,4 +1,3 @@
-//! 插件 MCP 的包外数据目录及进程上下文。ACP 扩展只传递宿主生成的路径。
 use super::mcp_legacy::{PluginMcpDeclaration, PluginMcpParseOutcome, PluginMcpServerError};
 use plugin_types::{PluginManifest, PluginIdentity};
 use agent_client_protocol::{McpServer, McpServerStdio};
@@ -22,7 +21,6 @@ struct ProcessContext {
     package_command: bool,
 }
 
-/// 在配置归一化后、严格运行准入前绑定已发现的插件来源。
 pub fn resolve_servers(
     mut outcome: PluginMcpParseOutcome,
     manifest: &PluginManifest,
@@ -154,7 +152,6 @@ fn resolve_stdio(
     hash.update([0]);
     hash.update(identity.as_key());
     let data = data_root.join(hex::encode(hash.finalize()));
-    // 先审计已有前缀，再创建宿主状态目录；不在包内创建文件或 cwd。
     if resolve_prefix(&data)? != data {
         bail!("plugin data directory escapes host data root");
     }
@@ -194,8 +191,6 @@ fn resolve_stdio(
             Value::String(path_string(&contained(&root.join(command), &root)?)?),
         );
     }
-    // ACP stdio clients may ignore our private cwd metadata and launch in the
-    // project. Bind the Python entry point before forwarding, leaving its argv intact.
     if local_python
         && let Some(entry) = config.get_mut("args").and_then(|args| args.get_mut(0))
         && let Some(script) = entry.as_str()
@@ -314,7 +309,6 @@ fn contained(path: &Path, root: &Path) -> Result<PathBuf> {
     }
     Ok(resolved)
 }
-/// 再次检查动态路径，防止加载配置后替换 cwd/可执行文件的 symlink。
 pub fn runtime_cwd(server: &McpServerStdio) -> Result<Option<PathBuf>> {
     let Some(value) = server.meta.as_ref().and_then(|meta| meta.get(CONTEXT_KEY)) else {
         return Ok(None);

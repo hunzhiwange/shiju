@@ -1,4 +1,3 @@
-//! Both public execution paths use the real tool factory and child Gateway loops.
 use serde_json::{Value, json};
 use gateway_session::child_acceptance::{HttpMode, ParentModel, start_entry_server};
 use std::{

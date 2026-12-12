@@ -1,4 +1,3 @@
-# VibeWindow-authored protocol fixture, project license. No network or private data.
 import json,sys
 mode=sys.argv[1]
 for line in sys.stdin:

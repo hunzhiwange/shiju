@@ -1,4 +1,3 @@
-//! 提交表单、选择和提交流程的领域入口。
 use super::*;
 use crate::git_panel::ops::DiffFileMeta;
 use crate::git_panel::types::ConventionalCommitType;
@@ -74,7 +73,6 @@ pub enum Effect {
 
 pub fn update(app: &mut UpdateInput<'_>, message: GitMessage) -> Vec<Effect> {
     let mut effects = Vec::new();
-    // 所有界面事件在一个入口显式匹配，方便审计状态变更和异步任务边界。
     match message {
         GitMessage::CommitMessageChanged(message) => {
             commit_message_changed(&mut *app.git_commit_message, message);

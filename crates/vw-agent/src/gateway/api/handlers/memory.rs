@@ -1,4 +1,3 @@
-//! 记忆路由的宿主认证与共享状态组装。
 use crate::app::agent::gateway::AppState;
 use axum::{
     extract::{Path, Query, State},

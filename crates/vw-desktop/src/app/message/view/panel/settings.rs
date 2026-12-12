@@ -1,5 +1,3 @@
-//! 处理设置面板、项目配置与桌面窗口关闭流程的消息。
-
 use super::ViewMessage;
 use crate::app::message::settings::McpMessage;
 use crate::app::message::{ProjectMessage, SettingsMessage};
@@ -33,7 +31,6 @@ pub(crate) use desktop_navigation::window_lifecycle::close_requested_windows;
 
 pub(crate) use desktop_navigation::window_lifecycle::begin_shutdown;
 
-/// 处理设置、更新、项目与窗口生命周期相关的面板消息。
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if let Some(local) = navigation_message(&message) {
         let target = match message {
@@ -286,7 +283,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     }
 }
 
-/// 关闭宠物窗口或启动一次有超时保护的应用退出流程。
 pub fn close_requested(app: &mut App, window_id: iced::window::Id) -> Task<Message> {
     let windows = close_requested_windows(app.main_window_id, app.task_pet_window_id, window_id);
 
@@ -761,7 +757,6 @@ fn update_navigation(
                     SettingsMessage::SystemSearchTargetSelected(target),
                 )
             } else {
-                // Apply the selected page in the same update that opens the settings shell.
                 let selected = SettingsMessage::SystemTabSelected(tab);
                 if crate::app::message::app_providers::leave::intercept(
                     app,

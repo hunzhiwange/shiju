@@ -1,5 +1,3 @@
-//! CLI 标志解析与默认值处理的单元测试。
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;

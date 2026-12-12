@@ -1,4 +1,3 @@
-//! 浏览器与网关设置状态及配置转换。
 use std::collections::HashMap;
 use iced::widget::text_editor;
 

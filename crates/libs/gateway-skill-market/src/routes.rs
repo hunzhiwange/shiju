@@ -1,9 +1,3 @@
-//! 统一技能市场网关，聚合多来源查询并校验安装目标与制品坐标。
-//!
-//! 查询接口保持只读；安装入口只接受提供者验证过的坐标，并限制写入选定技能根目录。
-//!
-//! Unified read-only skill-market gateway API.
-
 use crate::{
     SkillMarketCoordinateDto,
     SkillMarketEnvelope,
@@ -39,7 +33,6 @@ use agent_skills::marketplace::provider::{
 };
 use agent_skills::local_sources::workspace_skills_dir;
 
-/// Supplies the current skill configuration for each install request.
 pub trait SkillMarketConfig: Send + Sync {
     fn skills(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = config_skills::SkillsConfig> + Send + '_>>;
 }
@@ -47,7 +40,6 @@ pub trait SkillMarketConfig: Send + Sync {
 const DEFAULT_PAGE: u32 = 1;
 const DEFAULT_PAGE_SIZE: u32 = 24;
 
-/// 使用全部已启用来源构建生产技能市场路由。
 pub fn router<S>(config: Arc<dyn SkillMarketConfig>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -57,7 +49,6 @@ where
     router_with_registry(Arc::new(registry), config)
 }
 
-/// 使用显式提供者注册表构建路由，供确定性测试和受控来源复用。
 pub fn router_with_registry<S>(registry: Arc<SkillMarketProviderRegistry>, config: Arc<dyn SkillMarketConfig>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,

@@ -1,5 +1,3 @@
-//! DigitalOcean public-client login and team-scoped inference discovery.
-
 use super::{
     ApiError, ConnectionCredential, ConnectionReply, FlowOperation, HostFuture, Method, Registry,
     StatusCode, invalid_input, on_storage_thread, unavailable, unsupported,
@@ -330,7 +328,6 @@ impl Registration {
             )
             .await;
         }
-        // Deleting the registration also invalidates all its tokens and grants.
         send(
             &client,
             client
@@ -461,7 +458,6 @@ pub(super) async fn disconnect(
     registry: Registry,
     id: String,
 ) -> Result<ConnectionReply, ApiError> {
-    // Keep the local removal and remote revocation together even if the request is cancelled.
     tokio::spawn(async move {
         let lock = grant_lock(&id)?;
         let _guard = lock.lock().await;
@@ -477,7 +473,6 @@ pub(super) async fn disconnect(
         })
         .await?;
         let grant = grant?;
-        // Deleting the grant locally invalidates the selection even if the vendor is down.
         let access = (grant.token.expires_at > now_ms()).then_some(grant.token.access.as_str());
         grant.registration.revoke(access).await?;
         Ok(ConnectionReply::Removed(removed))
@@ -514,7 +509,6 @@ impl Account {
     }
 
     pub(in crate::provider) async fn access_token(self) -> Result<String, ApiError> {
-        // Public-client refresh tokens are single-use. A cancelled relay cannot discard a rotation.
         tokio::spawn(async move {
             let lock = grant_lock(&self.connection)?;
             let _guard = lock.lock().await;

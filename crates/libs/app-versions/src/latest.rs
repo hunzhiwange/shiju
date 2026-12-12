@@ -14,7 +14,6 @@ pub struct LatestVersion {
     pub update_available: bool,
     pub unknown_reason: Option<UnknownReason>,
 }
-/// Keep installed state independent from metadata availability.
 pub fn select_latest(local: Option<&str>, remote: Result<String, UnknownReason>) -> LatestVersion {
     let mut result = LatestVersion {
         local_version: local.map(str::to_owned),
@@ -58,7 +57,6 @@ fn valid_version(raw: &str) -> Option<semver::Version> {
     {
         return None;
     }
-    // Build metadata is not part of precedence.
     version.build = semver::BuildMetadata::EMPTY;
     Some(version)
 }
@@ -277,8 +275,6 @@ async fn fetch(
     metadata_version(source, &json, local)
 }
 
-/// Query fixed upstream metadata endpoints. No command execution or installation mutation.
-/// The caller supplies the already-authorized host's local version; failure never erases it.
 pub async fn query_latest(
     client: &reqwest::Client,
     app: vw_api_app_identity::AppId,

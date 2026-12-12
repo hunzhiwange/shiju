@@ -1,7 +1,3 @@
-//! apply_patch_preview.rs 测试模块。
-//!
-//! 这些测试固定相邻解析器、视图辅助函数或状态计算的行为，防止后续 UI 重排时破坏边界契约。
-
 use super::{
     ChangeFile, append_preview_gap, append_preview_line, apply_patch_paths_match,
     collect_apply_patch_changes, fill_missing_change_fields, find_apply_patch_change,
@@ -9,7 +5,6 @@ use super::{
     normalize_unified_diff_path, parse_apply_patch_change_files, parse_unified_diff_change_files,
 };
 
-/// 验证 apply patch paths match accepts relative absolute and diff prefixed paths 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn apply_patch_paths_match_accepts_relative_absolute_and_diff_prefixed_paths() {
     assert!(apply_patch_paths_match("a/src/main.rs", "src/main.rs"));
@@ -17,32 +12,21 @@ fn apply_patch_paths_match_accepts_relative_absolute_and_diff_prefixed_paths() {
     assert!(apply_patch_paths_match("./src/lib.rs", "b/src/lib.rs"));
 }
 
-/// 验证 find apply patch change prefers preview with full file bodies 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn find_apply_patch_change_prefers_preview_with_full_file_bodies() {
     let changes = vec![
         ChangeFile {
-            // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             path: "/Users/demo/project/src/main.rs".into(),
-            // additions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             additions: 2,
-            // deletions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             deletions: 1,
-            // before 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             before: String::new(),
-            // after 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             after: String::new(),
         },
         ChangeFile {
-            // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             path: "src/main.rs".into(),
-            // additions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             additions: 2,
-            // deletions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             deletions: 1,
-            // before 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             before: "fn old_main() {}".into(),
-            // after 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             after: "fn new_main() {}".into(),
         },
     ];
@@ -52,7 +36,6 @@ fn find_apply_patch_change_prefers_preview_with_full_file_bodies() {
     assert_eq!(selected.after, "fn new_main() {}");
 }
 
-/// 解析 apply patch change files builds preview from patch input 的输入文本，返回后续视图可以直接消费的结构化结果。
 #[test]
 fn parse_apply_patch_change_files_builds_preview_from_patch_input() {
     let patch = concat!(
@@ -75,7 +58,6 @@ fn parse_apply_patch_change_files_builds_preview_from_patch_input() {
     assert!(changes[0].deletions >= 1);
 }
 
-/// 验证 collect apply patch changes falls back to patch input when changes block is missing 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn collect_apply_patch_changes_falls_back_to_patch_input_when_changes_block_is_missing() {
     let input = concat!(
@@ -92,7 +74,6 @@ fn collect_apply_patch_changes_falls_back_to_patch_input_when_changes_block_is_m
     assert_eq!(changes[0].after, "fn main() {}");
 }
 
-/// 验证 collect apply patch changes returns deleted entry without preview body 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn collect_apply_patch_changes_returns_deleted_entry_without_preview_body() {
     let input = concat!("*** Begin Patch\n", "*** Delete File: src/old.rs\n", "*** End Patch");
@@ -105,7 +86,6 @@ fn collect_apply_patch_changes_returns_deleted_entry_without_preview_body() {
     assert!(changes[0].after.is_empty());
 }
 
-/// 验证 collect apply patch changes prefers diff body over empty changes entry for deleted file 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn collect_apply_patch_changes_prefers_diff_body_over_empty_changes_entry_for_deleted_file() {
     let output = concat!(
@@ -192,8 +172,6 @@ fn parse_apply_patch_change_files_returns_empty_for_invalid_patch() {
     assert!(parse_apply_patch_change_files("not a patch").is_empty());
 }
 
-// --- collect_apply_patch_changes edge cases ---
-
 #[test]
 fn collect_apply_patch_changes_returns_empty_when_no_sources_match() {
     let changes = collect_apply_patch_changes("no diff block", "no patch marker");
@@ -225,8 +203,6 @@ fn collect_apply_patch_changes_uses_input_as_apply_patch_when_other_fallbacks_mi
     assert_eq!(changes[0].after, "fn auto() {}");
 }
 
-// --- find_apply_patch_change edge cases ---
-
 #[test]
 fn find_apply_patch_change_returns_none_for_empty_list() {
     let result = find_apply_patch_change(&[], "src/main.rs");
@@ -246,8 +222,6 @@ fn find_apply_patch_change_returns_none_when_path_does_not_match() {
     assert!(result.is_none());
 }
 
-// --- apply_patch_paths_match edge cases ---
-
 #[test]
 fn apply_patch_paths_match_returns_false_for_unrelated_paths() {
     assert!(!apply_patch_paths_match("src/main.rs", "src/lib.rs"));
@@ -262,8 +236,6 @@ fn apply_patch_paths_match_matches_by_filename_when_directory_differs() {
 fn apply_patch_paths_match_returns_false_for_different_filenames() {
     assert!(!apply_patch_paths_match("src/main.rs", "src/lib.rs"));
 }
-
-// --- parse_apply_patch_change_files -- all Hunk variants ---
 
 #[test]
 fn parse_apply_patch_change_files_handles_add_hunk_with_multiple_lines() {
@@ -339,8 +311,6 @@ fn parse_apply_patch_change_files_handles_update_with_multiple_chunks() {
     assert!(changes[0].after.contains("new2"));
 }
 
-// --- parse_unified_diff_change_files edge cases ---
-
 #[test]
 fn parse_unified_diff_change_files_returns_empty_for_empty_input() {
     assert!(parse_unified_diff_change_files("").is_empty());
@@ -410,8 +380,8 @@ fn parse_unified_diff_change_files_handles_lines_outside_hunk_blocks() {
         "@@ -1 +1 @@\n",
         "-a\n",
         "+b\n",
-        "some random text\n", // not prefixed with +, -, or space - should be ignored
-        " +indented\n"        // starts with space - treated as context
+        "some random text\n",
+        " +indented\n"
     );
     let changes = parse_unified_diff_change_files(diff);
     assert_eq!(changes.len(), 1);
@@ -420,18 +390,14 @@ fn parse_unified_diff_change_files_handles_lines_outside_hunk_blocks() {
     assert!(changes[0].after.contains("b"));
 }
 
-// --- looks_like_unified_diff edge cases ---
-
 #[test]
 fn looks_like_unified_diff_returns_false_for_various_invalid_inputs() {
     assert!(!looks_like_unified_diff(""));
     assert!(!looks_like_unified_diff("   "));
-    assert!(!looks_like_unified_diff("--- a/src/main.rs\n")); // missing \n+++ and \n@@
-    assert!(!looks_like_unified_diff("+++ b/src/main.rs\n@@ -1 +1 @@\n")); // doesn't start with ---
-    assert!(!looks_like_unified_diff("--- a/src/main.rs\n+++ b/src/main.rs\n")); // missing \n@@
+    assert!(!looks_like_unified_diff("--- a/src/main.rs\n"));
+    assert!(!looks_like_unified_diff("+++ b/src/main.rs\n@@ -1 +1 @@\n"));
+    assert!(!looks_like_unified_diff("--- a/src/main.rs\n+++ b/src/main.rs\n"));
 }
-
-// --- normalize_apply_patch_change_path variants ---
 
 #[test]
 fn normalize_apply_patch_change_path_strips_prefixes_and_normalizes_separators() {
@@ -441,8 +407,6 @@ fn normalize_apply_patch_change_path_strips_prefixes_and_normalizes_separators()
     assert_eq!(normalize_apply_patch_change_path("src\\main.rs"), "src/main.rs");
     assert_eq!(normalize_apply_patch_change_path("plain.rs"), "plain.rs");
 }
-
-// --- normalize_unified_diff_path edge cases ---
 
 #[test]
 fn normalize_unified_diff_path_returns_none_for_dev_null_or_empty() {
@@ -456,8 +420,6 @@ fn normalize_unified_diff_path_strips_common_prefixes() {
     assert_eq!(normalize_unified_diff_path("b/src/lib.rs").unwrap(), "src/lib.rs");
     assert_eq!(normalize_unified_diff_path("src/main.rs").unwrap(), "src/main.rs");
 }
-
-// --- append_preview_gap behavior ---
 
 #[test]
 fn append_preview_gap_handles_empty_and_filled_buffer() {
@@ -476,8 +438,6 @@ fn append_preview_gap_handles_empty_and_filled_buffer() {
     assert_eq!(buf, "line1\n\n");
 }
 
-// --- append_preview_line behavior ---
-
 #[test]
 fn append_preview_line_handles_empty_and_nonempty_buffer() {
     let mut buf = String::new();
@@ -487,8 +447,6 @@ fn append_preview_line_handles_empty_and_nonempty_buffer() {
     append_preview_line(&mut buf, "second");
     assert_eq!(buf, "first\nsecond");
 }
-
-// --- merge_apply_patch_changes with overlapping paths ---
 
 #[test]
 fn merge_apply_patch_changes_replaces_with_higher_scoring_change() {
@@ -530,12 +488,9 @@ fn merge_apply_patch_changes_fills_missing_fields_when_primary_scored_higher() {
     }];
     let merged = merge_apply_patch_changes(primary, fallback);
     assert_eq!(merged.len(), 1);
-    // Primary had higher score, so it stays. Fallback has nothing to fill.
     assert_eq!(merged[0].before, "existing");
     assert_eq!(merged[0].after, "new_content");
 }
-
-// --- fill_missing_change_fields ---
 
 #[test]
 fn fill_missing_change_fields_copies_empty_fields_from_source() {

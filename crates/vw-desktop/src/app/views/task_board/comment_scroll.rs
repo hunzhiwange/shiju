@@ -51,7 +51,6 @@ impl Operation for RevealComment {
         };
         let row_top = row.y - content.y;
         let bottom = (content.height - viewport.height).max(0.0);
-        // In the narrow layout, the properties can extend past the last comment.
         let y = if self.prefer_bottom && row_top >= bottom {
             bottom
         } else {

@@ -268,12 +268,10 @@ async fn rejects(fixture: Fixture) -> anyhow::Result<()> {
         let response = gateway.delete(id, SCOPE, "c", OWNER).await?;
         assert_eq!(assert_error(response, 404, "not_found").await?, absent);
     }
-    // Gateway credentials enforce access; removed application grants are not authority.
     assert_eq!(
         gateway.delete("managed", SCOPE, "c", READER).await?.status(),
         StatusCode::UNAUTHORIZED
     );
-    // A caller-selected host must never expose a foreign host's account.
     for host in ["remote", "offline"] {
         assert_error(
             gateway

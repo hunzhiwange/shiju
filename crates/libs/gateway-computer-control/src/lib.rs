@@ -1,5 +1,3 @@
-//! 计算机控制管理客户端，复用原生受限传输。
-
 #[derive(Debug, Clone)]
 pub struct GatewayComputerControlClient {
     transport: gateway_http::GatewayTransport,

@@ -16,8 +16,6 @@ pub struct Editor {
 
 use crate::Scope;
 use vw_api_app_provider_edit::presentation::AppProviderPresentation;
-/// Provider-owned lifecycle data with concrete cross-domain slots supplied by the host.
-/// The host clears its usage-card UI before beginning a new list request.
 #[derive(Clone, Debug)]
 pub struct ListState<Leave, Pi, Diagnostics, Omp, Omo, Usage> {
     pub leave: Leave,

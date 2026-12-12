@@ -1,5 +1,3 @@
-//! 处理渠道设置子模块的状态变更、字段转换和持久化。
-
 use super::Effect as Message;
 use crate::state::ChannelsSettingsState;
 use iced::Task;
@@ -69,7 +67,6 @@ pub fn build_channels_config_from_settings(
     Ok(channels)
 }
 
-/// 返回 `None` 表示输入为空或当前状态不需要生成后续值。
 pub(super) fn persist_channels_settings(app: &mut ChannelsSettingsState, services: &super::Services) -> Option<Task<Message>> {
     let settings = &*app;
 

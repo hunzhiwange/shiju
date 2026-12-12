@@ -1,4 +1,3 @@
-//! Detail actions use the current installation and the active account.
 use desktop_app_launch::ShijuMarketplaceAction;
 use gateway_shiju_app::{ShijuAppCopyRequest, valid_installation_id};
 use iced::Task;
@@ -52,7 +51,6 @@ pub(super) fn update(app: &mut Input<'_>, event: DetailAction) -> Task<ShijuApps
             else {
                 return Task::none();
             };
-            // Share the canonical runtime URL, which carries no credentials.
             let task = iced::clipboard::write(format!("https://app.shiju.cloud/app/{id}/"));
             app.effects.push(Effect::Success("应用链接已复制".into()));
             task

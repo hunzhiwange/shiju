@@ -1,4 +1,3 @@
-//! Borrowed input assembly for page rendering assertions.
 use super::profile_update::{ProfileFixture, defaults_input};
 use crate::{message::Event, state::DelegateAgentSettingsEntry};
 use iced::Element;

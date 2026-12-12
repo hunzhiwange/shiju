@@ -6,7 +6,6 @@ use tokio_util::sync::CancellationToken;
 
 pub use model_relay_state::RelayIdentity;
 
-/// Runtime capability. Deliberately neither Debug nor Serialize.
 pub struct RelayBinding {
     identity: RelayIdentity,
     token: String,
@@ -24,7 +23,6 @@ impl RelayBinding {
         Self::issue(identity, Some(Instant::now() + ttl))
     }
 
-    /// The owning ACP launch profile revokes the capability on drop.
     #[cfg(any(unix, windows))]
     pub fn for_prompt(identity: RelayIdentity) -> anyhow::Result<Arc<Self>> {
         Self::issue(identity, None)

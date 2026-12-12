@@ -1,5 +1,3 @@
-//! 主题画廊：内置、预设和自定义主题按宽度分列，每页六卡。
-
 use crate::headings::{settings_group_heading_with_help,settings_page_heading_with_help};
 
 use desktop_ui_controls::system_settings_common::{
@@ -17,19 +15,15 @@ use iced::widget::image::Handle as ImageHandle;
 use iced::widget::{Image, button, column, container, grid, row, text};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Theme};
 
-/// 画廊每页展示的卡片数。
 pub const GALLERY_PAGE_SIZE: usize = 6;
 
-/// 画廊条目来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeGallerySource {
     Builtin,
-    /// 仓库嵌入并种子到本地的预设主题（可编辑，不可删除）。
     Preset,
     Custom,
 }
 
-/// 画廊中的一条主题。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThemeGalleryEntry {
     pub id: String,
@@ -37,24 +31,19 @@ pub struct ThemeGalleryEntry {
     pub tagline: Option<String>,
     pub source: ThemeGallerySource,
     pub palette: ThemePaletteHex,
-    /// 封面图绝对路径（预设/自定义主题且文件存在时有值）。
     pub cover_path: Option<String>,
-    /// 内置主题或预设主题是否相对默认内容已修改。
     pub modified: bool,
 }
 
-/// 总页数（至少 1，便于空列表仍显示空态页）。
 pub fn gallery_page_count(total_entries: usize) -> usize {
     total_entries.div_ceil(GALLERY_PAGE_SIZE).max(1)
 }
 
-/// 将页码夹紧到合法范围 `[0, page_count - 1]`。
 pub fn clamp_gallery_page(page_index: usize, total_entries: usize) -> usize {
     let max_page = gallery_page_count(total_entries).saturating_sub(1);
     page_index.min(max_page)
 }
 
-/// 返回当前页在条目列表中的半开区间 `[start, end)`。
 pub fn gallery_page_range(total_entries: usize, page_index: usize) -> (usize, usize) {
     let page = clamp_gallery_page(page_index, total_entries);
     let start = page.saturating_mul(GALLERY_PAGE_SIZE);
@@ -62,7 +51,6 @@ pub fn gallery_page_range(total_entries: usize, page_index: usize) -> (usize, us
     (start, end)
 }
 
-/// 从 Iced 主题提取六色十六进制调色板。
 pub fn palette_hex_from_theme(theme: &Theme) -> ThemePaletteHex {
     let palette = theme.palette();
     ThemePaletteHex {
@@ -102,7 +90,6 @@ fn cover_path_for(store: &ThemeStore, id: &str, relative: Option<&str>) -> Optio
     path.is_file().then(|| path.to_string_lossy().into_owned())
 }
 
-/// 构建主题画廊条目（识矩预设置首，其余按内置、预设、自定义排列）。
 pub fn build_gallery_entries(store: Option<&ThemeStore>) -> Result<Vec<ThemeGalleryEntry>, String> {
     let themes_root = current_themes_root();
     let mut entries = Vec::with_capacity(Theme::ALL.len());
@@ -440,7 +427,6 @@ fn pagination_controls<Message: Clone + 'static>(app: &View<'_, Message>) -> Ele
     .into()
 }
 
-/// 渲染主题画廊视图。
 pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a, Message> {
     view_with_heading(app, true)
 }
@@ -540,7 +526,6 @@ fn view_with_heading<'a, Message: Clone + 'static>(
     body.spacing(12).into()
 }
 
-/// 供消息层刷新画廊列表，并夹紧当前页码。
 pub fn refresh_gallery_state(state: &mut super::state::ThemesSettingsState) {
     let store = theme_store_from_home();
     match build_gallery_entries(store.as_ref()) {

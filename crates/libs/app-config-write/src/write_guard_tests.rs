@@ -53,7 +53,6 @@ fn cc04_write_guard_shared_modes_and_rejections_preserve_files() {
         guard.write(OsStr::new("shared.json"), b"after", FilePrivacy::Shared).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, mode);
         assert_eq!(fs::read(&path).unwrap(), b"after");
-        // Restore owner-write for the next fixture, independently of replacement.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     guard.write(OsStr::new("new-shared"), b"new", FilePrivacy::Shared).unwrap();
@@ -91,7 +90,6 @@ fn cc04_write_guard_shared_modes_and_rejections_preserve_files() {
 
 #[test]
 fn cc04_write_guard_physical_resource_and_app_ownership_serialize() {
-    // Distinct app IDs still conflict on the same physical directory, reached via an alias.
     let directory = tempfile::tempdir().unwrap();
     let first = lock_app(AppId::Claude, directory.path()).unwrap();
     let alias = directory.path().join(".");
@@ -110,7 +108,6 @@ fn cc04_write_guard_physical_resource_and_app_ownership_serialize() {
     assert!(waiting, "resource ownership must serialize even across app identities");
     assert_eq!(fs::read(directory.path().join("shared")).unwrap(), b"serialized");
 
-    // Same application conflicts across directories; unrelated applications/resources progress.
     let other = tempfile::tempdir().unwrap();
     let first = lock_app(AppId::Claude, directory.path()).unwrap();
     let unrelated = lock_app(AppId::Gemini, other.path()).unwrap();

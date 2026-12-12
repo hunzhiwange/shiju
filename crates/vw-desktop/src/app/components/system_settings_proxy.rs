@@ -1,4 +1,3 @@
-//! 网络设置页输入装配与宿主消息映射。
 use crate::app::{App, Message};
 use iced::Element;
 use desktop_settings_network::system_settings_proxy as domain;

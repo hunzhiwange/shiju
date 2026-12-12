@@ -1,5 +1,3 @@
-//! 验证 AI SDK 流事件、用量、结束原因与错误传播。
-
 use std::collections::HashMap;
 use std::pin::Pin;
 
@@ -19,7 +17,6 @@ use tool_types as tools;
 
 use super::stream_chunk_tests::support::{FakeModel, run_fake_stream};
 
-// These fixtures exercise SDK mapping, not application authorization or usage storage.
 struct StreamHost;
 impl super::super::host::Host for StreamHost {
     fn begin_usage(&self, _: &str, _: &str) -> Option<agent_usage::native::NativeRequest> {
@@ -136,7 +133,6 @@ async fn stop_sequences_field_prevents_fallback_to_stop_when_empty() {
 }
 
 #[tokio::test]
-// 工具定义按键稳定排序，保证请求快照和测试结果可复现。
 async fn tool_definitions_are_added_in_sorted_key_order() {
     let (model, captured) = FakeModel::with_items(vec![]);
     let tools = HashMap::from([
@@ -404,7 +400,6 @@ async fn stream_returns_aborted_when_abort_flag_is_already_set() {
 }
 
 #[tokio::test]
-// 中止监听必须能打断尚无数据的挂起流，而非等待下一块数据。
 async fn abort_change_interrupts_a_pending_stream() {
     let model = FakeModel::with_pending_stream();
     let (tx, rx) = tokio::sync::watch::channel(false);

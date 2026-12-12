@@ -1,4 +1,3 @@
-//! Pinned DimCode Linux installation for CLI-local sessions.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, Stage};
 use serde::Deserialize;

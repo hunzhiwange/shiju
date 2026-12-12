@@ -1,6 +1,3 @@
-//! 验证工具集按运行时能力、配置、安全上下文及动态 MCP 服务完成注册与执行。
-//! 覆盖默认、全量与执行环境构造路径，确保能力缺失时不会注册伪可用工具。
-
 use super::*;
 use crate::{runtime::*, factory::*};
 use crate::tool_search::TOOL_SEARCH_ID;
@@ -96,7 +93,6 @@ fn test_memory(workspace: &Path) -> Arc<dyn Memory> {
     Arc::from(agent_memory::create_memory_for_migration(&mem_cfg.backend, workspace).unwrap())
 }
 
-// 所有工具集用例从同一最小配置出发，只显式开启当前场景所需能力。
 fn test_config(workspace: &Path) -> Config {
     Config {
         workspace_dir: workspace.to_path_buf(),
@@ -147,7 +143,6 @@ fn tool_names(tools: &[Box<dyn Tool>]) -> Vec<&str> {
     tools.iter().map(|tool| tool.name()).collect()
 }
 
-// 本地 stdio 服务用于检查动态工具注册和执行，不依赖用户的 MCP 配置。
 fn write_mcp_fixture_server(dir: &Path) -> PathBuf {
     let script = dir.join("fixture_mcp_server.py");
     std::fs::write(
@@ -304,7 +299,6 @@ fn default_tools_wrapper_uses_native_runtime() {
 
     assert!(names.contains(&"file_read"));
     assert!(names.contains(&"batch"));
-    // The minimal file and shell registry no longer has any deferred entries.
     assert!(!names.contains(&TOOL_SEARCH_ID));
     let session = crate::tool_search::ToolDiscoverySession::new(
         tools.iter().map(|tool| tool.spec()).collect(),

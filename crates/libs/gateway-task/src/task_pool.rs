@@ -1,5 +1,3 @@
-//! 任务池 worktree 池路由模块。
-
 use axum::{Extension, Json};
 use axum::Router;
 use axum::routing::post;

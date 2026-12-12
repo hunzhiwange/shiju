@@ -1,12 +1,9 @@
-//! Wire contracts for application diagnostics owned by the execution host.
-
 use vw_api_app_identity::AppId;
 use vw_api_transport::{ModelId, ProjectId, ProjectScope, ProviderId, TaskId};
 use vw_api_mcp_management::{McpCatalogScope, McpConnectionCheckItem, McpRecordId, McpTransport};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Selects a resource within the tenant authenticated by the gateway.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiagnosticScopeQuery {
@@ -17,7 +14,6 @@ pub struct DiagnosticScopeQuery {
     pub app_id: AppId,
 }
 
-/// The gateway must authorize and resolve these IDs before starting a probe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -36,7 +32,6 @@ pub enum DiagnosticStartRequest {
     Model {
         provider_id: ProviderId,
         model_id: ModelId,
-        /// Probe this client protocol against the saved, authorized upstream only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         protocol: Option<DiagnosticModelProtocol>,
     },
@@ -49,7 +44,6 @@ pub enum DiagnosticStartRequest {
     },
 }
 
-/// Client/upstream wire protocol; selecting one never grants a new endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticModelProtocol {
@@ -69,7 +63,6 @@ pub enum DiagnosticProbeKind {
     Mcp,
 }
 
-/// Server-issued identity returned on acceptance. IDs do not grant access to the job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiagnosticJobIdentity {
@@ -93,7 +86,6 @@ pub struct DiagnosticJobSnapshot {
     pub job: DiagnosticJobIdentity,
     pub state: DiagnosticJobState,
     pub progress: DiagnosticProgress,
-    /// Partial or final results. Absent when detailed results are unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub results: Option<Vec<DiagnosticResult>>,
 }
@@ -101,16 +93,13 @@ pub struct DiagnosticJobSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DiagnosticJobState {
-    // Empty struct variants reject extra payload fields during deserialization.
     Queued {},
     Running {},
-    /// Cancellation has been requested and cleanup is still pending.
     Cancelling {},
     Succeeded {},
     Failed {
         error: DiagnosticFailure,
     },
-    /// The probe has stopped and released its resources.
     Cancelled {},
     Interrupted {},
 }
@@ -123,7 +112,6 @@ pub struct DiagnosticProgress {
     pub total: Option<u32>,
 }
 
-/// Each probe has its own evidence shape, including the identity it applies to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -205,7 +193,6 @@ pub enum DiagnosticOutcome<E> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReachabilityEvidence {
-    /// Any HTTP response establishes reachability, including 401 and 500.
     pub http_status: u16,
     pub slow: bool,
 }
@@ -214,7 +201,6 @@ pub struct ReachabilityEvidence {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SpeedEvidence {
     pub http_status: u16,
-    /// Time to GET response headers after warmup.
     pub latency_ms: u64,
 }
 
@@ -227,32 +213,26 @@ pub struct ModelEvidence {
     pub route: Option<ModelProtocolEvidence>,
 }
 
-/// Attempt identity is retained even when no capability was verified.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelProtocolAttempt {
     pub source_protocol: DiagnosticModelProtocol,
     pub upstream_protocol: DiagnosticModelProtocol,
     pub started_at: vw_api_transport::TimestampMs,
-    /// Absent when authorization failed before resolving the destination.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_fingerprint: Option<String>,
 }
 
-/// Evidence is scoped to this fixed text request, deployment and observation time.
-/// It does not assert tools, thinking, media or streaming support.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelProtocolEvidence {
     pub source_protocol: DiagnosticModelProtocol,
     pub upstream_protocol: DiagnosticModelProtocol,
-    /// SHA-256 of the exact destination; URLs can contain private deployment data.
     pub endpoint_fingerprint: String,
     pub checked_at: vw_api_transport::TimestampMs,
     pub verified_fields: Vec<String>,
 }
 
-/// Successful evidence requires both a valid increment and a valid stream ending.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StreamingEvidence {
@@ -291,7 +271,6 @@ pub enum DiagnosticPhase {
     Cleanup,
 }
 
-/// Stable public classification. Raw upstream errors are kept out of the DTO.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiagnosticFailure {
@@ -311,15 +290,12 @@ pub enum DiagnosticFailureCode {
     InvalidResponse,
 }
 
-/// Queries candidates for one authorized provider without running a probe or saving a draft.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiagnosticEndpointCandidatesQuery {
     pub provider_id: ProviderId,
-    /// The host validates these before issuing references to any draft candidates.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub draft_urls: Vec<String>,
-    /// Optional editor selection, resolved against the application preset catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset_name: Option<String>,
 }
@@ -332,7 +308,6 @@ impl fmt::Debug for DiagnosticEndpointCandidatesQuery {
     }
 }
 
-/// Opaque host-issued reference to a candidate in the authorized provider scope.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct DiagnosticEndpointId(pub String);
@@ -347,7 +322,6 @@ pub struct DiagnosticEndpointCandidatesResponse {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiagnosticEndpointCandidate {
     pub id: DiagnosticEndpointId,
-    /// Display-safe URL prepared by the host.
     pub display_url: String,
     pub sources: Vec<DiagnosticEndpointSource>,
 }

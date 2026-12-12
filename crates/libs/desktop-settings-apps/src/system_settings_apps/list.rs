@@ -1,5 +1,4 @@
 use vw_api_app_identity::{AppId, AppInstallationRuntimeStatus};
-// Application selection stays separate from the selected application configuration.
 
 use super::{
     Action, ViewState,
@@ -633,7 +632,6 @@ fn row_columns<'a, M: 'a>(
     .align_y(Alignment::Center)
 }
 
-/// Returns the selected application within the catalog search scope.
 pub fn selected_app<'a>(state: &ViewState<'a>) -> Option<&'a CatalogRow> {
     state.rows.iter().find(|app| {
         Some(app.entry.id) == state.expanded && presentation::matches_query(app, state.query)

@@ -1,5 +1,3 @@
-//! Environment keys belong to the local gateway and the bundled deployment that declares them.
-
 use std::{collections::HashMap, sync::LazyLock};
 
 use gateway_provider::SelectedConnection;
@@ -231,8 +229,6 @@ pub(super) fn authorize(owner: &ConnectionOwner<'_>, provider: &str) -> Result<(
     Ok(())
 }
 
-/// The store revision covers the selection. A process-private salt also binds
-/// execution to the current key without storing the key or publishing its digest.
 pub(super) fn revision(selection: &str, key: &str, endpoint: Option<&str>) -> String {
     static SALT: LazyLock<Uuid> = LazyLock::new(Uuid::new_v4);
     let mut hash = Sha256::new();

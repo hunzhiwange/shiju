@@ -1,4 +1,3 @@
-//! 原始轨迹补载的候选筛选、稳定键与重试规则。
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 use session_ui_types::ChatSessionStep;
@@ -12,7 +11,6 @@ pub fn retry_delay(attempt: u8) -> Option<Duration> {
     match attempt { 2 => Some(SECOND_RAW_LOAD_DELAY), 3 => Some(THIRD_RAW_LOAD_DELAY), _ => None }
 }
 
-/// 仅借用一次补载筛选实际需要的状态；不含视图或网关能力。
 pub struct RawLoadState<'a> {
     pub steps: &'a [ChatSessionStep],
     pub indices: &'a HashSet<SessionStepRawKey>,
@@ -92,7 +90,6 @@ fn trajectory_turn_id(step: &ChatSessionStep) -> String {
         .unwrap_or_else(|| format!("legacy-step-{}", step.index))
 }
 
-/// 网关结果应用只返回实际需要的载荷或延时重试效果。
 pub enum RawResultEffect {
     None,
     Insert(Value),
@@ -105,7 +102,6 @@ impl RawLoadState<'_> {
             self.clear(key);
             return false;
         }
-        // 较早的回包不能清除较新一次重试的状态。
         if self.attempts.get(key).copied() != Some(attempt) {
             return false;
         }
@@ -156,7 +152,6 @@ pub fn accepted_snapshot(
     (loaded.session.id == session_id).then_some(loaded)
 }
 
-/// 按快照原始稳定键去重；规范化仍由实际插入步骤执行。
 pub fn missing_snapshot_steps(existing: &[ChatSessionStep], incoming: Vec<ChatSessionStep>) -> Vec<ChatSessionStep> {
     let mut known = existing.iter().map(|step| (step.index, step.turn_id.clone())).collect::<Vec<_>>();
     let mut missing = Vec::new();

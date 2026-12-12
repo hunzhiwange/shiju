@@ -1,16 +1,3 @@
-//! 顶层配置聚合模块。
-//!
-//! 本模块定义 VibeWindow 的总配置结构 [`Config`]，负责把各子系统配置组合到一个
-//! 可序列化、可反序列化的统一入口中，供 `vw-agent`、`vw-desktop`、`vw-cli`
-//! 等运行时共享。
-//!
-//! # 主要职责
-//!
-//! - 聚合 provider、runtime、security、memory、tools、channels 等子配置
-//! - 提供默认配置值，确保最小可用启动
-//! - 提供少量配置兼容与归一化辅助函数
-//! - 为 JSON Schema 导出提供统一根结构
-
 use config_provider::{ModelProviderConfig, ProviderApiMode, ProviderConfig};
 use directories::UserDirs;
 use schemars::JsonSchema;
@@ -39,105 +26,58 @@ use config_tools::{
 use config_ui::AppUiConfig;
 use config_worktree::WorktreeSettings;
 
-/// ACP 代理进程配置。
-///
-/// 用于描述如何启动一个 ACP 子代理，包括启动命令、参数以及附加环境变量。
-/// 该结构通常挂载在顶层配置的 `acp` 字段下，按代理名称进行索引。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct AcpAgentConfig {
-    /// 启动 ACP 代理所使用的命令。
     #[serde(default)]
     pub command: String,
-    /// 启动命令的参数列表。
     #[serde(default)]
     pub args: Vec<String>,
-    /// 启动进程时额外注入的环境变量。
     #[serde(default)]
     pub env: HashMap<String, String>,
 }
 
-/// VibeWindow 顶层配置对象。
-///
-/// 这是整个配置系统的根结构，包含运行代理所需的几乎全部静态配置。
-/// 在大多数场景下，外部调用方只需要加载并传递这个结构，而不需要单独处理
-/// 各子模块配置。
-///
-/// # 配置来源
-///
-/// - 共享系统配置数据库
-/// - 项目数据库配置覆盖
-/// - 运行时默认值
-/// - 少量兼容字段别名
-///
-/// # 设计说明
-///
-/// `workspace_dir` 与 `config_path` 使用 `#[serde(skip)]`，因为它们属于运行时解析结果，
-/// 而不是用户手写配置内容本身。
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Config {
-    /// 工作区根目录。
-    ///
-    /// 该字段由运行时注入，不从配置文件中反序列化。
     #[serde(skip)]
     pub workspace_dir: PathBuf,
 
-    /// 当前配置的运行时兼容路径。
-    ///
-    /// 该字段由运行时注入，不从配置文件中反序列化。
     #[serde(skip)]
     pub config_path: PathBuf,
 
-    /// 显式启用的 provider 名称列表。
     #[serde(default)]
     pub enabled_providers: Vec<String>,
 
-    /// UI 或引导流程中优先展示的热门 provider 列表。
     #[serde(default)]
     pub popular_providers: Vec<String>,
 
-    /// 兼容旧格式的 provider 原始配置映射。
     #[serde(default)]
     pub providers: HashMap<String, serde_json::Value>,
 
-    /// 小模型名称，用于轻量任务或回退场景。
     #[serde(default)]
     pub small_model: Option<String>,
 
-    /// 默认 API Key。
     pub api_key: Option<String>,
 
-    /// 默认 API URL。
     pub api_url: Option<String>,
 
-    /// 默认 provider 名称。
-    ///
-    /// 兼容字段别名 `model_provider`。
     #[serde(alias = "model_provider")]
     pub default_provider: Option<String>,
 
-    /// 默认 provider 所使用的 API 线路模式。
     #[serde(default)]
     pub provider_api: Option<ProviderApiMode>,
 
-    /// 默认模型名称。
-    ///
-    /// 兼容字段别名 `model`。
     #[serde(alias = "model")]
     pub default_model: Option<String>,
 
-    /// 预定义模型 provider 档案。
     #[serde(default)]
     pub model_providers: HashMap<String, ModelProviderConfig>,
 
-    /// Provider 级别的附加配置。
     #[serde(default)]
     pub provider: ProviderConfig,
 
-    /// 默认温度参数。
     pub default_temperature: f64,
 
-    /// 可观测性配置。
     #[serde(default)]
     pub observability: ObservabilityConfig,
 
@@ -156,7 +96,6 @@ pub struct Config {
     #[serde(default)]
     pub workspaces: WorkspacesConfig,
 
-    /// Tenant-global host worktree settings; project overrides are forbidden.
     #[serde(default)]
     pub worktree_settings: WorktreeSettings,
 
@@ -199,7 +138,6 @@ pub struct Config {
     #[serde(default)]
     pub browser: BrowserConfig,
 
-    /// Independent, user-scoped computer-control grants.
     #[serde(default)]
     pub computer_control: ComputerControlConfig,
 
@@ -236,10 +174,8 @@ pub struct Config {
     #[serde(default)]
     pub acp: HashMap<String, AcpAgentConfig>,
 
-    /// Saved ACP launch settings, independent of enabled membership.
     #[serde(default)]
     pub acp_saved: HashMap<String, AcpAgentConfig>,
-    /// 用户为 ACP 后端选择的界面图标。
     #[serde(default)]
     pub acp_icons: BTreeMap<String, String>,
 
@@ -377,9 +313,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// 归一化推理等级覆盖值。
-    ///
-    /// 该函数会处理大小写、连字符与下划线差异，并过滤掉无效值。
     pub fn normalize_reasoning_level_override(raw: Option<&str>, source: &str) -> Option<String> {
         let value = raw?.trim();
         if value.is_empty() {
@@ -399,7 +332,6 @@ impl Config {
         }
     }
 
-    /// 解析 provider 配置的推理等级。
     pub fn effective_provider_reasoning_level(&self) -> Option<String> {
         Self::normalize_reasoning_level_override(
             self.provider.reasoning_level.as_deref(),
@@ -407,9 +339,6 @@ impl Config {
         )
     }
 
-    /// 按名称查找模型 provider 档案。
-    ///
-    /// 查找时忽略大小写，并返回标准化后的键名与对应配置副本。
     pub fn lookup_model_provider_profile(
         &self,
         provider_name: &str,

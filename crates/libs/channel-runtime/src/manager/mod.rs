@@ -1,4 +1,3 @@
-//! 通道运行协作模块。
 use std::{sync::Arc, time::Duration};
 use anyhow::Result;
 use channel_types::{self as traits, Channel, SendMessage};

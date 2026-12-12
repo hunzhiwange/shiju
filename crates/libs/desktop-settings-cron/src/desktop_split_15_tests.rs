@@ -1,4 +1,3 @@
-//! Domain-owned Cron view tests. Host retains projection and cross-settings overlays.
 use crate::message::Message;
 use crate::state::{CronAddJobType, CronAddScheduleKind, CronSettingsState, CronSettingsTab};
 use crate::system_settings_cron as domain;

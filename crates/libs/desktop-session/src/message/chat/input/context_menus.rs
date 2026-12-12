@@ -1,4 +1,3 @@
-//! 输入菜单对当前会话编辑器的局部操作。
 use iced::widget::text_editor;
 
 pub fn copy_input_selection(editor: &text_editor::Content) -> String {

@@ -8,7 +8,6 @@ use super::pathing::{
 };
 use super::{Content, ContentType, Error, Node, NodeType, event, ripgrep};
 
-/// 初始化预加载。
 pub fn init_preload(cwd: impl AsRef<Path>) {
     let _ = ripgrep::files(ripgrep::FilesInput {
         cwd: cwd.as_ref().to_path_buf(),
@@ -19,14 +18,12 @@ pub fn init_preload(cwd: impl AsRef<Path>) {
     });
 }
 
-/// 发布文件编辑事件。
 pub fn publish_edited(file: impl Into<String>) {
     let mut props = Map::new();
     props.insert("file".to_string(), Value::String(file.into()));
     bus::publish_value(event::EDITED, Value::Object(props), None);
 }
 
-/// 读取文件内容。
 pub fn read(root: impl AsRef<Path>, file: &str) -> Result<Content, Error> {
     let root = root.as_ref();
     let full = root.join(file);
@@ -77,7 +74,6 @@ pub fn read(root: impl AsRef<Path>, file: &str) -> Result<Content, Error> {
                 mime_type: None,
             });
         }
-        // Preserve the legacy content endpoint's missing-file/directory behavior.
         Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound || full.is_dir() => {
             String::new()
         }
@@ -86,7 +82,6 @@ pub fn read(root: impl AsRef<Path>, file: &str) -> Result<Content, Error> {
     Ok(Content { r#type: ContentType::Text, content, diff: None, encoding: None, mime_type: None })
 }
 
-/// 列出目录内容。
 pub fn list(root: impl AsRef<Path>, dir: Option<&str>) -> Result<Vec<Node>, Error> {
     let root = root.as_ref();
     let resolved = if let Some(dir) = dir { root.join(dir) } else { root.to_path_buf() };
@@ -145,8 +140,6 @@ pub(crate) fn git_ignore_for_directory(
             return false;
         }
 
-        // Git ignore patterns only hide untracked entries. If the index is
-        // unreadable, keep the entry visible.
         let Some(index) = index.get_or_init(|| repo.index().ok()) else {
             return false;
         };

@@ -1,8 +1,3 @@
-//! 验证 ACP 队列 owner 租约文件的获取、刷新、读取与释放。
-//!
-//! 租约记录是多进程队列协调的最小共享状态；这些测试固定磁盘记录中的 pid、
-//! session、heartbeat 和队列深度，确保刷新逻辑只写入当前进程可证明拥有的字段。
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -12,7 +7,6 @@ use vw_acp::{
     refresh_queue_owner_lease_with_now, release_queue_owner_lease, try_acquire_queue_owner_lease,
 };
 
-/// 为每个测试构造独立 home 目录，避免租约文件在并发运行时互相污染。
 fn unique_home_dir() -> PathBuf {
     static UNIQUE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
@@ -20,7 +14,6 @@ fn unique_home_dir() -> PathBuf {
     std::env::temp_dir().join(format!("vw-acp-queue-lease-store-{unique}-{counter}"))
 }
 
-/// 租约应能完整经历获取、刷新、状态读取与释放流程。
 #[tokio::test]
 async fn queue_owner_lease_roundtrip_updates_and_releases() {
     let home_dir = unique_home_dir();
@@ -57,7 +50,6 @@ async fn queue_owner_lease_roundtrip_updates_and_releases() {
     let _ = std::fs::remove_dir_all(home_dir);
 }
 
-/// 刷新租约时 pid 必须来自当前进程，不能信任调用者提供的外部 owner 字段。
 #[tokio::test]
 async fn refresh_queue_owner_lease_clamps_to_current_process_fields() {
     let home_dir = unique_home_dir();

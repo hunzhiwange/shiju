@@ -1,4 +1,3 @@
-//! 预览与编辑器交互：原断言及真实绘制源码。
 mod editor_actions_tests;
 mod editor_options_tests;
 mod editor_popovers_tests;

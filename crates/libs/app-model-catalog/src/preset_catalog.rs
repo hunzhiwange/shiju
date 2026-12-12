@@ -1,5 +1,3 @@
-//! Built-in provider presets for the native model catalog.
-
 use super::preset_pi::{PiModelCapabilities, PiPreset};
 use super::{
     preset_claude::ClaudePreset, preset_codex::CodexPreset, preset_gemini_grok::GeminiGrokPreset,
@@ -68,8 +66,6 @@ static UNIVERSAL_PRESETS: LazyLock<Vec<UniversalPreset>> = LazyLock::new(|| {
         .expect("valid built-in universal presets")
 });
 
-/// Defaults shared by the enabled applications. The reasoning effort is a
-/// configuration default and capabilities of the deployed models remain unknown.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UniversalPreset {
@@ -86,7 +82,6 @@ pub struct UniversalPreset {
 }
 
 impl UniversalPreset {
-    /// The deployment supplies its API base URL separately from the display website.
     pub fn endpoint(
         &self,
         app: AppId,
@@ -117,27 +112,22 @@ pub fn universal_preset(provider_type: &str) -> Option<&'static UniversalPreset>
     universal_presets().iter().find(|preset| preset.provider_type == provider_type)
 }
 
-/// List one application's presets in source order, including hidden rows.
 pub fn claude_presets(app: AppId) -> impl Iterator<Item = &'static ClaudePreset> {
     CLAUDE_PRESETS.iter().filter(move |preset| preset.app_id() == app)
 }
 
-/// Find a preset by its exact source name within one application.
 pub fn claude_preset(app: AppId, name: &str) -> Option<&'static ClaudePreset> {
     claude_presets(app).find(|preset| preset.provider().name == name)
 }
 
-/// List one application's presets in source order, with the official preset first.
 pub fn gemini_grok_presets(app: AppId) -> impl Iterator<Item = &'static GeminiGrokPreset> {
     GEMINI_GROK_PRESETS.iter().filter(move |preset| preset.app_id == app)
 }
 
-/// Find a preset by its exact source name within one application.
 pub fn gemini_grok_preset(app: AppId, name: &str) -> Option<&'static GeminiGrokPreset> {
     gemini_grok_presets(app).find(|preset| preset.name == name)
 }
 
-/// List Codex presets in source order, including hidden rows.
 pub fn codex_presets(app: AppId) -> impl Iterator<Item = &'static CodexPreset> {
     let presets: &[CodexPreset] = match app {
         AppId::Codex => &CODEX_PRESETS,
@@ -146,44 +136,36 @@ pub fn codex_presets(app: AppId) -> impl Iterator<Item = &'static CodexPreset> {
     presets.iter()
 }
 
-/// Find a preset by its exact source name within Codex.
 pub fn codex_preset(app: AppId, name: &str) -> Option<&'static CodexPreset> {
     codex_presets(app).find(|preset| preset.name == name)
 }
 
-/// List OpenCode or OpenClaw presets in source order.
 pub fn opencode_openclaw_presets(
     app: AppId,
 ) -> impl Iterator<Item = &'static OpenCodeOpenClawPreset> {
     OPENCODE_OPENCLAW_PRESETS.iter().filter(move |preset| preset.app_id == app)
 }
 
-/// Find a preset by its exact source name within one application.
 pub fn opencode_openclaw_preset(app: AppId, name: &str) -> Option<&'static OpenCodeOpenClawPreset> {
     opencode_openclaw_presets(app).find(|preset| preset.name == name)
 }
 
-/// List Hermes or Mcode presets in source order.
 pub fn hermes_mcode_presets(app: AppId) -> impl Iterator<Item = &'static HermesMcodePreset> {
     HERMES_MCODE_PRESETS.iter().filter(move |preset| preset.app_id == app)
 }
 
-/// Find a preset by its exact source name within one application.
 pub fn hermes_mcode_preset(app: AppId, name: &str) -> Option<&'static HermesMcodePreset> {
     hermes_mcode_presets(app).find(|preset| preset.name == name)
 }
 
-/// List one application's presets in source order, with the official account first.
 pub fn kimi_dsh_presets(app: AppId) -> impl Iterator<Item = &'static KimiDshPreset> {
     KIMI_DSH_PRESETS.iter().filter(move |preset| preset.app_id() == app)
 }
 
-/// Find a preset by its exact source key within one application.
 pub fn kimi_dsh_preset(app: AppId, provider_key: &str) -> Option<&'static KimiDshPreset> {
     kimi_dsh_presets(app).find(|preset| preset.provider_key == provider_key)
 }
 
-/// List Pi presets in source order.
 pub fn pi_presets(app: AppId) -> impl Iterator<Item = &'static PiPreset> {
     let presets: &[PiPreset] = match app {
         AppId::Pi => &PI_PRESETS.presets,
@@ -192,17 +174,14 @@ pub fn pi_presets(app: AppId) -> impl Iterator<Item = &'static PiPreset> {
     presets.iter()
 }
 
-/// Find a preset by its exact managed provider key within Pi.
 pub fn pi_preset(app: AppId, provider_key: &str) -> Option<&'static PiPreset> {
     pi_presets(app).find(|preset| preset.provider_key == provider_key)
 }
 
-/// Look up reviewed base capabilities by source catalog key.
 pub fn pi_model_capabilities(catalog_key: &str) -> Option<&'static PiModelCapabilities> {
     PI_PRESETS.base_models.get(catalog_key)
 }
 
-/// List OMP presets in source order.
 pub fn omp_presets(app: AppId) -> impl Iterator<Item = &'static OmpPreset> {
     let presets: &[OmpPreset] = match app {
         AppId::Omp => &OMP_PRESETS,
@@ -211,7 +190,6 @@ pub fn omp_presets(app: AppId) -> impl Iterator<Item = &'static OmpPreset> {
     presets.iter()
 }
 
-/// Find a preset by its exact managed provider key within OMP.
 pub fn omp_preset(app: AppId, provider_key: &str) -> Option<&'static OmpPreset> {
     omp_presets(app).find(|preset| preset.provider_key == provider_key)
 }

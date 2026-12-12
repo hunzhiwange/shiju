@@ -1,4 +1,3 @@
-//! 定时任务接入共用的模型及引用选择器。
 use super::{EDITOR_PICKER_SCROLL_ID, EDITOR_REFERENCE_SEARCH_ID, ViewData};
 use crate::message::{Message, SettingsMessage as S};
 use crate::state::{

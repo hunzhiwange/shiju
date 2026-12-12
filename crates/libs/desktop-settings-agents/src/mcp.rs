@@ -1,7 +1,6 @@
 use crate::help::{settings_group_heading_with_help};
 use crate::message::{Event, AgentsMessage};
 use crate::state::*;
-// 智能体的新会话 MCP 选择；连接与凭据仍由外层 MCP 页面管理。
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use iced::{

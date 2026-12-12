@@ -3,7 +3,6 @@ use super::{TerminalMessage, Effect};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::build_palette;
 type TerminalState = crate::TerminalState<Shell>;
-// 终端偏好更新、字号输入合并与异步持久化。
 
 use iced::Task;
 
@@ -53,7 +52,6 @@ fn apply_update(
     }
 }
 
-/// 合并连续输入，并保证同一终端设置最多只有一个在途写入。
 #[derive(Default)]
 pub struct ConfigPersistence {
     pending: serde_json::Map<String, serde_json::Value>,
@@ -115,7 +113,6 @@ pub(super) fn update(
 ) -> Task<TerminalMessage> {
     match message {
         TerminalMessage::FontSizePreview(size) => {
-            // 拖动期间仅更新滑块；ChangeFont 会重排 PTY 历史并复制网格，不能逐像素执行。
             let generation = persistence.preview_font_size(size);
             return super::after(effects,
                 std::time::Duration::from_millis(200),

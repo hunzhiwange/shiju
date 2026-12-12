@@ -1,4 +1,3 @@
-//! Public authentication declaration parsing and safe connection policy.
 use super::t17_tests::{captured, endpoint, list, options, write};
 use super::merge_enabled_plugin_mcp_servers;
 use agent_client_protocol::{HttpHeader, McpServer, McpServerHttp};

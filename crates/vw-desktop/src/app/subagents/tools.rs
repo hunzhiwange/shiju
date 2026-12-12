@@ -1,5 +1,3 @@
-//! Tool activity within the current child transcript.
-
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;

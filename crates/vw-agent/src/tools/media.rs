@@ -1,5 +1,3 @@
-//! Native agent tools for authenticated, session-owned gateway media jobs.
-
 use std::time::Duration;
 
 use agent_gateway::api::media::{MediaErrorCode, MediaJob, MediaJobId, MediaOperation};

@@ -1,8 +1,6 @@
 use super::*;
 
 impl RawItem<'_> {
-    /// 转成 [`ItemRecord`]；Reasoning / AgentMessage / UserMessage 等由 response_item
-    /// 承担的类型返回 `None`。
     pub fn into_record(self, span: JsonlSpan) -> Option<ItemRecord> {
         let id = opt_str(&self.id).unwrap_or_default().to_string();
         match self.ty.as_str() {
@@ -113,7 +111,6 @@ impl RawItem<'_> {
         if files.is_empty() {
             return None;
         }
-        // 只有一个文件且是 unified diff 时才能直接指向它
         let full = (files.len() == 1)
             .then_some(single_diff_pointer)
             .flatten()

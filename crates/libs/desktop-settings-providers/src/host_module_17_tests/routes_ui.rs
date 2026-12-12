@@ -1,4 +1,3 @@
-//! Domain layout, drawing, and interaction contracts migrated from task 17.
 use crate::app_init::state::EmbeddingRouteDraft;
 use crate::embedding_view_message::EmbeddingRoutesMessage;
 use crate::state::ModelRoute;

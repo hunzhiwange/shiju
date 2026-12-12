@@ -24,8 +24,6 @@ pub use session_pipe::{run_stakpak_session, run_stakpak_session_with_started};
 
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// An offline, brokered process. Dropping the job revokes process and pipe access.
-/// Use `wait` or `cancel` to confirm exit and remove the per-launch profile.
 pub struct IsolatedStdio {
     job: Option<WindowsJob>,
     process: OwnedHandle,
@@ -37,14 +35,10 @@ pub struct IsolatedStdio {
     profile: Option<AppContainerProfile>,
 }
 
-/// Start a reviewed native binary with private standard handles in an LPAC.
-/// Run in a Tokio runtime with I/O and time enabled. The caller authorizes all
-/// protocol requests, including any brokered file reads or model access.
 pub fn spawn_isolated_stdio(executable: &Path, args: &[OsString]) -> io::Result<IsolatedStdio> {
     spawn(executable, args, false, false)
 }
 
-/// Start a reviewed binary with a request-local scratch cwd and private stdio.
 pub fn spawn_isolated_stdio_with_scratch(
     executable: &Path,
     args: &[OsString],
@@ -52,7 +46,6 @@ pub fn spawn_isolated_stdio_with_scratch(
     spawn(executable, args, true, false)
 }
 
-/// Start with a scratch cwd and a separate, inherited session pipe.
 pub fn spawn_isolated_stdio_with_session_pipe(
     executable: &Path,
     args: &[OsString],
@@ -69,8 +62,6 @@ fn spawn(executable: &Path, args: &[OsString], scratch: bool, with_session_pipe:
     } else {
         process_sandbox::windows::spawn(job.handle(), executable, args)?
     };
-    // Build the owner before registering I/O so any registration failure also
-    // closes the job before attempting profile cleanup.
     let mut child = IsolatedStdio {
         job: Some(job),
         process,
@@ -89,7 +80,6 @@ fn spawn(executable: &Path, args: &[OsString], scratch: bool, with_session_pipe:
 }
 
 fn register_pipe(pipe: OwnedHandle) -> io::Result<NamedPipeServer> {
-    // The backend created this server end for overlapped I/O. Ownership transfers once.
     unsafe { NamedPipeServer::from_raw_handle(pipe.into_raw_handle()) }
 }
 
@@ -131,7 +121,6 @@ impl IsolatedStdio {
         if let Some(job) = self.job.take() {
             job.shutdown(CLEANUP_TIMEOUT).await?;
         }
-        // A previous shutdown future may have been dropped after taking the job.
         tokio::time::timeout(CLEANUP_TIMEOUT, self.wait_for_exit()).await??;
         if let Some(profile) = self.profile.take() {
             profile.close()?;

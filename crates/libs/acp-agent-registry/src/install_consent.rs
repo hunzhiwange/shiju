@@ -1,4 +1,3 @@
-//! Request-scoped consent for the pinned Poolside Windows artifact.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +31,6 @@ fn poolside_terms(architecture: &str) -> Option<InstallTerms> {
     if !matches!(architecture, "x86_64" | "aarch64") {
         return None;
     }
-    // Read the same compiled-in artifact as the installer, never caller metadata.
     let manifest: serde_json::Value =
         serde_json::from_slice(include_bytes!("managed_runtime/windows/poolside.json")).ok()?;
     let artifact = &manifest[architecture];
@@ -53,7 +51,6 @@ pub fn validate_install_consent(
     consent: Option<&InstallConsent>,
 ) -> Result<(), String> {
     let expected = builtin_agent_install_terms(agent);
-    // Fail closed even if the Poolside manifest becomes invalid or unsupported.
     if cfg!(windows) && agent == "poolside" {
         return require_consent(expected.as_ref(), consent);
     }

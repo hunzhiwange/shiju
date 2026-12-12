@@ -147,7 +147,6 @@ fn clipboard_file_paths() -> Option<String> {
     }
     let mut text = String::new();
     for path in &paths {
-        // File names with terminal control characters cannot safely be typed into a PTY.
         let Some(path) = path.to_str().filter(|path| !path.chars().any(char::is_control)) else {
             continue;
         };

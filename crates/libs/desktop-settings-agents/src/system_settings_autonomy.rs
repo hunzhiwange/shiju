@@ -1,19 +1,4 @@
 use super::autonomy_help::*;
-// 系统执行权限设置界面组件
-//
-// 本模块提供执行权限（Autonomy Settings）的可视化编辑界面，
-// 用于配置代理运行时的权限边界和审批策略。
-//
-// # 主要功能
-//
-// - **权限级别设置**：配置代理的自治级别（只读/监督/完全）
-// - **安全策略**：配置中风险审批、高风险阻断、重定向策略等
-// - **路径与命令控制**：管理允许的命令、禁止的路径、允许的根目录等
-// - **审批流程**：配置自动审批工具、始终询问工具
-//
-// # 配置持久化
-//
-// 所有配置项会通过 Gateway 保存到共享数据库的 `autonomy` 字段中。
 
 use desktop_ui_controls::system_settings_common::{
     help::settings_help_with_details, tabs::settings_tab_button_with_active_help,
@@ -50,7 +35,6 @@ pub const AUTONOMY_TABS: &[SettingsTabDescriptor<AutonomySettingsTab>] = &[
     ),
 ];
 
-/// 构建表单中切换枚举值的分段按钮。
 fn segment_button<'a>(
     label: &'static str,
     is_active: bool,
@@ -158,7 +142,6 @@ fn bool_row<'a>(
     )
 }
 
-/// 渲染当前自治设置标签及其权限和列表控件。
 pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let s = app.autonomy_settings;
     let i18n = I18n::new(app.desktop_locale);

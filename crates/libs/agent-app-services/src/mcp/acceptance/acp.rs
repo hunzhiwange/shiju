@@ -1,4 +1,3 @@
-//! ACP mount contracts using the host's actual SessionBackend and Tool handles.
 use std::{fs, path::Path, sync::Arc};
 use acp_types::{McpCatalogMount, SessionMountRevision, SetSessionMountsRequest};
 use acp_server::server::SessionBackend;

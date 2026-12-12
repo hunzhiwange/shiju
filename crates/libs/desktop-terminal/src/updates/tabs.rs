@@ -1,8 +1,6 @@
 use crate::Shell;
 use super::{TerminalMessage, Effect};
 type TerminalState = crate::TerminalState<Shell>;
-// 管理终端相关消息、配置和标签页状态更新。
-//
 
 use iced::Task;
 
@@ -59,7 +57,6 @@ fn close_tabs(
     reap
 }
 
-/// Schedule dropping retired terminals after iced cancels their subscriptions.
 pub fn reap_retired_task(terminal: &TerminalState) -> Task<TerminalMessage> {
     if terminal.has_retired() {
         Task::done(TerminalMessage::ReapRetired)
@@ -90,7 +87,6 @@ pub(super) fn add_to_pane(
     Task::none()
 }
 
-/// Apply terminal-local state changes and return explicit host effects.
 pub(super) fn update(
     terminal: &mut TerminalState,
     theme: &iced::Theme,

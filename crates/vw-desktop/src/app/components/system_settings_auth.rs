@@ -1,4 +1,3 @@
-//! Account-domain composition and cross-domain usage-message mapping.
 use crate::app::{App, Message};
 use super::apps_usage_cards;
 use desktop_settings_account::{self as account, Event};

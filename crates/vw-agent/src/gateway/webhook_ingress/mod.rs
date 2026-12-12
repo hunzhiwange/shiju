@@ -1,4 +1,3 @@
-//! Concrete query-engine adapter for webhook ingress.
 use super::{AppState, WebhookBody};
 use axum::{Json, http::{HeaderMap, StatusCode}, extract::rejection::JsonRejection};
 use std::net::SocketAddr;

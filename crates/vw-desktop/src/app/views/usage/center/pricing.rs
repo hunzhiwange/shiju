@@ -1,4 +1,3 @@
-//! Desktop composition for the usage pricing panel.
 use crate::app::{App, Message, message::ViewMessage};
 pub use desktop_usage::center::pricing::{Event, State};
 use desktop_usage::center::{Outcome, pricing as domain};

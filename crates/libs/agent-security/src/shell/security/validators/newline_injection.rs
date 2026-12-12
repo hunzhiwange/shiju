@@ -1,8 +1,3 @@
-//! 换行注入 validator。
-//!
-//! Shell 工具一次应执行一条明确命令；引号外换行可能隐藏第二条命令，因此阻断。
-//! 引号内换行是普通字符串内容，由可配置的 `quoted_newline` validator 单独处理。
-
 use super::{SecurityCategory, SecurityValidator, block, has_unquoted_newline, raw};
 use crate::shell::ast::ParsedCommand;
 

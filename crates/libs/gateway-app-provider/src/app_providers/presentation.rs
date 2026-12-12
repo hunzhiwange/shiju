@@ -3,8 +3,6 @@ use vw_api_app_provider_edit::presentation::AppProviderPresentation;
 use vw_api_app_provider_edit::presentation::AppProviderPresentationEntry;
 use vw_api_app_identity::{AppId};
 impl GatewayAppProviderClient {
-    /// Read persisted presentation and apply its category/index/identity ordering.
-    /// Callers render these rows directly, including after a refresh or save.
     pub async fn app_provider_presented_catalog(
         &self,
         app: AppId,

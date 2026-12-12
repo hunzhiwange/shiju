@@ -1,4 +1,3 @@
-//! Domain contracts moved from the executable tool host.
 pub(crate) mod host;
 mod catalog;
 mod context;

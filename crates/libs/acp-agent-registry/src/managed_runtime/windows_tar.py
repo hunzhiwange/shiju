@@ -66,8 +66,6 @@ def materialize_links(runtime, inputs, links):
             raise RuntimeError("Changed Windows ACP TAR CLI target")
         parent = PurePosixPath(name).parent.as_posix()
         create_directory(runtime, parent)
-        # Exclusive creation never overwrites an existing file or follows a leaf
-        # symlink. The generated file loads the original pinned module in place.
         with (runtime / name).open('xb') as output:
             output.write(PLAYWRIGHT_FORWARD)
 
@@ -75,8 +73,6 @@ def materialize_links(runtime, inputs, links):
 def extract(archive_path, runtime, inputs, root, unpacked_size, links=None, empty_directories=()):
     links = links or {}
     validate_links(inputs, links)
-    # Rust has validated the manifest. Keep only exact names and allow
-    # directory headers solely for ancestors of declared files.
     members = {f"{root}/{name}" if root else name: name for name in inputs}
     directories = {
         parent.as_posix()
@@ -107,9 +103,6 @@ def extract(archive_path, runtime, inputs, root, unpacked_size, links=None, empt
 
         long_name = None
         while (header := read(block)) != zero_block:
-            # Only an exact, bounded GNU long-name record naming a declared
-            # member may precede its matching truncated header. Never accept PAX,
-            # long-link targets, sparse entries or general metadata overrides.
             kind = header[156:157]
             if kind not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE,
                             tarfile.SYMTYPE, tarfile.GNUTYPE_LONGNAME) or (kind == tarfile.SYMTYPE and not links):

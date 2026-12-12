@@ -1,5 +1,3 @@
-//! Confirm local cancellation of an execution host's scoped authorization flow.
-
 use super::{
     agent_apps_auth_read::PolicyFile,
     agent_apps_auth_start::{FlowError, Runtime, ScopeQuery, authorize},
@@ -34,7 +32,6 @@ pub(super) async fn cancel(
 
     #[cfg(target_os = "macos")]
     let worker = tokio::runtime::Handle::current();
-    // The worker finishes even if the HTTP client stops waiting for confirmation.
     tokio::task::spawn_blocking(move || {
         let scope = execution.scope();
         let result = runtime.flows.cancel(scope, &id, Instant::now);
@@ -42,7 +39,6 @@ pub(super) async fn cancel(
         if result == Err(AuthErrorCode::ExecutionHostUnavailable)
             && scope.service == vw_api_app_auth::AuthService::ClaudeOfficial
         {
-            // Wait for the async CLI supervisor outside the flow's cleanup lock.
             worker.block_on(runtime.wait_for_claude_cleanup(&id))?;
             return runtime.flows.cancel(scope, &id, Instant::now);
         }

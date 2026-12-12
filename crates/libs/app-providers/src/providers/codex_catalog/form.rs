@@ -1,4 +1,3 @@
-//! Editable Codex supplier fields. Opaque TOML and credentials stay on the executor.
 use super::{identity, settings};
 use crate::providers::{basic, projection, validate_identity, validation};
 use serde_json::Value;
@@ -51,8 +50,6 @@ fn table<'a>(doc: &'a mut DocumentMut, key: &str) -> Result<&'a mut dyn TableLik
     doc.get_mut(key).and_then(Item::as_table_like_mut).ok_or(INVALID)
 }
 
-// Extract only routing/model fields into a new document; re-encoding scalars also drops
-// comments and formatting that could contain credentials. The remainder is never returned.
 fn extract(doc: &mut DocumentMut) -> Result<DocumentMut> {
     use projection::{codex_route::ROW_TOP_FIELDS, fields};
     let mut visible = DocumentMut::new();
@@ -112,7 +109,6 @@ fn merge(doc: &mut DocumentMut, visible: DocumentMut) -> Result<()> {
             let target = table(doc, &key)?;
             for (member, item) in source {
                 if target.contains_key(&member) {
-                    // Never take over an inactive provider table with opaque settings.
                     return Err(INVALID);
                 }
                 target.insert(&member, item);
@@ -251,7 +247,6 @@ pub fn models(
     })
 }
 
-/// Validate the saved card used by the managed account transaction.
 pub fn official_binding_model(row: &Value) -> std::result::Result<Option<String>, AuthErrorCode> {
     let profile: CodexProfile =
         serde_json::from_value(row.get("codex").cloned().ok_or(AuthErrorCode::Unsupported)?)

@@ -1,9 +1,3 @@
-//! TUI 的派生状态入口。
-//!
-//! 当前 selectors 只依赖 `TuiState` 与内部模型，不依赖 renderer，
-//! 这样后续无论是 Ratatui、snapshot 测试还是 shadow compare，都可以复用相同的
-//! 最小计算逻辑。
-
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
@@ -15,7 +9,6 @@ use cli_interaction_model::{
 };
 use unicode_width::UnicodeWidthChar;
 
-/// 状态线可直接消费的汇总结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiStatusSummary {
     pub session_id: Option<String>,
@@ -33,14 +26,12 @@ pub struct TuiStatusSummary {
     pub token_usage: UiTokenUsage,
 }
 
-/// renderer 可直接消费的 transcript 顶层项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TuiTranscriptItem<'a> {
     Standalone(&'a UiMessage),
     AssistantTurn(TuiAssistantTurnGroup<'a>),
 }
 
-/// 单条 assistant turn 的稳定派生视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TuiAssistantTurnGroup<'a> {
     pub(crate) assistant: &'a UiAssistantMessage,
@@ -48,7 +39,6 @@ pub(crate) struct TuiAssistantTurnGroup<'a> {
     pub(crate) children: Vec<TuiAssistantTurnEntry<'a>>,
 }
 
-/// assistant turn 内部的子项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TuiAssistantTurnEntry<'a> {
     Thinking(&'a UiThinkingBlock),
@@ -58,7 +48,6 @@ pub(crate) enum TuiAssistantTurnEntry<'a> {
     CollapsedTools(TuiCollapsedExploreResults<'a>),
 }
 
-/// tool call 与其结果的稳定归并视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TuiToolCallGroup<'a> {
     pub(crate) call: &'a UiToolCall,
@@ -67,7 +56,6 @@ pub(crate) struct TuiToolCallGroup<'a> {
     pub(crate) notices: Vec<&'a UiSystemMessage>,
 }
 
-/// 当前最小折叠模型覆盖的 explore 工具类别。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TuiExploreToolKind {
     Read,
@@ -87,14 +75,12 @@ impl TuiExploreToolKind {
     }
 }
 
-/// 折叠摘要里的工具计数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TuiCollapsedToolCount {
     pub(crate) kind: TuiExploreToolKind,
     pub(crate) count: usize,
 }
 
-/// 连续 explore 类工具结果的折叠摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TuiCollapsedExploreResults<'a> {
     pub(crate) summary: String,
@@ -105,17 +91,12 @@ pub(crate) struct TuiCollapsedExploreResults<'a> {
     pub(crate) notice_count: usize,
 }
 
-/// 搜索文本缓存中的单条消息索引。
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TuiSearchTextCacheEntry {
     text: String,
     ascii_lowercase_text: String,
 }
 
-/// 搜索弹层复用的可搜索文本缓存。
-///
-/// 当前只缓存“每条消息的可搜索文本”和其 ASCII lower 版本，
-/// 让 search query 变更时不再重复做全文字符串拼接与小写化。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct TuiSearchTextCache {
     entries: Vec<TuiSearchTextCacheEntry>,
@@ -156,7 +137,6 @@ impl TuiSearchTextCache {
     }
 }
 
-/// 单个宽度分组下的 transcript layout cache。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TuiTranscriptLayoutCacheBucket {
     pub(crate) content_width: u16,
@@ -183,10 +163,6 @@ impl TuiTranscriptLayoutCacheBucket {
     }
 }
 
-/// 按宽度分组的 transcript wrap/height cache。
-///
-/// 每个 bucket 都只缓存某个 content width 下的顶层 transcript item 行高，
-/// 让 scroll/visible window 在相同宽度下复用估算结果，而不是每次重新 wrap 全段文本。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct TuiTranscriptLayoutCache {
     buckets: BTreeMap<(u16, bool), TuiTranscriptLayoutCacheBucket>,
@@ -288,11 +264,6 @@ impl TuiTranscriptLayoutCache {
     }
 }
 
-/// grouped transcript 的稳定投影视图缓存。
-///
-/// 当前 S4-2a 只先缓存“顶层项边界”和“消息锚点”，
-/// 让滚动、visible window 与 renderer 共享同一份投影结果，
-/// 避免每次交互都从原始消息序列重新分组整段 transcript。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct TuiTranscriptProjectionCache {
     items: Vec<TuiTranscriptProjectionItem>,
@@ -498,7 +469,6 @@ pub(crate) fn derive_transcript_projection_cache(
     TuiTranscriptProjectionCache { items, anchors, keys }
 }
 
-/// 汇总当前状态线关心的统计信息。
 pub fn select_status_summary(state: &TuiState) -> TuiStatusSummary {
     let mut assistant_message_count = 0usize;
     let mut step_count = 0usize;
@@ -1139,7 +1109,6 @@ fn excerpt_around(text: &str, start: usize, end: usize) -> String {
     let preview_end = ceil_char_boundary(text, end.saturating_add(24));
     let prefix = if preview_start > 0 { "..." } else { "" };
     let suffix = if preview_end < text.len() { "..." } else { "" };
-    // 用 […] 标记匹配关键词，便于在预览中直观定位
     let matched = &text[start..end];
     format!("{prefix}{}[{matched}]{}{suffix}", &text[preview_start..start], &text[end..preview_end])
 }

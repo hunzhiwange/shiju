@@ -157,7 +157,6 @@ async fn acp_linux_install_contract_source_install_rediscovers_without_running_b
         install("aionrs", &root, &COUNTED_REVIEW, &approved_recipe(), build, &mut log).await.unwrap();
     assert_eq!(DISCOVERIES.load(Ordering::Relaxed), 2);
 
-    // A fresh recipe instance needs only the compiled digests and the installed tree.
     let fresh = approved_recipe();
     let existing = install("aionrs", &root, &COUNTED_REVIEW, &fresh, must_not_build, &mut log)
         .await

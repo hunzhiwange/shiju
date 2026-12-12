@@ -1,4 +1,3 @@
-//! Kiro's reviewed native scanner appends the request-owned skill view.
 use agent_config::schema::AcpAgentConfig;
 
 const ROOT_ENV: &str = "SHIJU_KIRO_SKILL_ROOT";
@@ -7,8 +6,6 @@ pub(super) fn configure(
     config: &mut AcpAgentConfig,
     view: Option<&super::MountedSkills>,
 ) -> Result<(), super::Error> {
-    // Windows environment names are case insensitive. Check before adding the
-    // owned view, including overrides that replace the scanner's configuration.
     if config.env.keys().any(|key| {
         [
             ROOT_ENV,
@@ -29,7 +26,6 @@ pub(super) fn configure(
             .map_err(super::super::to_api_error)?;
         view.0.root().to_string_lossy().into_owned()
     } else {
-        // Keep the terminal adapter active with no additional skill directory.
         String::new()
     };
     config.env.insert(ROOT_ENV.into(), root);

@@ -56,13 +56,11 @@ fn task_mode_scalar_settings_update_current_runtime() {
 fn goal_mode_stays_enabled_and_independent_from_workflow() {
     let mut app = desktop_session::session::agent::SessionRuntimeState::<()>::new();
 
-    // 默认目标开启；开启工作流不关闭目标
     assert!(app.goal_mode_enabled);
     domain::handle_workflow_mode_toggled(&mut app.workflow_mode_enabled, true);
     assert!(app.workflow_mode_enabled);
     assert!(app.goal_mode_enabled);
 
-    // 关闭请求被忽略，目标模式保持开启
     domain::handle_goal_mode_toggled(&mut app.goal_mode_enabled, false);
     assert!(app.workflow_mode_enabled);
     assert!(app.goal_mode_enabled);
@@ -71,7 +69,6 @@ fn goal_mode_stays_enabled_and_independent_from_workflow() {
     assert!(app.goal_mode_enabled);
     assert!(app.workflow_mode_enabled);
 
-    // 再次开关工作流，目标保持开启
     domain::handle_workflow_mode_toggled(&mut app.workflow_mode_enabled, false);
     domain::handle_workflow_mode_toggled(&mut app.workflow_mode_enabled, true);
     assert!(app.workflow_mode_enabled);

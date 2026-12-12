@@ -1,5 +1,3 @@
-//! Agent Scheduler HTTP 请求与响应契约。
-
 use serde::{Deserialize, Serialize};
 use vw_api_agent_scheduler::{
     AgentTaskDto,

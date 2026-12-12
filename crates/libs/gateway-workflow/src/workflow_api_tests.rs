@@ -1,7 +1,3 @@
-//! 验证工作流应用的持久化、运行和 SSE 消费接口。
-//!
-//! 覆盖未知事件保留、空帧跳过、回调停止、摘要回退及工作流失败状态的错误映射。
-
 use serde_json::json;
 use {
     vw_api_transport::id::COMPANY_ID_HEADER,

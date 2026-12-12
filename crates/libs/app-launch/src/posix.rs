@@ -1,4 +1,3 @@
-//! Execution-host terminal adapter. No client command strings or remote dispatch.
 use super::request::LaunchMaterial;
 use std::path::Path;
 use std::process::Command;
@@ -225,8 +224,6 @@ pub(super) fn terminal_commands(
     }
 }
 
-/// Call only on the authorized execution host, with freshly validated material.
-/// Provider/permission options must be materialized by their owning adapter.
 pub fn launch_posix_terminal(
     preferred: Option<&str>,
     shell: &Path,

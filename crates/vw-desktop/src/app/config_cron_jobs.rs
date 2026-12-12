@@ -1,5 +1,3 @@
-//! Desktop endpoint resolution for cron configuration.
-
 use gateway_cron::{CronJobDto, CronRunDto};
 use vw_api_chat_identity::ReasoningEffortDto;
 

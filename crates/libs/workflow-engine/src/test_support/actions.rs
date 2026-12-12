@@ -56,7 +56,6 @@ pub async fn task_pool_actions_absent_steps_have_no_side_effects<F: Fn(&std::pat
     assert_eq!(repo.head().unwrap().target(), before);
     assert!(repo.index().unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(dir.path().join("output.txt")).unwrap(), "result");
-    // The same graph runs in an ordinary directory without creating Git resources.
     let ordinary = tempfile::tempdir().unwrap();
     assert_eq!(action_graph(&factory, ordinary.path(), vec![], vec![]).await.status, response.status);
     assert!(!ordinary.path().join(".git").exists());

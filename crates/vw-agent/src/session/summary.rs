@@ -1,4 +1,3 @@
-//! Summary composition over the existing session IO owner.
 pub use session_engine::summary::{Error, SummarizeInput, DiffInput, diff, compute_diff};
 pub async fn summarize(input: SummarizeInput) -> Result<(), Error> {
     super::llm::prompt::ensure_host();

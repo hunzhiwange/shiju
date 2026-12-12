@@ -1,4 +1,3 @@
-//! Host composition for the canonical AI SDK implementation.
 use super::host::NativeHost;
 use crate::session::llm::types::{Error, StreamEvent};
 use crate::provider::provider;

@@ -1,5 +1,3 @@
-//! 预览面板：装配内容视图、LSP 覆盖层、标签页和设置浮层。
-
 mod lsp_overlay;
 pub(super) mod tabs;
 mod view;

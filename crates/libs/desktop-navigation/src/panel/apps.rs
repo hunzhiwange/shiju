@@ -1,4 +1,3 @@
-//! Application-tab navigation and the cross-domain actions required after selection.
 use crate::{components::top_bar::types::AppTab, ui_types::Screen};
 pub enum Message {
     OpenApps,
@@ -26,7 +25,6 @@ pub fn update(
     recent_project: Option<&str>,
     message: Message,
 ) -> Option<Effect> {
-    // Only consume the app center when it was the source of the navigation.
     if app.active_tab_id.as_deref() == Some("apps")
         && matches!(
             message,
@@ -90,7 +88,6 @@ pub fn update(
         }
         Message::AppsOpenMostRecent => {
             if let Some(path) = recent_project.map(str::to_owned) {
-                // Close apps tab immediately
                 if let Some(pos) = (*app.open_tabs).iter().position(|t| t.id == "apps") {
                     (*app.open_tabs).remove(pos);
                 }

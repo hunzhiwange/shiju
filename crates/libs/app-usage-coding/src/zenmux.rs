@@ -1,5 +1,3 @@
-//! ZenMux Coding Plan queries against the authorized quota endpoint.
-
 use chrono::DateTime;
 use reqwest::{
     ClientBuilder, Url,
@@ -25,8 +23,6 @@ use provider_model_discovery::is_real_bearer;
 use super::zhipu::{client_builder, read_json, transport_error};
 use app_provider_validation::validation::header_value;
 
-/// Queries the configured ZenMux quota endpoint using credentials resolved on the execution host.
-/// The caller must authorize the endpoint and the use of the credential.
 pub async fn query_zenmux(
     endpoint: &str,
     api_key: &str,

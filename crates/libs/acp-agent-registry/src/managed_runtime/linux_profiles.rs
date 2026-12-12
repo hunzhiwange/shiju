@@ -1,4 +1,3 @@
-//! Supplier-owned Linux install profiles. Host projections retain separate authorization gates.
 use crate::install::InstallLog;
 use std::{future::Future, path::Path, pin::Pin};
 
@@ -15,23 +14,16 @@ pub(super) type Discover = fn(&Path) -> Result<Option<(String, Vec<String>)>, St
 
 #[derive(Clone, Copy)]
 pub(super) enum Profile {
-    /// Preserve the existing route. This supplies no new reviewed Linux entry.
     Existing,
-    /// Preserve the existing native CLI installer, with no reviewed host entry.
     Local,
-    /// Reserve the route and reject installation until a target is reviewed.
     Unavailable,
-    /// Install and rediscover pinned artifacts on reviewed targets.
     Reviewed(&'static Reviewed),
-    /// Verify the installed artifact while keeping the backend's native permission rules.
     ReviewedLocal(&'static Reviewed),
-    /// Host-owned sessions derive a fresh payload from a verified installation.
     #[allow(dead_code, reason = "supplier opts in after its release contract is reviewed")]
     Derived {
         reviewed: &'static Reviewed,
         runtime: super::linux_session_runtime::ContractForTarget,
     },
-    /// Authorize a fixed build recipe before artifact digests are available.
     #[allow(dead_code, reason = "supplier opts in after its source recipe is reviewed")]
     SourceBuiltDerived {
         reviewed: &'static Reviewed,
@@ -80,12 +72,6 @@ const JUNIE: Reviewed = Reviewed {
     verify_launch: junie::verify_launch,
 };
 
-// A supplier can enable its slot in its own file by selecting Reviewed with a
-// target gate, a pinned install and a verifier shared by discovery and spawn.
-// Stage privately and verify before publishing. Discovery rechecks concurrent
-// winners. A launch verifier must reject owned entries on unsupported targets.
-// Only set discover_host for a reviewed host artifact. Its identity passes
-// through the review API; capabilities and isolated launch still gate usage.
 #[path = "linux_profiles/aionrs.rs"]
 mod aionrs;
 #[path = "linux_profiles/auggie.rs"]

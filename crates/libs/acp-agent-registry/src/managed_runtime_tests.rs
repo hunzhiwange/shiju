@@ -222,7 +222,6 @@ async fn corust_managed_install_resolves_and_verifies_native_entry() {
     let root = std::env::var("VW_ACP_INSTALL_ACCEPTANCE_ROOT").unwrap();
     assert!(Path::new(&root).is_absolute());
     let _lock = crate::TEST_HOME_ENV_LOCK.lock().await;
-    // The isolated test process receives VIBEWINDOW_CONFIG_DIR from its caller.
     assert_eq!(std::env::var("VIBEWINDOW_CONFIG_DIR").as_deref(), Ok(root.as_str()));
     crate::install_builtin_agent("corust-agent").await.unwrap();
     let registered = crate::resolve_agent_spec("corust-agent").unwrap();
@@ -264,7 +263,6 @@ async fn glm_managed_runtime_cold_install_initializes_and_rejects_redirection() 
     let expected = directory.join("node_modules").join(AGENT).join(&contract.bin);
     assert!(!directory.exists());
     {
-        // An empty offline cache guarantees the supplier install fails in the stage.
         let _cache = TestEnv::set("npm_config_cache", temp.path().join("offline npm cache"));
         let _offline = TestEnv::set("npm_config_offline", "true");
         let failure = crate::install_builtin_agent(AGENT).await.unwrap_err();
@@ -297,7 +295,6 @@ async fn glm_managed_runtime_cold_install_initializes_and_rejects_redirection() 
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    // Keep the input pipe open through initialize and terminate the same Node child.
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let initialized = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         let mut input = child.stdin.take().unwrap();

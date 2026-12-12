@@ -1,4 +1,3 @@
-//! Shared request behavior assertions against the exact production source modules.
 use super::{chat, messages};
 use axum::http::StatusCode;
 use serde_json::{Value, json};

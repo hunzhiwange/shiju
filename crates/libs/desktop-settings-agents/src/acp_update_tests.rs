@@ -1,5 +1,3 @@
-// 验证 ACP 代理排序、配置刷新与命令复制反馈状态。
-
 use super::sort_acp_agent_names;
 use desktop_config::AcpSettingsSnapshot;
 use crate::acp_update_message::AcpMessage;

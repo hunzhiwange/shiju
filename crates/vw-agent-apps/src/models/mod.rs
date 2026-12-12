@@ -1,5 +1,3 @@
-//! Native model catalog logic. Storage and native publication are owned by callers.
-
 #[cfg(target_os = "macos")]
 pub use app_model_discovery::discovery_agy;
 #[cfg(not(target_arch = "wasm32"))]

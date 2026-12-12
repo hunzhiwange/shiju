@@ -1,4 +1,3 @@
-//! 思考与可见文本的既有分离规则。
 pub fn split_think(raw: &str) -> (Vec<String>, String, bool) {
     let mut thinks = Vec::new();
     let mut visible = String::new();

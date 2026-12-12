@@ -1,4 +1,3 @@
-//! Immutable per-turn plugin selection and cooperative package lifecycle leases.
 use crate::{PluginDiscovery, PluginDiscoveryOptions, discover_plugins};
 use agent_hooks::HookRunner;
 use anyhow::{Result, ensure};
@@ -11,7 +10,6 @@ use std::{
     },
 };
 
-/// Data may be retained by MCP clients; it must never own lifecycle locks.
 pub struct PluginSessionSnapshot {
     options: PluginDiscoveryOptions,
     discovery: PluginDiscovery,
@@ -21,7 +19,6 @@ pub struct PluginSessionSnapshot {
     pub hooks: Option<Arc<HookRunner>>,
     pub required_hooks: bool,
 }
-/// Only the request stack owns leases. Drop joins cancelled asynchronous hooks first.
 pub struct PluginTurnSnapshot {
     pub data: Arc<PluginSessionSnapshot>,
     _leases: Vec<File>,
@@ -97,6 +94,5 @@ impl Drop for PluginTurnSnapshot {
         if let Some(hooks) = &self.async_hooks {
             (self.shutdown)(hooks);
         }
-        // Files are dropped after this method, so cancelled work cannot race publication.
     }
 }

@@ -1,4 +1,3 @@
-//! 应用商店和广场精选共用封面卡片。
 use desktop_app_launch::{
     ShijuAppDetailTarget, ShijuAppsLoadState, ShijuAppsState, ShijuMarketplaceAction,
 };

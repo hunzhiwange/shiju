@@ -1,4 +1,3 @@
-//! 原宿主权限队列断言，直接验证生产转换。
 #[derive(Default)]
 struct Fixture {
     permission_modal_request_id: Option<String>,
@@ -112,7 +111,6 @@ fn handle_permission_approve_all_always_clears_modal_state() {
 }
 
 #[test]
-// 回复后选择相邻请求而不是清空整个队列，保证连续授权流程不会跳项。
 fn handle_permission_approve_once_advances_modal_to_next_request() {
     let mut app = Fixture {
         permission_modal_request_id: Some("b".to_string()),

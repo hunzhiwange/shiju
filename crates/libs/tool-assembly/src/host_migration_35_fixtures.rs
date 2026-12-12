@@ -1,4 +1,3 @@
-//! Stable agent-definition fixture shared by domain and concrete-host regressions.
 use config_agent::DelegateAgentConfig;
 use std::collections::HashMap;
 pub fn agent(mode: &str, allow_as_subagent: bool) -> DelegateAgentConfig {

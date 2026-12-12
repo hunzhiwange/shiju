@@ -1,4 +1,3 @@
-//! Pi directory modal: native defaults are display-only.
 use desktop_ui_controls::system_settings_common::*;
 use super::pi::{Event, Form};
 type Message = Event;

@@ -1,5 +1,3 @@
-// 覆盖配置 API 的认证、租户隔离、项目覆盖与运行时更新。
-
 use super::*;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
 use crate::app::agent::memory::NoneMemory;
@@ -99,14 +97,12 @@ async fn response_json(response: axum::response::Response) -> Value {
     serde_json::from_slice(&bytes).expect("response should be json")
 }
 
-// 请求同时覆盖全局、租户和显式项目目录，防止配置更新越过作用域边界。
 #[test]
 fn routers_build_for_stateless_and_stateful_config_routes() {
     let _: axum::Router<()> = router();
     let _ = stateful_router();
 }
 
-// 读取接口分别验证无状态和有状态入口，确保二者返回相同的有效配置形状。
 #[tokio::test]
 async fn config_providers_returns_defaults_for_available_models() {
     let temp = TempDir::new().expect("temp dir");
@@ -121,8 +117,6 @@ async fn config_providers_returns_defaults_for_available_models() {
         assert!(response.default.contains_key(&provider.id));
     }
 }
-
-// 旧版配置端点继续执行配对认证，并在输出前统一遮蔽密钥。
 
 
 #[tokio::test]
@@ -184,7 +178,6 @@ async fn handle_api_config_put_reports_config_save_failure_without_mutating_runt
     assert!(Arc::ptr_eq(&cached_engine, &retained_engine));
 }
 
-// 成功更新配置后需同步重载派生运行时；任一步构建失败都必须保持旧状态。
 #[tokio::test]
 async fn config_put_reloads_hooks_and_invalidates_query_engines() {
     let _env_lock = crate::test_support::global_async_env_lock().lock().await;
@@ -350,7 +343,6 @@ async fn manual_agent_save_updates_live_resolution_and_survives_instance_restart
 
 }
 
-// The same production guard entrypoint serves the actual host and the domain tests.
 #[tokio::test]
 async fn config_host_enforces_pairing_before_parsing_put() {
     let token = "paired-token".to_string();

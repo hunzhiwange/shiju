@@ -1,52 +1,10 @@
 use iced::{Background, Color, Theme};
 use iced::widget::container;
-/// 判断当前主题是否为暗色主题
-///
-/// 通过计算背景色的平均亮度来判断主题类型。
-/// 当 RGB 三通道的平均值小于 0.35 时，认为是暗色主题。
-///
-/// # 参数
-///
-/// - `theme`: 当前 Iced 主题的引用
-///
-/// # 返回值
-///
-/// 如果是暗色主题返回 `true`，否则返回 `false`
-///
-/// # 示例
-///
-/// ```ignore
-/// let theme = Theme::Dark;
-/// if is_dark_theme(&theme) {
-///     // 应用暗色主题样式
-/// }
-/// ```
 pub(super) fn is_dark_theme(theme: &Theme) -> bool {
     let background = theme.palette().background;
     (background.r + background.g + background.b) / 3.0 < 0.35
 }
 
-/// 工作区操作按钮样式生成器
-///
-/// 为工作区的"重置"和"删除"按钮生成统一样式。
-/// 样式会根据主题类型和按钮状态动态调整。
-///
-/// # 参数
-///
-/// - `theme`: 当前 Iced 主题的引用
-/// - `status`: 按钮的当前状态（悬停、按下、禁用等）
-///
-/// # 返回值
-///
-/// 返回配置好的按钮样式对象
-///
-/// # 样式规则
-///
-/// - 悬停状态：红色背景 (RGB: 220, 38, 38)
-/// - 按下状态：深红色背景 (RGB: 185, 28, 28)
-/// - 禁用/默认状态：根据主题返回灰色背景
-/// - 文字颜色始终为白色
-/// - 圆角半径为 999.0（完全圆角）
 pub(super) fn worktree_action_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,

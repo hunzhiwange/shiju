@@ -1,4 +1,3 @@
-//! Launch the installed helper as a macOS application with its own TCC identity.
 use std::ffi::{CString, c_void};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -63,7 +62,6 @@ fn check_os_status(status: i32) -> io::Result<()> {
 
 fn verify(code: &Owned, requirement: &str) -> io::Result<()> {
     let requirement = CString::new(requirement)?;
-    // SAFETY: These are live Core Foundation objects and Security out-parameters.
     unsafe {
         let string =
             Owned::new(CFStringCreateWithCString(ptr::null(), requirement.as_ptr(), 0x0800_0100))?;
@@ -89,7 +87,6 @@ fn verify_peer(channel: &UnixStream, hash: &str) -> io::Result<()> {
             "control service peer UID mismatch",
         ));
     }
-    // An audit token identifies the actual socket peer, even if its PID is recycled.
     let mut token = [0u32; 8];
     let mut length = std::mem::size_of_val(&token) as libc::socklen_t;
     let result = unsafe {
@@ -110,7 +107,6 @@ fn verify_peer(channel: &UnixStream, hash: &str) -> io::Result<()> {
             "invalid control service peer audit token",
         ));
     }
-    // SAFETY: The kernel populated the audit token and its size was checked above.
     let code = unsafe {
         let data = Owned::new(CFDataCreate(ptr::null(), token.as_ptr().cast(), length as isize))?;
         let attributes = Owned::new(CFDictionaryCreate(
@@ -138,7 +134,6 @@ fn app_bundle(executable: &Path) -> io::Result<&Path> {
         })
 }
 
-/// Only a one-use rendezvous path crosses Launch Services. Bootstrap data stays on the authenticated socket.
 pub async fn launch(executable: &Path, mode: &str) -> io::Result<UnixStream> {
     tokio::time::timeout(Duration::from_secs(10), async {
         let app = app_bundle(executable)?;
@@ -179,7 +174,6 @@ pub async fn connect_to_launcher(rendezvous: &Path) -> io::Result<UnixStream> {
     }
     let value = String::from_utf8_lossy(&output.stdout);
     let hash = code_hash(&value)?;
-    // The pin must be part of this running app's signed Info.plist.
     let code = unsafe {
         let mut code = ptr::null();
         check_os_status(SecCodeCopySelf(0, &mut code))?;

@@ -28,8 +28,6 @@ fn acp_linux_deepagents_production_gates_stay_closed_for_the_v6_candidate() {
 #[cfg(target_os = "linux")]
 #[test]
 fn acp_linux_deepagents_explicit_entry_cannot_bypass_session_model_gate() {
-    // A local install or private v6 overlay is not a reviewed session-model host.
-    // Reject before executable lookup, even when the selected-model flags match.
     for command in [
         "deepagents-acp",
         "/fixture/config/acp-runtime/deepagents-0.1.42-model-source-v5/node_modules/.bin/deepagents-acp",

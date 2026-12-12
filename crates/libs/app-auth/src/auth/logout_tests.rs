@@ -166,7 +166,6 @@ async fn auth6_logout_rejects_invalid_or_stale_input() {
     let mut rotated = initial.clone();
     rotated["records"][GRANT] = grant("fixture-rotated-grant", ISSUER);
     let path = fixture.credentials.clone();
-    // JSON text preserves numeric scalars with arbitrary_precision enabled.
     let yaml = serde_json::to_string(&rotated).unwrap();
     let attempt = flows
         .start_with_cleanup(
@@ -352,7 +351,6 @@ async fn auth6_revoke_race_rejects_invalid_or_stale_input() {
             super::accounts::remove_managed_oauth_file(&lease).unwrap();
             assert_eq!(lease.read().err().as_deref(), Some("official account not found"));
             drop(lease);
-            // Recreating the same account with identical bytes must not validate the old response.
             xai::seed(&store, scope, xai::ACCOUNT, 1);
         } else {
             let token = reqwest::Url::parse(&action).unwrap();

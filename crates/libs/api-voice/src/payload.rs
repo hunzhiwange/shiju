@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_AUDIO_SAMPLES: usize = 2400;
 pub const MAX_AUDIO_BYTES: usize = 4800;
-/// The sole negotiated media format in v1: raw little-endian PCM16, mono, 24 kHz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AudioFormat {
@@ -54,7 +53,6 @@ pub(crate) fn validate_audio(audio: &str, samples: usize) -> Result<(), &'static
     Ok(())
 }
 
-/// One in-memory PNG, with no URLs, OCR instructions or permission changes.
 pub const MAX_SCREEN_BYTES: usize = 40 * 1024;
 pub const MAX_SCREEN_EDGE: u32 = 1024;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

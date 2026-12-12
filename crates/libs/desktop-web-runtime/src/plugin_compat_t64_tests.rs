@@ -1,4 +1,3 @@
-//! Explicit macOS UI acceptance, using an isolated source package and control directory.
 use serde_json::{Value, json};
 use std::{
     fs,

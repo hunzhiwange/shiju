@@ -1,5 +1,3 @@
-//! Managed account mutations on the Gateway management routes.
-
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Serialize;
 use vw_api_app_auth::{AuthErrorCode, AuthService};
@@ -7,7 +5,6 @@ use vw_api_app_auth::{AuthErrorCode, AuthService};
 use super::agent_apps_auth_flow::send_auth_request;
 use super::{AgentAppsAuthCredentials, AgentAppsAuthError, GatewayAppAuthClient};
 
-/// Selects the accounts to sign out locally in the given authorization scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "selection", rename_all = "snake_case")]
 pub enum AgentAppsAuthLogout<'a> {
@@ -22,7 +19,6 @@ struct BindingRequest<'a> {
 }
 
 impl GatewayAppAuthClient {
-    /// Bind a supplier to an account, or remove the binding with `None`.
     pub async fn agent_apps_auth_bind(
         &self,
         host_id: &str,
@@ -32,7 +28,6 @@ impl GatewayAppAuthClient {
         account_id: Option<&str>,
     ) -> Result<(), AgentAppsAuthError> {
         if service == AuthService::KimiOauth {
-            // Kimi supplier keys can include spaces and Unicode. Keep the key in one URL segment.
             if provider_id.trim().is_empty()
                 || provider_id.len() > 128
                 || provider_id.chars().any(char::is_control)
@@ -59,7 +54,6 @@ impl GatewayAppAuthClient {
         Ok(())
     }
 
-    /// Select a default account in the given authorization scope.
     pub async fn agent_apps_auth_set_default(
         &self,
         host_id: &str,
@@ -79,7 +73,6 @@ impl GatewayAppAuthClient {
         Ok(())
     }
 
-    /// Delete an account. The host refuses deletion while a supplier still references it.
     pub async fn agent_apps_auth_delete(
         &self,
         host_id: &str,
@@ -99,7 +92,6 @@ impl GatewayAppAuthClient {
         Ok(())
     }
 
-    /// Sign out locally while retaining account records and supplier bindings.
     pub async fn agent_apps_auth_logout(
         &self,
         host_id: &str,
@@ -116,8 +108,6 @@ impl GatewayAppAuthClient {
         Ok(())
     }
 
-    /// Request upstream revocation. `RemoteRevocationUnconfirmed` means local logout
-    /// committed but the upstream service did not confirm revocation.
     pub async fn agent_apps_auth_revoke(
         &self,
         host_id: &str,

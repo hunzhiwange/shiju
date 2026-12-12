@@ -1,4 +1,3 @@
-//! Desktop mapping for the agents domain's local events and borrowed inputs.
 use crate::app::message::settings::{
     AcpMessage, AgentConfigTabMessage, McpMessage, SettingsMessage,
 };

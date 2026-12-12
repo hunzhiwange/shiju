@@ -1,5 +1,3 @@
-// 验证多模态模型选择、OCR 前置条件与图像限制边界。
-
 use super::*;
 use crate::app::App;
 

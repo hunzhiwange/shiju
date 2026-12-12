@@ -1,4 +1,3 @@
-//! OMP native directory modal; all defaults and profile information are read-only.
 use desktop_ui_controls::system_settings_common::*;
 use super::omp::{Event, Form};
 type Message = Event;

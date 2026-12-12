@@ -1,4 +1,3 @@
-//! 兼容门面：生命周期行为由 gateway-app-lifecycle 拥有。
 use vw_api_app_operations::{AppActionExecutionResult, AppActionPreview, AppActionPreviewRequest, AppActionSubmitRequest, AppOperationStatus};
 use super::GatewayClient;
 #[cfg(any(test, target_arch = "wasm32"))]

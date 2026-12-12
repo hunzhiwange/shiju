@@ -1,5 +1,3 @@
-//! 共享节点字段组件测试，覆盖草稿转换、编辑事件与暗黑主题构建路径。
-
 use super::node_editor_fields::*;
 use super::*;
 use desktop_workflow_state::state::{

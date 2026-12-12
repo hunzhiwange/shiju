@@ -1,4 +1,4 @@
-#![allow(dead_code)] // Also imported by host cross-domain routing tests.
+#![allow(dead_code)]
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 use serde_json::json;
 pub fn model(

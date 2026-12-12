@@ -1,30 +1,3 @@
-//! 技能来源域名规范化与信任匹配；不执行交互或持久化。
-
-/// 规范化域名条目
-///
-/// 将用户输入的域名字符串转换为标准化的域名格式，处理过程包括：
-/// 1. 去除首尾空白字符
-/// 2. 转换为小写
-/// 3. 移除 `https://` 或 `http://` 协议前缀
-/// 4. 移除路径、查询参数和片段（只保留主机部分）
-/// 5. 移除通配符前缀（如 `*.`）和开头的点
-/// 6. 移除端口号
-///
-/// # 参数
-///
-/// * `raw` - 原始的域名输入字符串，可能包含协议、路径、端口等
-///
-/// # 返回值
-///
-/// 返回规范化后的域名字符串。如果输入为空或仅包含空白字符，返回空字符串。
-///
-/// # 示例
-///
-/// ```ignore
-/// assert_eq!(normalize_domain_entry("  HTTPS://GitHub.COM/foo/bar  "), "github.com");
-/// assert_eq!(normalize_domain_entry("*.example.com"), "example.com");
-/// assert_eq!(normalize_domain_entry("example.com:8080"), "example.com");
-/// ```
 fn normalize_domain_entry(raw: &str) -> String {
     let mut s = raw.trim().to_ascii_lowercase();
     if s.is_empty() {
@@ -43,21 +16,6 @@ fn normalize_domain_entry(raw: &str) -> String {
     s
 }
 
-/// 规范化域名列表
-///
-/// 对域名列表进行批量规范化处理，包括：
-/// 1. 对每个条目应用 `normalize_domain_entry` 规范化
-/// 2. 过滤掉空条目
-/// 3. 按字母顺序排序
-/// 4. 去除重复项
-///
-/// # 参数
-///
-/// * `entries` - 可变引用，待规范化的域名列表
-///
-/// # 副作用
-///
-/// 直接修改传入的向量，替换为规范化后的结果。
 pub fn normalize_domain_list(entries: &mut Vec<String>) {
     let mut normalized = entries
         .iter()
@@ -69,28 +27,6 @@ pub fn normalize_domain_list(entries: &mut Vec<String>) {
     *entries = normalized;
 }
 
-/// 检查主机名是否匹配受信任的域名
-///
-/// 判断给定的主机名是否属于受信任域名或其子域名。支持通配符匹配，
-/// 即如果信任域名为 `example.com`，则 `sub.example.com` 也会被视为匹配。
-///
-/// # 参数
-///
-/// * `host` - 待检查的主机名（URL 中的主机部分）
-/// * `trusted_domain` - 受信任的域名模式
-///
-/// # 返回值
-///
-/// 如果主机名完全匹配受信任域名，或是受信任域名的子域名，返回 `true`；
-/// 否则返回 `false`。如果任一参数规范化后为空，返回 `false`。
-///
-/// # 示例
-///
-/// ```ignore
-/// assert!(host_matches_trusted_domain("github.com", "github.com"));
-/// assert!(host_matches_trusted_domain("api.github.com", "github.com"));
-/// assert!(!host_matches_trusted_domain("github.io", "github.com"));
-/// ```
 pub fn host_matches_trusted_domain(host: &str, trusted_domain: &str) -> bool {
     let host = normalize_domain_entry(host);
     let trusted = normalize_domain_entry(trusted_domain);
@@ -100,19 +36,6 @@ pub fn host_matches_trusted_domain(host: &str, trusted_domain: &str) -> bool {
     host == trusted || host.ends_with(&format!(".{trusted}"))
 }
 
-/// 检查主机名是否匹配任一域名列表中的条目
-///
-/// 遍历域名列表，检查主机名是否匹配其中任一域名。
-///
-/// # 参数
-///
-/// * `host` - 待检查的主机名
-/// * `entries` - 域名列表
-///
-/// # 返回值
-///
-/// 如果主机名匹配列表中的任一域名（包括子域名匹配），返回 `true`；
-/// 否则返回 `false`。
 pub fn host_matches_any_domain(host: &str, entries: &[String]) -> bool {
     entries.iter().any(|entry| host_matches_trusted_domain(host, entry))
 }
@@ -123,76 +46,25 @@ use crate::types::SkillDownloadPolicy;
 use anyhow::{Context, Result};
 use std::path::Path;
 
-/// 获取策略配置文件的完整路径
-///
-/// 根据技能目录路径构建策略配置文件的完整文件系统路径。
-///
-/// # 参数
-///
-/// * `skills_path` - 技能存储目录的路径
-///
-/// # 返回值
-///
-/// 返回策略配置文件的完整路径（`{skills_path}/{SKILL_DOWNLOAD_POLICY_FILE}`）。
 fn download_policy_path(skills_path: &Path) -> std::path::PathBuf {
     skills_path.join(SKILL_DOWNLOAD_POLICY_FILE)
 }
 
-/// 加载或初始化技能下载策略
-///
-/// 从技能目录中加载策略配置文件，如果文件不存在则创建默认配置。
-/// 加载后会自动合并系统预置的技能别名，并规范化域名列表。
-///
-/// # 参数
-///
-/// * `skills_path` - 技能存储目录的路径
-///
-/// # 返回值
-///
-/// 成功时返回 `SkillDownloadPolicy` 实例，失败时返回错误。
-///
-/// # 处理逻辑
-///
-/// 1. 如果配置文件不存在：
-///    - 创建默认策略配置
-///    - 保存到磁盘
-///    - 返回默认策略
-/// 2. 如果配置文件存在：
-///    - 读取并解析 TOML 配置
-///    - 合并缺失的预置技能别名
-///    - 规范化信任域名和阻止域名列表
-///    - 如果有变更则保存更新后的配置
-///    - 返回策略实例
-///
-/// # 错误
-///
-/// - 文件读取失败
-/// - 配置保存失败
-///
-/// # 示例
-///
-/// ```ignore
-/// let policy = load_or_init_skill_download_policy(Path::new("/path/to/skills"))?;
-/// println!("Trusted domains: {:?}", policy.trusted_domains);
-/// ```
 pub fn load_or_init_skill_download_policy(
     skills_path: &Path,
 ) -> Result<SkillDownloadPolicy> {
     let path = download_policy_path(skills_path);
-    // 如果配置文件不存在，创建默认策略并保存
     if !path.exists() {
         let policy = SkillDownloadPolicy::default();
         save_skill_download_policy(skills_path, &policy)?;
         return Ok(policy);
     }
 
-    // 读取并解析现有配置文件
     let raw = std::fs::read_to_string(&path)
         .with_context(|| format!("failed to read skill download policy {}", path.display()))?;
     let mut policy: SkillDownloadPolicy = toml::from_str(&raw).unwrap_or_default();
     let mut policy_changed = false;
 
-    // 合并预置的技能别名：如果用户配置中缺少某个预置别名，则添加
     for (alias, source) in crate::constants::default_preloaded_skill_aliases() {
         if let std::collections::btree_map::Entry::Vacant(entry) = policy.aliases.entry(alias) {
             entry.insert(source);
@@ -200,7 +72,6 @@ pub fn load_or_init_skill_download_policy(
         }
     }
 
-    // 规范化域名列表，并检查是否有变更
     let before_trusted = policy.trusted_domains.clone();
     let before_blocked = policy.blocked_domains.clone();
     normalize_domain_list(&mut policy.trusted_domains);
@@ -209,35 +80,12 @@ pub fn load_or_init_skill_download_policy(
         policy_changed = true;
     }
 
-    // 如果有任何变更，保存更新后的配置
     if policy_changed {
         save_skill_download_policy(skills_path, &policy)?;
     }
     Ok(policy)
 }
 
-/// 保存技能下载策略到磁盘
-///
-/// 将策略配置序列化为 TOML 格式并写入磁盘。保存前会自动规范化
-/// 信任域名和阻止域名列表，确保存储格式的一致性。
-///
-/// # 参数
-///
-/// * `skills_path` - 技能存储目录的路径
-/// * `policy` - 待保存的策略配置引用
-///
-/// # 返回值
-///
-/// 成功时返回 `Ok(())`，失败时返回错误。
-///
-/// # 错误
-///
-/// - TOML 序列化失败
-/// - 文件写入失败
-///
-/// # 注意事项
-///
-/// 保存时会先克隆策略对象并规范化域名列表，不会修改传入的原始策略对象。
 pub fn save_skill_download_policy(
     skills_path: &Path,
     policy: &SkillDownloadPolicy,
@@ -253,100 +101,28 @@ pub fn save_skill_download_policy(
     Ok(())
 }
 
-/// 解析技能源地址别名
-///
-/// 将可能为别名的源地址解析为实际的源地址。如果传入的字符串在
-/// 策略的别名映射中存在，则返回对应的实际地址；否则返回原字符串。
-///
-/// # 参数
-///
-/// * `source` - 可能是别名的源地址字符串
-/// * `policy` - 当前的策略配置
-///
-/// # 返回值
-///
-/// 返回解析后的实际源地址字符串。
-///
-/// # 示例
-///
-/// ```ignore
-/// // 假设策略中有别名 "core" -> "https://github.com/example/core"
-/// let resolved = resolve_skill_source_alias("core", &policy);
-/// assert_eq!(resolved, "https://github.com/example/core");
-///
-/// // 未知别名返回原字符串
-/// let resolved = resolve_skill_source_alias("https://other.com/skill", &policy);
-/// assert_eq!(resolved, "https://other.com/skill");
-/// ```
 pub fn resolve_skill_source_alias(source: &str, policy: &SkillDownloadPolicy) -> String {
     policy.aliases.get(source.trim()).cloned().unwrap_or_else(|| source.to_string())
 }
 
-/// 确保技能源域名的信任状态
-///
-/// 在下载技能前检查源域名的信任状态，执行必要的安全验证。
-/// 这是技能下载安全机制的核心函数。
-///
-/// # 参数
-///
-/// * `source` - 技能源地址（可能是 URL 或别名）
-/// * `policy` - 可变引用，当前的策略配置（可能会被更新）
-/// * `skills_path` - 技能存储目录的路径
-///
-/// # 返回值
-///
-/// 成功时返回 `Ok(())`，表示可以安全地从该源下载；
-/// 失败时返回错误，表示不应下载。
-///
-/// # 处理逻辑
-///
-/// 1. 从源地址中提取所有需要检查的 URL
-/// 2. 对每个 URL 的主机名执行检查：
-///    - 如果在阻止列表中，立即拒绝
-///    - 如果在信任列表中，允许继续
-///    - 如果是未知域名：
-///      - 非交互模式：拒绝下载
-///      - 交互模式（非 WASM）：询问用户是否信任
-///        - 用户确认信任：添加到信任列表
-///        - 用户拒绝：添加到阻止列表并拒绝下载
-///      - WASM 模式：拒绝下载（无法交互确认）
-/// 3. 如果策略有变更，保存到磁盘
-///
-/// # 错误
-///
-/// - 域名在阻止列表中
-/// - 非交互模式下遇到未知域名
-/// - 用户拒绝信任该域名
-/// - WASM 模式下无法交互确认
-/// - 交互式确认失败（如 I/O 错误）
-/// - 策略保存失败
-///
-/// # 安全考虑
-///
-/// 此函数是防止从恶意源下载技能的第一道防线，确保用户明确知晓
-/// 并批准从未知来源下载内容。
 pub fn ensure_source_domain_trust(
     source: &str,
     policy: &mut SkillDownloadPolicy,
     skills_path: &Path,
 ) -> Result<()> {
-    // 从源地址中提取所有需要检查信任状态的 URL
     let urls = source_urls_for_trust_check(source);
     if urls.is_empty() {
         return Ok(());
     }
 
-    // 检测是否在交互式终端环境中运行
     let interactive = source_domain_trust_can_prompt_interactively();
     let mut policy_changed = false;
 
     for url in urls {
-        // 提取 URL 的主机名部分
         let Some(host) = extract_link_host(&url) else {
             continue;
         };
 
-        // 检查是否在阻止列表中：如果是，直接拒绝下载
         if host_matches_any_domain(&host, &policy.blocked_domains) {
             anyhow::bail!(
                 "Domain '{host}' is explicitly blocked for skill downloads. \
@@ -356,12 +132,10 @@ pub fn ensure_source_domain_trust(
             );
         }
 
-        // 检查是否在信任列表中：如果是，允许继续
         if host_matches_any_domain(&host, &policy.trusted_domains) {
             continue;
         }
 
-        // 未知域名处理：非交互模式下直接拒绝
         if !interactive {
             anyhow::bail!(
                 "Refusing to download skill from untrusted domain '{host}' in non-interactive mode. \
@@ -371,26 +145,23 @@ pub fn ensure_source_domain_trust(
             );
         }
 
-        // 交互模式下询问用户是否信任该域名（非 WASM 平台）
         #[cfg(not(target_arch = "wasm32"))]
         {
             let trust = dialoguer::Confirm::new()
                 .with_prompt(format!(
                     "First time downloading a skill from '{host}'. Trust this domain for future downloads?"
                 ))
-                .default(false)  // 默认不信任，需要用户明确确认
+                .default(false)
                 .interact()
                 .context("failed to read domain trust confirmation")?;
 
             if trust {
-                // 用户确认信任：添加到信任列表
                 policy.trusted_domains.push(host);
                 policy_changed = true;
                 continue;
             }
         }
 
-        // WASM 平台无法进行交互式确认
         #[cfg(target_arch = "wasm32")]
         {
             anyhow::bail!(
@@ -398,13 +169,11 @@ pub fn ensure_source_domain_trust(
             );
         }
 
-        // 用户拒绝信任：添加到阻止列表并拒绝下载
         policy.blocked_domains.push(host);
         save_skill_download_policy(skills_path, policy)?;
         anyhow::bail!("Skill download canceled because the source domain was not trusted.");
     }
 
-    // 如果策略有变更（如新增了信任域名），保存到磁盘
     if policy_changed {
         save_skill_download_policy(skills_path, policy)?;
     }

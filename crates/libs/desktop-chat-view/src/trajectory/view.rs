@@ -11,7 +11,6 @@ pub enum Message {
 use iced::widget::{Space, column, container, mouse_area, opaque, row, stack, text, text_input};
 use iced::{Element, Length, Theme};
 
-/// 组合概览、搜索账本和详情检查器，数据始终来自当前活跃会话快照。
 pub fn view<'a>(i18n: desktop_i18n::I18n, projection: &'a TrajectoryProjection, details_state: &'a TrajectoryDetailsState, controls: &TrajectoryControlsState, session_id: Option<&str>, search_text: &'a str, loading_count: usize, error_count: usize) -> Element<'a, Message> {
     let selected_record_id = details_state.selected_record_id();
     let select_record = |record_id| Message::TrajectoryRecordSelected(record_id);

@@ -1,4 +1,3 @@
-//! User-scoped recovery for the built-in, direct local gateway.
 use std::{
     collections::HashSet,
     ffi::{CStr, c_char},
@@ -97,8 +96,6 @@ impl Supervisor {
                 {
                     return Ok(None);
                 }
-                // An explicit retry can replace its own unconfirmed recovery PTY once
-                // the report window has closed and the local PTY has been reaped.
                 terminal::stop_recovery_pty(&pty, false);
                 record = claim_store.get(&claim_scope, &claim_id).map_err(store_error)?;
             }
@@ -172,7 +169,6 @@ impl HostIdentity {
 fn kernel_uuid(name: &CStr) -> Option<Uuid> {
     let mut value = [0 as c_char; 64];
     let mut size = value.len();
-    // SAFETY: Read a NUL-terminated value into a buffer of the supplied size.
     if unsafe {
         libc::sysctlbyname(
             name.as_ptr(),
@@ -186,7 +182,6 @@ fn kernel_uuid(name: &CStr) -> Option<Uuid> {
     {
         return None;
     }
-    // SAFETY: c_char and u8 have identical layout. The bytes are checked below.
     let bytes = unsafe { std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), size) };
     let value = CStr::from_bytes_with_nul(bytes).ok()?.to_str().ok()?;
     Uuid::parse_str(value).ok().filter(|id| !id.is_nil())
@@ -201,7 +196,6 @@ fn process_ended(process: ProcessIdentity) -> bool {
 }
 
 fn pid_absent(pid: libc::pid_t) -> bool {
-    // SAFETY: Signal zero only checks existence. Negative IDs select the PTY process group.
     unsafe {
         libc::kill(pid, 0) == -1
             && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
@@ -261,7 +255,6 @@ async fn apply(
     let supervisor = authority.recovery().ok_or_else(unavailable)?;
     let scope = project_scope(tenant, params.project)?;
     let directories = project_directories(&scope).await?;
-    // An HTTP disconnect must not cancel a claimed attempt between spawning and registration.
     chatgpt::spawn_with_local(async move {
         let identity = supervisor.identity()?;
         let request = match &action {
@@ -443,7 +436,6 @@ fn status(
             {
                 (Status::Unavailable, Some(Reason::ConfirmationUnavailable))
             }
-            // An initial launch can already accept input while Codex waits for hook approval.
             RecoveryState::Starting if record.reference.is_none() => (Status::Attached, None),
             RecoveryState::Starting => (Status::Starting, None),
             _ if record.reopened => (Status::Reopened, None),
@@ -559,7 +551,6 @@ pub(super) async fn stop(
     id: &str,
 ) -> Result<Option<CliWorkbenchSession>, WorkbenchError> {
     let Some(supervisor) = authority.recovery() else { return Ok(None) };
-    // Sessions outside the journal keep the ordinary stop path.
     {
         let mut workbench = WORKBENCH.lock();
         if let Ok(session) = workbench.session_mut(scope, id)
@@ -590,7 +581,6 @@ pub(super) async fn stop(
                 && let Some(attempt) =
                     record.attempt.filter(|attempt| record_attempt_ended(&record, *attempt, boot))
             {
-                // The stop is already durable. A failed release only keeps the reservation.
                 let _ = store.release_ended_attempt(&stop_scope, &stop_id, &host, attempt);
             }
             Ok(Some(record))

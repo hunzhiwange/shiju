@@ -1,5 +1,3 @@
-//! Offline model metadata lookup with deployment-specific fields and vendor fallback.
-
 use super::{
     identity::{MetadataEndpointKey, find_metadata_model},
     pi_thinking::PiThinkingLevelMap,
@@ -32,7 +30,6 @@ pub struct ResolvedModelMetadata {
     pub pi_thinking: Option<PiThinkingMetadata>,
 }
 
-/// The preset's native Pi mapping and the wire settings it was reviewed against.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PiThinkingMetadata {
     pub levels: PiThinkingLevelMap,
@@ -41,9 +38,6 @@ pub struct PiThinkingMetadata {
     pub compat: Option<BTreeMap<String, PiPresetCompatValue>>,
 }
 
-/// Fill from a matching preset, then from the same endpoint in the resolver snapshot.
-/// An unambiguous original vendor can fill remaining fields other than price.
-/// Endpoint and model normalization here are only for metadata lookup.
 pub fn resolve_model_metadata(
     app: AppId,
     endpoint: &str,
@@ -166,7 +160,6 @@ fn preset_metadata(
                     let row =
                         find_metadata_model(id, config.models.iter().map(|r| (r.id.as_str(), r)))?;
                     let caps = &row.capabilities;
-                    // A normalized lookup can supply generic metadata. The wire mapping is exact-ID only.
                     let pi_thinking = if row.id == id {
                         row.thinking_level_map().map(|levels| PiThinkingMetadata {
                             levels,
@@ -226,21 +219,18 @@ fn provider_model<'a>(
         .providers
         .iter()
         .filter(|(key, provider)| {
-            // The resolver overlays Shiju's local data. It did not come from models.dev.
             key.as_str() != "shiju"
                 && provider.api.as_deref().and_then(MetadataEndpointKey::parse).as_ref()
                     == Some(endpoint)
         })
         .filter_map(|(_, provider)| {
             provider.models.get(id).or_else(|| {
-                // Keep normalized ties stable even though the resolver map is unordered.
                 let mut rows: Vec<_> = provider.models.iter().collect();
                 rows.sort_unstable_by_key(|(id, _)| *id);
                 find_metadata_model(id, rows.into_iter().map(|(id, model)| (id.as_str(), model)))
             })
         });
     let model = matches.next()?;
-    // Some metered and subscription deployments share both the endpoint and the model ID.
     matches.next().is_none().then_some(model)
 }
 

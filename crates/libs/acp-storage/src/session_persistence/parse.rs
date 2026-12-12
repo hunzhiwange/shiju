@@ -1,5 +1,3 @@
-//! 磁盘会话记录的 JSON 解析与兼容转换。
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 

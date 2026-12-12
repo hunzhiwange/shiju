@@ -1,5 +1,3 @@
-//! 项目工作区视图组合。
-
 use iced::Element;
 
 use crate::app::state::WorkspaceMode;
@@ -28,7 +26,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let corner_radius = 12.0;
     let chat_content_pad = 0.0;
 
-    // 面板宽度归一化：有限值限制在 200–800px，非有限值回退为 370px。
     let settings_panel_width = desktop_workspace::views::project::composition::settings_panel_width(app.layout_drag.settings_panel_width);
 
     let work_layout = uses_work_layout(app);
@@ -58,7 +55,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let session_picker_layer = new_session_picker_layer(app);
 
-    // 堆栈顺序：base_layout（底层） -> drag_badge_layer -> session_picker_layer（顶层）
     let base = desktop_workspace::views::project::composition::view(
         base_layout, drag_badge_layer, session_picker_layer,
         if work_layout { work_surface_style } else { workspace_background_style },

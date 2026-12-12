@@ -1,4 +1,3 @@
-//! Explicit supplier gates. Unverified directory contracts must fail closed.
 use super::{Error, acp_option_error};
 pub(super) mod aionrs;
 pub(super) mod amp_acp;
@@ -64,19 +63,14 @@ type PrepareLinuxMcp = for<'a> fn(
 #[derive(Clone, Copy)]
 pub(super) enum LinuxMcpLaunch {
     Adapter(PrepareLinuxMcp),
-    /// The driver consumes the gateway's approval configuration before spawning.
     AuggieGateway,
-    /// Request-owned Unix MCP listener with its own bearer for the siGit candidate.
     SigitGateway,
-    /// Native exec-locked graph worker, reviewed and revoked by the host.
     AionrsBroker,
 }
 
 #[derive(Default)]
 pub(super) struct LinuxMounts {
-    /// Publish a read-only view of the verified skill lease into the isolated launch.
     pub(super) skills: Option<PublishLinuxSkills>,
-    /// Review and project the selected servers with call-ID approvals and a revocable lease.
     pub(super) mcp: Option<LinuxMcpLaunch>,
 }
 
@@ -154,8 +148,6 @@ pub fn validate(agent: &str, selected: bool) -> Result<(), Error> {
     if !selected {
         return Ok(());
     }
-    // The shared Windows view is available to the native gateway. Suppliers
-    // that require scanner injection need their own reviewed Windows contract.
     if cfg!(windows) {
         if acp_agent_registry::agent_registry::desktop_permission_agent(agent) == Some("antigravity")
             && acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET
@@ -296,8 +288,6 @@ impl MountedSkills {
     }
 }
 
-/// Native invocation snapshots are expanded bodies, not mount authorization.
-/// Reject them before prompt assembly until a directory-backed invocation exists.
 pub fn reject_expanded_invocations(
     agent: &str,
     messages: &serde_json::Value,
@@ -339,7 +329,6 @@ pub fn prepare_supplier(agent: &str, view: Option<&MountedSkills>) -> Result<(),
     Ok(())
 }
 
-/// Apply reviewed scanner contracts; model and credential settings stay independent.
 pub fn configure_native_scanner(
     agent: &str,
     config: &mut agent_config::schema::AcpAgentConfig,

@@ -1,4 +1,3 @@
-//! Trusted host IO adapter for the ACP runtime.
 use super::{Error, ParsedAcpOptions, StreamEvent};
 use llm_runtime::acp::host::{Host, HostFuture, DesktopContext};
 use crate::{config, provider::provider};

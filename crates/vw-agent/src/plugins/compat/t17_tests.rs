@@ -1,4 +1,3 @@
-//! Package fixtures shared by the remaining real host OAuth checks.
 use crate::plugins::PluginDiscoveryOptions;
 use config_plugins::PluginsConfig;
 use serde_json::{Value, json};

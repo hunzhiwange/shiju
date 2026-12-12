@@ -1,5 +1,3 @@
-//! 升级入口、目标范围、互斥与迟到结果的回归验证。
-
 use super::*;
 use crate::app::account::{
     AccountIdentity, AccountOrigin, AccountRepository, SecretSkey, VerifiedAccount,

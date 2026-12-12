@@ -1,16 +1,3 @@
-//! LLM 消息格式转换模块
-//!
-//! 本模块提供将内部会话消息（Session Message）转换为 LLM（大语言模型）API 所需的标准消息格式的功能。
-//!
-//! # 主要功能
-//!
-//! - 将 `Session` 中的消息列表转换为 LLM 可识别的 JSON 格式
-//! - 处理不同角色（User、Assistant、System、Tool）的映射
-//!
-//! # 消息格式
-//!
-//! 转换后的每条消息都是包含 `role` 和 `content` 字段的 JSON 对象，符合主流 LLM API 的标准格式。
-
 use agent_multimodal::context::ImageTurnContext;
 use crate::session_memory::{Message, Role, Session};
 use crate::context_injection;
@@ -78,8 +65,6 @@ fn split_message_sources(mut messages: Vec<Value>) -> AssembledProtocolMessages 
 }
 
 pub fn session_message_to_llm_message(message: &Message) -> Option<serde_json::Value> {
-    // Native items arrive only on the tool/history channel. Their declarations
-    // are replay data; execution remains guarded by the runtime exposure snapshot.
     #[cfg(not(target_arch = "wasm32"))]
     if matches!(message.role, Role::Tool)
         && serde_json::from_str::<crate::native_history::NativeHistoryItem>(
@@ -111,65 +96,10 @@ pub fn extend_llm_messages_from_session_range(
         .extend(session.messages.iter().skip(start_index).flat_map(session_message_to_llm_messages))
 }
 
-/// 将会话消息转换为 LLM API 格式的消息列表
-///
-/// 该函数遍历会话中的所有消息，并根据消息的角色将其转换为 LLM API 兼容的 JSON 格式。
-/// 不同角色的消息会被映射到标准的 LLM 消息角色。
-///
-/// # 参数
-///
-/// * `session` - 会话对象的引用，包含待转换的消息列表
-///
-/// # 返回值
-///
-/// 返回一个 `serde_json::Value` 向量，每个元素都是一条 LLM 格式的消息对象。
-/// 每个消息对象包含：
-/// - `role`: 消息角色字符串（"user"、"assistant" 或 "system"）
-/// - `content`: 消息内容字符串
-///
-/// # 角色映射规则
-///
-/// | Session 角色 | LLM 角色 | 说明 |
-/// |--------------|----------|------|
-/// | User | user | 用户输入的消息 |
-/// | Assistant | assistant | 助手/模型生成的回复 |
-/// | System | system | 系统提示/指令 |
-/// | Tool | assistant | 工具执行结果（作为助手消息传递） |
-///
-/// # 示例
-///
-/// ```ignore
-/// use crate::session_memory::{Session, Role, Message};
-///
-/// let session = Session {
-///     messages: vec![
-///         Message { role: Role::User, content: "你好".to_string() },
-///         Message { role: Role::Assistant, content: "你好！有什么可以帮助你的？".to_string() },
-///     ],
-///     // ... 其他字段
-/// };
-///
-/// let llm_messages = session_messages_to_llm_messages(&session);
-/// // 结果:
-/// // [
-/// //   {"role": "user", "content": "你好"},
-/// //   {"role": "assistant", "content": "你好！有什么可以帮助你的？"}
-/// // ]
-/// ```
-///
-/// # 注意事项
-///
-/// - `Tool` 角色的消息会被映射为 `assistant` 角色，这是因为工具执行结果通常作为助手回复的一部分传递给 LLM
-/// - 新写入的原生搜索卡片展开为专用调用与结果，其余消息沿用原角色映射。
 pub fn session_messages_to_llm_messages(session: &Session) -> Vec<serde_json::Value> {
-    // 遍历会话中的所有消息，根据角色进行转换
     session.messages.iter().flat_map(session_message_to_llm_messages).collect()
 }
 
-/// 组装桌面会话单步请求的临时协议上下文。
-///
-/// 这些提醒只发给 provider，绝不回写到 `Session`，从而保持桌面 UI 历史可见内容不变。
-/// 顺序固定为已调用技能、技能目录、AGENTS 和真实历史。
 pub fn assemble_session_protocol_messages(
     history: &[Value],
     instructions: &[Resolved],
@@ -212,13 +142,8 @@ pub fn assemble_session_protocol_messages_with_sources(
     if let Some(skill_listing) = skill_listing {
         protocol_messages.push(skill_listing);
     }
-    // AGENTS 必须是当前真实用户指令前的最后一条协议消息，避免技能目录
-    // 稀释仓库约束的近因权重。
     protocol_messages.extend(agents_messages);
 
-    // 协议提醒必须紧邻本轮用户请求。若始终放在整段历史最前面，长会话中的模型会把它
-    // 当成陈旧上下文；用户手工再次要求读取 AGENTS 时反而能生效。工具轮次仍以最后一条
-    // 真实用户消息作为本轮边界，保持后续 assistant/tool 配对顺序不变。
     let insertion_index = injection
         .history
         .iter()
@@ -231,7 +156,6 @@ pub fn assemble_session_protocol_messages_with_sources(
     split_message_sources(messages)
 }
 
-/// 按图片上下文状态改写 LLM JSON 消息。
 pub fn apply_image_turn_context(
     llm_messages: &mut [serde_json::Value],
     context: &ImageTurnContext,
@@ -239,7 +163,6 @@ pub fn apply_image_turn_context(
     context.rewrite_json_messages(llm_messages);
 }
 
-/// Internal search items belong only to the provider history, never the chat body.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn native_protocol_message(
     item: crate::native_history::NativeHistoryItem,
@@ -248,8 +171,6 @@ pub fn native_protocol_message(
         .expect("typed native history must serialize")})
 }
 
-/// New native search cards retain both typed items in their persisted tool payload.
-/// Legacy cards remain ordinary text; they never acquire protocol identities.
 pub fn session_message_to_llm_messages(message: &Message) -> Vec<Value> {
     #[cfg(not(target_arch = "wasm32"))]
     if matches!(message.role, Role::Tool | Role::Assistant) {

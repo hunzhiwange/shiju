@@ -1,5 +1,3 @@
-//! 运行层共享的 Gateway 请求构造与权限选项收紧。
-
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::json;
 use cli_gateway_transport::gateway::normalize_optional_str_ref;
@@ -13,7 +11,6 @@ use {
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use session_ui_types::{ChatMessage, ChatRole};
 
-/// 根据当前状态和提交快照构造 Gateway 请求，并在此收紧工具与权限选项。
 pub(crate) fn gateway_stream_request_from_state(
     state: &TuiState,
     submission: &PromptSubmission,
@@ -37,7 +34,6 @@ pub(crate) fn gateway_stream_request_from_state(
         && submission.execution.permission_mode == PermissionMode::Plan)
         .then(|| vec!["todowrite".to_string()]);
     if subagent_mode_enabled {
-        // 子智能体模式只精确追加 AgentTool，不借此解锁其他受限工具。
         let tools = allowed_tools.get_or_insert_with(Vec::new);
         tools.retain(|tool| !tool.eq_ignore_ascii_case("AgentTool"));
         tools.push("AgentTool".to_string());

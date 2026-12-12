@@ -1,4 +1,3 @@
-//! Review-only lifecycle contracts; execution recipes belong to app-operations.
 use serde::{Deserialize, Serialize};
 use vw_api_app_identity::{
     AppId, AppInstallationEnvironment, AppInstallationId, AppInstallationSource,
@@ -6,7 +5,6 @@ use vw_api_app_identity::{
 use vw_api_task::TaskStatus;
 use vw_api_transport::TaskId;
 
-/// Closed action vocabulary. Unknown actions must never become shell commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppLifecycleAction {
@@ -15,9 +13,6 @@ pub enum AppLifecycleAction {
     Uninstall,
 }
 
-/// An installation is selected by server identity, never a client-supplied path.
-/// Environment selection is for a new installation. The domain must reject
-/// incompatible action/target combinations and resolve IDs in authorized scope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AppActionTarget {
@@ -75,7 +70,6 @@ pub struct NativeCliStatus {
     pub entry: vw_api_app_identity::AppCatalogEntry,
     pub installations: Vec<vw_api_app_identity::AppInstallation>,
     pub managed_installation: Option<AppInstallationId>,
-    /// Only the workbench launch resolver can identify its selected instance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workbench_installation: Option<AppInstallationId>,
     pub environment: AppInstallationEnvironment,
@@ -94,7 +88,6 @@ pub struct NativeCliManualGuidance {
     pub command: Option<String>,
 }
 
-/// Host/tenant identity comes from authenticated gateway context, not this body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppActionPreviewRequest {
@@ -103,14 +96,10 @@ pub struct AppActionPreviewRequest {
     pub target: AppActionTarget,
 }
 
-/// Opaque server-issued reference to a stored preview, not an authorization token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AppActionPreviewId(pub String);
 
-/// Review information only. Display text is never accepted as an execution input.
-/// Unknown source does not authorize fallback commands. The domain determines
-/// support and confirmation policy before issuing a preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppActionPreview {
@@ -118,14 +107,10 @@ pub struct AppActionPreview {
     pub request: AppActionPreviewRequest,
     pub source: AppInstallationSource,
     pub confirmation_required: bool,
-    /// Safe review summary; must not contain credentials or raw process output.
     pub summary: String,
     pub display_command: Option<String>,
 }
 
-/// Submit only a preview reference and explicit confirmation decision.
-/// The handler must reauthorize, check expiry, enforce confirmation and revalidate
-/// the stored plan under the execution lock. Client DTOs never grant authority.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppActionSubmitRequest {
@@ -133,9 +118,6 @@ pub struct AppActionSubmitRequest {
     pub confirmed: bool,
 }
 
-/// Reference to the existing task contract, not a second scheduler/status model.
-/// Acceptance/queued is not installation success. Cancelled may only be reported
-/// after the actual process stops; full recovery semantics belong to the executor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppActionExecutionResult {
@@ -143,7 +125,6 @@ pub struct AppActionExecutionResult {
     pub status: TaskStatus,
 }
 
-/// Safe current progress snapshot. Polling never resubmits an action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppOperationStatus {

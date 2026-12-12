@@ -1,5 +1,3 @@
-//! MCP 检查错误摘要的库内断言，无宿主或外部资源依赖。
-
 use super::summarize_error;
 
 #[test]

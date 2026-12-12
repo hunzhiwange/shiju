@@ -1,4 +1,3 @@
-//! Bind the reviewed local Cortex composition to the request-owned Chat relay.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use serde_json::json;
 use std::{collections::HashMap, path::Path};
@@ -11,7 +10,6 @@ pub fn configure(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
-    // The reviewed launcher relies on Seatbelt for Cortex and its MCP children.
     anyhow::ensure!(!cfg!(windows), "{WINDOWS_ISOLATION_UNAVAILABLE}");
     let config = profile.config();
     anyhow::ensure!(

@@ -1,4 +1,3 @@
-//! Decode materialized native outputs. Opaque state and partial tools fail closed.
 use super::{Result, UNSUPPORTED, UPSTREAM, chat_result, keys, string};
 use serde_json::{Value, json};
 fn tool(id: &str, name: &str, args: Value) -> Result<Value> {
@@ -94,7 +93,6 @@ pub(crate) fn responses_item(item: &Value) -> Result<()> {
         }
         Some("reasoning") => {
             keys(item, &["type", "id", "status", "summary", "content", "encrypted_content"])?;
-            // An empty reasoning item contains no replayable state in this stateless bridge.
             if !absent_or_empty_array(&item["summary"])
                 || !absent_or_empty_array(&item["content"])
                 || !item["encrypted_content"].is_null()
@@ -127,7 +125,6 @@ pub(super) fn responses(v: &Value) -> Result<Value> {
                 if !item["status"].is_null() && item["status"] != "completed" {
                     return Err(UPSTREAM);
                 }
-                // chat_result validates the argument JSON without changing its wire form.
                 calls.push(json!({"id":item["call_id"],"type":"function",
                     "function":{"name":item["name"],"arguments":item["arguments"]}}));
             }

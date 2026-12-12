@@ -1,5 +1,3 @@
-//! 连续命令的折叠摘要视图。
-
 use iced::widget::{Space, button, column, container, mouse_area};
 use iced::{Element, Length, Theme};
 

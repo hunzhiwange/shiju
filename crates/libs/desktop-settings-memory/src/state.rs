@@ -9,7 +9,6 @@ pub enum MemorySettingsTab {
 
 #[derive(Debug, Clone)]
 pub struct MemorySettingsState {
-    /// 当前显示的记忆配置页签
     pub active_tab: MemorySettingsTab,
     pub backend: String,
     pub auto_save: bool,
@@ -68,17 +67,11 @@ impl Default for MemorySettingsState {
 #[derive(Debug, Clone)]
 pub struct StorageSettingsState {
     pub saving: bool,
-    /// 数据库连接 URL 输入
     pub db_url_input: String,
-    /// schema 输入
     pub schema: String,
-    /// table 输入
     pub table: String,
-    /// 连接超时输入（秒）
     pub connect_timeout_secs_input: String,
-    /// 是否启用 TLS
     pub tls: bool,
-    /// 保存错误信息
     pub save_error: Option<String>,
 }
 

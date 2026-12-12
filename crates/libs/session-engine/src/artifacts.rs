@@ -1,14 +1,8 @@
-//! 会话工件持久化模块。
-//!
-//! 本模块集中处理会话处理器在运行过程中产出的持久化载荷，
-//! 包括 AI 调用摘要与 LLM 原始步骤数据，避免主循环重复拼装大块 JSON。
-
 use crate::llm_step::LlmStep;
 use crate::session_memory::{Role, Session};
 use session_port::ui_types as models;
 use serde_json::{Value, json};
 
-/// Borrowed persistence fields; approvals and runtime state remain at their real owners.
 pub struct ArtifactRequest<'a> {
     pub stream: u64,
     pub session: &'a str,
@@ -49,8 +43,6 @@ fn raw_request_tools(tool_specs: &[tool_types::ToolSpec]) -> Vec<Value> {
         .collect()
 }
 
-/// UI 会话中的 `calls` 只用于计数和诊断；完整 prompt 已按 step 单独保存在
-/// `session_step_llm_raw`，这里不能再次把不断增长的历史完整复制进去。
 const COMPACT_CALL_PROMPT_BYTES: usize = 4 * 1024;
 const COMPACT_CALL_MESSAGES_BYTES: usize = 4 * 1024;
 const COMPACT_CALL_ANSWER_BYTES: usize = 4 * 1024;
@@ -106,7 +98,6 @@ pub fn session_messages_payload(session: &Session) -> Vec<Value> {
     messages
 }
 
-/// 持久化单步 AI 调用摘要载荷。
 pub fn persist_step_ai_call_payload<H: ArtifactHost>(
     req: &ArtifactRequest<'_>,
     session: &Session,
@@ -154,9 +145,6 @@ pub fn persist_step_ai_call_payload<H: ArtifactHost>(
     );
 }
 
-/// 构造原始 LLM 步骤载荷。
-///
-/// 处理器不拥有数据库提交边界；调用方将此载荷交给 Gateway 聚合并原子提交。
 pub fn persist_llm_raw_step_payload(
     req: &ArtifactRequest<'_>,
     session_id: &str,
@@ -210,7 +198,6 @@ pub fn persist_llm_raw_step_payload(
     Some(payload)
 }
 
-/// 持久化最终 AI 调用载荷。
 pub fn persist_final_ai_call_payload<H: ArtifactHost>(
     req: &ArtifactRequest<'_>,
     session: &Session,

@@ -1,4 +1,3 @@
-//! An application-owned foreground Gateway; never a service or a user instance.
 use std::{
     net::SocketAddr,
     process::{Child, Command, Stdio},
@@ -40,7 +39,6 @@ impl OwnedGateway {
                     "owned OpenClaw Gateway exited before readiness"
                 );
                 if tokio::net::TcpStream::connect(self.address).await.is_ok() {
-                    // The bridge still authenticates with this instance's fresh token.
                     return Ok(());
                 }
                 anyhow::ensure!(

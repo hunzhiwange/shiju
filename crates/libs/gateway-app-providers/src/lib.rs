@@ -1,4 +1,3 @@
-//! Native application-provider HTTP routes.
 #![cfg(not(target_arch = "wasm32"))]
 use app_provider_services::AppProviderStore;
 use agent_database::GlobalDatabase;
@@ -80,13 +79,10 @@ pub fn store(database: Option<Extension<GlobalDatabase>>) -> Result<AppProviderS
     AppProviderStore::new(database)
 }
 
-// Provider mutations have no query parameters. Reject unsupported constraints
-// so a caller cannot turn an intended scoped write into an unscoped one.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderWriteQuery {}
 
-/// Provider-record GET, PUT and POST routes. Compose PATCH and specialized routes separately.
 pub fn router() -> Router {
     Router::new().route("/app-providers/{app}/{id}",
         get(read).put(save).post(create::create)

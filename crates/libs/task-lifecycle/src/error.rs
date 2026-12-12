@@ -1,6 +1,3 @@
-//! 存储服务错误；由宿主映射到对应的 HTTP 状态。
-
-/// 保留原存储操作的请求无效、资源缺失与内部失败分类。
 #[derive(Debug)]
 pub enum TaskLifecycleError {
     BadRequest(String),

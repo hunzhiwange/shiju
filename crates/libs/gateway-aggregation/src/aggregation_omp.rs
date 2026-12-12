@@ -1,4 +1,3 @@
-//! Project-scoped OMP native directory API. MCP and login use their existing owners.
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
@@ -17,7 +16,6 @@ pub fn router_with_policy(path: Option<PathBuf>) -> Router {
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(Extension(Policy(path)))
 }
-// State extends the existing OMP route; there is exactly one route owner.
 pub async fn read_scoped(
     policy: Option<PathBuf>,
     tenant: TenantScope,
@@ -188,8 +186,6 @@ fn execute(
     };
     if let Some(profile) = profile {
         omp::validate(profile).map_err(file_error)?;
-        // A directory entry can only carry provider/model configuration. In particular,
-        // do not serialize MCP server definitions or execution instructions as unknown YAML.
         if profile.declaration.as_object().is_none_or(|fields| {
             fields.keys().any(|key| {
                 ![

@@ -1,5 +1,3 @@
-//! 验证子会话投影、生命周期事件和工作流停止目标。
-
 use super::agent_sessions::running_agent_sessions;
 use crate::app::models::{ChatMessage as ChatEntry, ChatRole};
 use crate::app::session::{AgentChildSessionKind, AgentChildSessionStatus};
@@ -8,7 +6,6 @@ use crate::app::{Message, message};
 use desktop_chat_input::input_panel::agent_sessions::stoppable_plan_run_task_id;
 use session_info::{Info, TimeInfo};
 
-// 会话与工具事件 fixture 只填充层级展示所需字段，避免无关运行时状态干扰断言。
 fn session(id: &str, parent_id: Option<&str>, title: &str, directory: &str) -> Info {
     Info {
         id: id.to_string(),
@@ -91,7 +88,6 @@ fn assistant(content: &str) -> ChatEntry {
     }
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn workflow_plan_run_children_reuse_input_session_list() {
     const DIRECTORY: &str = "/workspace/project";
@@ -130,7 +126,6 @@ fn workflow_plan_run_children_reuse_input_session_list() {
     assert!(running_agent_sessions(&app).is_empty());
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn workflow_planning_child_retains_compact_label_and_task_path() {
     const TASK_ID: &str = "019fb6ed-fc1c-7c21-8d82-c13454526594";
@@ -190,7 +185,6 @@ fn workflow_planning_child_retains_compact_label_and_task_path() {
     assert_eq!(children[0].status, AgentChildSessionStatus::Waiting);
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn nested_agent_session_projection_identifies_the_owning_plan_run() {
     const DIRECTORY: &str = "/workspace/project";
@@ -301,7 +295,6 @@ fn nested_agent_session_projection_identifies_the_owning_plan_run() {
     }
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_tool_live_child_integrates_with_input_session_list() {
     const REQUEST_ID: u64 = 42;
@@ -373,7 +366,6 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, running_delta),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -393,7 +385,6 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, completed_delta),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -405,7 +396,6 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, failed_running_delta),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -423,7 +413,6 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, failed_delta),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -432,7 +421,6 @@ async fn agent_tool_live_child_integrates_with_input_session_list() {
     producer.await.expect("AgentTool event producer should finish");
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn agent_tool_batch_lifecycle_updates_the_running_session_projection() {
     const REQUEST_ID: u64 = 77;
@@ -454,7 +442,6 @@ fn agent_tool_batch_lifecycle_updates_the_running_session_projection() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, running),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -489,7 +476,6 @@ fn agent_tool_batch_lifecycle_updates_the_running_session_projection() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, mixed),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -518,7 +504,6 @@ fn agent_tool_batch_lifecycle_updates_the_running_session_projection() {
         &mut app,
         message::ChatMessage::AgentStreamDelta(REQUEST_ID, terminal),
     );
-    // Deliver the coalescing timer event before checking the visible child state.
     let _ = crate::app::message::chat::update(
         &mut app,
         message::ChatMessage::AgentStreamDeltaFlush(PARENT_ID.into()),
@@ -526,7 +511,6 @@ fn agent_tool_batch_lifecycle_updates_the_running_session_projection() {
     assert!(running_agent_sessions(&app).is_empty());
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn running_agent_sessions_reuses_projection_until_tool_or_session_data_changes() {
     use super::agent_sessions::cached_running_agent_sessions;
@@ -543,7 +527,6 @@ fn running_agent_sessions_reuses_projection_until_tool_or_session_data_changes()
     assert!(!std::sync::Arc::ptr_eq(&first, &cached_running_agent_sessions(&app)));
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn cached_running_agent_sessions_tracks_lifecycle_and_active_session_switch() {
     use super::agent_sessions::cached_running_agent_sessions;
@@ -573,7 +556,6 @@ fn cached_running_agent_sessions_tracks_lifecycle_and_active_session_switch() {
     assert!(switched.is_empty());
 }
 
-// 宿主保留：宿主运行态、聊天工具事件及子会话投影缓存契约。
 #[test]
 fn buffered_stream_tokens_reuse_projection_without_cloning_runtime() {
     use super::agent_sessions::cached_running_agent_sessions;

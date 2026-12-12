@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// 超过 200k 上下文窗口时使用的分档价格。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelCostOver200k {
     #[serde(default)]
@@ -15,7 +14,6 @@ pub struct ModelCostOver200k {
     pub cache_write: Option<f64>,
 }
 
-/// 模型输入、输出与缓存相关的成本信息。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelCost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -30,7 +28,6 @@ pub struct ModelCost {
     pub context_over_200k: Option<ModelCostOver200k>,
 }
 
-/// 模型的上下文与输出限制信息。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelLimit {
     #[serde(default)]
@@ -41,7 +38,6 @@ pub struct ModelLimit {
     pub output: u64,
 }
 
-/// 模型支持的输入与输出模态。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelModalities {
     #[serde(default)]
@@ -51,14 +47,12 @@ pub struct ModelModalities {
 }
 
 impl ModelModalities {
-    /// An input and output pair must both appear in the model's declaration.
     pub fn supports_pair(&self, input: &str, output: &str) -> bool {
         self.input.iter().any(|value| value.as_str() == input)
             && self.output.iter().any(|value| value.as_str() == output)
     }
 }
 
-/// 模型是否支持交错式输入输出的配置表示。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ModelInterleaved {
@@ -66,7 +60,6 @@ pub enum ModelInterleaved {
     Field { field: String },
 }
 
-/// 模型级别的 provider 适配补充信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelProviderInfo {
     #[serde(
@@ -75,10 +68,8 @@ pub struct ModelProviderInfo {
         deserialize_with = "model_protocols::deserialize_protocols"
     )]
     pub protocols: Option<Vec<model_protocols::ProtocolEndpoint>>,
-    /// 原始 SDK 身份；不等同于已支持的运行时协议。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npm: Option<String>,
-    /// 模型部署端点，保留模板及非 HTTP 传输声明供后续投影验证。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,10 +78,8 @@ pub struct ModelProviderInfo {
     pub adapter: String,
 }
 
-/// 单个模型的静态元数据定义。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Model {
-    /// Missing is unknown; an explicit empty list disables inferred candidates.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -99,7 +88,6 @@ pub struct Model {
     pub protocols: Option<Vec<model_protocols::ProtocolEndpoint>>,
     #[serde(default)]
     pub id: String,
-    /// 原厂目录条目的指向，保留原样。部署身份仍由所属供应商与模型 ID 决定。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canonical_model_id: Option<String>,
     #[serde(default)]
@@ -140,17 +128,14 @@ pub struct Model {
     pub variants: Option<HashMap<String, HashMap<String, Value>>>,
 }
 
-/// 提供商及其模型集合定义。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provider {
-    /// Missing is unknown; an explicit empty list disables inferred candidates.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "model_protocols::deserialize_protocols"
     )]
     pub protocols: Option<Vec<model_protocols::ProtocolEndpoint>>,
-    /// 来源目录 SDK 声明，独立保留显式 adapter。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npm: Option<String>,
     #[serde(default)]

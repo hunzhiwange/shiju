@@ -1,7 +1,3 @@
-//! 验证 ACP 文件系统处理器的根目录边界、授权策略与分段读取。
-//!
-//! 受控输入、临时路径和策略 fixture 用于验证默认拒绝的安全边界。
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -23,7 +19,6 @@ fn temp_root(name: &str) -> PathBuf {
     root
 }
 
-// 下列行为用例覆盖允许路径、拒绝路径以及错误输入的安全处理。
 #[test]
 fn new_accepts_current_directory_cwd() {
     let _handlers = FileSystemHandlers::new(FileSystemHandlersOptions {
@@ -769,7 +764,6 @@ mod windows {
                 )
                 .await;
             assert!(result.is_err(), "write unexpectedly accepted {path:?}");
-            // Scoped writes also reject dotfiles. Reads retain their existing access policy.
             if path != &root.join(".git").join("config") {
                 assert!(
                     handlers.read_text_file(&ReadTextFileRequest::new("s", path)).await.is_err()
@@ -827,8 +821,6 @@ mod windows {
         create_junction(&junction, &foreign);
         let reparse_file = root.join("reparse.txt");
         fs::File::create(&reparse_file).unwrap();
-        // A GUID reparse record on a regular file exercises the file check without
-        // requiring the Developer Mode or symlink privilege.
         const TEST_REPARSE_TAG: u32 = 0x0000_0042;
         let mut record = TEST_REPARSE_TAG.to_le_bytes().to_vec();
         record.extend_from_slice(&[1, 0, 0, 0]);
@@ -1008,7 +1000,6 @@ mod windows {
             .open(path)
             .unwrap();
         let mut returned = 0;
-        // SAFETY: The fixture owns the handle and all input and output buffers are live.
         let result = unsafe {
             DeviceIoControl(
                 file.as_raw_handle(),

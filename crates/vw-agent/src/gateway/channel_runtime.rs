@@ -1,4 +1,3 @@
-//! Host composition for gateway prompt and hook inputs.
 use super::state::AppState;
 use crate::channels::ChannelRuntimeContext;
 use std::sync::Arc;

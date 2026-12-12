@@ -1,5 +1,3 @@
-//! 任务池兼容门面的转发契约。
-
 use serde_json::json;
 use crate::client::test_support;
 

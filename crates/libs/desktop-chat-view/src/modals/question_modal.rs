@@ -1,6 +1,3 @@
-//! 渲染应用视图中的模态窗口。
-//! 本模块只描述模态内容和交互消息，不直接承担持久化策略。
-
 #[derive(Debug, Clone)]
 pub enum Event {
     QuestionReject,
@@ -18,7 +15,6 @@ fn question_modal_is_dark_theme(theme: &iced::Theme) -> bool {
 }
 
 fn question_option_title_color(theme: &iced::Theme) -> iced::Color {
-    // 选项使用半透明主色背景，文字应匹配弹窗底色，而非实心主色。
     theme.palette().text
 }
 
@@ -101,8 +97,6 @@ fn question_option_button_style(
     }
 }
 
-/// 模块内可见函数，执行 with_question_modal 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn with_question_modal<'a, Message: Clone + 'static>(
     request: Option<&question_types::Request>,
     answers: &[Vec<String>],
@@ -276,7 +270,6 @@ pub fn with_question_modal<'a, Message: Clone + 'static>(
 
         settings_modal_overlay(Some(root_content), cancel_message, dialog)
     } else {
-        // Keep the base at the same widget-tree position as in settings_modal_overlay.
         iced::widget::stack![root_content].into()
     }
 }

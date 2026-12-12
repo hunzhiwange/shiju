@@ -55,8 +55,6 @@ async fn acp_model_source_codex_missing_credentials_and_disabled_model_never_use
             crate::provider::provider::get_model("codex-offline-no-account", "active-model")
                 .await
                 .unwrap();
-        // Exercise the real relay/configuration boundary without requiring an installed CLI.
-        // Supplier executable identity is covered separately by real-CLI acceptance.
         let mut profile = AcpLaunchProfile::new(
             &config,
             RelayIdentity {

@@ -1,6 +1,3 @@
-//! 验证聊天面板分块加载器。
-//! 测试覆盖窗口扩展和边界条件，确保长对话渲染稳定。
-
 use std::collections::HashSet;
 
 use super::chunk_loader::{

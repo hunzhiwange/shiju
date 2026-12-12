@@ -1,7 +1,3 @@
-//! 验证聊天输入、快捷消息、子会话弹窗和待办面板的消息流程。
-//!
-//! 异步任务会收集实际输出消息；子会话、快捷消息和 Git 动作均校验目标会话归属。
-
 use super::ChatMessage;
 use crate::app::TodoPanelPlacement;
 use crate::app::components::chat_panel::message_measure::ChatMessageMeasurement;
@@ -433,8 +429,6 @@ fn scroll_changed_preserves_absolute_position_across_height_corrections() {
     app.chat_view.chat_virtualizer.set_scroll_top_px(1200.0);
     app.sync_chat_virtualizer_compat_fields();
 
-    // Layout callbacks may report a different fraction after height measurements,
-    // while the actual pixel offset remains unchanged.
     for (height, relative_y) in [(800.0, 0.25), (200.0, 0.32), (900.0, 0.24)] {
         app.chat_view.chat_virtualizer.apply_measured_height(19, height);
         let outcome = super::input::apply_chat_scroll_changed(&mut app, relative_y, 1200.0, 600.0);
@@ -982,12 +976,10 @@ fn upward_scroll_near_tail_cancels_stream_follow_and_pending_followups() {
         assert!((app.chat_view.chat_virtualizer.scroll_top_px() - offset).abs() < 0.01);
         assert!(super::throttled_stream_autoscroll_task(&mut app).is_none());
 
-        // Repeated layout callbacks near the bottom must not undo the pause.
         let _ =
             super::input::apply_chat_scroll_changed(&mut app, offset / max_scroll, offset, 300.0);
         assert!(!app.chat_view.chat_auto_scroll);
 
-        // Scrolling down into the tolerance area resumes before reaching the end.
         let offset = max_scroll - 10.0;
         let _ =
             super::input::apply_chat_scroll_changed(&mut app, offset / max_scroll, offset, 300.0);

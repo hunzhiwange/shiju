@@ -86,8 +86,6 @@ def check_files(root, files):
             raise RuntimeError('Reviewed artifact checksum mismatch: ' + name)
 
 def apply_reviewed_patch(root, patch, reviewed_files):
-    # The pinned inputs and outputs are checked on both sides of an exact patch.
-    # Applying hunks by source line avoids a dependency on a Unix patch binary.
     for section in re.split(r"(?m)(?=^--- a/)", patch.read_text(encoding="utf-8")):
         if not section:
             continue
@@ -180,13 +178,9 @@ def install_windows_native(arch):
         extract(archive_path, runtime, contract, arch)
         return
     if archive_format == 'pe':
-        # Rust accepts exactly one pinned EXE at the root and verifies the tree
-        # and target PE machine before moving it into the published directory.
         archive_path.rename(runtime / contract['bin'])
         return
 
-    # Rust has already validated each Windows path before staging the contract.
-    # Extract only pinned regular files and never materialize archive links.
     original = contract.get('original', {})
     inputs = contract['files'] | original
     components = contract.get('archive_components', [])
@@ -336,7 +330,6 @@ if agent == 'cortex-code':
     launcher = runtime / 'cortex'
     shutil.copyfile(assets / 'cortex-code/launcher.py', launcher)
     launcher.chmod(0o700)
-    # Scope Cortex's credential isolation to its installed copy of the shared stdio bridge.
     denials = runpy.run_path(str(launcher))['CREDENTIAL_DENIALS']
     bridge = (assets / 'cortex-code/mcp_bridge.py').read_bytes()
     (runtime / 'mcp_bridge.py').write_bytes(bridge + f'\nMCP_SANDBOX += {denials!r}\n'.encode())
@@ -349,7 +342,6 @@ if agent == 'omp':
         raise RuntimeError('OMP reviewed runtime is Darwin-arm64 only')
     runtime.mkdir()
     executable = runtime / contract['bin']
-    # Give the large release time to transfer, but resume promptly after a stall.
     for _ in range(3):
         result = subprocess.run([
             '/usr/bin/curl', '--disable', '--fail', '--silent', '--show-error', '--location',
@@ -635,7 +627,6 @@ if agent == 'harn':
             path = Path(member.name)
             if path.is_absolute() or '..' in path.parts or not path.parts or path.parts[0] != source.name:
                 raise RuntimeError('Unsafe Harn source entry')
-            # Development aliases are unnecessary for the CLI build.
             if member.issym():
                 continue
             if not (member.isfile() or member.isdir()):
@@ -650,7 +641,6 @@ if agent == 'harn':
                      '--bin', 'harn', '--color=never', '--message-format=json-render-diagnostics']
     compiled = 0
     print('SHIJU_HARN_BUILD 0', flush=True)
-    # Keep Cargo diagnostics on stderr and forward only the number of artifacts built.
     with subprocess.Popen(build_command, cwd=source, env=build_env,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as build:
         for line in build.stdout:
@@ -800,7 +790,6 @@ if contract.get('layout') == 'python':
     check_files(site, contract['files'])
     raise SystemExit(0)
 if agent == 'sigit':
-    # Fixed upstream source plus the reviewed host-only tool boundary.
     archive = assets / 'sigit.tar.gz'
     for attempt in range(3):
         try:
@@ -824,7 +813,6 @@ if agent == 'sigit':
             name = Path(member.name)
             if name.is_absolute() or '..' in name.parts:
                 raise RuntimeError('Unsafe siGit source archive')
-            # Fixed upstream documentation aliases; never extract symbolic links.
             if member.issym() and (tuple(name.parts[1:]), member.linkname) in (
                 (('.claude', 'skills'), '../.agents/skills'),
                 (('AGENTS.md',), '.agents/AGENTS.md'),
@@ -895,8 +883,6 @@ if agent == 'aionrs':
     raise SystemExit(0)
 
 if contract.get('layout') == 'native':
-    # This is the real upstream Rust CLI, built from the fixed, reviewed source.
-    # Cargo inherits the caller's shared-slot directories when run from this repository.
     archive = assets / 'goose.tar.gz'
     with urllib.request.urlopen(contract['source_url'], timeout=60) as response, archive.open('wb') as output:
         copy_download(response, output)
@@ -910,8 +896,6 @@ if contract.get('layout') == 'native':
             name = Path(member.name)
             if name.is_absolute() or '..' in name.parts:
                 raise RuntimeError('Unsafe Goose source archive entry')
-            # Upstream bin/ contains Hermit developer-tool symlinks, not CLI sources.
-            # Build with the gateway toolchain and never extract or execute these shims.
             if member.issym() and name.parts[:2] == ('goose-1.57.0', 'bin'):
                 continue
             if not (member.isfile() or member.isdir()):
@@ -935,7 +919,6 @@ if 'engine' in contract:
     packages.append(contract['engine'] + '@' + contract['engine_version'])
 if agent == 'glm-acp-agent':
     patch = assets / 'glm-acp-agent.patch'
-    # The patch contract pins LF bytes, including on CRLF Git checkouts.
     if hashlib.sha256(patch.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != contract['patch_sha256']:
         raise RuntimeError('GLM reviewed patch checksum mismatch')
 runtime.mkdir()
@@ -959,7 +942,6 @@ if agent in ('iflow', 'deepagents', 'autohand'):
     shutil.copy2(assets / (agent + '-lock.json'), runtime / 'package-lock.json')
     run(['npm', 'ci', '--registry=https://registry.npmjs.org', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund', '--fetch-timeout=20000', '--fetch-retries=2'], cwd=runtime)
 else:
-    # Run npm in the stage itself so lockfile keys stay package-relative.
     npm = ['npm']
     cache_policy = '--prefer-offline'
     if agent == 'glm-acp-agent':
@@ -971,11 +953,9 @@ else:
             if not npm_cli.is_file():
                 raise RuntimeError('Missing npm-cli.js next to Node.js for GLM managed installation')
             npm = [node, str(npm_cli)]
-        # User npm defaults cannot turn a managed install into a global install.
         npm += ['--global=false', '--package-lock=true']
     if agent == 'codex':
         npm += ['--global=false', '--package-lock=true', '--include=optional']
-        # A cached package index may predate this exact adapter or platform engine.
         cache_policy = '--prefer-online'
     run([*npm, 'install', '--registry=https://registry.npmjs.org',
          '--ignore-scripts', cache_policy, '--fetch-timeout=20000', '--fetch-retries=2', '--fetch-retry-mintimeout=1000', '--fetch-retry-maxtimeout=5000', '--no-audit', '--no-fund', '--save-exact', *packages], cwd=runtime)
@@ -1019,8 +999,6 @@ if agent == 'kilocode':
         link.unlink()
         link.symlink_to(Path('../@kilocode/cli/reviewed/kilocode'))
 if agent == 'copilot':
-    # The fixed SEA exposes its bundled JS through the vendor's extraction mode.
-    # Extract only into this disposable installation, never the user's CLI cache.
     program = "console.log(require('node:module').createRequire(process.argv[1]).resolve('@github/copilot-darwin-arm64'))"
     native = Path(subprocess.check_output(['node', '-e', program, str(root / 'npm-loader.js')], text=True).strip())
     if digest(native) != contract['native_sha256']:

@@ -12,13 +12,11 @@ pub struct Connection {
     pub token: String,
 }
 
-/// Product feedback keeps source templates separate from raw service data.
 #[derive(Clone, Debug)]
 pub enum Notice {
     Error(desktop_i18n::format::Message),
     Success(desktop_i18n::format::Message),
 }
-/// A product source or an opaque value supplied by a service.
 pub struct Feedback(desktop_i18n::format::Message);
 impl Feedback {
     pub fn into_message(self) -> desktop_i18n::format::Message { self.0 }

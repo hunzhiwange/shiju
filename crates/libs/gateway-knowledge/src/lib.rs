@@ -1,5 +1,3 @@
-//! 知识库数据集、文档、嵌入与检索领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayKnowledgeClient {
     transport: gateway_http::GatewayTransport,

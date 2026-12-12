@@ -1,4 +1,3 @@
-//! 真实网关I/O与工具上下文组合，执行编排归task-scheduler。
 use crate::provider::connections::chatgpt;
 #[cfg(test)]
 use crate::agent_scheduler::runner::local::*;

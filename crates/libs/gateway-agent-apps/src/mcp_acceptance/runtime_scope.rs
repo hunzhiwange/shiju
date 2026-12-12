@@ -1,4 +1,3 @@
-//! Runtime selection policy assertions backed by the real catalog.
 use agent_app_services::mcp::McpCatalogStore;
 use vw_api_transport::ProjectScope;
 use vw_api_app_auth::AuthService;

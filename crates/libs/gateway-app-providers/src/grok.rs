@@ -1,4 +1,3 @@
-//! Authorized fixed Grok save/switch operations. No arbitrary command or file API.
 use super::*;
 use axum::{
     http::{HeaderMap, Method},
@@ -186,7 +185,6 @@ fn execute(
     }
     vw_agent_apps::providers::grok::settings(&profile)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    // Catalog-only requests do not provision host directories or transaction state.
     let mut live = None;
     if activation != GrokActivation::CatalogOnly {
         let mut files = GrokFiles::open(&home).map_err(|_| StatusCode::CONFLICT)?;

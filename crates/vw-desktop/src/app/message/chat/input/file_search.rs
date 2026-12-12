@@ -1,6 +1,3 @@
-//! 处理聊天输入区的局部消息。
-//! 本模块将编辑器操作、文件检索和工具细节限制在输入面板边界内。
-
 use super::shared::{
     close_input_context_menu, focus_input_editor, sync_global_input_editor_if_needed,
 };
@@ -8,8 +5,6 @@ use crate::app::{App, FocusArea, Message, message};
 use iced::time::{Duration, Instant};
 use iced::{Task, widget::operation, widget::text_editor};
 
-/// 模块内可见函数，执行 handle_input_editor_action 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_input_editor_action(app: &mut App, act: text_editor::Action) -> Task<Message> {
     app.focus_area = FocusArea::None;
     close_input_context_menu(app);
@@ -30,8 +25,6 @@ pub(super) fn handle_input_editor_action(app: &mut App, act: text_editor::Action
     apply_suggestion_effects(app, effects)
 }
 
-/// 模块内可见函数，执行 handle_file_search_input_changed 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_input_changed(app: &mut App, value: String) -> Task<Message> {
     let effects = app.input_suggestions.change_files(value);
     apply_suggestion_effects(app, effects)
@@ -52,8 +45,6 @@ pub(super) fn handle_file_search_refresh_due(app: &mut App) -> Task<Message> {
     scroll_file_search_to_top(app)
 }
 
-/// 模块内可见函数，执行 handle_file_search_navigate_up 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_navigate_up(app: &mut App) -> Task<Message> {
     if app.input_suggestions.file_search_waiting() {
         return Task::none();
@@ -63,8 +54,6 @@ pub(super) fn handle_file_search_navigate_up(app: &mut App) -> Task<Message> {
     scroll_file_search_to_selected(app, total)
 }
 
-/// 模块内可见函数，执行 handle_file_search_navigate_down 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_navigate_down(app: &mut App) -> Task<Message> {
     if app.input_suggestions.file_search_waiting() {
         return Task::none();
@@ -74,8 +63,6 @@ pub(super) fn handle_file_search_navigate_down(app: &mut App) -> Task<Message> {
     scroll_file_search_to_selected(app, total)
 }
 
-/// 模块内可见函数，执行 handle_file_search_select_current 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_select_current(app: &mut App) -> Task<Message> {
     if app.input_suggestions.file_search_waiting() {
         app.refresh_file_search_cache();
@@ -86,8 +73,6 @@ pub(super) fn handle_file_search_select_current(app: &mut App) -> Task<Message> 
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_file_search_select 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_file_search_select(app: &mut App, path: String) -> Task<Message> {
     if app.input_suggestions.file_search_waiting() {
         return Task::none();
@@ -95,8 +80,6 @@ pub(super) fn handle_file_search_select(app: &mut App, path: String) -> Task<Mes
     select_file_search_path(app, &path)
 }
 
-/// 模块内可见函数，执行 handle_remove_file_reference 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_remove_file_reference(app: &mut App, file_path: String) -> Task<Message> {
     desktop_chat_input::input_panel::file_references::remove_file_reference(
         &mut app.current_session_runtime_mut().input_editor, &file_path,
@@ -106,8 +89,6 @@ pub(super) fn handle_remove_file_reference(app: &mut App, file_path: String) -> 
     Task::none()
 }
 
-/// 模块内可见函数，执行 handle_input_area_drag_drop 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub(super) fn handle_input_area_drag_drop(app: &mut App) -> Task<Message> {
     app.file_tree_interaction.input_drop_hovered = false;
     let mentions = drop_mention_paths(app);
@@ -202,7 +183,6 @@ fn scroll_file_search_to_selected(app: &App, total: usize) -> Task<Message> {
 
 pub(crate) use desktop_session::message::chat::input::file_search::*;
 
-/// 将局部转换结果映射到索引与 Iced 生命周期操作。
 pub(super) fn apply_suggestion_effects(
     app: &mut App,
     effects: desktop_chat_input::input_panel::suggestions::Effects,

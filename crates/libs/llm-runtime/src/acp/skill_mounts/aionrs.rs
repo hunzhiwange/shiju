@@ -1,4 +1,3 @@
-//! Add workspace-backed session skills to the managed aionrs scanner.
 use super::super::{Error, host::SkillLease, to_api_error};
 use std::path::Path;
 

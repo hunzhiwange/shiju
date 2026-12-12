@@ -1,4 +1,3 @@
-//! 原宿主入口的领域状态与效果断言，调用真实领域路由。
 use crate::DiffTheme;
 use crate::git_panel::diff_view::GitDiffCommentDraft;
 use crate::git_panel::diff_view::GitDiffLineRange;

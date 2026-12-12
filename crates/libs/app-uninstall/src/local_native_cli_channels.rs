@@ -197,7 +197,6 @@ fn stable_version(raw: &str) -> Option<impl Ord + use<>> {
     NpmReleaseSource { package: "", minimum_major: 0 }.version(raw)
 }
 
-// An archive's byte identity pins the build independently of its release version.
 fn archive_version<'a>(channel: &Channel, observed: &'a str) -> &'a str {
     if matches!(channel, Channel::TarBundle(_)) {
         observed
@@ -208,8 +207,6 @@ fn archive_version<'a>(channel: &Channel, observed: &'a str) -> &'a str {
 
 fn archive_is_newer(channel: &Channel, candidate: &str, installed: &str) -> bool {
     if let Channel::TarBundle(bundle) = channel {
-        // Cursor and Amp both ship hashes in public versions. Only the
-        // reviewed newest-first list defines their upgrade order.
         let position =
             |version| bundle.releases.iter().position(|release| release.version == version);
         return matches!((position(candidate), position(installed)), (Some(a), Some(b)) if a < b);
@@ -327,7 +324,6 @@ pub(super) fn run(
 }
 
 fn observed_version(path: &Path, write: &WriteEnvironment) -> Result<String, String> {
-    // A freshly written Intel executable may have to be translated before it starts.
     let timeout = if cfg!(all(target_os = "macos", target_arch = "x86_64")) { 20 } else { 5 };
     let paths =
         std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
@@ -480,7 +476,6 @@ fn extract_member(path: &Path, member: &str, output: &Path, mode: u32) -> Result
         .mode(mode)
         .open(output)
         .map_err(|_| "reviewed archive member staging unavailable")?;
-    // Stream one reviewed member to a gateway-owned file. No archive path is extracted.
     let mut child = std::process::Command::new("/usr/bin/tar")
         .env_clear()
         .arg("-xOf")
@@ -547,7 +542,6 @@ fn extract_bundle(
         return Err("reviewed archive identity could not be verified".into());
     }
     let payload = root.join(BUNDLE_PAYLOAD);
-    // A notarized macOS app needs its original file permissions, symlinks and seal.
     let mut command = std::process::Command::new("/usr/bin/ditto");
     command.env_clear().args(["-x", "-k"]).arg(path).arg(&payload);
     process::run_command(command).map_err(|_| "reviewed bundle extraction failed")?;
@@ -689,7 +683,6 @@ fn install_archive(
         return Err("activated executable version did not match".into());
     }
     if persistent {
-        // A running executable may still use files in its previous generation.
         let _installed = stage.keep();
         let _ = fs::remove_file(backup);
     }

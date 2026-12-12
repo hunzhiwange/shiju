@@ -1,4 +1,3 @@
-//! Catalog observation completion validation belongs to the settings domain.
 use super::catalog::{self, CatalogRow};
 use desktop_apps_ui::AgentAppsContext;
 use vw_api_app_identity::{AppId, AppReadResponse};
@@ -41,7 +40,6 @@ pub fn finish_observation(
     (true, None)
 }
 
-/// Validate a local-auth completion before the host invalidates cross-domain access.
 pub fn accepts_local_credentials(
     current: Option<&AgentAppsContext>,
     context: &AgentAppsContext,
@@ -52,7 +50,6 @@ pub fn accepts_local_credentials(
     current == Some(context) && generation == reply_generation && loading
 }
 
-/// Local catalog fields borrowed independently from cross-domain panels.
 pub struct CatalogInput<'a> {
     pub context: &'a mut Option<AgentAppsContext>,
     pub connection_open: &'a mut bool,

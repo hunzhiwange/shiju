@@ -1,23 +1,7 @@
-//! # 应用瓦片模块
-//!
-//! 本模块负责渲染应用中心页面的瓦片网格和页面头部。
-//!
-//! ## 主要功能
-//!
-//! - `render_tiles_grid`: 渲染应用瓦片网格，包括内置工具和用户书签
-//! - `render_header`: 渲染应用页面的头部，包含标题和搜索框
-//!
-//! ## 瓦片类型
-//!
-//! 模块支持以下类型的瓦片：
-//! - 项目管理
-//! - 网址书签（用户自定义）
-
 use crate::apps_ui as ui;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 
-/// Borrowed bookmark projection; cookies remain owned by the desktop state.
 pub struct Bookmark<'a> {
     pub title: &'a str,
     pub url: &'a str,
@@ -42,34 +26,11 @@ use Event as Message;
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Color, Element, Length, Theme};
 
-/// 计算瓦片网格的列数
-///
-/// 根据窗口宽度和瓦片尺寸自动计算可以容纳的列数，
-/// 确保瓦片在不同窗口尺寸下都能正确排列。
-///
-/// # 参数
-///
-/// - `window_width`: 窗口宽度
-/// - `tile_width`: 单个瓦片的宽度（像素）
-/// - `gap`: 瓦片之间的间距（像素）
-///
-/// # 返回值
-///
-/// 返回计算得出的列数，最小值为 1
-///
-/// # 计算逻辑
-///
-/// 1. 计算可用宽度（窗口宽度减去边距 48 像素）
-/// 2. 使用公式：`floor((可用宽度 + 间距) / (瓦片宽度 + 间距))`
-/// 3. 确保至少返回 1 列
 fn compute_tile_columns(window_width: f32, tile_width: f32, gap: f32) -> usize {
-    // 计算可用宽度：窗口宽度减去左右边距（共 48 像素）
     let available_width = (window_width - 48.0).max(tile_width);
 
-    // 计算列数：考虑间距的情况下能容纳多少个瓦片
     let mut cols = ((available_width + gap) / (tile_width + gap)).floor() as usize;
 
-    // 确保至少有一列
     if cols < 1 {
         cols = 1;
     }
@@ -93,7 +54,6 @@ fn builtin_tile_titles() -> Vec<&'static str> {
     ]
 }
 
-/// Shared by the app center and the compact main-tab launcher.
 pub struct Tile {
     pub icon: Icon,
     pub title: String,
@@ -226,22 +186,18 @@ pub fn render_tiles_grid<'a>(
         ui::tile(i18n, tile.icon, tile.title, tile.accent, actions, primary)
     });
 
-    // 瓦片网格布局参数
-    let tile_width = 168.0; // 单个瓦片宽度
-    let gap = 20.0; // 瓦片之间的间距
-    let cols = compute_tile_columns(window_width, tile_width, gap); // 计算列数
+    let tile_width = 168.0;
+    let gap = 20.0;
+    let cols = compute_tile_columns(window_width, tile_width, gap);
 
-    // 构建网格：按行列排列瓦片
-    let mut grid = column![].spacing(26); // 行间距
-    let mut row_acc = row![].spacing(16).align_y(iced::Alignment::Center); // 当前行累加器
-    let mut cur = 0usize; // 当前列计数器
+    let mut grid = column![].spacing(26);
+    let mut row_acc = row![].spacing(16).align_y(iced::Alignment::Center);
+    let mut cur = 0usize;
 
-    // 将瓦片按列数分组排列
     for t in tiles {
         row_acc = row_acc.push(t);
         cur += 1;
 
-        // 当前行已满，添加到网格并开始新行
         if cur == cols {
             grid = grid.push(row_acc);
             row_acc = row![].spacing(16).align_y(iced::Alignment::Center);
@@ -249,7 +205,6 @@ pub fn render_tiles_grid<'a>(
         }
     }
 
-    // 添加最后一行（如果未满）
     if cur > 0 {
         grid = grid.push(row_acc);
     }
@@ -257,40 +212,12 @@ pub fn render_tiles_grid<'a>(
     grid.into()
 }
 
-/// 渲染应用页面的头部
-///
-/// 头部包含标题"应用"、搜索框和关闭按钮。
-/// 搜索框支持实时过滤瓦片，关闭按钮用于关闭应用页面。
-///
-/// # 参数
-///
-/// - `query` 和 `i18n`: 搜索文本与本地化目录
-/// - `blocked`: 是否处于阻塞状态。如果为 true，输入和按钮将不可用
-///
-/// # 返回值
-///
-/// 返回渲染后的头部 `Element`
-///
-/// # UI 组件
-///
-/// - 标题："应用"（18px 字号）
-/// - 搜索框：240px 宽度，带有清除按钮
-/// - 关闭按钮：带有"关闭应用页"提示的图标按钮
-///
-/// # 示例
-///
-/// ```ignore
-/// let header = render_header(query, i18n, false);
-/// // 返回包含标题、搜索框和关闭按钮的头部元素
-/// ```
 pub fn render_header(query: &str, i18n: I18n, blocked: bool) -> Element<'static, Message> {
-    // 搜索输入框
     let search_input = text_input(
         i18n.__("搜索工具、网址或动作"),
         query,
     )
     .on_input(move |s| {
-        // 阻塞状态下不响应输入
         if blocked { Message::None } else { Message::AppsSearchChanged(s) }
     })
     .width(Length::Fill)
@@ -298,19 +225,15 @@ pub fn render_header(query: &str, i18n: I18n, blocked: bool) -> Element<'static,
     .size(14)
     .style(ui::figma_text_input_style);
 
-    // 清除按钮尺寸
     let clear_btn_size = 26.0;
 
-    // 清除按钮：仅在非阻塞状态且有输入内容时显示
     let clear_btn: Element<'static, Message> = if blocked || query.trim().is_empty()
     {
-        // 隐藏状态：占位空间
         Space::new()
             .width(Length::Fixed(clear_btn_size))
             .height(Length::Fixed(clear_btn_size))
             .into()
     } else {
-        // 显示状态：可点击的清除按钮
         button(ui::icon_svg(Icon::X, 14.0).style(|theme: &Theme, _| iced::widget::svg::Style {
             color: Some(theme.palette().text),
         }))
@@ -322,7 +245,6 @@ pub fn render_header(query: &str, i18n: I18n, blocked: bool) -> Element<'static,
         .into()
     };
 
-    // 清除按钮覆盖层：定位在搜索框右侧
     let clear_overlay: Element<'static, Message> = container(clear_btn)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -331,11 +253,9 @@ pub fn render_header(query: &str, i18n: I18n, blocked: bool) -> Element<'static,
         .padding(iced::Padding { top: 0.0, right: 8.0, bottom: 0.0, left: 0.0 })
         .into();
 
-    // 搜索框组合：输入框 + 清除按钮覆盖层
     let search_box: Element<'static, Message> =
         stack(vec![search_input.into(), clear_overlay]).width(Length::Fixed(280.0)).into();
 
-    // 头部布局：标题 | 占位 | 搜索框
     row![
         column![
             text(i18n.__("应用中心"))

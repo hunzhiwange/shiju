@@ -2,22 +2,19 @@ use super::*;
 use insta::assert_snapshot;
 use pretty_assertions::assert_eq;
 
-// 验证 `desired_height_empty` 场景的触发条件与预期结果。
 #[test]
 fn desired_height_empty() {
     let queue = PendingInputPreview::new();
-    assert_eq!(queue.desired_height(/*width*/ 40), 0);
+    assert_eq!(queue.desired_height(40), 0);
 }
 
-// 验证 `desired_height_one_message` 场景的触发条件与预期结果。
 #[test]
 fn desired_height_one_message() {
     let mut queue = PendingInputPreview::new();
     queue.queued_messages.push("Hello, world!".to_string());
-    assert_eq!(queue.desired_height(/*width*/ 40), 3);
+    assert_eq!(queue.desired_height(40), 3);
 }
 
-// 验证 `render_one_message` 场景的触发条件与预期结果。
 #[test]
 fn render_one_message() {
     let mut queue = PendingInputPreview::new();
@@ -29,7 +26,6 @@ fn render_one_message() {
     assert_snapshot!("render_one_message", format!("{buf:?}"));
 }
 
-// 验证 `render_one_message_with_shift_left_binding` 场景的触发条件与预期结果。
 #[test]
 fn render_one_message_with_shift_left_binding() {
     let mut queue = PendingInputPreview::new();
@@ -42,7 +38,6 @@ fn render_one_message_with_shift_left_binding() {
     assert_snapshot!("render_one_message_with_shift_left_binding", format!("{buf:?}"));
 }
 
-// 验证 `render_two_messages` 场景的触发条件与预期结果。
 #[test]
 fn render_two_messages() {
     let mut queue = PendingInputPreview::new();
@@ -55,7 +50,6 @@ fn render_two_messages() {
     assert_snapshot!("render_two_messages", format!("{buf:?}"));
 }
 
-// 验证 `render_more_than_three_messages` 场景的触发条件与预期结果。
 #[test]
 fn render_more_than_three_messages() {
     let mut queue = PendingInputPreview::new();
@@ -70,7 +64,6 @@ fn render_more_than_three_messages() {
     assert_snapshot!("render_more_than_three_messages", format!("{buf:?}"));
 }
 
-// 验证 `render_wrapped_message` 场景的触发条件与预期结果。
 #[test]
 fn render_wrapped_message() {
     let mut queue = PendingInputPreview::new();
@@ -83,7 +76,6 @@ fn render_wrapped_message() {
     assert_snapshot!("render_wrapped_message", format!("{buf:?}"));
 }
 
-// 验证 `render_many_line_message` 场景的触发条件与预期结果。
 #[test]
 fn render_many_line_message() {
     let mut queue = PendingInputPreview::new();
@@ -95,7 +87,6 @@ fn render_many_line_message() {
     assert_snapshot!("render_many_line_message", format!("{buf:?}"));
 }
 
-// 验证 `long_url_like_message_does_not_expand_into_wrapped_ellipsis_rows` 场景的触发条件与预期结果。
 #[test]
 fn long_url_like_message_does_not_expand_into_wrapped_ellipsis_rows() {
     let mut queue = PendingInputPreview::new();
@@ -125,7 +116,6 @@ fn long_url_like_message_does_not_expand_into_wrapped_ellipsis_rows() {
     );
 }
 
-// 验证 `render_one_pending_steer` 场景的触发条件与预期结果。
 #[test]
 fn render_one_pending_steer() {
     let mut queue = PendingInputPreview::new();
@@ -137,7 +127,6 @@ fn render_one_pending_steer() {
     assert_snapshot!("render_one_pending_steer", format!("{buf:?}"));
 }
 
-// 验证 `render_one_pending_steer_with_remapped_interrupt_binding` 场景的触发条件与预期结果。
 #[test]
 fn render_one_pending_steer_with_remapped_interrupt_binding() {
     let mut queue = PendingInputPreview::new();
@@ -153,7 +142,6 @@ fn render_one_pending_steer_with_remapped_interrupt_binding() {
     );
 }
 
-// 验证 `render_pending_steers_above_queued_messages` 场景的触发条件与预期结果。
 #[test]
 fn render_pending_steers_above_queued_messages() {
     let mut queue = PendingInputPreview::new();
@@ -168,7 +156,6 @@ fn render_pending_steers_above_queued_messages() {
     assert_snapshot!("render_pending_steers_above_queued_messages", format!("{buf:?}"));
 }
 
-// 验证 `render_multiline_pending_steer_uses_single_prefix_and_truncates` 场景的触发条件与预期结果。
 #[test]
 fn render_multiline_pending_steer_uses_single_prefix_and_truncates() {
     let mut queue = PendingInputPreview::new();

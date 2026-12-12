@@ -1,4 +1,3 @@
-//! Fixed OpenClaw sections; provider import and live snapshots retain their owners.
 use axum::{extract::{DefaultBodyLimit, Query}, http::{HeaderMap, StatusCode}, routing::get, Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,7 +17,6 @@ struct Policy(Option<PathBuf>, Authorization);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scope { project_id: ProjectId, target_host_id: String }
 
-/// Authorized execution host selected by the host policy.
 pub struct Host {
     pub id: String,
     pub home: PathBuf,
@@ -27,7 +25,6 @@ pub struct Host {
 
 type AuthorizeSettingsHost = fn(Option<&std::path::Path>, &HeaderMap, &ProjectScope, &str, bool) -> Result<Host, StatusCode>;
 
-/// Existing host authorization actions, retaining scoped policy checks.
 #[derive(Clone, Copy)]
 pub struct Authorization {
     pub settings: AuthorizeSettingsHost,

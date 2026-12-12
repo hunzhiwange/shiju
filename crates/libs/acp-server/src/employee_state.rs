@@ -77,7 +77,6 @@ impl StateStore {
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            // SAFETY: geteuid takes no pointers and reads the current identity.
             if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
                 return Err(storage_error());
             }
@@ -88,7 +87,6 @@ impl StateStore {
     }
 
     pub fn cursor_scope(&self, cwd: Option<&Path>) -> String {
-        // ACP CWD values must be representable as JSON strings.
         let scope =
             serde_json::to_vec(&(self.directory.to_string_lossy(), cwd.and_then(Path::to_str)))
                 .expect("serializable cursor scope");

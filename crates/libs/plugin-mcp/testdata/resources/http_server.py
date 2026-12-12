@@ -1,4 +1,3 @@
-# VibeWindow-authored fixture. MIT, matching the repository license.
 import http.server,json,pathlib,subprocess,sys
 mode,journal=sys.argv[1:3]
 class Handler(http.server.BaseHTTPRequestHandler):

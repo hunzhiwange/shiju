@@ -1,5 +1,3 @@
-//! Windowless macOS acceptance through the SDK, HTTP router, and scoped storage.
-
 use gateway_app_usage::{AppsUsageOperation, AppsUsageReadError, AppsUsageWriteError};
 use gateway_endpoint::{GatewayAuth, GatewayEndpoint};
 use vw_gateway_client::GatewayClient;
@@ -369,7 +367,6 @@ impl NativeHttp {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let transport = Arc::new(move || {
-            // Restrict this client to the fixture CA. The shared leaf names chatgpt.com.
             reqwest::Client::builder()
                 .no_proxy()
                 .resolve("api.deepseek.com", addr)

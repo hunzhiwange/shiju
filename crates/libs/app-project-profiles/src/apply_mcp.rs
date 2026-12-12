@@ -1,4 +1,3 @@
-//! Minimal MCP changes over an executor-authorized observation of one target.
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::Future,
@@ -17,18 +16,11 @@ use {
     vw_api_project_profiles::ProjectProfileScope,
 };
 
-/// Complete catalog references and effective enablement for exactly this target.
-/// Readers must reject unreadable, unmanaged or inconsistent native state.
 pub struct McpSlotState {
     pub target: McpAppTarget,
     pub records: BTreeMap<String, (McpRecordRef, bool)>,
 }
 
-/// Null is a strict no-op, including no observation. The executor must authorize
-/// project, host, installation, catalog and credential use before supplying the
-/// reader and writer. The writer must call the catalog binding service, which
-/// rechecks the revision and acquires its own native locks. No native lock may
-/// be held across this call. Failures stay per item; committed items are retained.
 pub async fn apply_mcp<R, W, F>(
     payload: &ProjectProfilePayload,
     group: ProjectProfileScope,

@@ -1,4 +1,3 @@
-//! Domain-owned global and integration handler regression coverage.
 mod global;
 mod misc;
 mod agent_copy;

@@ -7,7 +7,6 @@ pub mod security_state;
 pub mod security_message;
 pub mod system_settings_security;
 mod security_help;
-/// Only the values actually read by the security page; no global application access.
 pub struct SecurityView<'a> {
     pub security_settings: &'a security_state::SecuritySettingsState,
     pub desktop_locale: config_ui::DesktopLocale,

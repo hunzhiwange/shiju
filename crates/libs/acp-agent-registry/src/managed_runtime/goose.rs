@@ -1,5 +1,3 @@
-//! Fixed upstream Goose on Linux. The patched candidate is exercised separately.
-
 use super::{
     LINUX_GNU, Stage, installed_runtime_exists,
     linux_profiles::{Profile, Reviewed},
@@ -22,7 +20,6 @@ const ARGS: &[&str] = &["acp"];
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,
     discover,
-    // Private model and mounted tools require per-architecture gateway evidence.
     discover_host: None,
     install: |log| Box::pin(install(log)),
     verify_launch,
@@ -99,7 +96,6 @@ fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), Str
 }
 
 fn verify(directory: &Path, arch: &str, expected_sha256: &str) -> Result<PathBuf, String> {
-    // SAFETY: geteuid has no preconditions and identifies the gateway user.
     let uid = unsafe { libc::geteuid() };
     let metadata = directory.symlink_metadata().map_err(|_| "Missing Goose installation")?;
     if !metadata.is_dir() || metadata.uid() != uid || metadata.permissions().mode() & 0o022 != 0 {

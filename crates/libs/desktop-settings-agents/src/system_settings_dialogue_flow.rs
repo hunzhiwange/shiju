@@ -1,5 +1,4 @@
 use super::dialogue_flow_help::settings_flexible_row_with_help;
-// 系统设置中的对话时间线显示选项。
 
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style, settings_divider, settings_error_banner,
@@ -44,7 +43,6 @@ fn is_success_save_message(message: &str) -> bool {
     message.starts_with("已保存")
 }
 
-/// 渲染对话流选项与现有的保存状态。
 pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let reasoning_row = field_row(

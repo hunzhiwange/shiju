@@ -1,6 +1,3 @@
-//! 验证最新用户问题按钮行为。
-//! 测试确保按钮只在合适状态出现并指向正确消息。
-
 use crate::panel::{
     active_user_question_idx, is_chat_message_idx_visible, live_message_meta_fallback,
     user_question_indices,

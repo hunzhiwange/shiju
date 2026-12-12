@@ -47,7 +47,6 @@ define_class!(
             action: &WKNavigationAction,
             decision: &Block<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            // These are transient WebKit snapshots used only on the UI thread.
             let (url, target, source, is_form, download) = unsafe {
                 (
                     action.request().URL().and_then(|url| url.absoluteString()),
@@ -119,7 +118,6 @@ pub(super) fn install(
     let original = unsafe { native.navigationDelegate() }
         .ok_or_else(|| std::io::Error::other("Missing Wry MCP navigation delegate"))?;
     let object = mtm.alloc::<FormDelegate>().set_ivars(DelegateState { policy, original });
-    // WKWebView holds a weak delegate reference. The event loop owns it.
     let delegate: Retained<FormDelegate> = unsafe { msg_send![super(object), init] };
     unsafe { native.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
     Ok(delegate)

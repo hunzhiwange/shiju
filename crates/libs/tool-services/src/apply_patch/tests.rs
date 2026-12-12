@@ -1,12 +1,3 @@
-// apply_patch 工具的单元测试模块
-//
-// 本模块提供对 `ApplyPatchTool` 的全面测试覆盖，验证补丁应用功能的正确性。
-// 主要测试场景包括：
-// - 工具 schema 的正确性验证
-// - 文件添加操作
-//
-// 测试使用临时目录进行隔离，确保不会影响实际工作空间。
-
 use super::super::*;
 use crate::app::agent::security::{AutonomyLevel, SecurityPolicy};
 use crate::app::agent::tools::context::scope_tool_use_context;
@@ -15,48 +6,23 @@ use serde_json::json;
 use tempfile::TempDir;
 use vw_api_tools::ToolResultContentDto;
 
-/// 创建测试用的安全策略
-///
-/// 构造一个受监督级别的安全策略，用于测试环境中的工具执行。
-/// 该策略将工作空间限制在指定的临时目录中，确保测试的隔离性。
-///
-/// # 参数
-///
-/// - `workspace`: 测试用的工作空间目录路径
-///
-/// # 返回
-///
-/// 返回一个 `Arc<SecurityPolicy>` 智能指针，包含配置好的安全策略
 fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy {
-        // 使用受监督级别，适用于测试环境
         autonomy: AutonomyLevel::Supervised,
-        // 设置测试专用的工作空间目录
         workspace_dir: workspace,
-        // 其他字段使用默认值
         ..SecurityPolicy::default()
     })
 }
 
-/// 测试 ApplyPatchTool 的 schema 是否为 object 类型
-///
-/// 验证工具返回的 JSON schema 具有正确的结构：
-/// - 顶层类型为 "object"
-/// - 包含 "properties" 字段
-/// - "patchText" 属性存在且为 object 类型
 #[test]
 fn schema_is_object() {
-    // 获取工具的 schema 定义
     let s = ApplyPatchTool::schema();
 
-    // 验证 schema 顶层是 object 类型
     assert!(s.is_object());
     assert_eq!(s["type"], "object");
 
-    // 验证包含 properties 字段
     assert!(s["properties"].is_object());
 
-    // 验证 patchText 属性存在且类型正确
     assert!(s["properties"]["patchText"].is_object());
 }
 
@@ -119,15 +85,6 @@ async fn apply_patch_move_updates_destination_and_removes_source() {
     );
 }
 
-/// 测试应用添加文件的补丁功能
-///
-/// 该测试验证 ApplyPatchTool 能够正确处理 "Add File" 类型的补丁。
-/// 测试流程：
-/// 1. 创建临时测试目录
-/// 2. 构造包含新文件内容的补丁
-/// 3. 执行补丁应用
-/// 4. 验证文件已正确创建且内容匹配
-/// 5. 清理临时目录
 #[tokio::test]
 async fn apply_patch_add_file_succeeds() {
     let dir = std::env::temp_dir().join("vibewindow_test_tools_apply_patch_add");

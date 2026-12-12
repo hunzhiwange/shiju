@@ -1,5 +1,3 @@
-//! Official subscription queries on the authorized execution host.
-
 #![cfg(target_os = "macos")]
 
 pub mod agy;

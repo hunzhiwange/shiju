@@ -1,5 +1,3 @@
-//! 验证流式请求中止、重试判定、ACP 路由和供应商解析。
-
 use super::super::types::{AgentInfo, Error, StreamInput};
 use super::*;
 
@@ -122,7 +120,6 @@ fn should_abort_reads_the_latest_watch_value() {
 }
 
 #[test]
-// 重试只接受供应商显式可重试错误或 ACP 会话变化信号。
 fn is_retryable_assistant_error_uses_api_retry_flag_and_acp_session_change() {
     assert!(is_retryable_assistant_error(&message::AssistantError::APIError {
         message: "temporary".to_string(),
@@ -251,7 +248,6 @@ fn resolve_stream_provider_info_preserves_an_existing_provider() {
 }
 
 #[test]
-// 缺供应商时只有显式 ACP 请求可使用虚拟路由，普通请求必须报错。
 fn resolve_stream_provider_info_requires_an_explicit_acp_request_for_fallback() {
     let error = resolve_stream_provider_info("acp", None, false)
         .expect_err("the ACP fallback should not be enabled implicitly");
@@ -292,10 +288,6 @@ async fn stream_returns_provider_not_found_before_requesting() {
     }
     assert!(events.lock().unwrap().is_empty());
 }
-
-// =============================================================================
-// request_options_map_enable_acp
-// =============================================================================
 
 #[test]
 fn request_options_map_enable_acp_false_when_key_is_missing() {
@@ -355,10 +347,6 @@ fn request_options_map_enable_acp_rejects_wrong_value_types() {
     assert!(!request_options_map_enable_acp(&options));
 }
 
-// =============================================================================
-// request_options_value_enable_acp
-// =============================================================================
-
 #[test]
 fn request_options_value_enable_acp_false_when_no_relevant_keys() {
     assert!(!request_options_value_enable_acp(&json!({})));
@@ -413,10 +401,6 @@ fn request_options_value_enable_acp_rejects_non_object_and_wrong_value_types() {
     }
 }
 
-// =============================================================================
-// acp_route_provider_info
-// =============================================================================
-
 #[test]
 fn acp_route_provider_info_has_expected_structure() {
     let info = acp_route_provider_info();
@@ -470,7 +454,6 @@ fn model_recovery_catalog_errors_keep_structured_classification() {
 #[test]
 fn model_recovery_network_requests_do_not_multiply() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    // env::all 使用上下文快照，不能依赖其他测试何时初始化默认快照。
     agent_env::provide_with(
         HashMap::from([("VW_MODEL_RECOVERY_TEST_KEY".into(), "isolated-test-key".into())]),
         || {
@@ -518,7 +501,6 @@ fn model_recovery_network_requests_do_not_multiply() {
                         }
                     }
                 }
-                // 初始化目录的 GET /models 与模型 POST 分别处理。
                 if request.starts_with(b"GET ") {
                     let body = r#"{"object":"list","data":[{"id":"original","object":"model"}]}"#;
                     let _ = write!(
@@ -549,7 +531,6 @@ fn model_recovery_network_requests_do_not_multiply() {
         let mut input = test_input("model-recovery");
         input.model = provider::get_model("model-recovery", "original").await.unwrap();
         input.retry_in_caller = caller_owns_budget;
-        // The outer owner must override configured inner retries; standalone zero means exactly one request.
         input
             .agent
             .options
@@ -584,7 +565,6 @@ fn model_recovery_network_requests_do_not_multiply() {
 #[test]
 fn codex_plugin_compat_t41_stream_retries_emit_per_request() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    // env::all 使用上下文快照，不能依赖其他测试何时初始化默认快照。
     agent_env::provide_with(
         HashMap::from([("VW_MODEL_RECOVERY_TEST_KEY".into(), "isolated-test-key".into())]),
         || {
@@ -632,7 +612,6 @@ fn codex_plugin_compat_t41_stream_retries_emit_per_request() {
                         }
                     }
                 }
-                // 初始化目录的 GET /models 与模型 POST 分别处理。
                 if request.starts_with(b"GET ") {
                     let body = r#"{"object":"list","data":[{"id":"original","object":"model"}]}"#;
                     let _ = write!(
@@ -663,7 +642,6 @@ fn codex_plugin_compat_t41_stream_retries_emit_per_request() {
         let mut input = test_input("model-recovery");
         input.model = provider::get_model("model-recovery", "original").await.unwrap();
         input.retry_in_caller = caller_owns_budget;
-        // The outer owner must override configured inner retries; standalone zero means exactly one request.
         input
             .agent
             .options

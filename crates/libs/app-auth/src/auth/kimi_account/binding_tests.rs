@@ -54,7 +54,6 @@ async fn provider_kimi_binding_consumer_rechecks_native_identity() {
         }
     }
     assert_eq!(f.native().bound_account(target.scope, connection), Ok(Some(ACCOUNT.into())));
-    // The user's CLI logged in again and changed its model independently.
     fs::write(f.config(), CONFIG).unwrap();
     f.write_native(&native_tokens("fixture-relogin", FUTURE));
     let auth = KimiDeviceAuth::new().unwrap();

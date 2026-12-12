@@ -1,6 +1,5 @@
 use crate::state::*;
 use crate::help::*;
-// 系统设置中 multimodal 配置页面的界面拼装与交互消息转换。
 
 use config_tools::MAX_MULTIMODAL_IMAGES;
 use desktop_ui_controls::number_input::NumberInput;

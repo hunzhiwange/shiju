@@ -1,5 +1,3 @@
-//! 员工看板的状态摘要与工位分区。
-
 mod floor;
 mod room_scene;
 mod summary;

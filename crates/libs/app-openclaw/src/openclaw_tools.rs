@@ -1,5 +1,3 @@
-//! OpenClaw tools settings only; these values never grant ShiJu tool permissions.
-//! Callers authorize config access and the executor before opening OpenClawFiles.
 use app_provider_native::providers::{
     live::{
         commit::{AppState, ProviderTransactions},
@@ -13,8 +11,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use vw_api_transport::id::TenantScope;
 
-/// Unknown profiles and extensions survive editing; no implicit full profile.
-/// No Debug because extensions can contain sensitive application settings.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct OpenClawToolsConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -50,7 +46,6 @@ impl OpenClawToolsConfig {
     }
 }
 
-/// Missing file/section differs from an explicitly configured empty section.
 pub fn get_tools_config(pre: Option<&[u8]>) -> Result<Option<OpenClawToolsConfig>, WriteError> {
     let value = object_value(pre.unwrap_or(b"{}")).map_err(|_| WriteError::InvalidResource)?;
     value.get("tools").map(|tools| {
@@ -58,7 +53,6 @@ pub fn get_tools_config(pre: Option<&[u8]>) -> Result<Option<OpenClawToolsConfig
     }).transpose()
 }
 
-/// Build a candidate without IO. The shared JSON5 parser retains non-target text.
 pub fn prepare_tools_config(
     pre: Option<&[u8]>,
     tools: &OpenClawToolsConfig,
@@ -68,7 +62,6 @@ pub fn prepare_tools_config(
         return Err(WriteError::InvalidResource);
     }
     let mut tools = tools.clone();
-    // Match the source form: drop blank entries, preserve nonblank text and order.
     tools.allow.retain(|value| !value.trim().is_empty());
     tools.deny.retain(|value| !value.trim().is_empty());
     let value = serde_json::to_value(tools).map_err(|_| WriteError::InvalidResource)?;
@@ -76,8 +69,6 @@ pub fn prepare_tools_config(
         .map_err(|_| WriteError::InvalidResource)
 }
 
-/// Snapshot and publication use the provider/model physical lock and conflict
-/// checks. Full-section replacement requires carrying extensions from the read.
 pub fn set_tools_config(
     files: &mut OpenClawFiles,
     tx: &ProviderTransactions,

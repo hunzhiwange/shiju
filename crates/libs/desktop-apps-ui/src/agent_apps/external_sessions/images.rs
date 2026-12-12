@@ -1,4 +1,3 @@
-//! Images are fetched only from the authorized SDK, never from source paths or URLs.
 use super::{Event as ParentEvent, message, reader};
 use desktop_ui_controls::system_settings_common::*;
 use super::Event as Message;

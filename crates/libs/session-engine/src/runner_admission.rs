@@ -1,4 +1,3 @@
-//! Request authority and capability propagation for native turns.
 use crate::{runner::Request, runner_host::RunnerHost, runner_types::ResolvedRequestModel, processor_events::StreamEvent};
 use serde_json::Value;
 use std::sync::Arc;
@@ -19,7 +18,6 @@ where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefau
         .assistant_message_id
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    // Use the turn identity for hooks without creating a stored session.
     let session = if req.session.is_empty() { turn_id.clone() } else { req.session.clone() };
     let mut tool_use_context = crate::runner::with_request_model_context::<H>(
         ToolUseContext::<H::CtxHost>::new(session, req.root.clone()).inherit_delegated_authority(),
@@ -27,8 +25,6 @@ where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefau
     )
     .with_session_skills(req.session_skills.clone())
     .with_turn_id(turn_id);
-    // Keep the gateway-admitted workflow scope in the tool context. Private
-    // scheduler options are stripped before the ACP transport is called.
     #[cfg(not(target_arch = "wasm32"))]
     if req.options[vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION].is_object()
         && let Some(owner) = tool_use_context.run_worktree_owner().cloned()

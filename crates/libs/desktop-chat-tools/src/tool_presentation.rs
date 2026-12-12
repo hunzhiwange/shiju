@@ -1,4 +1,3 @@
-//! 全局状态及工具卡片共用的视觉语义与摘要。
 use desktop_assets::assets::Icon;
 use iced::{Color, Theme};
 use crate::{tool_names::canonical_tool_name, path::normalize_file_reference_to_path};
@@ -13,7 +12,6 @@ pub enum ToolVisualState {
     Unknown,
 }
 
-/// 工具生命周期颜色的语义角色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolVisualTone {
     Neutral,
@@ -24,7 +22,6 @@ pub enum ToolVisualTone {
     Muted,
 }
 
-/// 工具生命周期的完整 UI 展示结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolVisual {
     pub state: ToolVisualState,
@@ -35,7 +32,6 @@ pub struct ToolVisual {
 }
 
 impl ToolVisual {
-    /// 根据当前主题解析生命周期色调。
     pub fn color(self, theme: &Theme) -> Color {
         match self.tone {
             ToolVisualTone::Neutral => chat_secondary_text_color(theme),
@@ -57,7 +53,6 @@ impl ToolVisual {
     }
 }
 
-/// 将协议中出现的生命周期字符串映射为纯 UI 展示语义。
 pub fn tool_visual_state(raw_state: &str) -> ToolVisual {
     match raw_state.trim().to_ascii_lowercase().as_str() {
         "waiting" | "queued" => ToolVisual {
@@ -161,7 +156,6 @@ pub fn tool_inline_summary(tool_name: &str, input: &str) -> Option<String> {
     )
 }
 
-/// 返回不预先按字符数截短的工具摘要，供按真实布局宽度裁切的状态栏使用。
 pub fn tool_inline_summary_unbounded(tool_name: &str, input: &str) -> Option<String> {
     tool_inline_summary_with_max_chars(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
@@ -190,7 +184,6 @@ fn tool_inline_summary_with_max_chars(
                 if !setting.is_empty() {
                     if let Some(value) = v.get("value") {
                         let display = match value {
-                            // serde_json 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                             serde_json::Value::String(text) => text.to_string(),
                             other => {
                                 serde_json::to_string(other).unwrap_or_else(|_| other.to_string())

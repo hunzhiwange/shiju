@@ -1,4 +1,3 @@
-//! Companion window navigation, separate from native window resources.
 #[derive(Default)]
 pub struct State {
     pub task_pet_visible: bool,

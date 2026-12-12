@@ -1,9 +1,7 @@
-//! Read-only observations. Unavailable never means unconfigured or inactive.
 use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_identity::AppId;
 use serde::{Deserialize, Serialize};
 
-/// Clients opt in to the extended rows because earlier clients reject unknown fields.
 pub const ISOLATED_LAUNCH_CATALOG_HEADER: &str = "x-shiju-catalog-isolated-launch";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +34,6 @@ pub enum ProviderMembership {
 pub struct ProviderCatalogRow {
     pub provider: AppProviderSummary,
     pub native_member: ProviderMembership,
-    /// The saved provider can only be used through the isolated launcher.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub isolated_launch_only: bool,
 }
@@ -45,14 +42,11 @@ pub struct ProviderCatalogRow {
 pub struct ProviderCatalog {
     pub app_id: AppId,
     pub rows: Vec<ProviderCatalogRow>,
-    /// Managed direct pointer. Native selection does not establish this pointer.
     pub direct: ProviderSelection,
-    /// Selection configured in the native application.
     pub in_use: ProviderSelection,
     pub native_read: Option<ProviderReadUnavailable>,
 }
 
-/// Credential-free deployment facts from ShiJu's models.dev catalog.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelDevProviderPreset {

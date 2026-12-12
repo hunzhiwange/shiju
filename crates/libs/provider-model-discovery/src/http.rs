@@ -1,5 +1,3 @@
-//! 受限 HTTP 模型发现。
-
 use std::{fmt, time::Duration};
 use reqwest::{Client, ClientBuilder, StatusCode, Url, header::{AUTHORIZATION, HeaderMap, HeaderValue}};
 use serde::Deserialize;
@@ -28,7 +26,6 @@ impl Default for DiscoveryLimits {
     }
 }
 
-/// 不含凭据、URL 或响应载荷的模型发现错误。
 #[derive(Debug)]
 pub struct DiscoveryError {
     category: &'static str,
@@ -39,7 +36,6 @@ impl DiscoveryError {
         Self { category }
     }
 
-    /// 返回可安全写入日志的稳定错误类别。
     pub fn category(&self) -> &'static str {
         self.category
     }
@@ -74,13 +70,11 @@ pub struct DiscoveredModel {
     pub owned_by: Option<String>,
 }
 
-/// 判断凭据是否可用于远端 Bearer 认证。
 pub fn is_real_bearer(value: &str) -> bool {
     let value = value.trim();
     !value.is_empty() && value != auth_types::OAUTH_DUMMY_KEY
 }
 
-/// 从 API 基址派生 `/models`，并使用可选的 Bearer 凭据发现 OpenAI 兼容模型 id。
 pub async fn discover_openai_compatible_models(
     api_base: &str,
     bearer: Option<&str>,
@@ -134,7 +128,6 @@ pub(crate) async fn discover_openai_compatible_entries(
     parse_response(&body)?.data.ok_or_else(|| DiscoveryError::new("invalid_response"))
 }
 
-/// Read per-model media endpoint grants from the account's OpenAI-compatible catalog.
 pub async fn discover_media_endpoint_types(
     api_base: &Url,
     bearer: &str,
@@ -165,8 +158,6 @@ pub async fn discover_media_endpoint_types(
     Ok(result)
 }
 
-/// Request only the supplied, preauthorized candidates with the supplied protocol headers.
-/// Catalog requests connect directly to avoid sending credentials through an implicit proxy.
 pub async fn discover_catalog_models(
     candidates: &[Url],
     headers: &HeaderMap,
@@ -174,7 +165,6 @@ pub async fn discover_catalog_models(
     discover_catalog(candidates, headers, false).await
 }
 
-/// Get a typed account catalog through the bounded, redirect-free discovery client.
 pub async fn discover_catalog_document<T: serde::de::DeserializeOwned>(
     url: &Url,
     headers: &HeaderMap,
@@ -184,7 +174,6 @@ pub async fn discover_catalog_document<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&body).map_err(|_| DiscoveryError::new("invalid_response"))
 }
 
-/// Discover Gemini models eligible for content generation on the selected target.
 pub async fn discover_gemini_generation_models(
     url: &Url,
     headers: &HeaderMap,

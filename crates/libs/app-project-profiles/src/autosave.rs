@@ -1,8 +1,6 @@
-//! Prepare a switch before applying any target configuration.
 use anyhow::{Result, ensure};
 use vw_api_project_profiles::{ProjectProfile, ProjectProfileId, ProjectProfileScope};
 
-/// Warning codes contain no backend errors, native payloads or credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutosaveWarning {
     PreviousProfileSaveFailed,
@@ -14,11 +12,6 @@ pub struct PreparedProfileSwitch {
     pub warning: Option<AutosaveWarning>,
 }
 
-/// The storage owner must load/parse the target before calling this function.
-/// Null categories and an uncaptured group are valid (leave configuration alone).
-/// The callback snapshots and version-checks only the previous profile's group.
-/// Same-profile and first selections never invoke it. Authorization/current-slot
-/// lookup failures belong to the caller and must not be downgraded to warnings.
 pub fn prepare_switch<E>(
     target: ProjectProfile,
     current: Option<&ProjectProfileId>,

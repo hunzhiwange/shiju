@@ -8,7 +8,6 @@ const SHIJU_SKILLS_PATH: &str = "/v1/shiju/skills";
 struct EmptyRequest {}
 
 impl GatewayShijuSkillClient {
-    /// Lists all platform tags available to the active SHIJU account.
     pub async fn shiju_skill_tags(
         &self,
         credential: &ShijuCredential,
@@ -16,7 +15,6 @@ impl GatewayShijuSkillClient {
         self.shiju_skill_get(&format!("{SHIJU_SKILLS_PATH}/tags"), &[], credential).await
     }
 
-    /// Lists all tenant tags available to the active SHIJU account.
     pub async fn shiju_tenant_skill_tags(
         &self,
         credential: &ShijuCredential,
@@ -24,7 +22,6 @@ impl GatewayShijuSkillClient {
         self.shiju_skill_get(&format!("{SHIJU_SKILLS_PATH}/tenant/tags"), &[], credential).await
     }
 
-    /// Searches the cursor-based SHIJU private marketplace.
     pub async fn shiju_skill_search(
         &self,
         credential: &ShijuCredential,
@@ -39,7 +36,6 @@ impl GatewayShijuSkillClient {
         self.shiju_skill_get(&format!("{SHIJU_SKILLS_PATH}/search"), &query_pairs, credential).await
     }
 
-    /// Lists skills installed in the active SHIJU account.
     pub async fn shiju_skill_installed(
         &self,
         credential: &ShijuCredential,
@@ -47,7 +43,6 @@ impl GatewayShijuSkillClient {
         self.shiju_skill_get(&format!("{SHIJU_SKILLS_PATH}/installed"), &[], credential).await
     }
 
-    /// Lists SHIJU system skills visible to the active account.
     pub async fn shiju_system_skills(
         &self,
         credential: &ShijuCredential,
@@ -59,7 +54,6 @@ impl GatewayShijuSkillClient {
         self.shiju_skill_get(&format!("{SHIJU_SKILLS_PATH}/system"), &query_pairs, credential).await
     }
 
-    /// Lists SHIJU skills maintained by the active account.
     pub async fn shiju_maintained_skills(
         &self,
         credential: &ShijuCredential,
@@ -74,7 +68,6 @@ impl GatewayShijuSkillClient {
             .await
     }
 
-    /// Reads one SHIJU private-skill detail.
     pub async fn shiju_skill_detail(
         &self,
         credential: &ShijuCredential,
@@ -83,7 +76,6 @@ impl GatewayShijuSkillClient {
         self.shiju_skill_get(&format!("{SHIJU_SKILLS_PATH}/{skill_id}"), &[], credential).await
     }
 
-    /// Reads the README for one SHIJU private skill.
     pub async fn shiju_skill_readme(
         &self,
         credential: &ShijuCredential,
@@ -93,7 +85,6 @@ impl GatewayShijuSkillClient {
             .await
     }
 
-    /// Lists published versions for one SHIJU private skill.
     pub async fn shiju_skill_versions(
         &self,
         credential: &ShijuCredential,
@@ -103,9 +94,6 @@ impl GatewayShijuSkillClient {
             .await
     }
 
-    /// Creates only the remote SHIJU account installation relationship.
-    ///
-    /// This method does not download a package or write to a local skill directory.
     pub async fn shiju_skill_remote_install(
         &self,
         credential: &ShijuCredential,
@@ -131,9 +119,6 @@ impl GatewayShijuSkillClient {
         .await
     }
 
-    /// Creates the remote SHIJU account installation relationship at one version.
-    ///
-    /// This method does not download a package or write to a local skill directory.
     pub async fn shiju_skill_remote_install_version(
         &self,
         credential: &ShijuCredential,
@@ -150,9 +135,6 @@ impl GatewayShijuSkillClient {
         .await
     }
 
-    /// Deletes only the remote SHIJU account installation relationship.
-    ///
-    /// This method does not remove files from a local skill directory.
     pub async fn shiju_skill_remote_uninstall(
         &self,
         credential: &ShijuCredential,

@@ -1,4 +1,3 @@
-//! Project background work; completion remains scoped to its originating request.
 use desktop_file_tree::state::{FindInFolderMatch, ReplaceAction};
 use desktop_i18n::input::Feedback;
 use iced::Task;

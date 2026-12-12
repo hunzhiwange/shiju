@@ -224,7 +224,6 @@ async fn drag_is_continuous_commits_once_and_survives_view_rebuild() {
     assert!(tree.state.downcast_ref::<State>().snap.is_some());
     let position = tree.state.downcast_ref::<State>().position;
     assert!((position - 1.63).abs() < 0.001);
-    // 在吸附过程中重新抓取滑块，位置保持连续。
     slider.update(
         &mut tree,
         &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),

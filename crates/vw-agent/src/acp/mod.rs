@@ -1,5 +1,3 @@
-//! VibeWindow 原生运行时的 ACP Agent 后端适配。
-
 mod backend;
 mod mcp;
 mod mount_store;

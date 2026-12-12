@@ -1,5 +1,3 @@
-//! ACP JSON-RPC 消息识别与字段解析工具。
-
 use agent_client_protocol::SessionNotification;
 use serde_json::{Map, Value};
 

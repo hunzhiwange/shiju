@@ -95,7 +95,6 @@ async fn worktree_environment_creation_failure_can_retry_without_resetting_check
             assert!(environment::ensure_ready(&directory).is_err());
             assert_eq!(failures.lock().unwrap().len(), 1);
             assert_eq!(failures.lock().unwrap()[0].0, "worktree.failed");
-            // Public creation must reject a failed environment before allocating a session.
             let result =
                 crate::session::session::create_next(crate::session::session::CreateInput {
                     directory: directory.clone(),

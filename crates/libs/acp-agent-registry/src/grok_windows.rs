@@ -1,4 +1,3 @@
-//! Attestation of Grok's request-owned Windows projection, independent of installation.
 use config_runtime_paths::windows_private_dir::{DirectoryGuard, open_credential_file};
 use sha2::{Digest, Sha256};
 use std::{
@@ -38,8 +37,6 @@ fn checked_file(path: &Path, expected: &str, files: &mut Vec<File>) -> Result<()
     Ok(())
 }
 
-/// Called at the actual spawn boundary. Possessing argv or a launch-reference
-/// string alone never bypasses capability, artifact or request-file checks.
 pub fn verify(
     command: &str,
     args: &[String],

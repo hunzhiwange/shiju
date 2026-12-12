@@ -1,4 +1,3 @@
-//! Address-book operations on the existing provider record; no network or live writes.
 use vw_api_app_provider_edit::endpoints::AppProviderEndpoint;
 use vw_api_app_provider_edit::endpoints::AppProviderEndpointChange;
 use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind;
@@ -13,7 +12,6 @@ fn normalize(raw: &str, kind: AppProviderEndpointKind) -> Result<String, String>
             if url.path().trim_matches('/').is_empty() {
                 return Err("full application provider endpoint requires a request path".into());
             }
-            // Request paths are not guessed, appended or stripped, including the final slash.
             Ok(value.into())
         }
     }

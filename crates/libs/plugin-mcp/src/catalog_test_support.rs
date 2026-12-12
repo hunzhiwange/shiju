@@ -1,5 +1,3 @@
-//! Real MCP catalog service and contracts; available only for tests/support.
-
 use agent_client_protocol::{McpServer, McpServerStdio};
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -163,7 +161,6 @@ impl Fixture {
         let running_peer = peer.clone();
         let handler = service.clone();
         let task = tokio::spawn(async move {
-            // Reconnection creates a distinct service connection with the same fixture state.
             while let Ok((socket, _)) = listener.accept().await {
                 let handler = handler.clone();
                 let running_peer = running_peer.clone();
@@ -185,7 +182,6 @@ impl Fixture {
         self.service.invalid.store(usize::from(invalid), Ordering::SeqCst);
         let peer = self.peer.lock().await.clone().unwrap();
         peer.notify_tool_list_changed().await.unwrap();
-        // Let the actual protocol notification reach its client handler before the next access.
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     }
 }
@@ -195,8 +191,6 @@ impl Drop for Fixture {
     }
 }
 
-/// Domain assertions driven by the real caller's session inspection.
-/// This is a host-executed contract, not an independently registered test.
 pub async fn assert_inspection_catalog_refresh<F, Fut>(inspect: F) -> Fixture
 where F: Fn(McpServer) -> Fut, Fut: std::future::Future<Output = (Vec<serde_json::Value>, Vec<serde_json::Value>, Vec<serde_json::Value>)> {
     let fixture = Fixture::start().await;

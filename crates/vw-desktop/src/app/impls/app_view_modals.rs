@@ -1,6 +1,3 @@
-//! 渲染应用视图中的模态窗口。
-//! 本模块只描述模态内容和交互消息，不直接承担持久化策略。
-
 use super::message;
 use super::{App, Message};
 

@@ -1,4 +1,3 @@
-//! Confirmation layout and its initially focused, keyboard-safe cancel action.
 use super::*;
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, settings_close_button, settings_modal_card,
@@ -84,8 +83,6 @@ pub fn overlay<'a>(
     settings_modal_overlay_with_escape(base, close, card)
 }
 
-// Iced's stock button has no keyboard focus. Give cancellation initial focus;
-// Enter/Space remain safe and the modal background cannot receive key events.
 struct CancelFocus<'a> {
     content: Element<'a, Message>,
     enabled: bool,

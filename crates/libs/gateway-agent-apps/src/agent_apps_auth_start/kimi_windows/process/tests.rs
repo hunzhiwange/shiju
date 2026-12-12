@@ -121,7 +121,6 @@ async fn windows_kimi_login_job_clears_output_and_reports_only_after_cleanup() {
         _lock: login_lock(home.path()).unwrap(),
     };
     let (_cancel, cancelled) = oneshot::channel();
-    // The harmless process exercises the real Job lifecycle, not Kimi authentication.
     spawn(prepared, state.clone(), cancelled).unwrap();
     tokio::time::timeout(Duration::from_secs(20), async {
         while state.lock().finished.is_none() {

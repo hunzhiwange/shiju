@@ -1,4 +1,3 @@
-//! 会话工具上下文选择，直接复用工具领域状态。
 use desktop_chat_tools::state::{SessionToolBucket, SessionToolGroup, SessionToolSelectorState};
 use desktop_settings_skills::types::SkillsDirectoryScope;
 pub enum SelectionMessage {

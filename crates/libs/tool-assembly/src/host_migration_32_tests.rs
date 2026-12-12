@@ -1,4 +1,3 @@
-//! Toolset domain contracts migrated from the executable host.
 mod host;
 mod security;
 use crate::{toolset::*, agents::*, Tool, ToolResult, ToolCallError};

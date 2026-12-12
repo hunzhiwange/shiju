@@ -1,6 +1,3 @@
-// 宿主保留依据：生命周期消息关联聊天渲染缓存、模型、权限、滚动位置及运行时状态，保留跨域投影契约。
-//! 覆盖项目会话生命周期逻辑，验证打开、加载和重置流程。
-
 use super::lifecycle::loaded_chat_from_gateway_messages;
 use crate::app::models::{ChatRenderCacheEntry, ChatRole};
 use message_types as agent_message;

@@ -1,8 +1,3 @@
-//! 内存后端工厂与嵌入配置解析的回归测试。
-//!
-//! 本文件覆盖 `memory` 模块对不同持久化后端的选择、迁移入口的安全约束，
-//! 以及嵌入路由覆盖规则。测试重点是确认外部配置被解析为明确、可预期的运行时行为。
-
 use super::*;
 use crate::create_memory_for_migration;
 
@@ -112,7 +107,6 @@ use config_memory::StorageProviderConfig;
         let error = create_memory_for_migration("none", tmp.path())
             .err()
             .expect("backend=none should be rejected for migration");
-        // 迁移需要真实持久化目标；noop 后端会让导入结果不可恢复，因此必须显式失败。
         assert!(error.to_string().contains("disables persistence"));
     }
 
@@ -185,7 +179,6 @@ use config_memory::StorageProviderConfig;
         }];
 
         let resolved = resolve_embedding_config(&cfg, &routes, Some("base-key"));
-        // 命中的路由可以独立覆盖 key，确保多模型路由不会误用全局凭据。
         assert_eq!(
             resolved,
             ResolvedEmbeddingConfig {
@@ -235,7 +228,6 @@ use config_memory::StorageProviderConfig;
         }];
 
         let resolved = resolve_embedding_config(&cfg, &routes, Some("base-key"));
-        // 无效路由保持局部失败，不污染基础配置解析结果。
         assert_eq!(
             resolved,
             ResolvedEmbeddingConfig {

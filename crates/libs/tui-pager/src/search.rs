@@ -1,4 +1,3 @@
-//! Bounded, case-sensitive literal search of loaded logical lines.
 use ratatui::text::Line;
 
 pub(super) const SCAN_BYTES: usize = 16 * 1024;
@@ -49,7 +48,6 @@ impl Search {
         }
     }
 
-    /// Each byte and each empty span/line consumes one unit of the frame budget.
     pub fn scan(&mut self, lines: &[Line<'static>], budget: usize) -> usize {
         if self.query.is_empty() {
             return 0;

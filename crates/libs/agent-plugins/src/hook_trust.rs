@@ -1,5 +1,3 @@
-//! 已审核插件钩子声明的信任记录。
-
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,16 +10,12 @@ use super::hooks::PluginHook;
 const TRUST_FILE_NAME: &str = "plugin-hook-trust.json";
 const TRUST_VERSION: u32 = 1;
 
-/// 插件钩子声明相对当前信任库的审核状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluginHookTrustStatus {
     Trusted,
     Pending,
 }
 
-/// 持久化保存已审核钩子摘要的信任库。
-///
-/// 仅保存安全相关声明的摘要，不保存命令输出或运行时载荷。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginHookTrustStore {
     #[serde(default = "default_trust_version")]
@@ -33,7 +27,6 @@ pub struct PluginHookTrustStore {
 }
 
 impl PluginHookTrustStore {
-    /// 从指定路径加载信任库；文件不存在时返回空库。
     pub fn load_or_default(path: &Path) -> Result<Self> {
         if !path.exists() {
             return Ok(Self {
@@ -56,7 +49,6 @@ impl PluginHookTrustStore {
         Ok(store)
     }
 
-    /// 根据插件名和完整钩子身份判断是否仍受信任。
     pub fn review_status(&self, plugin_name: &str, hook: &PluginHook) -> PluginHookTrustStatus {
         let hash = plugin_hook_trust_hash(plugin_name, hook);
         if self.trusted_hashes.contains(&hash) {
@@ -66,13 +58,11 @@ impl PluginHookTrustStore {
         }
     }
 
-    /// 信任当前钩子声明并立即持久化其稳定摘要。
     pub fn trust_hook(&mut self, plugin_name: &str, hook: &PluginHook) -> Result<()> {
         self.trusted_hashes.insert(plugin_hook_trust_hash(plugin_name, hook));
         self.save()
     }
 
-    /// Approve the complete Codex declaration, including matchers and package location.
     pub fn trust_codex_hooks(
         &mut self,
         plugin_name: &str,
@@ -92,7 +82,6 @@ impl PluginHookTrustStore {
         Ok(self.trusted_hashes.contains(&codex_hook_hash(plugin_name, root, manifest)?))
     }
 
-    /// 按精确稳定摘要撤销一个已审核声明。
     pub fn revoke_hash(&mut self, hook_hash: &str) -> Result<bool> {
         let removed = self.trusted_hashes.remove(hook_hash);
         if removed {
@@ -123,12 +112,10 @@ impl PluginHookTrustStore {
     }
 }
 
-/// 返回代理配置目录下稳定的钩子信任文件位置。
 pub fn plugin_hook_trust_file(config_dir: &Path) -> PathBuf {
     config_dir.join(TRUST_FILE_NAME)
 }
 
-/// 计算覆盖命令、参数、事件、工作目录和清单路径的审核摘要。
 pub fn plugin_hook_trust_hash(plugin_name: &str, hook: &PluginHook) -> String {
     let working_dir = hook.working_dir.to_string_lossy();
     let manifest_path = hook.manifest_path.to_string_lossy();

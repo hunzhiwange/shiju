@@ -252,7 +252,6 @@ async fn cc04_accept_transactions_switch_and_restart_recovery() {
         assert!(!fixture.path(pending).exists());
     }
 
-    // Force a real post-publication rename failure, leaving the previous state readable.
     let immutable = ImmutableFile::new(fixture.path(state));
     let result = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).codex_provider_switch("three", &target, TOKEN).await.unwrap();
     assert_eq!(result.live, CodexLiveResult::RecoveryRequired);

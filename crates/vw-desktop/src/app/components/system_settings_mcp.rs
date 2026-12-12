@@ -1,4 +1,3 @@
-//! MCP desktop composition, state projection and local message mapping.
 use crate::app::components::system_settings_search::SettingsTabDescriptor;
 use crate::app::message::settings::{McpMessage, SettingsMessage, mcp_management_form as form};
 use crate::app::state::McpSettingsTab;

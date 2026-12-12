@@ -1,5 +1,3 @@
-//! 条件分支节点视图模块，负责展示 if/else 节点的条件、分支和可编辑规则摘要。
-
 use super::*;
 use desktop_ui_controls::system_settings_common::settings_group_card;
 use iced::widget::{column, row};

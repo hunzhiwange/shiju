@@ -84,7 +84,6 @@ fn grok_reuses_verified_state_with_a_new_private_relay() {
     let first = spawn("http://127.0.0.1:12001").unwrap();
     let state = std::path::PathBuf::from(&first.config().env["GROK_HOME"]).join("config.toml");
     if first.config().command == "/usr/bin/python3" {
-        // Simulate the launcher publishing its private proxy port.
         let content = std::fs::read_to_string(&first.config().args[2]).unwrap();
         let mut config = tempfile::NamedTempFile::new_in(state.parent().unwrap()).unwrap();
         use std::io::Write;

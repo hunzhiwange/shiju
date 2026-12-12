@@ -14,7 +14,6 @@ use app_session_core::utils::{parse_timestamp_to_ms, truncate_summary};
 mod document;
 pub use document::parse_session_document;
 
-/// Scan only the selected execution-host Gemini instance root.
 pub fn scan_sessions(config_dir: &Path, identity: &ExternalSessionIdentity) -> Result<Vec<SessionMeta>, String> {
     if !config_dir.is_absolute() || identity.provider != SessionProvider::Gemini {
         return Err("invalid Gemini instance root or provider".into());
@@ -70,8 +69,6 @@ fn ensure_directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 会话文件：旧版 `.json`，或新版 Gemini CLI 写的 `.jsonl`。旧文件被 resume 迁移后
-/// 会留下同名 `.json`，此时只认 `.jsonl`，避免同一会话列两次。
 pub fn is_session_file(path: &Path) -> bool {
     match path.extension().and_then(|e| e.to_str()) {
         Some("jsonl") => true,
@@ -80,13 +77,11 @@ pub fn is_session_file(path: &Path) -> bool {
     }
 }
 
-/// Gemini CLI 注入或非提问的用户文本（同上游 `isIgnoredUserContent`）
 fn is_ignored_user_text(text: &str) -> bool {
     let t = text.trim();
     t.is_empty() || t.starts_with('/') || t.starts_with('?') || is_injected_user_text(t)
 }
 
-/// CLI 注入的上下文（环境信息、hook 输出），不是用户的提问
 fn is_injected_user_text(text: &str) -> bool {
     let t = text.trim_start();
     t.starts_with("<session_context>") || t.starts_with("<hook_context>")
@@ -97,7 +92,6 @@ fn read_session_document(path: &Path) -> Result<Value, String> {
     parse_session_document(&data).ok_or_else(|| "Gemini session JSON is malformed".to_string())
 }
 
-/// Relative paths are resolved only under this selected instance's tmp directory.
 pub fn load_messages(config_dir: &Path, relative_path: &Path) -> Result<Vec<SessionMessage>, String> {
     let path = checked_path(config_dir, relative_path)?;
     load_file_messages(&path)
@@ -133,7 +127,6 @@ fn load_file_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
         .and_then(Value::as_array)
         .ok_or_else(|| "No messages array found".to_string())?;
 
-    // 全文引用指向会话文件本身：rel_path 相对 provider 根（`~/.gemini/tmp`），即 `<hash>/chats/<file>`
     let rel_path = relative_to_tmp_root(path);
     let file_ref = |pointer: String| -> Option<ContentRef> {
         Some(ContentRef::File {
@@ -179,7 +172,6 @@ fn load_file_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
                     ts,
                     vec![SessionBlock::event(event_kind, Some(text), None)],
                 );
-                // info（登录、刷新等提示）默认折叠
                 message.injected = kind == "info";
                 message
             }
@@ -196,15 +188,11 @@ fn load_file_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     Ok(result)
 }
 
-/// 多条 `thoughts[{subject, description}]` 合并后的思考：`summary` 为各 subject 以 ` · ` 连接，
-/// `text` 为 `**subject**\n\ndescription` 以空行连接。
 pub struct MergedThoughts {
     pub summary: String,
     pub text: String,
 }
 
-/// 合并 Gemini 的 `thoughts` 数组；不是对象数组、或没有任何非空 subject/description 时返回 `None`。
-/// 解析器生成预览与按引用取全文共用这一份格式。
 pub fn format_thoughts(value: &Value) -> Option<MergedThoughts> {
     let items = value.as_array()?;
     let mut thoughts = Vec::new();
@@ -239,7 +227,6 @@ pub fn format_thoughts(value: &Value) -> Option<MergedThoughts> {
     Some(MergedThoughts { summary, text })
 }
 
-/// 会话文件相对 `tmp/` 的路径：取末尾三段 `<hash>/chats/<file>`（不足三段时取已有部分）。
 fn relative_to_tmp_root(path: &Path) -> String {
     let parts: Vec<String> = path
         .components()
@@ -250,7 +237,6 @@ fn relative_to_tmp_root(path: &Path) -> String {
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
 }
 
-/// Gemini content 可能是字符串，也可能是 `[{text}]` 数组。
 fn content_text(content: Option<&Value>) -> String {
     match content {
         Some(Value::String(s)) => s.to_string(),
@@ -263,7 +249,6 @@ fn content_text(content: Option<&Value>) -> String {
     }
 }
 
-/// `type=gemini` 消息：思考（多条合并为一块）→ 正文 → 工具调用与结果（按生成顺序）。
 fn gemini_blocks(
     msg: &Value,
     base: &str,
@@ -272,8 +257,6 @@ fn gemini_blocks(
     let mut blocks = Vec::new();
 
     if let Some(thoughts) = msg.get("thoughts").and_then(format_thoughts) {
-        // 合并后的正文与取回的全文同一口径：引用指向整个数组，由 `content::resolve_content_ref`
-        // 按 `format_thoughts` 格式化
         blocks.push(thinking_block(
             &thoughts.text,
             (!thoughts.summary.is_empty()).then_some(thoughts.summary),
@@ -309,7 +292,6 @@ fn gemini_blocks(
         });
 
         let (output, pointer) = tool_output(call, &call_base);
-        // resultDisplay 是 FileDiff 时用真实 diff 覆盖参数估算
         if let Some(diff_text) = call
             .pointer("/resultDisplay/fileDiff")
             .and_then(Value::as_str)
@@ -349,8 +331,6 @@ fn gemini_blocks(
     blocks
 }
 
-/// 工具输出文本与其 JSON Pointer（能精确指到字符串时才给）。
-/// 优先 `resultDisplay`（字符串或 FileDiff），否则 `result[].functionResponse.response.output|error`。
 fn tool_output(call: &Value, call_base: &str) -> (String, Option<String>) {
     match call.get("resultDisplay") {
         Some(Value::String(text)) if !text.is_empty() => {
@@ -395,7 +375,6 @@ fn tool_output(call: &Value, call_base: &str) -> (String, Option<String>) {
     }
 }
 
-/// `tokens{input, output, cached, thoughts, tool, total}` + `model` → meta（0 视为缺省）。
 fn gemini_meta(msg: &Value) -> Option<MessageMeta> {
     let tokens = msg.get("tokens");
     let count = |key: &str| {

@@ -1,5 +1,3 @@
-//! Cron、集成、记忆与诊断的远程 Gateway 运维命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -11,119 +9,82 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// 远程运维接口族。
 #[derive(Subcommand, Debug)]
 pub enum OperationsCommands {
-    /// 管理远程 Cron 任务与运行记录。
     Cron {
-        /// Cron 操作。
         #[command(subcommand)]
         command: CronOperationsCommands,
     },
-    /// 查询集成并受控更新凭据。
     Integrations {
-        /// 集成操作。
         #[command(subcommand)]
         command: IntegrationOperationsCommands,
     },
-    /// 查询、保存或删除远程记忆。
     Memory {
-        /// 记忆操作。
         #[command(subcommand)]
         command: MemoryOperationsCommands,
     },
-    /// 执行 Gateway 诊断。
     Doctor {
-        /// 诊断协议操作。
         #[command(subcommand)]
         command: DoctorOperationsCommands,
     },
 }
 
-/// 远程 Cron 操作。
 #[derive(Subcommand, Debug)]
 pub enum CronOperationsCommands {
-    /// 列出 Cron 任务。
     List,
-    /// 列出指定任务的运行记录。
     Runs {
-        /// Cron 任务 ID。
         #[arg(value_parser = parse_required_value)]
         job_id: String,
     },
-    /// 从 JSON 输入创建 Cron 任务。
     Add {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入更新 Cron 任务，固定使用规范 PATCH 路由。
     Update {
-        /// Cron 任务 ID。
         #[arg(value_parser = parse_required_value)]
         job_id: String,
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 删除 Cron 任务。
     Delete {
-        /// Cron 任务 ID。
         #[arg(value_parser = parse_required_value)]
         job_id: String,
     },
 }
 
-/// 远程集成操作。
 #[derive(Subcommand, Debug)]
 pub enum IntegrationOperationsCommands {
-    /// 列出集成及其状态。
     List,
-    /// 读取集成设置与配置修订版本。
     Settings,
-    /// 从安全 JSON 输入更新集成凭据。
     Credentials {
-        /// 集成稳定标识。
         #[arg(value_parser = parse_required_value)]
         integration_id: String,
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`；不得直接传凭据。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
 }
 
-/// 远程记忆操作。
 #[derive(Subcommand, Debug)]
 pub enum MemoryOperationsCommands {
-    /// 语义查询、按类别列出或列出全部记忆。
     Query {
-        /// 语义查询文本。
         #[arg(long, value_parser = parse_optional_non_empty)]
         query: Option<String>,
-        /// 记忆类别。
         #[arg(long, value_parser = parse_optional_non_empty)]
         category: Option<String>,
     },
-    /// 从 JSON 输入保存记忆。
     Store {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 删除指定键的记忆。
     Delete {
-        /// 记忆键。
         #[arg(value_parser = parse_required_value)]
         key: String,
     },
 }
 
-/// Gateway 诊断的两个文档化 HTTP 方法。
 #[derive(Subcommand, Debug)]
 pub enum DoctorOperationsCommands {
-    /// 通过 GET 执行诊断。
     Get,
-    /// 通过 POST 执行诊断。
     Post,
 }
 

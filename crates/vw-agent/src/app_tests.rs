@@ -1,5 +1,3 @@
-//! 应用组合兼容路径测试。
-
 #[test]
 fn agent_compat_namespace_exposes_selected_runtime_modules() {
     let config = super::agent::config::AutonomyConfig::default();

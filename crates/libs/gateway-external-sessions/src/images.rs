@@ -1,4 +1,3 @@
-//! Only host-issued image references may reach the bounded execution-host reader.
 use axum::{Extension, Json, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}};
 use vw_agent_apps::sessions::{cache, images};
 use {
@@ -26,7 +25,6 @@ fn execute(
     let (_, transcript, _, source, fingerprint) = super::messages::resolve_source(
         policy, tenant, headers, SessionMessagesRequest { identity: request.identity }, None,
     )?;
-    // Never pass a request's locator to the filesystem, even within the authorized root.
     let image = transcript.messages().iter().flat_map(|message| &message.blocks)
         .find_map(|block| match block {
             SessionBlock::Image { image } if image == &request.image => Some(image),
@@ -53,7 +51,6 @@ fn execute(
 }
 
 fn image_failure(error: String) -> Failure {
-    // Do not publish filesystem errors, SQL or source paths.
     let (status, code, message) = match error.as_str() {
         "图片超过20MiB" | "内容超过32MiB" => (StatusCode::PAYLOAD_TOO_LARGE, ExternalSessionErrorCode::Conflict, "Image exceeds 20 MiB limit"),
         "不支持的图片格式（包括SVG）" => (StatusCode::UNSUPPORTED_MEDIA_TYPE, ExternalSessionErrorCode::Unsupported, "Unsupported image format (including SVG)"),

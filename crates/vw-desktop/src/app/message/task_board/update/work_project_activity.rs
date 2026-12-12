@@ -30,7 +30,6 @@ pub(super) fn load(app: &mut App, append: bool) -> iced::Task<Message> {
         return iced::Task::none();
     };
     let state = &mut project.activity;
-    // An open activity tab can replace a pending sidebar preview request.
     if state.pending.is_some_and(|(_, pending_limit)| append || pending_limit >= limit) {
         return iced::Task::none();
     }

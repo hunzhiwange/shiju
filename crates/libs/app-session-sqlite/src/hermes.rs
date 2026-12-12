@@ -1,4 +1,3 @@
-//! Hermes JSONL transcripts under the selected execution-host application root.
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
@@ -8,7 +7,6 @@ use app_session_core::blocks::{openai_tool_calls, tool_result_block};
 use app_session_core::utils::{extract_text, truncate_summary};
 const TITLE_MAX_CHARS: usize = 80;
 
-/// Roots are resolved by the trusted execution host, never from sourcePath display data.
 pub fn scan_sessions(config_dir: &Path, identity: &ExternalSessionIdentity) -> io::Result<Vec<SessionMeta>> {
     if !config_dir.is_absolute() || identity.provider != SessionProvider::Hermes {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected absolute Hermes instance root"));
@@ -39,7 +37,6 @@ pub fn scan_sessions(config_dir: &Path, identity: &ExternalSessionIdentity) -> i
     Ok(sessions)
 }
 
-/// 一行 JSONL 里的消息角色和非空正文（扁平和 `{type:"message", message:{…}}` 两种格式）。
 fn jsonl_message(value: &Value) -> Option<(&str, String)> {
     let role = value
         .get("role")
@@ -56,7 +53,6 @@ fn jsonl_message(value: &Value) -> Option<(&str, String)> {
 }
 
 pub fn parse_jsonl_session(path: &Path, identity: &ExternalSessionIdentity) -> Option<SessionMeta> {
-    // Read head (metadata + first user message) and tail (last timestamp + last message)
     let (head, tail) = read_head_tail_lines(path, 30, 10).ok()?;
 
     let mut first_user_msg: Option<String> = None;
@@ -66,7 +62,6 @@ pub fn parse_jsonl_session(path: &Path, identity: &ExternalSessionIdentity) -> O
     let mut title: Option<String> = None;
     let mut cwd: Option<String> = None;
 
-    // Process head lines for metadata and first user message
     for line in &head {
         if line.trim().is_empty() {
             continue;
@@ -88,7 +83,6 @@ pub fn parse_jsonl_session(path: &Path, identity: &ExternalSessionIdentity) -> O
 
         let line_type = value.get("type").and_then(Value::as_str).unwrap_or("");
 
-        // Extract session metadata from session-type lines
         if line_type == "session" || line_type == "init" {
             if session_id.is_none() {
                 session_id = value
@@ -121,8 +115,6 @@ pub fn parse_jsonl_session(path: &Path, identity: &ExternalSessionIdentity) -> O
         }
     }
 
-    // Process tail lines for the most recent timestamp and the last displayable message:
-    // the summary is the last user/assistant message, same as the SQLite scan.
     let mut tail_ts: Option<i64> = None;
     let mut last_msg: Option<String> = None;
     for line in tail.iter().rev() {
@@ -150,7 +142,6 @@ pub fn parse_jsonl_session(path: &Path, identity: &ExternalSessionIdentity) -> O
     }
     let last_ts = tail_ts.or(last_ts);
 
-    // Fall back to filename as session ID
     let session_id = session_id.unwrap_or_else(|| {
         path.file_stem()
             .and_then(|s| s.to_str())
@@ -172,15 +163,10 @@ pub fn parse_jsonl_session(path: &Path, identity: &ExternalSessionIdentity) -> O
     })
 }
 
-/// Load messages from a Hermes JSONL transcript file.
-///
-/// OpenAI-shaped tool fields follow the pinned upstream reader. The caller must
-/// resolve this path under its authorized instance root before invoking the parser.
 pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     let mut messages = Vec::new();
 
     for_each_jsonl_value(path, |span, value| {
-        // Support both flat messages and nested {type:"message", message:{...}} format
         let (msg, base, ts_val) = if value.get("type").and_then(Value::as_str) == Some("message") {
             let Some(msg) = value.get("message") else {
                 return Ok(());
@@ -253,7 +239,6 @@ fn read_head_tail_lines(
     let file = File::open(path)?;
     let file_len = file.metadata()?.len();
 
-    // For small files, read all lines once and split
     if file_len < 16_384 {
         let reader = BufReader::new(file);
         let all: Vec<String> = reader.lines().map_while(Result::ok).collect();
@@ -263,18 +248,15 @@ fn read_head_tail_lines(
         return Ok((head, tail));
     }
 
-    // Read head lines from the beginning
     let reader = BufReader::new(file);
     let head: Vec<String> = reader.lines().take(head_n).map_while(Result::ok).collect();
 
-    // Seek to last ~16 KB for tail lines
     let seek_pos = file_len.saturating_sub(16_384);
     let mut file2 = File::open(path)?;
     file2.seek(SeekFrom::Start(seek_pos))?;
     let tail_reader = BufReader::new(file2);
     let all_tail: Vec<String> = tail_reader.lines().map_while(Result::ok).collect();
 
-    // Skip first partial line if we seeked into the middle of a line
     let skip_first = if seek_pos > 0 { 1 } else { 0 };
     let usable: Vec<String> = all_tail.into_iter().skip(skip_first).collect();
     let skip = usable.len().saturating_sub(tail_n);
@@ -284,7 +266,6 @@ fn read_head_tail_lines(
 }
 
 fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
-    // Integer: milliseconds (>1e12) or seconds
     if let Some(n) = value.as_i64() {
         return if n > 1_000_000_000_000 { Some(n) } else { n.checked_mul(1000) };
     }
@@ -292,7 +273,6 @@ fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
         let n = n as i64;
         return if n > 1_000_000_000_000 { Some(n) } else { n.checked_mul(1000) };
     }
-    // RFC3339 string
     let raw = value.as_str()?;
     chrono::DateTime::parse_from_rfc3339(raw)
         .ok()

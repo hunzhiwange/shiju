@@ -1,4 +1,3 @@
-//! 任务池操作菜单的消息包装。
 use crate::app::{App, Message};
 use desktop_task_board::control;
 

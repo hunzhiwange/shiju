@@ -1,4 +1,3 @@
-//! Consume team data only at model boundaries. Sender identity is coordinator-owned.
 use super::ChildAgentCoordinator;
 use serde_json::{Value, json};
 

@@ -1,5 +1,3 @@
-//! 渠道服务认证、端点与默认配置。
-
 pub mod email;
 pub mod lark;
 pub mod other;

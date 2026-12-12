@@ -1,4 +1,3 @@
-//! Claude records use the established tenant namespace and compare/exchange owner.
 use super::*;
 use serde_json::{Value, json};
 use vw_api_app_provider_base::claude::ClaudeProfile;
@@ -61,7 +60,6 @@ impl AppProviderStore {
         #[cfg(target_os = "macos")]
         super::claude_binding::preserve_managed_binding(stored.as_ref(), profile, &mut row)?;
         let object = row.as_object_mut().ok_or("invalid stored application provider profile")?;
-        // Remove legacy credentials as well as provider-owned settings, retain metadata/global fields.
         for key in ["apiKey", "baseUrl", "protocol", "model"] {
             object.remove(key);
         }
@@ -93,7 +91,6 @@ impl AppProviderStore {
             serde_json::to_value(profile).map_err(|_| "invalid application provider profile")?,
         );
         let previous = object.get("settingsConfig").cloned().unwrap_or(json!({}));
-        // Reuse projection to retain saved global fields; only the new owned fields are replaced.
         let bytes = vw_agent_apps::providers::claude::patch(
             Some(previous.to_string().as_bytes()),
             Some(&previous),

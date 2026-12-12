@@ -142,7 +142,6 @@ fn acp_platform_private_profile_resumes_only_verified_history() {
     };
     let profile = profile_for("history");
     let namespace = root.path().join("acp-claude-state");
-    // An interrupted creation can leave the namespace without a session directory.
     std::fs::DirBuilder::new().mode(0o700).create(&namespace).unwrap();
     let history = profile.claude_state_directory().unwrap();
     assert_eq!(history.parent(), Some(namespace.as_path()));
@@ -207,7 +206,6 @@ fn acp_linux_launch_profile_directory_lease_outlives_revoked_binding() {
     let pending = Arc::downgrade(&retained);
     assert!(binding.accepts(token, &identity));
 
-    // A process may still need to reopen history after the request is dropped.
     drop(profile);
     assert!(!binding.accepts(token, &identity));
     assert_eq!(std::fs::read(&history).unwrap(), b"checkpoint input");

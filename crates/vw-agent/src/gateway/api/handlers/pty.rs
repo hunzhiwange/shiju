@@ -1,4 +1,3 @@
-//! PTY route composition and project instance binding.
 use axum::{Router, http::HeaderMap};
 use gateway_pty::host::{HostFuture, InstanceQuery, PtyHost};
 use crate::gateway::ApiError;

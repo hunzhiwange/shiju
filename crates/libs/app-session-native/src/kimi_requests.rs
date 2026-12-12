@@ -1,5 +1,3 @@
-//! Request metadata shared by Kimi's session reader and usage importer.
-
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -8,8 +6,6 @@ pub struct RequestInfo {
     pub model: Option<String>,
     pub latency_ms: i64,
     pub first_token_ms: Option<i64>,
-    /// When the final `llm.request` attempt for this step started. Committed messages carry
-    /// the batch-commit time instead, so imports date requests from this.
     pub request_ms: Option<i64>,
 }
 
@@ -23,12 +19,8 @@ struct Step {
     has_tools: bool,
 }
 
-/// The human projection contains the synthetic model `agent-loop`. Resolve actual models
-/// from loop requests, then join the completed step to its committed message by messageId.
-/// Keep only metadata; never retain prompts, tool arguments, or response content here.
 #[derive(Default)]
 pub struct RequestIndex {
-    /// The agent whose wire is being read; `None` means the main agent.
     agent: Option<String>,
     step: Option<Step>,
     messages: HashMap<String, RequestInfo>,
@@ -59,7 +51,6 @@ impl RequestIndex {
     }
 
     pub fn observe(&mut self, record: &Value) {
-        // Each agent writes its own wire; ignore requests attributed to any other agent.
         let own = self.agent.as_deref().unwrap_or("main");
         if record["agentId"].as_str().is_some_and(|id| id != own) {
             return;
@@ -77,7 +68,6 @@ impl RequestIndex {
                     {
                         return;
                     }
-                    // Retries replace the failed attempt; native timing belongs to the final one.
                     step.model = model_name(&record["model"]).map(str::to_owned);
                     step.request_ms = timestamp_ms(&record["time"]);
                     step.response_ms = None;
@@ -105,7 +95,6 @@ impl RequestIndex {
                             if event["type"] == "tool.call" {
                                 step.has_tools = true;
                             } else {
-                                // These are completed parts, not first-token notifications.
                                 step.response_ms =
                                     step.response_ms.max(timestamp_ms(&record["time"]));
                             }
@@ -125,8 +114,6 @@ impl RequestIndex {
                             return;
                         };
                         let first_token_ms = duration_ms(&event["llmFirstTokenLatencyMs"]);
-                        // step.end can be delayed by tool execution. Prefer the native request
-                        // durations, which exclude tools, hooks, and client idle time.
                         let native_latency = first_token_ms
                             .zip(duration_ms(&event["llmStreamDurationMs"]))
                             .and_then(|(first, stream)| estimated_latency_ms(0, first + stream));
@@ -138,7 +125,6 @@ impl RequestIndex {
                         let latency_ms = native_latency
                             .or_else(|| estimated_latency_ms(step.request_ms?, end_ms?))
                             .unwrap_or(0);
-                        // A fork can repeat a step without the original request events.
                         let info = self.messages.entry(id.into()).or_default();
                         info.model = step.model.or_else(|| info.model.take());
                         info.request_ms = step.request_ms.or(info.request_ms);

@@ -1,6 +1,3 @@
-//! 在桌面配置层规范化定时任务调度参数并调用网关接口。
-
-
 use gateway_cron::{CronAddRequest, CronJobDto, CronRunDto, CronUpdateRequest};
 use vw_api_chat_identity::ReasoningEffortDto;
 
@@ -106,13 +103,11 @@ async fn ensure_extended_cron_api_if_needed(
     }
 }
 
-/// 通过当前网关加载全部定时任务。
 pub async fn load_cron_jobs_async(client: Result<vw_gateway_client::GatewayClient, String>) -> Result<Vec<CronJobDto>, String> {
     let client = gateway_cron::GatewayCronClient::new(client?.transport().clone());
     client.cron_jobs_get().await
 }
 
-/// 汇总历史与完整任务候选使用同一个带认证的客户端，不回退旧 last_run。
 pub async fn load_cron_history_async(client: Result<vw_gateway_client::GatewayClient, String>)
 -> Result<(gateway_cron::CronHistoryResponse, Vec<CronJobDto>), String> {
     let client = gateway_cron::GatewayCronClient::new(client?.transport().clone());
@@ -131,7 +126,6 @@ fn cron_history_error(error: String) -> String {
     }
 }
 
-/// 加载指定定时任务的历史运行记录。
 pub async fn load_cron_job_runs_async(client: Result<vw_gateway_client::GatewayClient, String>, job_id: String) -> Result<Vec<CronRunDto>, String> {
     let client = gateway_cron::GatewayCronClient::new(client?.transport().clone());
     match client.cron_job_runs_get(&job_id).await {
@@ -158,7 +152,6 @@ pub async fn load_cron_job_runs_async(client: Result<vw_gateway_client::GatewayC
     }
 }
 
-/// 规范化旧版与扩展调度字段后创建定时任务。
 pub async fn add_cron_job_async(
     client: Result<vw_gateway_client::GatewayClient, String>,
     name: String,
@@ -313,7 +306,6 @@ pub async fn add_cron_job_async(
     client.cron_job_add(&request).await.map(|_| ())
 }
 
-/// 规范化调度字段后更新指定定时任务。
 pub async fn update_cron_job_async(
     client: Result<vw_gateway_client::GatewayClient, String>,
     job_id: String,
@@ -416,7 +408,6 @@ pub async fn update_cron_job_async(
         fallbacks.as_ref(),
     )
     .await?;
-    // Agent forms send an empty override to restore the executor's default.
     let model = if job_type == "agent" { Some(model.unwrap_or_default()) } else { model };
     let reasoning_effort = (job_type == "agent").then_some(reasoning_effort);
     let acp_model_source = (job_type == "agent").then_some(acp_model_source);
@@ -450,8 +441,6 @@ pub async fn update_cron_job_async(
         } else {
             String::new()
         }),
-        // Clear the previous target on replacement so a gateway that ignores the Webhook
-        // field cannot retain an obsolete group destination.
         delivery_to: delivery_wecom_instance
             .or_else(|| delivery_webhook.as_ref().map(|_| String::new())),
         delivery_webhook,
@@ -472,7 +461,6 @@ pub async fn set_cron_job_enabled_async(client: Result<vw_gateway_client::Gatewa
     client.cron_job_update(&job_id, &request).await.map(|_| ())
 }
 
-/// 批量更新启用状态；任一请求失败时返回对应错误。
 pub async fn set_cron_jobs_enabled_async(
     client: Result<vw_gateway_client::GatewayClient, String>,
     job_ids: Vec<String>,
@@ -491,7 +479,6 @@ pub async fn delete_cron_job_async(client: Result<vw_gateway_client::GatewayClie
     client.cron_job_delete(&job_id).await
 }
 
-/// 逐个删除所给任务，保留网关返回的首个失败原因。
 pub async fn delete_cron_jobs_async(client: Result<vw_gateway_client::GatewayClient, String>, job_ids: Vec<String>) -> Result<(), String> {
     let client = gateway_cron::GatewayCronClient::new(client?.transport().clone());
     for job_id in job_ids {
@@ -504,7 +491,6 @@ pub async fn delete_cron_jobs_async(client: Result<vw_gateway_client::GatewayCli
 #[path = "config_cron_jobs_tests.rs"]
 mod config_cron_jobs_tests;
 
-/// 预览和保存使用同一份已经验证的规则参数。
 pub async fn preview_cron_schedule_async(
     client: Result<vw_gateway_client::GatewayClient, String>,
     rule: gateway_cron::CronPreviewRequest,

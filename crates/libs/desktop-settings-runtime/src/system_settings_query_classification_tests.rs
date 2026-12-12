@@ -1,7 +1,3 @@
-//! 验证查询分类规则卡片、模型路由选择和编辑消息连线。
-//!
-//! 规则夹具覆盖空列表、单条和模型路由，源码连线检查用于防止编辑消息遗漏。
-
 use super::*;
 use desktop_settings_providers::state::ModelRoute;
 use crate::state::QueryClassificationRuleInput;
@@ -37,7 +33,7 @@ fn view_empty_rules_adds_empty_panel_after_base_sections() {
     assert_eq!(tree.children.len(), 5);
     assert_eq!(tree.children[0].children.len(), 3);
     let enabled_row = &tree.children[2];
-    assert_eq!(enabled_row.children.len(), 2); // Label and checkbox in the group card.
+    assert_eq!(enabled_row.children.len(), 2);
     assert_eq!(tree.children[4].children.len(), 1);
 }
 

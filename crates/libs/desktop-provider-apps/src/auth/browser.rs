@@ -1,5 +1,3 @@
-//! Client-side delivery of host-issued authorization links and scoped Claude input.
-
 use desktop_settings_account::types::{Login, LoginPhase, LoginTarget, now};
 use std::{
     io,

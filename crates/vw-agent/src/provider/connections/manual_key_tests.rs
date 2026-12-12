@@ -174,7 +174,6 @@ pub async fn model_connection_manual_key_remote_gateway_lifecycle() {
             scope,
             agent_project::instance::provide(std::env::current_dir().unwrap(), None, move || {
                 Box::pin(async move {
-                    // The normal provider lookup discovers the models visible to the selected key.
                     let _ = crate::provider::provider::list().await.unwrap();
                     let model = crate::provider::provider::get_model_for_connection(
                         provider,

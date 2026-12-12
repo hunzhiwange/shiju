@@ -1,4 +1,3 @@
-//! Git 历史与同步的宿主消息及跨域效果映射。
 use super::{GitMessage, Source};
 use crate::app::{App, Message};
 use desktop_git_ui::message_git::repository::history::{self, HashCopy};

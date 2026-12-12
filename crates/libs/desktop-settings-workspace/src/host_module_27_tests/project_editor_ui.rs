@@ -1,4 +1,3 @@
-//! Project editor layout and real headless rendering through the domain view.
 #![cfg(not(target_arch = "wasm32"))]
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;
@@ -439,7 +438,6 @@ async fn ui_refresh_30_layout_and_interaction() {
                 let after = geometry(&mut ui, &renderer);
                 let translation = after.scroll[0].1.y;
                 assert!(translation > 0.0);
-                // Iced rounds the scroll offset to whole pixels.
                 let last_field = positions.label(i18n.__("合并锁超时(秒)"));
                 assert!(
                     last_field.y + last_field.height - translation
@@ -489,7 +487,6 @@ async fn ui_refresh_30_layout_and_interaction() {
     assert_fits(menu, size);
     let workflows = desktop_task_model::all_task_workflows();
     assert!(workflows.len() >= 2);
-    // A shorter menu may show only the upper part of the second option.
     let second_offset = 54.0_f32.min(menu.height - 1.0);
     assert!(second_offset > 38.0, "the second option should be partially visible: {menu:?}");
     let mut previous = None;

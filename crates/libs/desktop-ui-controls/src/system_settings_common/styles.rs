@@ -1,10 +1,8 @@
 use iced::{Color, Theme};
 use iced::widget::toggler;
 
-/// 常规设置开关的共享样式。
 pub(super) fn settings_toggle_style(theme: &Theme, status: toggler::Status) -> toggler::Style {
     let mut style = toggler::default(theme, status);
-    // 保持开关滑块稳定可见，悬停时只改变轨道颜色。
     style.foreground = Color::WHITE.into();
     let palette = theme.extended_palette();
     match status {
@@ -291,9 +289,7 @@ pub fn danger_action_btn_style(theme: &Theme, status: button::Status) -> button:
     }
 }
 
-/// Produces an opaque button fill with at least 4.5:1 contrast against a white label.
 pub fn white_label_button_background(color: Color) -> Color {
-    // Leave room for rounding when the color reaches the renderer.
     const TARGET_CONTRAST: f32 = 4.6;
     let color = Color { a: 1.0, ..color };
     if Color::WHITE.relative_contrast(color) >= TARGET_CONTRAST {

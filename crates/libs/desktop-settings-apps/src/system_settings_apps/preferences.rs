@@ -276,11 +276,9 @@ pub fn update<C: Clone + PartialEq + Send + 'static>(catalog: &mut Input<'_, C>,
     )
 }
 
-/// Project the server's saved order and visibility; unsaved draft never changes the list.
 pub fn visible_rows<'a>(state: &super::ViewState<'a>) -> Vec<&'a super::catalog::CatalogRow> {
     let mut rows: Vec<_> = state.rows.iter().collect();
     if let Some(saved) = &state.preferences.saved {
-        // An explicit tray navigation reveals its destination without rewriting preferences.
         rows.retain(|app| state.expanded == Some(app.entry.id)
             || saved.user.visible_apps.contains(&app.entry.id));
         rows.sort_by_key(|app| {

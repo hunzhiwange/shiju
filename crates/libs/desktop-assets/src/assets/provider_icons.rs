@@ -2,26 +2,7 @@ use iced::widget::svg;
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 
-/// Provider 提供商图标缓存映射表
-///
-/// 存储 AI 模型提供商的图标，使用提供商 ID 字符串作为键。
-/// 支持多种主流 AI 服务提供商，包括：
-/// - OpenAI、Anthropic、Google、Azure 等大型云服务
-/// - DeepSeek、Moonshot、智谱 AI 等中国本土服务
-/// - Ollama、LMStudio 等本地部署服务
-///
-/// # 性能
-///
-/// 使用 `Lazy` 延迟加载，通过宏简化重复的插入操作。
 static PROVIDER_ICONS: Lazy<HashMap<&'static str, svg::Handle>> = Lazy::new(|| {
-    /// 插入 Provider 图标的辅助宏
-    ///
-    /// 自动拼接文件路径并从嵌入的资源中加载 SVG 图标。
-    ///
-    /// # 参数
-    ///
-    /// - `$m`: HashMap 可变引用
-    /// - `$id`: Provider ID 字符串字面量
     macro_rules! insert_provider {
         ($m:ident, $id:literal) => {
             $m.insert(
@@ -37,7 +18,6 @@ static PROVIDER_ICONS: Lazy<HashMap<&'static str, svg::Handle>> = Lazy::new(|| {
 
     let mut m: HashMap<&'static str, svg::Handle> = HashMap::new();
 
-    // 插入所有 Provider 图标
     insert_provider!(m, "abacus");
     insert_provider!(m, "agent");
     insert_provider!(m, "aihubmix");
@@ -116,38 +96,12 @@ static PROVIDER_ICONS: Lazy<HashMap<&'static str, svg::Handle>> = Lazy::new(|| {
     m
 });
 
-/// 获取指定 Provider 的图标句柄
-///
-/// 根据 Provider ID 从缓存中获取对应的图标。
-/// 如果找不到指定的 Provider 图标，则返回默认的 "agent" 图标。
-///
-/// # 参数
-///
-/// - `provider_id`: Provider 标识符字符串（如 "openai"、"anthropic"、"deepseek" 等）
-///
-/// # 返回值
-///
-/// 返回对应的 SVG 图标句柄。如果指定的 Provider 不存在，返回默认图标。
-///
-/// # Panic
-///
-/// 仅在 "agent" 默认图标也不存在时 panic，这表示资源映射表配置错误。
-///
-/// # 示例
-///
-/// ```ignore
-/// use desktop_assets::assets::get_provider_icon;
-///
-/// let openai_icon = get_provider_icon("openai");
-/// let unknown_icon = get_provider_icon("unknown-provider"); // 返回 "agent" 图标
-/// ```
 pub fn get_provider_icon(provider_id: &str) -> svg::Handle {
     find_provider_icon(provider_id)
         .or_else(|| PROVIDER_ICONS.get("agent").cloned())
         .expect("Provider icon missing in assets map")
 }
 
-/// Look up a bundled logo while letting the caller choose a fallback.
 pub fn find_provider_icon(provider_id: &str) -> Option<svg::Handle> {
     PROVIDER_ICONS.get(provider_id).cloned()
 }

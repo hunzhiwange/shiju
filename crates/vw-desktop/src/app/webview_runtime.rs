@@ -1,4 +1,3 @@
-//! Desktop compatibility entry point for the web runtime domain.
 pub use desktop_web_runtime::webview_runtime::*;
 
 use crate::app::{App, Message};
@@ -8,7 +7,6 @@ use iced::{Task, window};
 pub(crate) mod download_tab;
 pub(crate) use download_tab::open as open_downloads;
 
-// Iced overlays must explicitly hide the separately positioned native WebView.
 pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool {
     let install_confirmation = app.update_panel.app_installer_confirmation_request
         == Some(app.desktop_update.request)

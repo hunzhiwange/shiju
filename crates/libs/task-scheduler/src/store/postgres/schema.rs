@@ -1,6 +1,3 @@
-//! 定义并初始化 PostgreSQL 调度表结构，同时拒绝不受支持的旧版或越界结构。
-//! 结构检查采用默认拒绝策略，不对缺少作用域列的旧表提供隐式兼容。
-
 use anyhow::{Context, Result, bail};
 
 use super::super::schema::{LEGACY_SCHEDULER_TABLES, SCHEDULER_TABLES};

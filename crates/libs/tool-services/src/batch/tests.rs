@@ -1,8 +1,3 @@
-// Batch 工具聚合执行测试。
-//
-// 使用一个最小 echo 工具验证 batch 能顺序分发子调用，同时拒绝递归调用自身，
-// 防止工具编排形成无限嵌套。
-
 use super::super::*;
 use super::MAX_CALLS;
 use async_trait::async_trait;
@@ -101,7 +96,6 @@ async fn batch_executes_calls() {
 #[tokio::test]
 async fn batch_rejects_recursive_call() {
     let tool = build_tool();
-    // batch 调用 batch 会形成不可控递归，必须在调度前拒绝。
     let result = tool
         .execute(json!({
             "tool_calls": [

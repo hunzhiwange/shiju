@@ -3,7 +3,6 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use vw_api_app_identity::{AppId};
 
-// A real child holds the write interval until the fixture explicitly releases it.
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_lifecycle_lock_survives_disconnect() {
@@ -30,7 +29,6 @@ async fn cc_apps_lifecycle_lock_survives_disconnect() {
             })
             .await
     });
-    // Keep a bounded emergency release even if an assertion fails.
     let emergency_release = release.clone();
     let (stop, stopped) = mpsc::channel();
     let watchdog = std::thread::spawn(move || {
@@ -56,7 +54,6 @@ async fn cc_apps_lifecycle_lock_survives_disconnect() {
         .await;
     assert_eq!(duplicate.unwrap_err(), "TOOL_ACTION_IN_PROGRESS");
     assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
-    // A separate caller (including another tenant) uses the same host lock.
     let second_started = temp.path().join("second");
     let marker = second_started.clone();
     let completion = finished.clone();
@@ -69,7 +66,6 @@ async fn cc_apps_lifecycle_lock_survives_disconnect() {
             })
             .await
     });
-    // Poll a queued submission once, then disconnect before execution starts.
     let queued_marker = temp.path().join("queued");
     let marker = queued_marker.clone();
     let mut queued = Box::pin(ToolLifecycleCoordinator.run(vec![AppId::Gemini], move || {
@@ -96,7 +92,6 @@ async fn cc_apps_lifecycle_lock_survives_disconnect() {
     ToolLifecycleCoordinator.run(vec![AppId::Gemini], || Ok(())).await.unwrap();
     stop.send(()).unwrap();
     watchdog.join().unwrap();
-    // Errors and panics release both reservations; neither becomes success.
     let failure = ToolLifecycleCoordinator
         .run(vec![AppId::Claude], || {
             let status = std::process::Command::new("/bin/sh")

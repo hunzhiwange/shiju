@@ -1,5 +1,3 @@
-//! 测试供应商 API 密钥的读写门面。
-
 use super::{ApiInfo, Info};
 
 #[test]

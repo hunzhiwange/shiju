@@ -1,5 +1,3 @@
-// 验证嵌入路由模板、字段编辑及越界操作的安全处理。
-
 use super::*;
 
 use crate::app_init::state::EmbeddingRouteDraft;

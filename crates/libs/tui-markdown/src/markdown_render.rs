@@ -1,51 +1,3 @@
-//! TUI 转录的底层 Markdown 事件渲染器。
-//!
-//! 本模块消费 pulldown-cmark 事件并生成带样式 Ratatui 行，负责折行、表格布局和本地文件链接展示。
-//! 本地链接显示真实目标而非任意标签，可规范化位置后缀，并在已知工作目录下缩短绝对路径。
-//! 表格先过滤宽松解析产生的溢出行，再统一列数、分配宽度并选择网格或纵向键值表示。
-//! 列按叙述文本、长令牌和紧凑值分类；长路径优先让出宽度，紧凑值最后缩减。
-//! 当最小列宽仍无法容纳或正文坍缩为高窄条时，带正文表格回退为键值记录。
-//! Low-level markdown event renderer for the TUI transcript.
-//!
-//! This module consumes `pulldown-cmark` events and emits styled `ratatui`
-//! lines, including table layout, width-aware wrapping, and local file-link
-//! display. It is the final rendering stage used by higher-level helpers in
-//! `markdown.rs`.
-//!
-//! This renderer intentionally treats local file links differently from normal web links. For
-//! local paths, the displayed text comes from the destination, not the markdown label, so
-//! transcripts show the real file target (including normalized location suffixes) and can shorten
-//! absolute paths relative to a known working directory.
-//!
-//! ## Table rendering pipeline
-//!
-//! When the parser emits `Tag::Table` .. `TagEnd::Table`, the writer
-//! accumulates header and body rows into a `TableState`, then hands it to
-//! `render_table_lines` which runs this pipeline:
-//!
-//! 1. **Filter spillover rows** -- heuristic extraction of rows that are
-//!    artifacts of pulldown-cmark's lenient parsing.
-//! 2. **Normalize column counts** -- pad or truncate so every row matches the
-//!    alignment count.
-//! 3. **Compute column widths** -- allocate widths with content-aware
-//!    priority and iterative shrinking.
-//! 4. **Choose presentation** -- render theme-accented row-separated columns
-//!    while values remain scannable, otherwise transpose body rows
-//!    into key/value records separated by muted rules.
-//! 5. **Append spillover** -- extracted spillover rows rendered as plain text
-//!    after the table.
-//!
-//! ## Width allocation
-//!
-//! Columns are classified as Narrative (long prose), TokenHeavy (paths, URLs,
-//! or hashes), or Compact (short values such as counts and status labels).
-//! Token-heavy columns give up excess width before narrative columns so an
-//! oversized path does not collapse readable prose; compact values are
-//! preserved last. When compact values split, token-heavy values collapse into
-//! unusably short chunks, expansive cells form tall narrow strips across enough
-//! body rows, or even 3-char-wide columns cannot fit, body rows render as
-//! key/value records.
-
 use crate::markdown_text_merge::DecodedTextMerge;
 use tui_highlight::foreground_style_for_scopes;
 use tui_highlight::highlight_code_to_lines;
@@ -144,22 +96,11 @@ impl IndentContext {
     }
 }
 
-/// 正在解析表格中的单个单元格带样式内容。
-///
-/// 单元格可含硬换行和粗体、代码、链接等富文本 span；纯文本投影用于宽度测量，
-/// 带样式行用于最终渲染。
-/// Styled content of a single cell in the table being parsed.
-///
-/// A cell can contain multiple lines (hard breaks inside the cell) and rich inline spans (bold,
-/// code, links).  The `plain_text()` projection is used for column-width measurement; the styled
-/// `lines` are used for final rendering.
 #[derive(Clone, Debug, Default)]
 struct TableCell {
     lines: Vec<HyperlinkLine>,
 }
 
-// `TableCell` 修改器内联，因为表格事件解析期间每个 span 都会调用。
-// TableCell mutators inlined — called per-span during table event parsing.
 impl TableCell {
     #[inline]
     fn ensure_line(&mut self) {
@@ -208,16 +149,6 @@ impl TableCell {
     }
 }
 
-/// 把 pulldown-cmark 表格事件累积为结构化表示。
-///
-/// `Tag::Table` 创建状态，`TagEnd::Table` 消费状态；期间正文写入当前单元格，
-/// 单元格结束时进入当前行，表头或行结束时再进入表头或正文记录。
-/// Accumulates pulldown-cmark table events into a structured representation.
-///
-/// `TableState` is created on `Tag::Table` and consumed on `TagEnd::Table`. Between those events,
-/// the Writer delegates cell content (text, code, html, breaks) into the `current_cell`, which is
-/// flushed into `current_row` on `TagEnd::TableCell`, then into `header`/`rows` on row/head end
-/// events.
 #[derive(Debug)]
 struct TableBodyRow {
     cells: Vec<TableCell>,
@@ -249,103 +180,36 @@ impl TableState {
     }
 }
 
-/// 按折行行为拆分的表格渲染输出。
-///
-/// `table_lines` 是预折行的对齐网格或键值记录；无正文表格可保留管道回退行。
-/// `spillover_lines` 是从解析伪影中提取、应走普通折行的段落文本。
-/// Rendered table output split by wrapping behavior.
-///
-/// `table_lines` are prewrapped aligned rows or key/value records, except
-/// header-only tables may retain pipe fallback rows for normal wrapping.
-/// `spillover_lines` are prose rows extracted from parser artifacts and should
-/// be routed through normal wrapping.
 struct RenderedTableLines {
     table_lines: Vec<HyperlinkLine>,
     table_lines_prewrapped: bool,
     spillover_lines: Vec<HyperlinkLine>,
 }
 
-/// 用于宽度分配优先级的表格列分类。
-///
-/// 路径、URL 等长令牌列先于叙述正文折行；计数、状态词等紧凑列尽量保持可扫描。
-/// Classification of a table column for width-allocation priority.
-///
-/// Token-heavy columns such as paths and URLs are allowed to wrap before prose becomes unreadable.
-/// Compact columns such as counts or status words resist wrapping so their values stay scannable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TableColumnKind {
-    /// 长篇叙述内容：平均每单元格至少四词或平均字符宽度至少 28。
-    /// Long-form prose content (>= 4 avg words/cell or >= 28 avg char width).
     Narrative,
-    /// 由路径、URL、哈希等长令牌主导的内容。
-    /// Content dominated by long tokens, such as paths, URLs, and hashes.
     TokenHeavy,
-    /// 计数、状态标签等应尽量避免折行的短值。
-    /// Short values, such as counts and status labels, that should resist wrapping.
     Compact,
 }
 
-/// 驱动宽度分配算法的逐列统计。
-///
-/// 在做出任何缩减决定前，通过一次表头与正文遍历收集。
-/// Per-column statistics used to drive the width-allocation algorithm.
-///
-/// Collected in a single pass over the header and body rows before any
-/// shrinking decisions are made.
 #[derive(Clone, Debug)]
 struct TableColumnMetrics {
-    /// 表头及所有正文行中最宽单元格的显示宽度。
-    /// Widest cell content (display width) across header and all body rows.
     max_width: usize,
-    /// 表头中最长空白分隔令牌的显示宽度。
-    /// Display width of the longest whitespace-delimited token in the header.
     header_token_width: usize,
-    /// 正文行中最长空白分隔令牌的显示宽度。
-    /// Display width of the longest whitespace-delimited token across body rows.
     body_token_width: usize,
-    /// 根据正文令牌密度与单元格平均内容推导的分类。
-    /// Classification derived from body token density and average cell content.
     kind: TableColumnKind,
 }
 
-/// 使用默认折行行为渲染 Markdown。
-///
-/// 适用于调用者尚无具体宽度或有意延迟折行的场景；已知视口宽度时应使用带宽度入口，
-/// 使表格回退与行折行决定匹配可见终端。
-/// Render markdown with default wrapping behavior.
-///
-/// Use this when the caller does not have a concrete render width yet (for
-/// example, snapshot tests or contexts that intentionally defer wrapping). If
-/// a viewport width is known, prefer [`render_markdown_text_with_width`] so
-/// table fallback and line wrapping decisions match the visible terminal.
 pub fn render_markdown_text(input: &str) -> Text<'static> {
-    render_markdown_text_with_width(input, /*width*/ None)
+    render_markdown_text_with_width(input, None)
 }
 
-/// 在已知终端宽度约束下渲染 Markdown。
-///
-/// 值仍可扫描时保持列式表格，正文行无法可读容纳时回退为键值记录。
-/// 传入空宽度保留固有行宽并禁用写入器折行；本地链接相对进程工作目录展示。
-/// Render markdown constrained to a known terminal width.
-///
-/// The renderer preserves columnar table structure while values remain
-/// scannable and falls back to key/value records when body rows cannot fit
-/// readably. Passing `None` keeps intrinsic line widths and disables
-/// width-driven wrapping in the markdown writer. Local file links render
-/// relative to the current process working directory.
 pub(crate) fn render_markdown_text_with_width(input: &str, width: Option<usize>) -> Text<'static> {
     let cwd = std::env::current_dir().ok();
     render_markdown_text_with_width_and_cwd(input, width, cwd.as_deref())
 }
 
-/// 使用显式工作目录渲染 Markdown 中的本地文件链接。
-///
-/// `cwd` 控制绝对本地目标如何缩短；传入会话目录可让完整渲染、历史单元和流式增量保持一致。
-/// Render markdown with an explicit working directory for local file links.
-///
-/// The `cwd` parameter controls how absolute local targets are shortened before display. Passing
-/// the session cwd keeps full renders, history cells, and streamed deltas visually aligned even
-/// when rendering happens away from the process cwd.
 pub(crate) fn render_markdown_text_with_width_and_cwd(
     input: &str,
     width: Option<usize>,
@@ -391,13 +255,6 @@ struct LinkState {
     destination: String,
     show_destination: bool,
     style_label: bool,
-    /// 本地文件链接预先渲染的展示文本。
-    ///
-    /// 存在时有意抑制 Markdown 标签，确保转录始终反映真实目标路径。
-    /// Pre-rendered display text for local file links.
-    ///
-    /// When this is present, the markdown label is intentionally suppressed so the rendered
-    /// transcript always reflects the real target path.
     local_target_display: Option<String>,
 }
 
@@ -411,24 +268,12 @@ static COLON_LOCATION_SUFFIX_RE: LazyLock<Regex> =
         Err(error) => panic!("invalid location suffix regex: {error}"),
     });
 
-// 由 `load_location_suffix_regexes` 覆盖。
-// Covered by load_location_suffix_regexes.
 static HASH_LOCATION_SUFFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| match Regex::new(r"^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$") {
         Ok(regex) => regex,
         Err(error) => panic!("invalid hash location regex: {error}"),
     });
 
-/// 构建带样式 Ratatui 输出的有状态 pulldown-cmark 事件消费者。
-///
-/// 它跟踪内联样式嵌套、缩进与块引用上下文、列表编号，以及累积表格事件的可选状态。
-/// `wrap_width` 启用按宽度折行与列分配；为空时保留固有宽度。
-/// Stateful pulldown-cmark event consumer that builds styled `ratatui` output.
-///
-/// Tracks inline style nesting, indent/blockquote context, list numbering,
-/// and an optional `TableState` for accumulating table events.  The
-/// `wrap_width` field enables width-aware line wrapping and table column
-/// allocation; when `None`, lines keep their intrinsic width.
 struct Writer<'a, 'policy, I>
 where
     I: Iterator<Item = (Event<'a>, Range<usize>)>,
@@ -528,8 +373,8 @@ where
                 self.push_line(Line::from("———"));
                 self.needs_newline = true;
             }
-            Event::Html(html) => self.html(html, /*inline*/ false),
-            Event::InlineHtml(html) => self.html(html, /*inline*/ true),
+            Event::Html(html) => self.html(html, false),
+            Event::InlineHtml(html) => self.html(html, true),
             Event::InlineMath(math) | Event::DisplayMath(math) => self.text(math),
             Event::FootnoteReference(_) => {}
             Event::TaskListMarker(_) => {}
@@ -541,11 +386,6 @@ where
             return;
         }
 
-        // 本地文件链接在 `TagEnd::Link` 时从目标渲染，因此描述性 `: ...` 前的软换行应保持行内，
-        // 避免把同一列表项拆成两行。
-        // Local file links render from the destination at `TagEnd::Link`, so a Markdown soft break
-        // immediately before a descriptive `: ...` should stay inline instead of splitting the
-        // list item across two lines.
         if matches!(event, Event::Text(text) if text.trim_start().starts_with(':')) {
             self.pending_local_link_soft_break = false;
             return;
@@ -690,8 +530,8 @@ where
         }
         self.indent_stack.push(IndentContext::new(
             vec![Span::from("> ")],
-            /*marker*/ None,
-            /*is_list*/ false,
+            None,
+            false,
         ));
     }
 
@@ -718,12 +558,6 @@ where
         }
         self.pending_marker_line = false;
 
-        // 已知语言的围栏代码块会先缓存正文，再在结束时批量高亮。
-        // pulldown-cmark 文本事件已含原始换行，必须逐字追加，额外分隔符会造成双换行。
-        // When inside a fenced code block with a known language, accumulate
-        // text into the buffer for batch highlighting in end_codeblock().
-        // Append verbatim — pulldown-cmark text events already contain the
-        // original line breaks, so inserting separators would double them.
         if self.in_code_block && self.code_block_lang.is_some() {
             self.code_block_buffer.push_str(&text);
             return;
@@ -884,7 +718,7 @@ where
             let indent_len = if is_ordered { width + 2 } else { width + 1 };
             vec![Span::from(" ".repeat(indent_len))]
         };
-        self.indent_stack.push(IndentContext::new(indent_prefix, marker, /*is_list*/ true));
+        self.indent_stack.push(IndentContext::new(indent_prefix, marker, true));
         self.needs_newline = false;
     }
 
@@ -895,11 +729,6 @@ where
         }
         self.in_code_block = true;
 
-        // 从信息串提取首个语言令牌；逗号、空格等后续元数据不应妨碍语法查找。
-        // Extract the language token from the info string.  CommonMark info
-        // strings can contain metadata after the language, separated by commas,
-        // spaces, or other delimiters (e.g. "rust,no_run", "rust title=demo").
-        // Take only the first token so the syntax lookup succeeds.
         let lang = lang
             .as_deref()
             .and_then(|s| s.split([',', ' ', '\t']).next())
@@ -910,15 +739,13 @@ where
 
         self.indent_stack.push(IndentContext::new(
             vec![indent.unwrap_or_default()],
-            /*marker*/ None,
-            /*is_list*/ false,
+            None,
+            false,
         ));
         self.needs_newline = true;
     }
 
     fn end_codeblock(&mut self) {
-        // 已缓存且语言已知的代码在此统一执行语法高亮。
-        // If we buffered code for a known language, syntax-highlight it now.
         if let Some(lang) = self.code_block_lang.take() {
             let code = std::mem::take(&mut self.code_block_buffer);
             if !code.is_empty() {
@@ -1099,21 +926,6 @@ where
         }
     }
 
-    /// 把已完成 `TableState` 转换为带样式表格行。
-    ///
-    /// 流程依次过滤溢出行、统一列数、计算列宽，再选择对齐网格或键值记录。
-    /// 正文无法适配时回退为键值；无正文表格没有可转置记录，因此保留原始管道格式。
-    /// Convert a completed `TableState` into styled table `Line`s.
-    ///
-    /// Pipeline: filter spillover rows -> normalize column counts -> compute
-    /// column widths -> render aligned rows or key/value records when values
-    /// systemically lose token readability or expansive cells become tall
-    /// narrow strips. Spillover rows are appended as plain text after the
-    /// table.
-    ///
-    /// Falls back to key/value records when body rows cannot fit in the aligned
-    /// grid; header-only tables retain raw pipe output because they contain no
-    /// records to transpose.
     fn render_table_lines(&self, mut table_state: TableState) -> RenderedTableLines {
         let column_count = table_state.alignments.len();
         if column_count == 0 {
@@ -1128,11 +940,6 @@ where
         let mut rows: Vec<Vec<TableCell>> = Vec::with_capacity(table_state.rows.len());
         for (row_idx, row) in table_state.rows.iter().enumerate() {
             let next_row = table_state.rows.get(row_idx + 1);
-            // pulldown-cmark 接受无管道正文行，可能把后续段落吞成多列表格的单单元格行；
-            // 此类行作为溢出文本放到表格之后渲染。
-            // pulldown-cmark accepts body rows without pipes, which can turn a following paragraph
-            // into a one-cell table row. For multi-column tables, treat those as spillover text
-            // rendered after the table.
             if column_count > 1 && Self::is_spillover_row(row, next_row) {
                 if let Some(cell) = row.cells.first().cloned() {
                     spillover_rows.push(cell);
@@ -1236,8 +1043,6 @@ where
         row.resize(column_count, TableCell::default());
     }
 
-    /// 从内容预算中扣除水平边沟与逐单元格内边距。
-    /// Subtract horizontal gutters and per-cell padding from the content budget.
     fn available_table_width(&self, column_count: usize) -> Option<usize> {
         self.wrap_width.map(|wrap_width| {
             let prefix_width =
@@ -1249,8 +1054,6 @@ where
         })
     }
 
-    /// 返回键值记录回退渲染可用的完整内容预算。
-    /// Return the full content budget for record fallback rendering.
     fn available_record_width(&self) -> Option<usize> {
         self.wrap_width.map(|wrap_width| {
             let prefix_width =
@@ -1259,17 +1062,6 @@ where
         })
     }
 
-    /// 为对齐且带行分隔的表格渲染分配列宽。
-    ///
-    /// 每列从自然宽度开始，按长令牌、叙述文本、紧凑值顺序缩减，直到适配预算。
-    /// 即使每列最小三字符仍放不下时返回空，交由键值或管道回退。
-    /// Allocate column widths for aligned, row-separated table rendering.
-    ///
-    /// Each column starts at its natural (max cell content) width, then columns
-    /// are shrunk by priority until the total fits within `available_width`.
-    /// Token-heavy columns surrender excess width before narrative prose; compact
-    /// columns are preserved last. Returns `None` when even the minimum width
-    /// (3 chars per column) cannot fit.
     fn compute_column_widths(
         metrics: &[TableColumnMetrics],
         available_width: Option<usize>,
@@ -1374,16 +1166,6 @@ where
         metrics
     }
 
-    /// 在缩减循环进一步压缩前计算列的首选最小宽度。
-    ///
-    /// 叙述与长令牌列保留 16 单元软下限；紧凑列取表头和正文令牌宽度较大者，
-    /// 正文上限为 16，最终结果夹取到允许范围。
-    /// Compute the preferred minimum width for a column before the shrink loop
-    /// starts reducing it further.
-    ///
-    /// Narrative and token-heavy columns retain a readable 16-cell soft floor.
-    /// Compact columns floor at the larger of the header and body token widths
-    /// (body capped at 16). The result is clamped to `[min_column_width, max_width]`.
     fn preferred_column_floor(metrics: &TableColumnMetrics, min_column_width: usize) -> usize {
         let token_target = match metrics.kind {
             TableColumnKind::Narrative | TableColumnKind::TokenHeavy => 16,
@@ -1394,17 +1176,6 @@ where
         token_target.max(min_column_width).min(metrics.max_width)
     }
 
-    /// 按优先级缩减列，并在同一优先级内平衡余量。
-    ///
-    /// 长令牌先于叙述文本，紧凑列最后；同类中余量最大的列先缩减，保持形状相近的列平衡，
-    /// 同时避免每减一个显示单元都重新扫描长令牌。
-    /// Shrink columns in priority order, balancing slack within each priority.
-    ///
-    /// Priority: TokenHeavy columns are shrunk before Narrative, then Compact.
-    /// Within the same kind, columns with the most slack above their floor are
-    /// shrunk first so similarly-shaped columns stay balanced. This produces the
-    /// same result as repeatedly shrinking one display cell, without repeatedly
-    /// scanning every column for long tokens.
     fn shrink_columns(
         widths: &mut [usize],
         floors: &[usize],
@@ -1432,7 +1203,7 @@ where
                 .filter(|(idx, _)| metrics[*idx].kind == kind)
                 .map(|(idx, width)| width.saturating_sub(floors[idx]))
                 .max()
-                .unwrap_or(/*default*/ 0);
+                .unwrap_or(0);
             while low < high {
                 let cap = low + (high - low) / 2;
                 let removed = widths
@@ -1566,14 +1337,6 @@ where
         out
     }
 
-    /// 把仅有表头的表格渲染为原始管道分隔行（`| A | B |`）。
-    ///
-    /// 当列宽无法计算且没有正文可转置时使用；单元格内管道会转义为 `\|`，保持下游边界。
-    /// Render a header-only table as raw pipe-delimited lines (`| A | B |`).
-    ///
-    /// Used when `compute_column_widths` returns `None` and there are no body
-    /// records to transpose. Pipe characters inside cell content are escaped
-    /// as `\|` so downstream parsers keep cell boundaries intact.
     fn render_table_pipe_fallback(
         &self,
         header: &[TableCell],
@@ -1589,12 +1352,12 @@ where
 
     fn row_to_pipe_line(row: &[TableCell]) -> HyperlinkLine {
         let mut out = HyperlinkLine::new(Line::default());
-        out.push_span("|".into(), /*destination*/ None);
+        out.push_span("|".into(), None);
         for cell in row {
-            out.push_span(" ".into(), /*destination*/ None);
+            out.push_span(" ".into(), None);
             for (index, line) in cell.lines.iter().enumerate() {
                 if index > 0 {
-                    out.push_span(" ".into(), /*destination*/ None);
+                    out.push_span(" ".into(), None);
                 }
                 let text =
                     line.line.spans.iter().map(|span| span.content.as_ref()).collect::<String>();
@@ -1627,7 +1390,7 @@ where
                 }
                 flush(&mut out, &mut current_text, current_destination);
             }
-            out.push_span(" |".into(), /*destination*/ None);
+            out.push_span(" |".into(), None);
         }
         out
     }
@@ -1648,15 +1411,6 @@ where
         out
     }
 
-    /// 把单个表格单元格内容折行到指定宽度，并跨折行保留粗体、代码、链接等富文本样式。
-    ///
-    /// 硬换行分隔的逻辑行独立折行；空单元格产生一条空行以维持行网格对齐。
-    /// Wrap a single table cell's content to `width`, preserving rich inline
-    /// styling (bold, code, links) across wrapped lines.
-    ///
-    /// Each logical line within the cell (separated by hard breaks) is wrapped
-    /// independently.  Empty cells produce a single blank line so the row grid
-    /// stays aligned.
     fn wrap_cell(&self, cell: &TableCell, width: usize) -> Vec<HyperlinkLine> {
         if cell.lines.is_empty() {
             return vec![HyperlinkLine::new(Line::default())];
@@ -1664,7 +1418,7 @@ where
         let mut wrapped = Vec::new();
         for source_line in &cell.lines {
             let rendered =
-                word_wrap_line(&source_line.line, RtOptions::new(width.max(/*other*/ 1)))
+                word_wrap_line(&source_line.line, RtOptions::new(width.max(1)))
                     .into_iter()
                     .map(|line| line_to_static(&line))
                     .collect::<Vec<_>>();
@@ -1680,21 +1434,6 @@ where
         wrapped
     }
 
-    /// 检测 pulldown-cmark 宽松表格解析产生的伪影行。
-    ///
-    /// 无前导管道的正文行可能把尾随段落吸收为多列表格的单单元格行，此类溢出行会提取为普通文本。
-    /// 启发式要求仅首单元格非空，并结合缺失管道、HTML 形状或 HTML 引导标签判断。
-    /// Detect rows that are artifacts of pulldown-cmark's lenient table parsing.
-    ///
-    /// pulldown-cmark accepts body rows without leading pipes, which can absorb a
-    /// trailing paragraph as a single-cell row in a multi-column table. These
-    /// "spillover" rows are extracted and rendered as plain text after the table
-    /// grid so they don't appear as malformed table content.
-    ///
-    /// Heuristic: a row is spillover if its only non-empty cell is the first one
-    /// AND (a single-cell row lacked table pipe syntax, the content looks like
-    /// HTML, it's a label line followed by HTML content, or a trailing
-    /// HTML-intro label line).
     fn is_spillover_row(row: &TableBodyRow, next_row: Option<&TableBodyRow>) -> bool {
         let Some(first_text) = Self::first_non_empty_only_text(&row.cells) else {
             return false;
@@ -1708,9 +1447,6 @@ where
             return true;
         }
 
-        // 保持常见引导标签与 HTML 块溢出相邻，例如 `HTML block:` 后接 `<div ...>`。
-        // Keep common intro + html-block spillover together:
-        // "HTML block:" followed by "<div ...>".
         if first_text.trim_end().ends_with(':') {
             if next_row
                 .and_then(|row| Self::first_non_empty_only_text(&row.cells))
@@ -1719,11 +1455,6 @@ where
                 return true;
             }
 
-            // pulldown 可能在对应 HTML 块行之前结束表格；此时尾随 HTML 引导标签应视为溢出，
-            // 但真实表格中的显式稀疏标签仍保留。
-            // pulldown can end the table before the corresponding HTML block line.
-            // In that case, treat trailing HTML-intro labels (e.g., "HTML block:")
-            // as spillover while keeping explicit sparse labels in real tables.
             if next_row.is_none() && Self::looks_like_html_label_line(&first_text) {
                 return true;
             }
@@ -1770,10 +1501,6 @@ where
         let prefix = trimmed.trim_end_matches(':').trim();
         prefix.split_whitespace().any(|word| word.eq_ignore_ascii_case("html"))
     }
-
-    // 宽度测量辅助函数内联，因为每次重渲染计算列宽时都会逐单元格调用。
-    // Width-measurement helpers inlined — called per-cell during table column
-    // width computation, which runs on every re-render.
 
     #[inline]
     fn spans_display_width(spans: &[Span<'_>]) -> usize {
@@ -1829,11 +1556,6 @@ where
                 self.pop_inline_style();
             }
             if link.show_destination {
-                // 链接目标渲染为 ` (url)` 后缀；解析表格单元格时应追加到活动单元格缓冲区，
-                // 而不是外层段落行，以免 URL 与单元格内容分离。
-                // Link destinations are rendered as " (url)" suffixes. When parsing table cells,
-                // append the suffix into the active cell buffer rather than the outer paragraph
-                // line to avoid detached url lines.
                 if self.in_table_cell() {
                     self.push_span_to_table_cell(" (".into());
                     let mut destination = HyperlinkLine::new(Line::default());
@@ -1858,10 +1580,6 @@ where
                     self.push_span(")".into());
                 }
             } else if let Some(local_target_display) = link.local_target_display {
-                // 本地文件链接按类似代码的路径文本渲染，使转录展示解析后的真实目标，
-                // 而非调用者任意提供的标签。
-                // Local file links are rendered as code-like path text so the transcript shows the
-                // resolved target instead of arbitrary caller-provided label text.
                 let style =
                     self.inline_styles.last().copied().unwrap_or_default().patch(self.styles.code);
                 let span = Span::styled(local_target_display, style);
@@ -1885,8 +1603,6 @@ where
     fn flush_current_line(&mut self) {
         if let Some(mut line) = self.current_line_content.take() {
             let style = self.current_line_style;
-            // 代码块内容有意不折行，以便复制粘贴时保留空白。
-            // NB we don't wrap code in code blocks, in order to preserve whitespace for copy/paste.
             if !self.current_line_in_code_block
                 && let Some(width) = self.wrap_width
             {
@@ -1918,17 +1634,6 @@ where
         }
     }
 
-    /// 推入已经按正确宽度布局的行，跳过自动换词折行。
-    ///
-    /// 表格行已带精确列宽和分隔符，再经普通折行会在任意位置破坏布局；
-    /// 此方法只补缩进或块引用前缀，然后直接写入输出。
-    /// Push a line that has already been laid out at the correct width, skipping
-    /// word wrapping.
-    ///
-    /// Table lines are pre-formatted with exact column widths and separators.
-    /// Passing them through `word_wrap_line` would break the layout at
-    /// arbitrary positions. This method prepends the indent/blockquote prefix
-    /// and pushes directly to `self.text`.
     fn is_blockquote_active(&self) -> bool {
         self.indent_stack.iter().any(|ctx| ctx.prefix.iter().any(|p| p.content.contains('>')))
     }
@@ -1959,7 +1664,7 @@ where
         let was_pending = self.pending_marker_line;
 
         self.current_initial_indent = self.prefix_spans(was_pending);
-        self.current_subsequent_indent = self.prefix_spans(/*pending_marker_line*/ false);
+        self.current_subsequent_indent = self.prefix_spans(false);
         self.current_line_style = style;
         self.current_line_content = Some(HyperlinkLine::new(line));
         self.current_line_in_code_block = self.in_code_block;
@@ -2075,13 +1780,6 @@ fn is_local_path_like_link(dest_url: &str) -> bool {
         )
 }
 
-/// 把本地链接目标解析为规范化路径文本及可选位置后缀。
-///
-/// 接受 `file://` URL、绝对与相对路径、`~/...`、Windows 路径以及行列位置后缀。
-/// Parse a local link target into normalized path text plus an optional location suffix.
-///
-/// This accepts the path shapes Codex emits today: `file://` URLs, absolute and relative paths,
-/// `~/...`, Windows paths, and `#L..C..` or `:line:col` suffixes.
 fn render_local_link_target(dest_url: &str, cwd: Option<&Path>) -> Option<String> {
     let (path_text, location_suffix) = parse_local_link_target(dest_url)?;
     let mut rendered = display_local_link_path(&path_text, cwd);
@@ -2091,18 +1789,6 @@ fn render_local_link_target(dest_url: &str, cwd: Option<&Path>) -> Option<String
     Some(rendered)
 }
 
-/// 把本地链接目标拆成规范化路径文本与位置后缀。
-///
-/// 返回路径不含尾随位置，路径分隔符统一为稳定正斜杠；后缀单独以规范 Markdown 形式返回。
-/// 只有形似 `file://` 却无法解析成本地路径时返回空，普通路径形输入始终返回结果。
-/// Split a local-link destination into `(normalized_path_text, location_suffix)`.
-///
-/// The returned path text never includes a trailing `#L..` or `:line[:col]` suffix. Path
-/// normalization expands `~/...` when possible and rewrites path separators into display-stable
-/// forward slashes. The suffix, when present, is returned separately in normalized markdown form.
-///
-/// Returns `None` only when the destination looks like a `file://` URL but cannot be parsed into a
-/// local path. Plain path-like inputs always return `Some(...)` even if they are relative.
 fn parse_local_link_target(dest_url: &str) -> Option<(String, Option<String>)> {
     if dest_url.starts_with("file://") {
         let url = Url::parse(dest_url).ok()?;
@@ -2113,9 +1799,6 @@ fn parse_local_link_target(dest_url: &str) -> Option<(String, Option<String>)> {
 
     let mut path_text = dest_url;
     let mut location_suffix = None;
-    // 两种形式同时存在时优先 `#L..` 片段，避免把 `path#L10` 误判为以 `:10` 结尾的普通路径。
-    // Prefer `#L..` style fragments when both forms are present so URLs like `path#L10` do not
-    // get misparsed as a plain path ending in `:10`.
     if let Some((candidate_path, fragment)) = dest_url.rsplit_once('#')
         && let Some(normalized) = normalize_hash_location_suffix_fragment(fragment)
     {
@@ -2135,13 +1818,6 @@ fn parse_local_link_target(dest_url: &str) -> Option<(String, Option<String>)> {
     Some((expand_local_link_path(&decoded_path_text), location_suffix))
 }
 
-/// 把 `L12`、`L12C3-L14C9` 等哈希片段规范化为展示位置后缀。
-///
-/// 非位置片段返回空，使其他 `#...` 哈希继续作为路径文本的一部分。
-/// Normalize a hash fragment like `L12` or `L12C3-L14C9` into the display suffix we render.
-///
-/// Returns `None` for fragments that are not location references. This deliberately ignores other
-/// `#...` fragments so non-location hashes stay part of the path text.
 fn normalize_hash_location_suffix_fragment(fragment: &str) -> Option<String> {
     HASH_LOCATION_SUFFIX_RE
         .is_match(fragment)
@@ -2149,9 +1825,6 @@ fn normalize_hash_location_suffix_fragment(fragment: &str) -> Option<String> {
         .and_then(|suffix| normalize_markdown_hash_location_suffix(&suffix))
 }
 
-// VibeWindow 适配：为这一解析器保持复制版渲染器自包含，不引入 Codex 通用字符串工具 crate。
-// VibeWindow adaptation: keep the copied renderer self-contained instead of
-// importing Codex's general-purpose string utility crate for this one parser.
 fn normalize_markdown_hash_location_suffix(suffix: &str) -> Option<String> {
     fn point(value: &str) -> Option<(&str, Option<&str>)> {
         let value = value.strip_prefix('L')?;
@@ -2182,13 +1855,6 @@ fn normalize_markdown_hash_location_suffix(suffix: &str) -> Option<String> {
     Some(normalized)
 }
 
-/// 从普通路径形字符串提取尾随的行、行列或范围后缀。
-///
-/// 后缀必须位于输入末尾，路径中其他冒号保持不变，从而不会把 `C:/...` 等 Windows 盘符误判为位置。
-/// Extract a trailing `:line`, `:line:col`, or range suffix from a plain path-like string.
-///
-/// The suffix must occur at the end of the input; embedded colons elsewhere in the path are left
-/// alone. This is what keeps Windows drive letters like `C:/...` from being misread as locations.
 fn extract_colon_location_suffix(path_text: &str) -> Option<String> {
     COLON_LOCATION_SUFFIX_RE
         .find(path_text)
@@ -2196,17 +1862,7 @@ fn extract_colon_location_suffix(path_text: &str) -> Option<String> {
         .map(|matched| matched.as_str().to_string())
 }
 
-/// 展开家目录相对路径，并规范化展示分隔符。
-///
-/// 家目录不可用时仍对原文本执行分隔符规范化，其余内容原样返回。
-/// Expand home-relative paths and normalize separators for display.
-///
-/// If `~/...` cannot be expanded because the home directory is unavailable, the original text still
-/// goes through separator normalization and is returned as-is otherwise.
 fn expand_local_link_path(path_text: &str) -> String {
-    // 尽早展开 `~/...`，使家目录相对链接与绝对链接共用规范化和工作目录缩短路径。
-    // Expand `~/...` eagerly so home-relative links can participate in the same normalization and
-    // cwd-relative shortening path as absolute links.
     if let Some(rest) = path_text.strip_prefix("~/")
         && let Some(home) = home_dir()
     {
@@ -2216,23 +1872,11 @@ fn expand_local_link_path(path_text: &str) -> String {
     normalize_local_link_path_text(path_text)
 }
 
-/// 把 `file://` URL 转换为转录渲染使用的规范化本地路径文本。
-///
-/// 标准 URL 优先使用 `to_file_path()`；若 Windows 编码被拒绝，则从主机和路径重建展示文本，
-/// 使 UNC 与盘符 URL 仍可合理显示。
-/// Convert a `file://` URL into the normalized local-path text used for transcript rendering.
-///
-/// This prefers `Url::to_file_path()` for standard file URLs. When that rejects Windows-oriented
-/// encodings, we reconstruct a display path from the host/path parts so UNC paths and drive-letter
-/// URLs still render sensibly.
 fn file_url_to_local_path_text(url: &Url) -> Option<String> {
     if let Ok(path) = url.to_file_path() {
         return Some(normalize_local_link_path_text(&path.to_string_lossy()));
     }
 
-    // `to_file_path()` 拒绝时回退到字符串重建，重点覆盖 UNC 主机与 URL 形式的 Windows 盘符路径。
-    // Fall back to string reconstruction for cases `to_file_path()` rejects, especially UNC-style
-    // hosts and Windows drive paths encoded in URL form.
     let mut path_text = url.path().to_string();
     if let Some(host) = url.host_str()
         && !host.is_empty()
@@ -2249,20 +1893,7 @@ fn file_url_to_local_path_text(url: &Url) -> Option<String> {
     Some(normalize_local_link_path_text(&path_text))
 }
 
-/// 把本地路径文本规范化为转录展示形式。
-///
-/// 该规范化纯词法处理：不访问文件系统、不解析符号链接，也不折叠 `.` 或 `..`。
-/// 它只统一正斜杠，并把 UNC 路径改写为稳定形式供后续前缀判断。
-/// Normalize local-path text into the transcript display form.
-///
-/// Display normalization is intentionally lexical: it does not touch the filesystem, resolve
-/// symlinks, or collapse `.` / `..`. It only converts separators to forward slashes and rewrites
-/// UNC-style `\\\\server\\share` inputs into `//server/share` so later prefix checks operate on a
-/// stable representation.
 fn normalize_local_link_path_text(path_text: &str) -> String {
-    // 所有本地链接统一用正斜杠展示，使混合 Windows/Unix 输入下的展示和前缀剥离稳定。
-    // Render all local link paths with forward slashes so display and prefix stripping are stable
-    // across mixed Windows and Unix-style inputs.
     if let Some(rest) = path_text.strip_prefix("\\\\") {
         format!("//{}", rest.replace('\\', "/").trim_start_matches('/'))
     } else {
@@ -2279,13 +1910,6 @@ fn is_absolute_local_link_path(path_text: &str) -> bool {
         )
 }
 
-/// 移除本地路径尾随分隔符，同时保留根路径语义。
-///
-/// `/`、`//`、`C:/` 等根保持不变，使调用者仍能区分根本身与根下路径。
-/// Remove trailing separators from a local path without destroying root semantics.
-///
-/// Roots like `/`, `//`, and `C:/` stay intact so callers can still distinguish "the root itself"
-/// from "a path under the root".
 fn trim_trailing_local_path_separator(path_text: &str) -> &str {
     if path_text == "/" || path_text == "//" {
         return path_text;
@@ -2296,14 +1920,6 @@ fn trim_trailing_local_path_separator(path_text: &str) -> &str {
     path_text.trim_end_matches('/')
 }
 
-/// 当 `path_text` 严格位于 `cwd_text` 之下时剥离工作目录前缀。
-///
-/// 返回不带前导斜杠的相对余量；路径恰等于工作目录时返回空，避免把它折叠为空字符串。
-/// Strip `cwd_text` from the start of `path_text` when `path_text` is strictly underneath it.
-///
-/// Returns the relative remainder without a leading slash. If the path equals the cwd exactly, this
-/// returns `None` so callers can keep rendering the full path instead of collapsing it to an empty
-/// string.
 fn strip_local_path_prefix<'a>(path_text: &'a str, cwd_text: &str) -> Option<&'a str> {
     let path_text = trim_trailing_local_path_separator(path_text);
     let cwd_text = trim_trailing_local_path_separator(cwd_text);
@@ -2311,9 +1927,6 @@ fn strip_local_path_prefix<'a>(path_text: &'a str, cwd_text: &str) -> Option<&'a
         return None;
     }
 
-    // 文件系统根单独处理，使 `/` 下的 `/tmp/x` 能缩短为 `tmp/x`，而非被通用分支遗漏。
-    // Treat filesystem roots specially so `/tmp/x` under `/` becomes `tmp/x` instead of being
-    // left unchanged by the generic prefix-stripping branch.
     if cwd_text == "/" || cwd_text == "//" {
         return path_text.strip_prefix('/');
     }
@@ -2321,15 +1934,6 @@ fn strip_local_path_prefix<'a>(path_text: &'a str, cwd_text: &str) -> Option<&'a
     path_text.strip_prefix(cwd_text).and_then(|rest| rest.strip_prefix('/'))
 }
 
-/// 在规范化后选择本地链接的可见路径文本。
-///
-/// 相对路径保持相对；绝对路径仅在词法上位于 `cwd` 下时缩短，否则保留完整目标。
-/// 这只是展示逻辑，不执行文件系统规范化。
-/// Choose the visible path text for a local link after normalization.
-///
-/// Relative paths stay relative. Absolute paths are shortened against `cwd` only when they are
-/// lexically underneath it; otherwise the absolute path is preserved. This is display logic only,
-/// not filesystem canonicalization.
 fn display_local_link_path(path_text: &str, cwd: Option<&Path>) -> String {
     let path_text = normalize_local_link_path_text(path_text);
     if !is_absolute_local_link_path(&path_text) {
@@ -2337,9 +1941,6 @@ fn display_local_link_path(path_text: &str, cwd: Option<&Path>) -> String {
     }
 
     if let Some(cwd) = cwd {
-        // 只缩短位于会话工作目录下的绝对路径，否则保留原始绝对目标以明确指向。
-        // Only shorten absolute paths that are under the provided session cwd; otherwise preserve
-        // the original absolute target for clarity.
         let cwd_text = normalize_local_link_path_text(&cwd.to_string_lossy());
         if let Some(stripped) = strip_local_path_prefix(&path_text, &cwd_text) {
             return stripped.to_string();

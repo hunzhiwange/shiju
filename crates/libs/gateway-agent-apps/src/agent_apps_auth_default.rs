@@ -1,5 +1,3 @@
-//! Scoped default selection on the management chain.
-
 use super::{
     auth_access::authorize_auth_default,
     agent_apps_auth_read::PolicyFile,
@@ -67,7 +65,6 @@ pub(super) async fn put(
         return Err(AuthErrorCode::Forbidden.into());
     }
 
-    // Once started, a native transaction must finish even if the caller disconnects.
     tokio::spawn(async move {
         let scope = AuthAccountScope {
             tenant: &tenant,

@@ -1,4 +1,3 @@
-//! Native editor rendering data.
 use crate::components::editor::Editor;
 use crate::preview::PreviewTab;
 pub fn tab() -> PreviewTab {

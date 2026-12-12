@@ -13,7 +13,6 @@ pub enum AgentSettingsEntryKind {
 
 use config_tools::{COMPUTER_CONTROL_TOOL_ID, is_builtin_required_tool_id, is_mcp_dynamic_tool_id};
 #[derive(Debug, Clone)]
-/// 表示 DelegateAgentSettingsEntry 相关的应用状态或派生数据。
 pub struct DelegateAgentSettingsEntry {
     pub key: String,
     pub builtin: bool,
@@ -25,9 +24,7 @@ pub struct DelegateAgentSettingsEntry {
     pub description: String,
     pub description_editor: text_editor::Content,
     pub kind: AgentSettingsEntryKind,
-    /// 内置角色的委托资格、递归深度和并发上限由角色目录固定。
     pub role_controls_locked: bool,
-    /// 该角色是否可从设置页启用或停用。
     pub can_disable: bool,
     pub enabled: bool,
     pub allow_as_subagent: bool,
@@ -211,7 +208,6 @@ pub fn ordered_agent_keys(
     builtin_agent_keys().into_iter().map(str::to_string).chain(custom_agent_keys).collect()
 }
 
-/// 设置页允许在电脑操控开关关闭时配置智能体的工具选择。
 pub fn filter_mcp_from_available_tools(mut tools: Vec<String>) -> Vec<String> {
     if !tools.is_empty() {
         tools.push(COMPUTER_CONTROL_TOOL_ID.into());
@@ -222,7 +218,6 @@ pub fn filter_mcp_from_available_tools(mut tools: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// 规范化网关实际注册的完整工具目录，保留仍有效的动态 MCP 工具。
 pub fn normalize_available_tool_catalog(tools: Vec<String>) -> Vec<String> {
     let mut tools =
         tools.into_iter().filter(|tool_id| !tool_id.trim().is_empty()).collect::<Vec<_>>();
@@ -231,7 +226,6 @@ pub fn normalize_available_tool_catalog(tools: Vec<String>) -> Vec<String> {
     tools
 }
 
-/// 将用户可选选择与当前可见内置必选合并：`allowed ∪ (available ∩ 内置必选)`。
 pub fn merge_builtin_required_tools(
     allowed: &[String],
     available: &[String],
@@ -269,7 +263,6 @@ pub fn apply_default_allowed_tools(
     }
 }
 
-/// 删除当前运行时工具目录中已不存在的历史选择。
 pub fn retain_available_allowed_tools(
     entries: &mut [DelegateAgentSettingsEntry],
     available_tools: &[String],
@@ -280,7 +273,6 @@ pub fn retain_available_allowed_tools(
 
     for entry in entries {
         if entry.kind == AgentSettingsEntryKind::Butler {
-            // The gateway catalog can omit project-specific tools or temporarily unavailable MCP tools.
             continue;
         }
         let original = entry.allowed_tools.clone();

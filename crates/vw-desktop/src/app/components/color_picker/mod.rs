@@ -1,4 +1,3 @@
-//! Desktop message mapping for the shared color controls.
 use iced::{Color, Element};
 use crate::app::Message;
 use desktop_ui_controls::color_picker as controls;

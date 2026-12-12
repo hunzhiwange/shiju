@@ -1,7 +1,3 @@
-//! 任务看板视图模块，负责看板列、拖拽预览和整体页面组织。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use iced::widget::{
     Space, button, checkbox, column, container, row, scrollable, svg, text, text_input, tooltip,
 };
@@ -24,7 +20,6 @@ use vw_api_agent_scheduler::{AgentSchedulerTaskReleaseDto, AgentSchedulerTaskRel
 use super::common::{
     button_style_danger, button_style_primary, button_style_secondary, button_style_success,
 };
-/// Borrowed board data and the still separately owned selector/menu views.
 pub struct BoardView<'a, M> {
     pub foreign_project_path: Option<&'a str>,
     pub task_visible: Option<std::rc::Rc<dyn Fn(&Task) -> bool + 'a>>,
@@ -197,7 +192,6 @@ fn task_status_tag_colors(status: TaskStatus) -> (Color, Color) {
         TaskStatus::PrSubmitted => (Color::from_rgb8(8, 145, 178), Color::from_rgb8(207, 250, 254)),
         TaskStatus::Completed => (Color::from_rgb8(22, 163, 74), Color::from_rgb8(220, 252, 231)),
         TaskStatus::Archived => (Color::from_rgb8(100, 116, 139), Color::from_rgb8(241, 245, 249)),
-        // 自定义状态暂用中性灰，待工作流迁移任务接管自定义列样式。
         TaskStatus::Custom(_) => (Color::from_rgb8(107, 114, 128), Color::from_rgb8(243, 244, 246)),
     }
 }
@@ -271,7 +265,6 @@ fn kanban_board<'a, M: Clone + From<TaskBoardMessage> + 'a>(
     hide_empty: bool,
     allow_reorder: bool,
     display: &WorkDisplay,
-    // The standalone board still uses the column-local controls.
     shared_bulk_pending: Option<bool>,
 ) -> Element<'a, M> {
     let now_ms = now_ms();

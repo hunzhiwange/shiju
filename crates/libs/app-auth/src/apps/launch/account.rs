@@ -1,4 +1,3 @@
-//! Official account process material. Credential ownership remains in auth.
 use super::request::LaunchMaterial;
 use crate::auth::{credential_file::AccountCredential, credential_lease::CredentialLease};
 use serde_json::Value;
@@ -10,14 +9,12 @@ use std::{
 use std::{fs, io::Write};
 use vw_api_app_identity::AppId;
 
-/// Not Debug/serializable. Private material lives until the child has been reaped.
 pub struct AccountLaunch {
     command: Command,
     private: tempfile::TempDir,
     codex_auth: Option<Value>,
 }
 impl AccountLaunch {
-    /// Run with the scoped lease retained by the authorized account owner.
     pub fn run_with_lease_using(
         self,
         lease: &CredentialLease,
@@ -32,13 +29,10 @@ impl AccountLaunch {
         )
     }
 
-    /// Process-only convenience for independent process-boundary tests.
     #[cfg(test)]
     pub fn run(self) -> Result<(), String> {
         self.run_with_refresh(|_| Ok(()))
     }
-    /// Return validated rotated credentials to their owner before cleaning temporary resources,
-    /// even when the process exits unsuccessfully. Never return the child's output.
     pub fn run_with_refresh(
         self,
         persist: impl FnOnce(AccountCredential) -> Result<(), String>,
@@ -47,7 +41,6 @@ impl AccountLaunch {
             command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
         })
     }
-    /// The transport must reap the real CLI before returning, including on disconnect.
     pub fn run_with_refresh_using(
         self,
         persist: impl FnOnce(AccountCredential) -> Result<(), String>,
@@ -97,8 +90,6 @@ impl AccountLaunch {
     }
 }
 
-/// Call only with execution-host validated material and auth-owner scoped credentials.
-/// Never falls back to default HOME credentials or switches the machine keychain.
 pub fn prepare_account_launch(
     app: AppId,
     credential: AccountCredential,
@@ -108,7 +99,6 @@ pub fn prepare_account_launch(
     prepare_account_launch_with_model(app, credential, material, temp, None)
 }
 
-/// An executor-validated official provider may select a model in the private process.
 pub fn prepare_account_launch_with_model(
     app: AppId,
     credential: AccountCredential,

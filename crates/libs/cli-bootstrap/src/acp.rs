@@ -1,9 +1,6 @@
-//! `shiju acp` 的纯 stdio Agent 装配。
-
 use acp_server::server::SessionBackend;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-/// 使用进程 stdin/stdout 启动单连接 ACP Agent。
 pub(crate) async fn run_stdio() -> anyhow::Result<()> {
     run_with_io(
         vw_agent::acp::VibeWindowBackend::default(),

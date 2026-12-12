@@ -1,4 +1,3 @@
-//! Authorized host uninstall plans and local lifecycle execution.
 pub mod packages;
 #[cfg(test)]
 mod packages_tests;

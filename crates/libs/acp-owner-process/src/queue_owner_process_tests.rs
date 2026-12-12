@@ -1,5 +1,3 @@
-//! 队列所有者进程参数与启动逻辑的单元测试。
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -286,7 +284,6 @@ mod windows_owner {
     fn submitter_job(allow_breakaway: bool) -> OwnedHandle {
         let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         assert!(!job.is_null(), "create submitter job");
-        // SAFETY: CreateJobObjectW transferred ownership of the new handle.
         let job = unsafe { OwnedHandle::from_raw_handle(job) };
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -318,7 +315,6 @@ mod windows_owner {
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
-        // The fixture waits for the marker before submitting to the queue.
         let assigned =
             unsafe { AssignProcessToJobObject(job.as_raw_handle(), submitter.as_raw_handle()) };
         if assigned == 0 {
@@ -344,13 +340,11 @@ mod windows_owner {
         let pid = std::fs::read_to_string(owner_file).unwrap().parse::<u32>().unwrap();
         let owner = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) };
         assert!(!owner.is_null(), "open queue owner PID {pid}");
-        // SAFETY: OpenProcess transferred ownership of the new handle.
         let owner = unsafe { OwnedHandle::from_raw_handle(owner) };
 
         drop(job);
         let submitter_wait = unsafe { WaitForSingleObject(submitter.as_raw_handle(), 5000) };
         let owner_wait = unsafe { WaitForSingleObject(owner.as_raw_handle(), 0) };
-        // Always clean up the detached fixture before asserting.
         let _ = unsafe { TerminateProcess(owner.as_raw_handle(), 0) };
         let owner_exit = unsafe { WaitForSingleObject(owner.as_raw_handle(), 5000) };
 

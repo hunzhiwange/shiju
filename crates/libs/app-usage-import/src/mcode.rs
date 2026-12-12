@@ -1,4 +1,3 @@
-//! Incremental projection of MCode's committed usage, through its shared read-only reader.
 use super::{
     cost::{ModelPricing, calculate},
     cursors::{UsageCursor, UsageCursorError, UsageCursorKey, load_usage_cursor},
@@ -44,9 +43,6 @@ pub struct MCodeScanOutcome {
     pub replayed: usize,
 }
 
-/// `data_root` and stable identity must come from the authorized host registry.
-/// Source snapshot excludes uncommitted rows; ledger and ID watermark commit together.
-/// The caller initializes the shared ledger and cursor schemas before scanning.
 pub fn scan_mcode_database(
     ledger: &mut Connection,
     scope: &ProjectScope,
@@ -155,8 +151,6 @@ pub fn scan_mcode_database(
     Ok(outcome)
 }
 
-/// Recover the model from the exact assistant timestamp, preferring migrated rows.
-/// Absent optional history tables are supported; malformed existing history is an error.
 fn history_model(db: &Connection, session: &str, ts: i64) -> Result<Option<String>, MCodeScanError> {
     for (table, sql) in [
         ("local_runtime_pi_history_rows", "SELECT json_extract(data_json,'$.model') FROM local_runtime_pi_history_rows WHERE session_id=?1 AND created_at_ms=?2 AND role='assistant' ORDER BY id"),

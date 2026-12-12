@@ -1,4 +1,3 @@
-//! 模型提供商兼容转发。
 use super::GatewayClient;
 pub use gateway_model_provider::{
     ProviderConnectRequest, ProviderConnectResult, ProviderConnectionChallenge,
@@ -7,7 +6,6 @@ pub use gateway_model_provider::{
 };
 
 impl GatewayClient {
-    /// 获取指定目录上下文下可用的 provider 列表。
     pub async fn provider_list(
         &self,
         directory: Option<&str>,

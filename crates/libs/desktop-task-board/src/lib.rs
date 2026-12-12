@@ -1,4 +1,3 @@
-//! 任务看板的局部视图、消息与操作。
 pub mod draft;
 pub mod execution_sessions;
 pub mod pet_state;
@@ -44,7 +43,6 @@ pub mod agent_activity;
 #[cfg(test)]
 mod host_module_42_tests;
 
-/// Explicit native acceptance fixtures.
 pub mod acceptance;
 
 pub mod state;

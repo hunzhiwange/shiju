@@ -1,4 +1,3 @@
-//! One model-only RPC stream, separate from ACP stdio and bound by its owner.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{future::Future, io, path::Path, sync::Mutex};
@@ -63,9 +62,6 @@ async fn frame(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> io::Resul
     }
 }
 
-/// Route only OMP model RPCs. The caller binds `model` to the existing
-/// gateway model policy and supplies the lease's cancellation/revocation future.
-/// This function owns its in-flight request and never spawns detached work.
 pub async fn serve_omp_session_pipe<P, F, R>(
     pipe: P,
     mut model: F,
@@ -121,9 +117,6 @@ where
     }
 }
 
-/// Run the fixed OMP ACP session transport with a model callback bound by
-/// its caller to one request and its revocation. A session cancel ends the
-/// entire lease, including an upstream model stream awaiting its next chunk.
 pub async fn run_omp_session_with_started<HI, HO, F, R>(
     executable: &Path,
     host_input: HI,
@@ -215,7 +208,6 @@ where
                 if initialization.lock().unwrap().as_ref() == message.get("id")
                     && let Some(result) = message.get_mut("result").and_then(Value::as_object_mut)
                 {
-                    // A fresh scratch launch has no supplier history to restore.
                     result.insert("agentCapabilities".into(), json!({
                         "loadSession": false, "mcpCapabilities": {}, "promptCapabilities": {}
                     }));

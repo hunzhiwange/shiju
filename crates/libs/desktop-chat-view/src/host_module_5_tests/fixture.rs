@@ -1,4 +1,3 @@
-//! Local rendering fixture. Native clipboard effects are recorded at their boundary.
 pub use crate::message_view::workspace_links::LinkEffect as ViewMessage;
 use crate::message_view::{
     markdown_selection::SelectionMessage,

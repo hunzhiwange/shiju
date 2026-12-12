@@ -46,12 +46,10 @@ impl AppProviderStore {
             BasicOperation::Create { draft } => {
                 let mut draft = draft.clone();
                 draft.name = request.fields.name.clone();
-                // The shell's explicit intent is authoritative; never replay a draft's key.
                 draft.api_key = request.api_key.clone();
                 vw_agent_apps::providers::create::create(app, id, &draft, |profile| {
                     let value = serde_json::to_value(profile)
                         .map_err(|_| "invalid application provider profile")?;
-                    // Apply basic fields and reject credential placeholders before insertion.
                     let value = vw_agent_apps::providers::basic::apply(
                         app,
                         &value,

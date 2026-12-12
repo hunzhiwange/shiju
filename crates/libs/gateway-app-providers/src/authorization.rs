@@ -1,4 +1,3 @@
-//! Shape projections of the shared authorization owner; no policy is duplicated.
 use vw_api_transport::id::TenantScope;
 use app_access_service::access;
 
@@ -66,7 +65,6 @@ pub(crate) fn claude_editor_authorization(
 ) -> Result<(std::path::PathBuf, std::path::PathBuf, String, Option<bool>), axum::http::StatusCode>
 {
     let authorization = access::authorize_provider_editor(path, headers, tenant, target, true)?;
-    // Gateway-only access can edit settings but carries no explicit login ownership.
     let owns_slot = path.and_then(|_| {
         authorization.native_login_owner(vw_api_app_auth::AuthService::ClaudeOfficial)
     });

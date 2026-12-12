@@ -1,5 +1,3 @@
-//! 兼容旧载荷的内部默认值。
-
 use crate::{
     KnowledgeCapabilitiesDto, KnowledgeChunkType, KnowledgeChunkingMode, KnowledgeDocumentStatus,
     KnowledgeIndexingMode, KnowledgeMatchType, KnowledgeRetrievalMode,

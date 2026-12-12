@@ -13,7 +13,6 @@ async fn acp_model_source_openclaw_owned_gateway_reaps_process_group() {
     drop(gateway);
     assert!(std::net::TcpStream::connect(address).is_err());
     assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
-    // The sleeping grandchild must be gone too; killing only the root fails this.
     for _ in 0..100 {
         if unsafe { libc::kill(-(pid as i32), 0) } == -1 {
             return;

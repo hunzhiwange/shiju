@@ -1,4 +1,3 @@
-//! 真实宿主租户中间件和工作树池接线验收。
 use super::*;
 use vw_api_transport::id::TenantScope;
 use agent_project as project;

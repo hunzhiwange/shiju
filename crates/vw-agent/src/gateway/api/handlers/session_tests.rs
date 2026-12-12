@@ -1,8 +1,3 @@
-//! 会话 Gateway 路由、租户作用域与持久化行为测试。
-//!
-//! 这些测试覆盖路由方法契约、请求级租户隔离，以及流式聊天落盘时的模型标识
-//! 拆分、用户/助手消息生成和预分配消息 id 复用。
-
 use super::router;
 
 use crate::app::agent::config::Config;

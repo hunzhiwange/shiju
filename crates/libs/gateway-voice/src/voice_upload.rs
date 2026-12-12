@@ -1,12 +1,9 @@
-//! Parse only bounded recording bytes and typed metadata, never paths or URLs.
 use axum::extract::{FromRequest, Multipart, Request};
 use vw_api_voice::{
     MAX_METADATA_BYTES, MAX_WAV_BYTES, TranscriptionRequest, VoiceErrorCode as Code,
 };
 pub const MAX_BODY: usize = 24_100_000;
 pub async fn read_upload(request: Request) -> Result<(TranscriptionRequest, Vec<u8>), Code> {
-    // Count the actual stream length, including multipart overhead, even
-    // when Content-Length is absent or false. The outer deadline also bounds stalls.
     let (parts, body) = request.into_parts();
     use futures_util::StreamExt;
     let mut stream = body.into_data_stream();

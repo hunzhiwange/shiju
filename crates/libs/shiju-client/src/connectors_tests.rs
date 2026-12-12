@@ -1,4 +1,3 @@
-//! 用固定 HTTP 响应验证数据网关路径、个人凭证与敏感字段过滤。
 use super::super::account_tests::fixture;
 use super::*;
 use serde_json::json;

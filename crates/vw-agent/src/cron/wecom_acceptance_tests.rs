@@ -1,4 +1,3 @@
-//! Cross-module acceptance with real persistence and HTTP protocol boundaries.
 use super::*;
 use agent_config::runtime::Config;
 use crate::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
@@ -115,7 +114,6 @@ async fn wecom_delivery_acceptance_saved_api_jobs_reload_and_receipts() {
             jobs.push(get_job(&config, id).unwrap());
         }
         assert_eq!(request(&router, "GET", "/v1/cron", Value::Null, &company).await["jobs"].as_array().unwrap().len(), 2);
-        // No socket owner: the saved smart-bot task must fail, never claim delivery.
         let (ok, output) = delivery::apply_result(&config, &jobs[0], true, "完成").await;
         assert!(!ok);
         assert!(output.contains("连接"));
@@ -150,7 +148,6 @@ async fn wecom_delivery_acceptance_saved_api_jobs_reload_and_receipts() {
             disabled.delivery.mode = "none".into();
             assert!(delivery::apply_result(&config, &disabled, true, "完成").await.0);
             assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), before);
-            // An obsolete shared target fails even while the old channel setting exists.
             for best_effort in [false,true] {
                 let mut job = jobs[1].clone();
                 job.delivery.to = Some("default".into());

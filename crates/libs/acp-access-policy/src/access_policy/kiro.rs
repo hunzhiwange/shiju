@@ -1,4 +1,3 @@
-//! V3 session presets are in-memory grants, not sandbox or enterprise overrides.
 use acp_types::PermissionMode;
 
 pub fn session_policy(

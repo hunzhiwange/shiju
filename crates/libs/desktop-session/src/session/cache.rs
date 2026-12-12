@@ -1,4 +1,3 @@
-//! 冷聊天快照的保留、恢复与共享规则；热视图快照由桌面跨域应用。
 use session_ui_types::ChatMessage;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -76,7 +75,6 @@ pub fn known_session_directory<R>(
         .or_else(|| states.get(id)?.draft.as_ref().map(|draft| draft.directory.clone()))
 }
 
-/// Snapshot storage and hot-view invalidation share one content signature boundary.
 pub fn store_snapshot<S: super::view_cache::ViewSnapshot>(
     active: Option<&str>,
     id: String,
@@ -133,7 +131,6 @@ pub fn prune_runtime_snapshots<R>(
     );
 }
 
-/// Forget all session-owned runtime and history resources after the host cancels native panels.
 pub fn remove_session<R, S: super::view_cache::ViewSnapshot>(
     id: &str,
     runtimes: &mut HashMap<String, super::agent::SessionRuntimeState<R>>,

@@ -1,4 +1,3 @@
-//! Codex rollout state transitions, migrated from the pinned source.
 use super::*;
 
 impl RolloutParser {
@@ -20,7 +19,6 @@ impl RolloutParser {
             ..
         } = call;
         let is_shell = matches!(flavor, CallFlavor::Exec | CallFlavor::Shell);
-        // 补丁没通过校验 / 被用户拒绝：什么都没改，按失败显示，也不报增删行数
         let patch_rejected = flavor == CallFlavor::ApplyPatch
             && out.as_ref().is_some_and(|o| apply_patch_rejected(&o.text));
 
@@ -45,7 +43,6 @@ impl RolloutParser {
                 ItemRecord::ImageView { path, .. } => views.push(path),
             }
         }
-        // 兜底：输出内容里包含池中某条命令输出的开头 → 认领
         if let (Some(out), true, true) = (&out, is_shell, commands.is_empty())
             && let Some(pos) = self
                 .pool
@@ -55,7 +52,6 @@ impl RolloutParser {
             commands.push(self.pool.remove(pos));
         }
 
-        // 1. 回填调用块
         if let Some(SessionBlock::ToolCall {
             kind,
             title,
@@ -104,7 +100,6 @@ impl RolloutParser {
                 }
             }
         }
-        // 多条命令：拆成 `call_id#1`、`call_id#2`… 多个子调用
         let result_ids: Vec<String> = if is_shell && commands.len() > 1 {
             let template = self.messages[msg_idx].blocks[block_idx].clone();
             let subs: Vec<SessionBlock> = commands
@@ -142,7 +137,6 @@ impl RolloutParser {
             return;
         }
 
-        // 2. 结果：前面的子命令用 CommandExecution 自带的输出，最后一个用工具输出
         let mut results: Vec<SessionBlock> = Vec::new();
         if result_ids.len() > 1 {
             for (command, id) in commands.iter().zip(&result_ids) {
@@ -201,10 +195,7 @@ impl RolloutParser {
         self.push("tool", ts, msg_id, results, false);
     }
 
-    // ─── 收尾 ────────────────────────────────────────────────────────
-
     pub(super) fn finish(mut self) -> Vec<SessionMessage> {
-        // 文件末尾仍未完成的调用：只回填标题等，不伪造结果（前端显示进行中）
         for call_id in std::mem::take(&mut self.open) {
             if let Some(call) = self.calls.remove(&call_id) {
                 self.finish_call(call_id, call, None, None, None, false);
@@ -213,7 +204,6 @@ impl RolloutParser {
         self.flush_pool(None);
         self.flush_model_event();
 
-        // 每轮最后一条带正文的助手消息挂上模型与 token 用量
         let mut final_by_turn: HashMap<&str, usize> = HashMap::new();
         for (idx, msg) in self.messages.iter().enumerate() {
             let has_text = msg

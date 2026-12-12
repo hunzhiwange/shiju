@@ -1,4 +1,3 @@
-//! Pending endpoint choice and host-owned diagnostic evidence; no provider configuration copy.
 use crate::diagnostics::model_state::ModelContext;
 use desktop_provider_apps::state::edit::{EditForm, Mode};
 use {vw_gateway_client::GatewayClient, vw_api_app_diagnostics::*};

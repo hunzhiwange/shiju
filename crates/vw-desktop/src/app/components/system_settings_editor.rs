@@ -1,4 +1,3 @@
-//! 编辑器设置字段注入与页面委派。
 use crate::app::{App, Message};
 use desktop_settings_appearance::editor as domain;
 use iced::{Element, Length};

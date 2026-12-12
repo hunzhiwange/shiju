@@ -1,4 +1,3 @@
-//! Authorized native directory and provider publication helpers.
 mod error;
 pub use error::AggregationApiError;
 

@@ -1,4 +1,3 @@
-//! Read-only native executable identification.
 use std::path::Path;
 
 pub fn is_native_executable(path: &Path) -> bool {

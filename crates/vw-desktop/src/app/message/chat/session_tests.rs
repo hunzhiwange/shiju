@@ -1,6 +1,3 @@
-//! 宿主契约：会话偏好与全局字段同步、缓存/历史恢复、队列到 AgentRequest 的投影、
-//! 异步会话身份校验和网关任务接线；这些断言跨越会话状态与 App 调度边界。
-
 #![allow(unused_must_use)]
 #[test]
 fn session_tests_module_is_wired() {
@@ -1297,7 +1294,6 @@ fn start_leaves_persisting_chat_turns_to_the_gateway() {
         queue_item("new question", crate::app::state::ChatSendBehavior::Queue),
         true,
     );
-    // Submit tick, todo refresh, and two viewport tasks.
     assert_eq!(task.units(), 4);
     let save = app.get_session_runtime("s1").stream_save;
     assert!(save.dirty_records.is_empty());

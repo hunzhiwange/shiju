@@ -139,8 +139,6 @@ impl Fixture {
     }
 
     fn finish_refresh(&mut self, pending: Pending, connections: &Value) {
-        // A newly created first connection may inspect selections before the
-        // provider snapshot fetch. Tests with an existing selection reply twice.
         let selected =
             connections.as_array().unwrap().iter().any(|connection| connection["selected"] == true);
         let io = json!({"text":true,"audio":false,"image":false,"video":false,"pdf":false});

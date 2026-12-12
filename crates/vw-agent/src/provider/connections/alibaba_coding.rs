@@ -1,5 +1,3 @@
-//! Alibaba Coding Plan deployments and their published text-model catalog.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use model_types::ApiInfo;
 use provider_model_cache::Provider;
@@ -48,8 +46,6 @@ pub(in crate::provider) fn catalog(
     if target(&provider.id, provider).as_ref() != Some(endpoint) {
         return None;
     }
-    // Alibaba publishes a plan-wide list, but offers no account model-list API.
-    // The dedicated upstream decides account eligibility when generation starts.
     let public = crate::provider::provider::from_models_dev_provider(provider.clone());
     Some(AuthorizedModels {
         model_ids: public

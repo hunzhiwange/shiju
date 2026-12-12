@@ -1,4 +1,3 @@
-//! 批量编辑的本地转换与持久化意图。
 use crate::message::TaskBoardMessage;
 use desktop_task_model::{Task, TaskStatus};
 pub struct BulkState<'a> {
@@ -140,7 +139,6 @@ impl BulkState<'_> {
     }
 }
 
-/// 网关确认后的看板刷新与执行唤醒策略。
 pub fn completion_messages(queue_empty: bool) -> Vec<TaskBoardMessage> {
     if queue_empty { vec![TaskBoardMessage::LoadTasks] } else { Vec::new() }
 }

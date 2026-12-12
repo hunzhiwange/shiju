@@ -1,9 +1,7 @@
-//! Native companion window presentation settings.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn task_pet_window_settings(size: iced::Size, position: iced::Point) -> iced::window::Settings {
     iced::window::Settings {
         size,
-        // 禁止用户缩放，但允许展开动画和伙伴大小设置调整原生窗口。
         min_size: None,
         max_size: None,
         position: iced::window::Position::Specific(position),
@@ -20,7 +18,6 @@ pub fn task_pet_window_settings(size: iced::Size, position: iced::Point) -> iced
 #[cfg(test)]
 mod tests;
 
-/// Begin a size draft without changing the persisted scale.
 pub fn open_size(draft: &mut Option<f32>, dragging: &mut bool, scale: f32) -> bool {
     if draft.is_some() { return false; }
     *draft = Some(scale);
@@ -59,7 +56,6 @@ pub fn size_save(draft: Option<f32>, pending: bool, scale: f32) -> SizeSave {
     }
 }
 
-/// Commit the preview only after the matching preference transaction succeeds.
 pub fn commit_size(draft: &mut Option<f32>, scale: &mut f32, success: bool) {
  if success && let Some(value) = draft.take() { *scale = value; }
 }

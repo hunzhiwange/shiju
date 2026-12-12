@@ -1,11 +1,3 @@
-//! 终端工具请求的执行与输出回传逻辑。
-//!
-//! 本模块封装终端命令相关工具能力，包括启动命令、跟踪输出、等待完成、
-//! 停止进程以及查询历史输出等操作。
-//!
-//! 它承担的是工具协议与本地进程管理之间的适配层职责，
-//! 需要同时兼顾输出缓存、生命周期控制和错误转换。
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Component, Path, PathBuf};
@@ -553,7 +545,6 @@ struct TerminalProcessGroup(Option<u32>);
 impl TerminalProcessGroup {
     fn signal(&self, signal: i32) {
         if let Some(pid) = self.0 {
-            // The command was spawned with process_group(0).
             unsafe { libc::kill(-(pid as i32), signal) };
         }
     }
@@ -601,7 +592,6 @@ async fn run_linux_terminal_process(
                     Duration::from_millis(kill_grace_ms),
                     child.wait(),
                 ).await;
-                // The leader can exit before members that ignore SIGTERM.
                 group.kill();
                 let status = match status {
                     Ok(Ok(status)) => Ok(status),

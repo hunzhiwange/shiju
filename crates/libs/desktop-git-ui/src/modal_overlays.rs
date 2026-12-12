@@ -1,12 +1,7 @@
-//! 渲染应用视图中的模态窗口。
-//! 本模块只描述模态内容和交互消息，不直接承担持久化策略。
-
 use iced::Element;
 
 
 
-/// 模块内可见函数，执行 with_git_diff_comment 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 #[allow(dead_code)]
 pub fn with_git_diff_comment<'a, Message: 'a>(
     editor: Option<Element<'a, Message>>,
@@ -31,8 +26,6 @@ pub fn with_git_diff_comment<'a, Message: 'a>(
     root_content
 }
 
-/// 模块内可见函数，执行 with_git_diff_overlays 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn with_git_diff_overlays<'a, Message: 'a>(
     editor: Option<Element<'a, Message>>,
     discard: Option<Element<'a, Message>>,

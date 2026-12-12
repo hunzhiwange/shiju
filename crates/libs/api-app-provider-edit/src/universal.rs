@@ -1,4 +1,3 @@
-//! Saved universal records only; application projection is a separate operation.
 use vw_api_app_provider_base::create::ProviderSecretWrite;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,7 +36,6 @@ pub struct UniversalModels {
     pub codex: Option<CodexModels>,
     pub gemini: Option<GeminiModels>,
 }
-/// Full replacement of editable fields. Opaque stored metadata is retained internally.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UniversalConfig {
@@ -59,7 +57,6 @@ pub struct UniversalProviderWrite {
     pub config: UniversalConfig,
     pub api_key: ProviderSecretWrite,
 }
-/// No secret or arbitrary metadata is returned, including from historical records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UniversalProviderSummary {

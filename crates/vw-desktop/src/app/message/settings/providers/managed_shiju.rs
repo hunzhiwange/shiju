@@ -1,5 +1,3 @@
-//! 将账号登录态连接到识矩模型认证；秘密只在当前账号的结果被接受后写入。
-
 use crate::app::config;
 use crate::app::i18n::settings_models::messages::Feedback;
 use crate::app::message::account::AccountMessage;
@@ -9,7 +7,6 @@ use gateway_shiju_account::ShijuModelTokenDto;
 
 use desktop_settings_providers::managed_shiju::save_token;
 
-/// 登录、启动恢复、切换账号及退出时统一撤销旧模型凭据。
 pub(crate) fn sync(app: &mut App) -> Task<Message> {
     let generation = app.account.begin_model_sync();
     Task::done(Message::Account(AccountMessage::ResetModels { generation }))
@@ -67,7 +64,6 @@ pub(crate) fn token_loaded(
         Ok(token) => token,
         Err(_) => return retry_task(generation),
     };
-    // 网关响应仍需在持久化边界校验，避免错误配置将模型密钥发送给其他服务。
     if let Err(error) = save_token(&super::models::auth_filepath(), &token) {
         return app.show_error_toast(error.display(app.general_settings.desktop_locale));
     }

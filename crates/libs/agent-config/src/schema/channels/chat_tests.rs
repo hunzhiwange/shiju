@@ -1,5 +1,3 @@
-// 本文件验证聊天渠道列表顺序、启用判定与旧版飞书配置兼容。
-
 use super::chat::ChannelsConfigExt;
 use super::other::{QQConfig, QQReceiveMode};
 use super::{

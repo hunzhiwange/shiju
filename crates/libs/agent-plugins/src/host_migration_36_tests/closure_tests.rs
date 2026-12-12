@@ -1,4 +1,3 @@
-//! Shared black-box harness for the actual evidence summarizer.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

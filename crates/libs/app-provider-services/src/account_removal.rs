@@ -1,5 +1,3 @@
-//! Remove an authorized account under its provider and credential guards.
-
 use super::{AppProviderStore, ClaudeBindingHost, Path};
 use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use vw_agent_apps::auth::{
@@ -8,7 +6,6 @@ use vw_agent_apps::auth::{
 };
 use vw_api_app_auth::{AuthErrorCode, AuthService};
 
-/// The execution host supplies any native target from trusted host policy.
 #[derive(Clone, Copy)]
 pub enum NativeAccountRemoval<'a> {
     Claude { home: &'a Path },
@@ -17,7 +14,6 @@ pub enum NativeAccountRemoval<'a> {
 }
 
 impl AppProviderStore {
-    /// Delete only the selected managed account. Run this blocking operation off the async runtime.
     pub fn remove_auth_account(
         &self,
         scope: AuthAccountScope<'_>,

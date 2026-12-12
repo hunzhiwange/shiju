@@ -1,5 +1,3 @@
-//! 破坏性命令警告测试，覆盖版本库、数据库和文件删除等高风险模式。
-
 use crate::shell::ast::parse_command;
 
 use super::warning::get_destructive_warning;

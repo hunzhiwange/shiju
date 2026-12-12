@@ -561,7 +561,6 @@ async fn model_protocol_017_responses_http_roundtrip_stream_errors_cancel_and_ow
         .error_for_status()
         .unwrap();
     drop(codex_server);
-    // Same-protocol reasoning and extensions survive; upstream response references stay capability-local.
     agent_config::runtime::update_project_for_tenant(&tenant,&root,json!({"providers":{"relay-responses":{"api":format!("http://{address}/v1/responses"),"adapter":"openai-responses","models":{"selected":{"reasoning":true,"tool_call":true}}}}})).await.unwrap();
     body = json!({"model":"selected","input":"hello","store":true,"include":["reasoning.encrypted_content"]});
     let result: Value = client
@@ -597,7 +596,6 @@ async fn model_protocol_017_responses_http_roundtrip_stream_errors_cancel_and_ow
         assert!(error["error"]["param"].is_null());
         assert!(!error.to_string().contains("private"));
     }
-    // Real Codex supplies IDs on full inline messages and carried local tool history.
     let inline = json!({"model":"selected","input":[
         {"type":"message","id":"client-developer","role":"developer","content":[{"type":"input_text","text":"policy"}]},
         {"type":"message","id":"client-user","role":"user","content":[{"type":"input_text","text":"hello"}]},
@@ -736,7 +734,6 @@ async fn model_protocol_017_responses_http_roundtrip_stream_errors_cancel_and_ow
     assert_eq!(completed["type"], "response.completed");
     let stream_reference = completed["response"]["id"].as_str().unwrap();
     assert_ne!(stream_reference, reference);
-    // Probe the real relay from a subprocess, without claiming any supplier CLI acceptance.
     body["stream"] = false.into();
     body["previous_response_id"] = stream_reference.into();
     use tokio::io::AsyncWriteExt;

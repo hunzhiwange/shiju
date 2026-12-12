@@ -1,11 +1,6 @@
-//! 聊天面板通用辅助函数。
-//!
-//! 本模块提供状态、路径、文本、主题、时间或菜单相关的小型工具，供聊天面板视图复用。
-
 use iced::widget::button;
 use iced::{Background, Border, Color, Theme};
 
-/// 根据主题与语义状态计算 muted icon color。
 pub fn muted_icon_color(theme: &Theme) -> Color {
     if is_dark_theme(theme) {
         theme.palette().text.scale_alpha(0.75)
@@ -14,7 +9,6 @@ pub fn muted_icon_color(theme: &Theme) -> Color {
     }
 }
 
-/// 根据主题与语义状态计算 mix color。
 pub fn mix_color(a: Color, b: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     Color::from_rgba(
@@ -31,16 +25,12 @@ pub use desktop_chat_tools::card_style::chat_scroll_direction;
 
 pub use crate::presentation::is_dark_theme;
 
-/// 根据主题与语义状态计算 chat secondary text color。
 pub use crate::presentation::chat_secondary_text_color;
 
-/// 根据主题与语义状态计算 chat secondary muted text color。
 pub use desktop_chat_tools::card_style::chat_secondary_muted_text_color;
 
-/// 根据主题与语义状态计算 chat secondary subtle text color。
 pub use crate::presentation::chat_secondary_subtle_text_color;
 
-/// 构建 icon button style 控件，并绑定既有消息或样式。
 pub fn icon_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -84,19 +74,14 @@ pub fn icon_button_style(
     }
 }
 
-/// 构建 eye icon button style 控件，并绑定既有消息或样式。
 pub use desktop_chat_tools::card_style::eye_icon_button_style;
 
-/// 根据主题与状态计算 eye icon svg style。
 pub use desktop_chat_tools::card_style::eye_icon_svg_style;
 
-/// 根据主题与状态计算 simplified block style。
 pub use desktop_chat_tools::card_style::simplified_block_style;
 
-/// 根据主题与状态计算 simplified code block style。
 pub use desktop_chat_tools::card_style::simplified_code_block_style;
 
-/// 构建 pill button style 控件，并绑定既有消息或样式。
 pub fn pill_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -106,10 +91,8 @@ pub fn pill_button_style(
     style
 }
 
-/// 构建 file button style 控件，并绑定既有消息或样式。
 pub use desktop_chat_tools::card_style::file_button_style;
 
-/// 构建 weak file button style 控件，并绑定既有消息或样式。
 pub fn weak_file_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,

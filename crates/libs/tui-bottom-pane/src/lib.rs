@@ -1,5 +1,3 @@
-//! 底部输入面板装配：组合器、输入预览与命令/文件搜索弹层。
-
 use tui_render::renderable::Renderable;
 use tui_contracts::action::{V3Action, V3FileSearchMatch, V3FooterData, V3SelectionItem};
 use tui_composer::ChatComposer;
@@ -92,7 +90,6 @@ impl BottomPane {
         if matches!(action, V3Action::None) { query_action.unwrap_or(action) } else { action }
     }
 
-    /// Refresh popups after idle input becomes visible in the composer.
     pub fn flush_paste_burst_if_due(&mut self, now: std::time::Instant) -> bool {
         let changed = self.composer.flush_paste_burst_if_due(now);
         if changed {

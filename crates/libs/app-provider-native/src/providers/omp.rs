@@ -1,4 +1,3 @@
-//! Native OMP directory reads and incremental models.yml membership writes.
 use super::live::write_guard::WriteError;
 pub mod form;
 #[path = "omp_validation.rs"]
@@ -89,7 +88,6 @@ pub(super) struct OmpLocation {
     pub(super) components: Vec<String>,
 }
 
-/// Resolve the same native location for readers and writers beneath authorized HOME.
 pub(super) fn resolve_location(
     home: &Path,
     configured_dir: Option<&Path>,
@@ -171,7 +169,6 @@ fn read_models(
     }
 }
 
-/// Read only the configured Omp directory beneath the authorized execution HOME.
 pub fn read(home: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     let location = environment_location(home, None)?;
     read_models(home, &location.components)
@@ -185,12 +182,9 @@ pub struct OmpNativeDirectory {
     pub members: Vec<String>,
     pub default_provider_id: Option<String>,
     pub default_model_id: Option<String>,
-    /// Native input fingerprint. Gateway must bind its public revision to the authorized scope.
     pub source_revision: String,
 }
 
-/// Read the target host's active OMP directory. A configured override must come from
-/// trusted executor settings. No directories, lockfiles or credentials are opened for writing.
 pub fn read_native_directory(
     home: &Path,
     configured_dir: Option<&Path>,
@@ -309,13 +303,11 @@ impl OmpFiles {
         for component in location.components {
             let name =
                 std::ffi::CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed single child of the retained authorized directory.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),
@@ -352,7 +344,6 @@ impl OmpFiles {
     ) -> Result<(), WriteError> {
         self.apply_inner(tx, tenant, None, expected, name, pre, next, unchanged)
     }
-    /// Publish within the existing project-owned transaction; never claim a legacy slot.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_project(
         &mut self,
@@ -440,7 +431,6 @@ impl OmpFiles {
     }
 }
 
-/// A newly created higher-priority file must force replanning before the publish marker.
 fn selection_unchanged(
     directory: &std::fs::File,
     selected: &str,
@@ -456,7 +446,6 @@ fn selection_unchanged(
         }
         let name = std::ffi::CString::new(name).map_err(|_| WriteError::InvalidResource)?;
         let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-        // SAFETY: retained directory fd, fixed child name and valid stat output buffer.
         if unsafe {
             libc::fstatat(
                 directory.as_raw_fd(),

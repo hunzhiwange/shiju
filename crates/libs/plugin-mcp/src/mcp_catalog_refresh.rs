@@ -1,4 +1,3 @@
-//! Request-boundary publication of complete MCP specifications and executors.
 use super::mcp_connections::{McpSessionConnections, configuration_key};
 use tool_types::Tool;
 use tool_catalog::catalog::ToolCatalog;
@@ -52,8 +51,6 @@ impl McpSessionConnections {
         Ok(discovered)
     }
 
-    /// Preserve existing ID grants; new IDs require an explicit configured tool allowlist.
-    /// Callers retain the previous snapshot through every call in the model response.
     pub async fn refresh_tool_catalog(
         self: &Arc<Self>,
         catalog: &ToolCatalog,
@@ -149,7 +146,6 @@ impl McpSessionConnections {
             }
         }
         let ids = tools.iter().map(|tool| tool.spec().id).collect::<Vec<_>>();
-        // Hold session state through publication so shutdown/removal cannot race it.
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.closed {
             bail!("MCP session is closed");

@@ -1,5 +1,3 @@
-//! Replace a local CLI gateway occupying the requested address before startup.
-
 use anyhow::{Context, Result, bail};
 use std::net::{SocketAddr, TcpListener};
 #[cfg(unix)]
@@ -40,7 +38,6 @@ fn replace_gateway(address: SocketAddr) -> Result<()> {
     if wait_for_port(address, Duration::from_secs(5))? {
         return Ok(());
     }
-    // Recheck before escalating: the original process may already have exited.
     verify_gateway_process(pid)?;
     signal_process(pid, libc::SIGKILL)?;
     if !wait_for_port(address, Duration::from_secs(2))? {
@@ -78,7 +75,6 @@ fn verify_gateway_process(pid: u32) -> Result<()> {
             "Port is occupied by process {pid}, which is not a ShiJu CLI gateway; refusing to stop it"
         );
     }
-    // Only replace processes owned by the current user.
     let owner = read_field("uid=")?.parse::<u32>()?;
     if owner != unsafe { libc::geteuid() } {
         bail!("Refusing to stop gateway process {pid} owned by another user");

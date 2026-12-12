@@ -1,5 +1,3 @@
-//! Exercise the complete production relay without compiling every lib unit test.
-//! The same wire assertions also run in model_relay::messages_request_tests.
 use vw_agent::model_relay::{ProviderRelayBackend, RelayBinding, RelayIdentity, RelayServer};
 pub use vw_agent::{config, env, project, provider};
 
@@ -10,8 +8,6 @@ mod messages_request_http_tests;
 async fn model_protocol_014_http_request_reaches_bound_chat_and_finishes_tool_round() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().canonicalize().unwrap();
-    // Follow the existing integration targets: initialize production globals only
-    // in a child with a private HOME, so no live catalog or credentials are read.
     let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", "relay_child", "--ignored", "--nocapture"])
@@ -49,8 +45,6 @@ async fn relay_child() {
     messages_request_http_tests::request_reaches_bound_chat_and_finishes_tool_round().await;
 }
 
-// Include the actual stateless production modules, with the same Model re-export.
-// No converted payloads or capability decisions are reimplemented here.
 #[path = "../src/model_relay/chat.rs"]
 mod chat;
 #[allow(dead_code)]

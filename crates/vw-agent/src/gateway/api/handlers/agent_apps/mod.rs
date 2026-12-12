@@ -1,4 +1,3 @@
-//! Application gateway route composition and native startup binding.
 use axum::Router;
 
 pub(crate) fn router() -> Router {
@@ -31,16 +30,11 @@ pub(crate) fn router() -> Router {
     router
 }
 
-// Icon request handling is owned by gateway-agent-apps::icons.
-
 mod read;
 #[cfg(all(test, unix))]
 mod read_tests;
 
 mod access;
-// Account termination authorization is owned by gateway-agent-apps.
-
-// Authorization handler host resolution lives in gateway-agent-apps.
 
 pub(super) mod lifecycle;
 

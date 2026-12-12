@@ -1,5 +1,3 @@
-//! 推理 JSON、SSE、可停止流与 WebSocket chat 命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result, bail};

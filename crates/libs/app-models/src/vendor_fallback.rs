@@ -1,5 +1,3 @@
-//! Resolve original model ownership from public catalog pointers.
-
 use super::identity::metadata_model_key;
 use std::collections::HashSet;
 use provider_model_catalog::Model;
@@ -17,7 +15,6 @@ pub(super) fn find<'a>(snapshot: &'a ModelsSnapshot, model_id: &str) -> Option<&
     let mut pointed = None;
     let mut owned = Vec::new();
     for (provider_id, provider) in &snapshot.providers {
-        // Shiju's local overlay cannot establish ownership in models.dev.
         if provider_id == "shiju" {
             continue;
         }
@@ -46,7 +43,6 @@ pub(super) fn find<'a>(snapshot: &'a ModelsSnapshot, model_id: &str) -> Option<&
                     pointed = Some(((vendor, canonical_id), target));
                     continue;
                 }
-                // A dangling foreign pointer cannot turn a hosted row into an original.
                 if vendor != provider_id {
                     continue;
                 }
@@ -64,7 +60,6 @@ pub(super) fn find<'a>(snapshot: &'a ModelsSnapshot, model_id: &str) -> Option<&
     candidates.next().is_none().then_some(model)
 }
 
-/// Borrow the subscription-safe window for GPT IDs. Deployment and user values bypass this cap.
 pub(super) fn cap_gpt_context_window(model_id: &str, window: u64) -> u64 {
     let normalized = metadata_model_key(model_id);
     let is_gpt = normalized.match_indices("gpt-").any(|(offset, _)| {

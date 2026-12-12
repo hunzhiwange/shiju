@@ -1,9 +1,6 @@
-//! 验证作用域指令规则的匹配、合并与排除行为。
-
 use super::instruction_rules;
 
 #[test]
-// 规则只作用于匹配路径，未命中的文件不能继承无关指令。
 fn agents_rules_activate_only_for_matching_paths() {
     let workspace = tempfile::tempdir().expect("workspace");
     let rule = workspace.path().join(".vibewindow/rules/rust.md");

@@ -1,4 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
 use crate::Message as SettingsMessage;
 use crate::app_init::state::HttpRequestSettingsState;
 use super::parse_comma_or_newline_list;
@@ -43,7 +42,6 @@ fn persist_http_request_settings(app: &mut HttpRequestSettingsState) -> Effect {
     }
 }
 
-/// 返回领域效果，由宿主执行持久化或平台动作。
 pub fn update(app: &mut HttpRequestSettingsState, message: SettingsMessage) -> Effect {
     let SettingsMessage::HttpRequest(message) = message else {
         return Effect::None;
@@ -115,7 +113,6 @@ pub fn update(app: &mut HttpRequestSettingsState, message: SettingsMessage) -> E
 
 pub enum Effect { None, Persist(config_tools::HttpRequestConfig) }
 
-/// Apply only fields owned by this settings page.
 pub fn apply_config(target: &mut config_tools::HttpRequestConfig, value: config_tools::HttpRequestConfig) {
         target.enabled = value.enabled;
         target.allowed_domains = value.allowed_domains;

@@ -1,4 +1,3 @@
-//! 跨域账号清理保留在桌面装配层。
 use crate::app::{App, shiju_apps::{ShijuAppsState, ShijuAppsLoadState}};
 
 #[test]

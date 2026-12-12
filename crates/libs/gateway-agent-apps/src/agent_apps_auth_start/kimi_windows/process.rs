@@ -1,4 +1,3 @@
-//! Fixed native login process and private state; no session/model credentials enter this path.
 use super::{AuthErrorCode, Owner, Phase, Snapshot};
 use acp_host_io::windows_job::WindowsJob;
 use config_runtime_paths::windows_private_dir::{
@@ -27,7 +26,6 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const OUTPUT_LIMIT: usize = 16 * 1024;
 
-// Keep both file contents and directory identities fixed through process cleanup.
 struct Image {
     file: File,
     _directory: DirectoryGuard,
@@ -50,7 +48,6 @@ fn lock_image(path: &Path) -> Result<Image, AuthErrorCode> {
     }
     let directory = DirectoryGuard::open(path.parent().ok_or(AuthErrorCode::InvalidInput)?)
         .map_err(unavailable)?;
-    // FILE_SHARE_READ only: no concurrent writer, rename, replacement or deletion.
     let file = OpenOptions::new()
         .read(true)
         .share_mode(1)
@@ -196,7 +193,6 @@ pub(super) fn prepare(
     }
     let executable = PathBuf::from(executable);
     let exe_image = lock_image(&executable)?;
-    // Recheck the whole installed contract while the image and its parents are locked.
     acp_agent_registry::verify_windows_acp_installation(
         "kimi",
         executable.to_str().ok_or(AuthErrorCode::ExecutionHostUnavailable)?,
@@ -204,9 +200,6 @@ pub(super) fn prepare(
     )
     .map_err(unavailable)?;
 
-    // These are execution-host settings, never accepted in an HTTP request or an
-    // agent's terminal-auth advertisement. The operator pins an independently
-    // reviewed Git for Windows bash.exe; a bare PATH hit is insufficient.
     let bash = std::env::var_os("KIMI_SHELL_PATH")
         .map(PathBuf::from)
         .ok_or(AuthErrorCode::ExecutionHostUnavailable)?;
@@ -305,7 +298,6 @@ fn spawn_with_timeout(
     let stdout = child.stdout.take().ok_or(AuthErrorCode::ExecutionHostUnavailable)?;
     let stderr = child.stderr.take().ok_or(AuthErrorCode::ExecutionHostUnavailable)?;
     tokio::spawn(async move {
-        // Owners outlive both child and descendant cleanup, including cancellation.
         let _prepared = prepared;
         let stdout = tokio::spawn(capture(stdout, state.clone()));
         let stderr = tokio::spawn(capture(stderr, state.clone()));
@@ -325,7 +317,6 @@ fn spawn_with_timeout(
         if !tree_clean || !child_clean {
             phase = Phase::CleanupFailed;
         }
-        // Bound pipe draining even if an external process inherited a pipe.
         for mut task in [stdout, stderr] {
             if tokio::time::timeout(CLEANUP_TIMEOUT, &mut task).await.is_err() {
                 task.abort();

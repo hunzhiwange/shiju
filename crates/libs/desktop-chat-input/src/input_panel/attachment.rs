@@ -1,11 +1,3 @@
-//! 附件按钮组件模块
-//!
-//! 该模块提供输入面板中的附件功能，允许用户直接选择本地文件或图片附件。
-//! 主要组件包括：
-//! - 附件按钮：显示一个 "+" 图标按钮
-//! - 附件条：显示当前已选择的本地附件
-//! - 工具提示：鼠标悬停时显示"附件"提示
-
 use std::borrow::Cow;
 use std::path::Path;
 
@@ -110,7 +102,6 @@ fn chip_close_style(
     }
 }
 
-/// 按显式附件列表、图片限制与主题样式生成选择入口。
 pub fn attachment_button(
     i18n: I18n, files: &[String], max_images: usize, max_image_size_mb: usize,
     button_style: fn(&Theme, iced::widget::button::Status, bool) -> iced::widget::button::Style,
@@ -188,7 +179,6 @@ pub fn menu_row<'a, M: Clone + 'a>(
         .on_press(action)
 }
 
-/// The category menu used by the conversation's plus button and embedded composers.
 pub fn selection_menu<'a, M: Clone + 'a, K: Copy + PartialEq>(
     i18n: I18n,
     entries: impl IntoIterator<Item = (K, ComposerIcon, &'static str)>,
@@ -453,8 +443,6 @@ pub fn attachment_preview_strip(
 #[path = "attachment_tests.rs"]
 mod tests;
 
-// Most rendered messages have no attachments or whitespace to normalize. Borrow
-// their text instead of allocating several full transcript copies per frame.
 fn normalize_attachment_text(content: &str) -> Cow<'_, str> {
     let trimmed = content.trim();
     if !trimmed.contains("\r\n") && trimmed.lines().all(|line| line.len() == line.trim_end().len())

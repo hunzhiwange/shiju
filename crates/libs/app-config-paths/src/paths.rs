@@ -1,4 +1,3 @@
-//! Read-only path resolution on the authorized execution host. No ambient client HOME.
 use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
@@ -8,7 +7,6 @@ use vw_api_app_provider_environment::paths::ConfigPathStatus;
 use vw_api_app_provider_environment::paths::ProviderPaths;
 use vw_api_app_identity::{AppId};
 
-/// Capture only the execution process's relevant environment, never request-supplied values.
 pub fn execution_environment() -> BTreeMap<String, String> {
     [
         "OMP_PROFILE",
@@ -51,7 +49,6 @@ pub fn bounded(home: &Path, raw: &str) -> Result<PathBuf, &'static str> {
     if raw.is_empty() || raw.len() > 4096 || raw.chars().any(char::is_control) {
         return Err("invalid configuration directory");
     }
-    // Match the source settings' tilde expansion; never expand another user's HOME.
     let path = if raw == "~" {
         home.to_path_buf()
     } else if raw.starts_with("~/") || raw.starts_with("~\\") {
@@ -68,8 +65,6 @@ pub fn bounded(home: &Path, raw: &str) -> Result<PathBuf, &'static str> {
     }
     Ok(path)
 }
-/// Metadata only: descriptor-relative traversal refuses symlinks, devices and unreadable paths.
-/// The trusted HOME is opened once, so replacing a descendant cannot redirect traversal.
 #[cfg(unix)]
 fn probe(home: &Path, path: &Path, directory: bool) -> ConfigPathState {
     match open_beneath(home, path, directory) {
@@ -116,7 +111,6 @@ pub fn open_beneath(
             | libc::O_CLOEXEC
             | libc::O_NONBLOCK
             | if !last || directory { libc::O_DIRECTORY } else { 0 };
-        // SAFETY: file owns a live directory descriptor; name is one NUL-terminated component.
         let fd = unsafe { libc::openat(file.as_raw_fd(), name.as_ptr(), flags) };
         if fd < 0 {
             return Err(
@@ -127,7 +121,6 @@ pub fn open_beneath(
                 },
             );
         }
-        // SAFETY: openat returned a fresh descriptor, consumed exactly once.
         file = unsafe { std::fs::File::from_raw_fd(fd) };
     }
     match file.metadata() {
@@ -140,7 +133,6 @@ fn probe(_home: &Path, _path: &Path, _directory: bool) -> ConfigPathState {
     ConfigPathState::Inaccessible
 }
 
-/// Returned observations do not authorize writes or guarantee future path identity.
 pub fn read(
     home: &Path,
     app: AppId,
@@ -222,8 +214,6 @@ pub fn read(
     let raw =
         override_dir.unwrap_or(raw_directory.to_str().ok_or("invalid configuration directory")?);
     let directory = bounded(home, raw)?;
-    // Inaccessible default paths are returned as states. An explicit override must not
-    // turn a symlink or an untraversable directory into an authorized target.
     if override_dir.is_some() && probe(home, &directory, true) == Inaccessible {
         return Err("unauthorized configuration directory");
     }
@@ -295,8 +285,6 @@ pub fn read(
     })
 }
 
-/// Fixed persistent Agy profiles below the administrator's private execution root.
-/// Host, tenant and provider come from authenticated dispatch, never request filesystem paths.
 #[cfg(target_os = "macos")]
 pub fn agy_profile_directory(
     root: &Path,

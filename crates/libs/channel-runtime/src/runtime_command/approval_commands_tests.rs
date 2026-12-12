@@ -1,5 +1,3 @@
-// 本文件验证审批运行时命令的查询、增删、持久化与回复内容。
-
 use super::*;
 use agent_approval::{ApprovalManager, ApprovalResponse};
 use agent_config::runtime_schema::{AutonomyConfig, AutonomyLevel, ReliabilityConfig};
@@ -75,7 +73,6 @@ fn context(
     context_with_runtime_config(workspace_dir, None, tool_names, auto_approve)
 }
 
-// 夹具同时提供内存态与配置路径，验证审批修改确实落盘。
 fn context_with_runtime_config(
     workspace_dir: &Path,
     vibewindow_dir: Option<PathBuf>,

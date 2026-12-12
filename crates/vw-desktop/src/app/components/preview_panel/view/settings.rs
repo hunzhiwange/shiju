@@ -1,5 +1,3 @@
-//! 预览编辑器的局部设置弹窗，沿用编辑器设置消息与公共表单控件。
-
 use crate::app::i18n::I18n;
 use crate::app::message::editor::EditorMessage;
 use crate::app::{App, Message};

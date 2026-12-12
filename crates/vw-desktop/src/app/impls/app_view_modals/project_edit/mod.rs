@@ -1,4 +1,3 @@
-//! 项目编辑领域视图的宿主消息映射。
 use super::{App, Message};
 use iced::Element;
 use desktop_workspace::project_edit_view as domain;
@@ -62,7 +61,6 @@ fn map(message: domain::Message) -> Message {
         domain::Message::None => Message::None,
     }
 }
-// The selectable help widget keeps the host clipboard effects explicit.
 #[derive(Clone)]
 struct HelpMessage(domain::Message);
 impl desktop_chat_view::message_view::markdown_selection::SelectionMessage for HelpMessage {
@@ -80,7 +78,6 @@ pub(crate) fn with_project_edit<'a>(app: &'a App, root: Element<'a, Message>) ->
     if app.navigation_panels.show_system_settings && !opened_from_settings {
         return root;
     }
-    // The domain owns rendering; only the borrowed input projection lives in the shell.
     domain::with_project_edit(domain_view(app), root, map)
 }
 fn domain_view(app: &App) -> domain::View<'_> {

@@ -1,16 +1,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// 系统调用异常检测配置。
-///
-/// 用于对异常系统调用模式进行限流、告警与日志记录，帮助发现潜在越权或逃逸行为。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SyscallAnomalyConfig {
-    /// 是否启用系统调用异常检测。
     #[serde(default)]
     pub enabled: bool,
 
-    /// 是否启用严格模式。
     #[serde(default)]
     pub strict_mode: bool,
 
@@ -134,22 +129,17 @@ impl Default for SyscallAnomalyConfig {
     }
 }
 
-/// 审计日志配置。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AuditConfig {
-    /// 是否启用审计日志。
     #[serde(default = "default_audit_enabled")]
     pub enabled: bool,
 
-    /// 审计日志文件路径。
     #[serde(default = "default_audit_log_path")]
     pub log_path: String,
 
-    /// 审计日志文件大小上限，单位为 MB。
     #[serde(default = "default_audit_max_size_mb")]
     pub max_size_mb: u32,
 
-    /// 是否对审计事件签名。
     #[serde(default)]
     pub sign_events: bool,
 }

@@ -1,4 +1,3 @@
-//! Desktop routing for the voice settings domain.
 pub use desktop_settings_voice::Event;
 use crate::app::{App, Message};
 use iced::Task;

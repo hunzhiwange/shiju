@@ -1,4 +1,3 @@
-//! 快捷提交消息的生成准备与请求身份隔离。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuickMessageGitCommitAction {
     StageAllAndCommit,

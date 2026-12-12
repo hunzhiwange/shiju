@@ -1,5 +1,3 @@
-//! Narrow Codex bucket rewrite. Authorization, lifecycle exclusion and durable
-//! backup ownership belong to the maintenance operation invoking this primitive.
 use app_config_write::write_guard::{WriteError, lock_directory, prepare_private_child};
 use app_config_paths::open_beneath;
 use app_session_codex::rollout;
@@ -18,18 +16,8 @@ use vw_api_external_session::{ExternalSessionIdentity,
 };
 use vw_api_app_identity::{AppId};
 
-// Fail explicitly rather than allocate unbounded decoded history on a worker.
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Rewrite one freshly registered Codex rollout. The caller authorizes maintenance
-/// and retains its application lifecycle exclusion (including native writers).
-/// `source_ids` must come from trusted provider definitions, never request values.
-/// `backup` must durably retain the *original physical bytes* under its scoped
-/// ledger before returning success; it must not start another app write operation.
-/// This function acquires the Codex write guard itself; callers must not already
-/// hold that non-reentrant guard (a lifecycle guard is separate).
-/// No backup path, global completion marker or provider configuration is written
-/// here. A false return is an idempotent no-op and creates no backup.
 pub fn migrate(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -51,8 +39,6 @@ pub fn migrate(
         return Err(invalid());
     }
     let parent = source.path().parent().ok_or_else(invalid)?;
-    // Walk every ancestor with no-follow opens, retaining the physical parent
-    // through staging/publication instead of trusting a checked path later.
     let directory = open_beneath(Path::new("/"), parent, true).map_err(|_| forbidden())?;
     let _guard = lock_directory(AppId::Codex, directory.try_clone()?).map_err(write_error)?;
     let file = open_beneath(Path::new("/"), source.path(), false).map_err(|_| forbidden())?;
@@ -104,7 +90,6 @@ fn rewrite(
             output.extend_from_slice(segment);
             continue;
         }
-        // Ambiguous or mismatched native IDs cannot authorize a rewrite.
         if found || value["payload"]["id"].as_str() != Some(session_id) {
             return Err(forbidden());
         }

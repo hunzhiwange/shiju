@@ -1,4 +1,3 @@
-//! 候选就绪前不创建选择控件，并验证加载、失败和完成状态的实际绘制路径。
 use super::execution::selectors;
 use crate::test_support::Fixture as App;
 use crate::state::ChannelExecutionChoices;

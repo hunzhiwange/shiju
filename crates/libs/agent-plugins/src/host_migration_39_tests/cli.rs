@@ -1,5 +1,3 @@
-//! 验证插件命令行的安装、审计、启停、列举与删除流程。
-
 use crate::{PluginCommands, PluginDiscoveryOptions, discover_plugins};
 use agent_config::runtime::Config;
 use serde_json::json;
@@ -7,7 +5,6 @@ use std::fs;
 use std::path::Path;
 use config_plugins::PluginsConfig;
 
-// 临时工作区与配置目录必须分离，避免命令测试读写真实用户配置。
 fn config_for(dir: &tempfile::TempDir) -> Config {
     let workspace_dir = dir.path().join("workspace");
     let config_dir = dir.path().join("config");
@@ -49,7 +46,6 @@ fn config_plugin_dir(config: &Config) -> std::path::PathBuf {
 }
 
 #[test]
-// 安装成功用重新发现结果收口，确保复制结果也能被运行时加载。
 fn plugin_cli_install_copies_local_plugin_after_audit() {
     let dir = tempfile::tempdir().expect("temp dir");
     let config = config_for(&dir);
@@ -192,7 +188,6 @@ fn plugin_cli_remove_deletes_plugin_and_disabled_marker() {
     assert!(!config_plugin_dir(&config).join("removed-plugin.disabled").exists());
 }
 
-// Use the real domain CLI with process-local connection cleanup and skill discovery.
 pub(super) fn handle_command(command: PluginCommands, config: &Config) -> anyhow::Result<()> {
     crate::cli::handle_command(command, config,
         &plugin_mcp::mcp_connection_sessions::close_plugin,

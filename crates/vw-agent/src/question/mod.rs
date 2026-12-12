@@ -1,5 +1,3 @@
-//! 提问领域的宿主适配：只传递当前可信租户上下文。
-
 pub use agent_question::{event, Error};
 pub use question_types::*;
 

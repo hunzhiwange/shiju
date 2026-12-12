@@ -47,7 +47,6 @@ pub(in crate::acp) fn managed_entry(
     let mut config = config.clone();
     config.command = command;
     config.args = args;
-    // The fixed Node launcher sets this builtin itself inside the namespace.
     config.env.clear();
     Ok(config)
 }
@@ -105,7 +104,6 @@ fn write_configuration(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow
     }))?;
     #[cfg(not(target_os = "linux"))]
     {
-        // History survives a request lease; credentials never enter that directory.
         let history = history_directory(profile)?;
         let path = profile.directory().join("model.json");
         let auth = profile.directory().join("session.json");
@@ -137,8 +135,6 @@ pub(in crate::acp) fn configure_linux(
     configure_linux_layout(profile)
 }
 
-/// Only drivers::configure calls this immediately after LinuxDriver::verify on
-/// this exact profile. Direct/native callers retain configure's complete check.
 #[cfg(target_os = "linux")]
 pub(super) fn configure_linux_verified(
     profile: &mut AcpLaunchProfile,
@@ -155,8 +151,6 @@ fn configure_linux_layout(profile: &mut AcpLaunchProfile) -> anyhow::Result<()> 
     profile.bind_reviewed_linux_runtime("auggie")?;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let stage = profile.directory().join("linux");
-    // Derivation copies only reviewed executable inputs. Mutable session views
-    // are fresh and never adopted from the persistent installation.
     for name in ["config", "state", "state/history"] {
         std::fs::DirBuilder::new().mode(0o700).create(stage.join(name))?;
     }
@@ -174,7 +168,6 @@ fn configure_linux_layout(profile: &mut AcpLaunchProfile) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// Freeze the host projection before the one allowed model.json publication.
 #[cfg(target_os = "linux")]
 fn current_linux_mcp(profile: &AcpLaunchProfile) -> anyhow::Result<serde_json::Value> {
     profile.validate_managed_mcp()?;
@@ -184,7 +177,6 @@ fn current_linux_mcp(profile: &AcpLaunchProfile) -> anyhow::Result<serde_json::V
         servers.is_empty() || profile.managed_mcp_current.is_some(),
         "Auggie Linux MCP requires a current host review"
     );
-    // The launcher discovers the current tool aliases from the same host socket.
     let projection = linux_mcp_projection(servers, &[])?;
     profile.validate_managed_mcp()?;
     Ok(projection)
@@ -204,7 +196,6 @@ fn linux_model_config(
     Ok(model)
 }
 
-/// Mounting validates the frozen projection; it never rewrites a private config.
 #[cfg(target_os = "linux")]
 pub(in crate::acp) fn validate_linux_mcp(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
     let expected = current_linux_mcp(profile)?;
@@ -218,8 +209,6 @@ pub(in crate::acp) fn validate_linux_mcp(profile: &AcpLaunchProfile) -> anyhow::
     Ok(())
 }
 
-/// Serialize only the host's reviewed HTTP projection into the private model
-/// file. The Linux supplier must never reopen project/native MCP settings.
 #[cfg(target_os = "linux")]
 pub(in crate::acp) fn linux_mcp_projection(
     servers: &[agent_client_protocol::McpServer],

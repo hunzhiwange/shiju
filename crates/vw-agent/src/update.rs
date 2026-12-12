@@ -1,6 +1,3 @@
-//! 重新导出共享更新模块的公开接口。
-//! 代理侧通过该薄层保持历史导入路径稳定，实际更新逻辑集中在职责库。
-
 pub use desktop_release;
 pub use desktop_release::{DesktopInstaller, DesktopRelease, InstallerKind, UpdateSource};
 pub use update_types::{UpdateProgress, current_version};

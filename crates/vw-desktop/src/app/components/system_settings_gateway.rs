@@ -1,4 +1,3 @@
-//! 网络设置页的宿主消息映射与输入装配。
 use crate::app::{App, Message};
 #[cfg(test)]
 use crate::app::message::settings::SettingsMessage;

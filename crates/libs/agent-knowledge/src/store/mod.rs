@@ -1,4 +1,3 @@
-//! 知识库存储后端与共享契约。
 mod sqlite;
 pub use sqlite::SqliteKnowledgeStore;
 mod common;

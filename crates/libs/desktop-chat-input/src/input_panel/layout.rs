@@ -1,4 +1,3 @@
-//! 输入面板内容布局；跨领域子视图由桌面装配。
 use iced::widget::{Container, Space, column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 
@@ -27,7 +26,6 @@ pub fn composer_card<'a, Message: 'a>(
 
 pub use super::composer::{Content, composer_surface, content};
 
-/// 输入面板外壳所需的局部快照及跨领域子视图。
 pub struct Surface<'a, Message> {
     pub file_search: Element<'a, Message>,
     pub slash_palette: Element<'a, Message>,
@@ -90,7 +88,6 @@ pub fn view<'a, Message: Clone + 'a>(
     }
     let subagent_summary: Element<'_, Message> = match parts.subagent_summary {
         Some(summary) => container(summary).padding(Padding::ZERO.bottom(8)).into(),
-        // Keep the editor in the same widget slot when the roster arrives.
         None => Space::new().into(),
     };
 
@@ -112,7 +109,6 @@ pub fn view<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// 局部控件布局；跨域子视图由宿主投影后传入。
 pub struct Controls<'a, Message> {
     pub agent_tab_btn: Element<'a, Message>,
     pub skills_tab_btn: Element<'a, Message>,
@@ -155,7 +151,6 @@ pub fn controls<'a, Message: Clone + 'a>(
         mobile_model_content,
     } = parts;
     if mobile {
-        // 复用已有弹层状态与消息，布局切换不产生第二份草稿或请求状态。
         let mut options = iced::widget::row![agent_tab_btn, skills_tab_btn]
             .spacing(8)
             .align_y(iced::Alignment::Center);

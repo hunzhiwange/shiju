@@ -1,5 +1,3 @@
-//! Desktop Chat 单回合执行预算。
-
 use config_agent::DEFAULT_MAX_ITERATIONS;
 pub use config_agent::{DEFAULT_MAX_HISTORY_MESSAGES, MAX_HISTORY_MESSAGES};
 

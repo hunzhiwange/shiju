@@ -21,9 +21,6 @@ pub const NATIVE_CLI_ENV_KEYS: &[&str] = &[
 ];
 const RECORD: &str = "SHIJU_NATIVE_CLI_PATH";
 
-/// Run the execution account's shell with a minimal environment and read only
-/// exported search-path variables. Shell commands, aliases, and functions stay
-/// inside the probe and are never used to launch an application.
 pub fn login_shell_environment(
     shell: &Path,
     user: &OsStr,
@@ -38,8 +35,6 @@ pub fn login_shell_environment(
     };
     let modes: &[&str] = match name {
         "zsh" | "fish" | "ksh" => &["-lic"],
-        // Login Bash reads one profile. An interactive non-login shell reads
-        // .bashrc even when the profile does not source it.
         "bash" => &["-lic", "-ic"],
         "sh" | "dash" => &["-lc"],
         "csh" | "tcsh" => &["-ic"],
@@ -72,7 +67,6 @@ pub fn login_shell_environment(
     let mut discovered = BTreeMap::new();
     for mode in modes {
         let mut command = Command::new(shell);
-        // csh/tcsh recognize a login shell by argv[0] when -c is present.
         if matches!(name, "csh" | "tcsh") {
             command.arg0(format!("-{name}"));
         }

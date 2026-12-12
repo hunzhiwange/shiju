@@ -1,4 +1,3 @@
-//! Local page inputs and explicit widget event mapping; no desktop App fixture.
 use crate::system_settings_apps as domain;
 use desktop_i18n::I18n;
 pub use domain::lifecycle_update::LifecycleMessage;

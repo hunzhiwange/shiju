@@ -4,11 +4,9 @@ use anyhow::{Context, Result};
 use postgres::{Client, NoTls};
 use std::time::Duration;
 
-/// PostgreSQL 连接超时时间的上限（秒）。
 const POSTGRES_CONNECT_TIMEOUT_CAP_SECS: u64 = 300;
 
 impl PostgresMemory {
-    /// 在独立线程中初始化客户端并确保 schema 存在。
     pub(super) fn initialize_client(
         db_url: String,
         connect_timeout_secs: Option<u64>,
@@ -56,7 +54,6 @@ impl PostgresMemory {
         init_handle.join().map_err(|_| anyhow::anyhow!("PostgreSQL initializer thread panicked"))?
     }
 
-    /// 初始化 schema、表与索引。
     pub(super) fn init_schema(
         client: &mut Client,
         schema_ident: &str,

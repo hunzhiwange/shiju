@@ -1,8 +1,3 @@
-//! 待办事项管理工具
-//!
-//! 管理编码会话中的任务列表。支持读取和写入待办事项，包括状态跟踪
-//! （pending/in_progress/completed/cancelled）和优先级设置。
-
 mod normalize;
 mod schema;
 mod store;
@@ -48,14 +43,6 @@ pub fn write_session_todos_for_test(
     write_session_todos(session, todos)
 }
 
-/// 读取当前会话的待办事项列表
-///
-/// # 参数
-/// - `ctx`: 工具执行上下文，包含会话标识等信息
-///
-/// # 返回值
-/// - `Ok(String)`: JSON 格式的待办事项列表（美化输出）
-/// - `Err(ToolCallError)`: 序列化失败时的错误
 pub fn read_for_session(session: &str) -> anyhow::Result<String> {
     Ok(serde_json::to_string_pretty(&read_for_ui(session))?)
 }
@@ -67,28 +54,13 @@ pub fn write_for_session(input: &str, session: &str) -> anyhow::Result<String> {
     write_todos(session, args)
 }
 
-/// 待办事项读取工具
-///
-/// 实现Tool trait，提供读取当前会话待办事项列表的能力。
-/// 无需参数，返回所有待办事项的 JSON 格式数据。
 #[derive(Clone)]
 pub struct TodoReadTool {
-    /// 关联的会话标识符
     session: String,
-    /// 关联的项目作用域，避免后台执行线程依赖全局 UI 状态。
     scope: Option<String>,
 }
 
 impl TodoReadTool {
-    /// 创建新的待办事项读取工具实例
-    ///
-    /// # 参数
-    /// - `session`: 会话标识符，用于隔离不同会话的待办事项
-    ///
-    /// # 示例
-    /// ```ignore
-    /// let tool = TodoReadTool::new("session-123".to_string());
-    /// ```
     pub fn new(session: String) -> Self {
         Self { session, scope: None }
     }
@@ -98,23 +70,17 @@ impl TodoReadTool {
     }
 }
 
-/// 待办事项读取工具的 Tool trait 实现
-///
-/// 提供异步读取能力，自动从磁盘加载并规范化数据。
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Tool for TodoReadTool {
-    /// 返回工具名称
     fn name(&self) -> &str {
         "todoread"
     }
 
-    /// 返回工具描述（从外部文件加载）
     fn description(&self) -> &str {
         include_str!("todoread.txt")
     }
 
-    /// 返回参数 schema（读取工具无需参数）
     fn parameters_schema(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -158,16 +124,6 @@ impl Tool for TodoReadTool {
         })
     }
 
-    /// 执行读取操作
-    ///
-    /// 从内存缓存或磁盘加载待办事项，执行规范化处理后返回。
-    ///
-    /// # 参数
-    /// - `_args`: 未使用（读取操作无需参数）
-    ///
-    /// # 返回值
-    /// - `Ok(ToolResult)`: 成功时包含美化格式的 JSON 待办事项列表
-    /// - `Err(anyhow::Error)`: 锁获取失败或序列化失败
     async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let normalized = read_for_tool_scoped(&self.session, self.scope.as_deref())?;
         let output = serde_json::to_string_pretty(&normalized)?;
@@ -175,28 +131,13 @@ impl Tool for TodoReadTool {
     }
 }
 
-/// 待办事项写入工具
-///
-/// 实现Tool trait，提供写入/更新待办事项列表的能力。
-/// 支持两种模式：完全替换和增量合并。
 #[derive(Clone)]
 pub struct TodoWriteTool {
-    /// 关联的会话标识符
     session: String,
-    /// 关联的项目作用域，避免后台执行线程依赖全局 UI 状态。
     scope: Option<String>,
 }
 
 impl TodoWriteTool {
-    /// 创建新的待办事项写入工具实例
-    ///
-    /// # 参数
-    /// - `session`: 会话标识符，用于隔离不同会话的待办事项
-    ///
-    /// # 示例
-    /// ```ignore
-    /// let tool = TodoWriteTool::new("session-123".to_string());
-    /// ```
     pub fn new(session: String) -> Self {
         Self::new_scoped(session, None)
     }
@@ -206,25 +147,17 @@ impl TodoWriteTool {
     }
 }
 
-/// 待办事项写入工具的 Tool trait 实现
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Tool for TodoWriteTool {
-    /// 返回工具名称
     fn name(&self) -> &str {
         "todowrite"
     }
 
-    /// 返回工具描述（从外部文件加载）
     fn description(&self) -> &str {
         include_str!("todowrite.txt")
     }
 
-    /// 返回参数 JSON Schema
-    ///
-    /// 定义了 todos 数组和 merge 布尔值两个参数：
-    /// - todos: 待办事项数组，每项包含 id、content、status、priority 字段
-    /// - merge: 是否使用合并模式（可选，默认 false）
     fn parameters_schema(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -305,15 +238,6 @@ impl Tool for TodoWriteTool {
         })
     }
 
-    /// 执行写入操作
-    ///
-    /// 根据 merge 标志执行替换或合并操作。
-    ///
-    /// # 参数
-    /// - `args`: JSON 格式的参数，包含 todos 数组和可选的 merge 标志
-    ///
-    /// # 返回值
-    /// - `Ok(ToolResult)`: 成功时包含更新后的待办事项列表
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
 
         let output = write_todos_scoped(&self.session, args, self.scope.as_deref())?;

@@ -1,5 +1,3 @@
-//! SHIJU 私有技能与统一技能市场命令。
-
 use gateway_skill_market::{SkillMarketSkillLocatorDto, SkillMarketSkillQuery};
 use std::io::{Read, Write};
 

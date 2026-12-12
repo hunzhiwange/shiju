@@ -1,4 +1,3 @@
-//! 桌面项目记录与代码审查视图的适配。
 use crate::app::{App, Message, message};
 use iced::Element;
 pub fn view(app: &App) -> Element<'_, Message> {

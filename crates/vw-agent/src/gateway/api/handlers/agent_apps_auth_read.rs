@@ -1,4 +1,3 @@
-//! Host authentication wiring for the application authorization routes.
 use axum::{Router, extract::Request, middleware::Next, response::Response};
 use std::path::PathBuf;
 #[cfg(test)]

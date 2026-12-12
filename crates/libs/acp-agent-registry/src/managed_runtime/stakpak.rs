@@ -1,4 +1,3 @@
-//! Verify the upstream Linux executable for ordinary CLI use.
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io, io::Read, os::unix::fs::PermissionsExt, path::Path};

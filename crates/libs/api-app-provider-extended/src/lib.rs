@@ -1,4 +1,3 @@
-//! Extended application provider contracts.
 pub mod grok;
 #[cfg(test)]
 mod grok_tests;

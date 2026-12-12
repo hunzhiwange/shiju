@@ -1,5 +1,3 @@
-//! 实现任务执行器的命令调度、进程输出和辅助处理。
-
 use super::*;
 
 pub fn extract_opencode_message(line: &str) -> Option<String> {

@@ -1,5 +1,3 @@
-//! 智能体设置页的桌面状态投影与交互消息映射。
-
 #[cfg(test)]
 #[path = "basic_profile_ui_refresh_15_tests.rs"]
 mod basic_profile_ui_refresh_15_tests;
@@ -105,7 +103,6 @@ pub(super) fn agent_project_options(app: &App) -> Vec<String> {
     )
 }
 
-/// 装配智能体配置标签栏和当前标签页。
 pub fn view(app: &App) -> Element<'_, Message> {
     let active_tab = app.agents_settings.active_config_tab;
     let tabs = AGENT_CONFIG_TABS

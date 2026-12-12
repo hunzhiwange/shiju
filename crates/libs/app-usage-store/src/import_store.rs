@@ -1,11 +1,8 @@
-//! Ledger-owned CC migration transaction operations.
 use rusqlite::{Connection, Transaction, OptionalExtension, params};
 use vw_api_transport::id::ProjectScope;
 use super::store::{StoredUsageRecord, UsageSourceIdentity, UsageStoreError, save_usage_record_in_transaction};
 fn storage_error(_: rusqlite::Error) -> UsageStoreError { UsageStoreError::StorageUnavailable }
 
-/// Internal CC migration reader. Archived identities remain replay barriers and
-/// cannot be replaced: retention owns their aggregate accounting.
 pub fn load_imported_usage(
     connection: &Connection, scope: &ProjectScope, identity: &UsageSourceIdentity,
 ) -> Result<Option<StoredUsageRecord>, UsageStoreError> {
@@ -21,8 +18,6 @@ pub fn load_imported_usage(
     payload.map(|p| serde_json::from_str(&p).map_err(|_| UsageStoreError::InvalidInput)).transpose()
 }
 
-/// Replace only this importer-owned, unarchived request. Never changes account
-/// ownership or canonical identity. All SQL stays inside the ledger owner.
 pub fn replace_imported_usage_in_transaction(
     tx: &Transaction<'_>, scope: &ProjectScope, identity: &UsageSourceIdentity,
     value: &StoredUsageRecord,

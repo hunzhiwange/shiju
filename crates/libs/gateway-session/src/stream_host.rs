@@ -1,11 +1,9 @@
-//! Strongly typed environment and execution binding for gateway stream orchestration.
 use serde_json::Value;
 use std::{future::Future, path::Path};
 use vw_api_transport::TenantScope;
 use session_engine::{admission::EmployeeAdmission, agent_binding::{AgentBinding, EmployeeTarget}};
 use tokio_util::sync::CancellationToken;
 
-/// Request-only account information. It never enters processor options or replay data.
 pub struct EmployeeAuthorization {
     pub account_scope: String,
     pub credential: String,
@@ -14,7 +12,6 @@ pub struct EmployeeAuthorization {
     pub stop: CancellationToken,
 }
 
-/// Inputs actually consumed by the native processor adapter.
 pub struct PromptInput {
     pub session: String,
     pub query: String,

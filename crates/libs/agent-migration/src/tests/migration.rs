@@ -1,8 +1,3 @@
-//! OpenClaw 记忆迁移流程的边界行为测试。
-//!
-//! 本文件覆盖冲突 key 重命名、预览模式只读语义、缺失源目录处理，以及迁移目标后端约束。
-//! 这些场景直接关系到用户数据安全，因此测试以最小真实 SQLite fixture 验证端到端行为。
-
 use super::super::*;
 use super::test_config;
 use agent_memory::{MemoryCategory, SqliteMemory};
@@ -32,7 +27,6 @@ async fn migration_renames_conflicting_key() {
     migrate_openclaw_memory(&config, Some(source.path().to_path_buf()), false).await.unwrap();
 
     let all = target_mem.list(None, None).await.unwrap();
-    // 目标已有数据优先保留，源端冲突 key 通过后缀改名以避免覆盖用户现有记忆。
     assert!(all.iter().any(|e| e.key == "k" && e.content == "new value"));
     assert!(all.iter().any(|e| e.key.starts_with("k__openclaw_") && e.content == "old value"));
 }
@@ -57,7 +51,6 @@ async fn dry_run_does_not_write() {
     migrate_openclaw_memory(&config, Some(source.path().to_path_buf()), true).await.unwrap();
 
     let target_mem = SqliteMemory::new(target.path()).unwrap();
-    // dry-run 是预览入口，必须保持目标库完全不写入。
     assert_eq!(target_mem.count().await.unwrap(), 0);
 }
 
@@ -110,6 +103,5 @@ fn migration_target_rejects_none_backend() {
     let err = target_memory_backend(&config)
         .err()
         .expect("backend=none should be rejected for migration target");
-    // noop 后端没有持久化能力，作为迁移目标会造成数据“导入成功但不可保留”的假象。
     assert!(err.to_string().contains("disables persistence"));
 }

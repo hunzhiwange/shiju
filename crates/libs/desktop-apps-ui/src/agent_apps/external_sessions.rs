@@ -344,7 +344,6 @@ pub fn close(state: &mut State) {
     state.generation = state.generation.wrapping_add(1);
 }
 
-/// Compose the catalog and its scoped overlays using local messages.
 pub fn view(state: &State, loopback: bool, i18n: desktop_i18n::I18n) -> iced::Element<'_, Event> {
     let base = if let Some(reader) = &state.reader {
         reader::view(i18n, state, reader, loopback)
@@ -364,8 +363,6 @@ pub fn handles_reader(event: &Event) -> bool {
     reader::handles(event)
 }
 
-/// `verified_local` must come from the private local grant for this connection, host and token.
-/// It permits revealing paths only after the event scope and catalog identity are checked.
 pub fn update_local(
     state: &mut State,
     connection: &Connection,
@@ -390,7 +387,6 @@ pub fn navigate(state: &mut State, event: &Event) -> Option<Task<Event>> {
     reader::navigate(state, event)
 }
 
-/// Host navigation is the only cross-page effect of preparing a history event.
 pub enum HostDispatch {
     Blocked,
     OpenSettings,

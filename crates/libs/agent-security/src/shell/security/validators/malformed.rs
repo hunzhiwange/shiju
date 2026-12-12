@@ -1,8 +1,3 @@
-//! malformed shell 输入 validator。
-//!
-//! 当 shell 解析器只能产出部分 AST 或 fallback token 为空时，命令边界不可信，应按
-//! 注入风险阻断而不是继续执行。
-
 use super::{SecurityCategory, SecurityValidator, block};
 use crate::shell::ast::{ParseQuality, ParsedCommand};
 

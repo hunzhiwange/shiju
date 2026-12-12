@@ -1,5 +1,3 @@
-//! 顶栏网关服务弹窗。
-
 use super::types::TopBarGatewayTab;
 use super::widgets::{color_with_alpha, icon_svg, menu_item_btn};
 use super::{Menu as MenuType, Message};

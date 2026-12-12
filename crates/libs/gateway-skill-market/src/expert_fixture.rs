@@ -12,7 +12,6 @@ use crate::{
     SkillMarketSkillSetPageDto,
     SkillMarketSourceDto,
 };
-// 覆盖技能市场提供商路由、查询校验及安装目标解析。
 
 use std::io::{Cursor, Write};
 use std::sync::{Arc, Mutex};
@@ -346,7 +345,6 @@ impl crate::routes::SkillMarketConfig for FixtureConfig {
   Box::pin(async { config_skills::SkillsConfig::default() })
  }
 }
-/// Signed fixture installation shared by route tests and the host tool contract.
 pub async fn install_expert_fixture(project: &std::path::Path, config: Arc<dyn crate::routes::SkillMarketConfig>) -> (StatusCode, Value, Vec<String>) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let mut provider = RecordingProvider::new("fixture", Arc::clone(&calls));

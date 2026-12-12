@@ -1,4 +1,3 @@
-//! Autohand 0.9.11 reads an explicit private OpenAI configuration in ACP mode.
 use super::AcpLaunchProfile;
 use std::collections::HashMap;
 
@@ -7,8 +6,6 @@ pub fn configure(
     endpoint: &str,
     subscription: bool,
 ) -> anyhow::Result<()> {
-    // A scoped ACP run can opt into direct tool calls and omit the automatic recap.
-    // Match the exact native overrides so other provider or policy settings stay rejected.
     let args = match profile.config().args.as_slice() {
         [base @ .., first, code_mode, second, report]
             if first == "--set"
@@ -59,8 +56,6 @@ pub fn configure(
     profile.overlay_environment(env)?;
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if profile.state_root.is_some() {
-        // AutoHand loads native history from AUTOHAND_HOME/sessions. Keep only
-        // that directory across launches while the relay config remains per request.
         let sessions = profile.private_state_directory("acp-autohand-sessions")?;
         std::os::unix::fs::symlink(sessions, profile.directory().join("sessions"))?;
     }

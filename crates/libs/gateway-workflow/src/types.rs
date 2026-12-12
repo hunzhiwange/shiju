@@ -1,17 +1,14 @@
-//! 工作流流式请求、事件与脱敏调试输出。
 use std::{collections::BTreeMap, fmt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vw_api_workflow::WorkflowPauseDto;
 
-/// Workflow streaming 响应模式。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GatewayWorkflowResponseMode {
     Streaming,
 }
 
-/// Workflow streaming 请求体。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GatewayWorkflowStreamRequest {
     pub query: String,
@@ -23,7 +20,6 @@ pub struct GatewayWorkflowStreamRequest {
     pub conversation_id: Option<String>,
 }
 
-/// Workflow 默认入口的 streaming 请求体，可指定保存应用或内联 YAML。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GatewayWorkflowDefaultStreamRequest {
     pub query: String,
@@ -39,7 +35,6 @@ pub struct GatewayWorkflowDefaultStreamRequest {
     pub conversation_id: Option<String>,
 }
 
-/// Workflow 应用一次运行后的精简结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayWorkflowRunOutcome {
     pub summary: String,
@@ -47,7 +42,6 @@ pub struct GatewayWorkflowRunOutcome {
     pub conversation_id: Option<String>,
 }
 
-/// Workflow streaming 错误事件。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GatewayWorkflowStreamError {
     pub task_id: String,
@@ -56,7 +50,6 @@ pub struct GatewayWorkflowStreamError {
     pub message: String,
 }
 
-/// Workflow streaming SSE 事件。
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum GatewayWorkflowStreamEvent {
     WorkflowStarted {

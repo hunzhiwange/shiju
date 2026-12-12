@@ -1,5 +1,3 @@
-//! Usage ledger and queries on caller-owned connections and authorized sources.
-
 use app_usage_core::{binding, cost, exchange, ranges};
 
 pub mod cache;

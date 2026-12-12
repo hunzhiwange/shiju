@@ -20,7 +20,6 @@ fn request() -> V3ApprovalRequest {
     )
 }
 
-// 验证 `v3_approval_actions_preserve_reject_and_custom_paths` 场景的触发条件与预期结果。
 #[test]
 fn v3_approval_actions_preserve_reject_and_custom_paths() {
     let mut overlay = ApprovalOverlay::new(request());
@@ -43,7 +42,6 @@ fn v3_approval_actions_preserve_reject_and_custom_paths() {
     );
 }
 
-// 验证 `approval_choices_keep_explicit_deny_and_session_options` 场景的触发条件与预期结果。
 #[test]
 fn approval_choices_keep_explicit_deny_and_session_options() {
     let request = V3ApprovalRequest::new(

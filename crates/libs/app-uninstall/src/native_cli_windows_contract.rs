@@ -1,4 +1,3 @@
-//! Pure Windows release selection and entry validation, also exercised on Unix.
 use app_lifecycle::native_cli::{self, HostPlatform};
 use std::{
     io::{Read, Seek, SeekFrom},
@@ -12,7 +11,6 @@ pub fn executable(app: AppId, platform: HostPlatform) -> Option<String> {
     native_cli::registered(app, platform)
         .map(|r| r.executable.to_owned())
         .or(entry.cli_command)
-        // Read-only products still use their reviewed command, never the ACP spec.
         .or_else(|| {
             match app {
                 AppId::Cursor => Some("cursor-agent"),
@@ -79,7 +77,6 @@ pub fn package_bin(manifest: &serde_json::Value, package: &str, command: &str) -
     (!path.is_absolute()).then(|| path.to_owned())
 }
 
-/// Versioned targets carry no paths or execution environment from the client.
 pub fn selection<'a>(
     request: &'a AppActionPreviewRequest,
     current: Option<(&str, &str)>,

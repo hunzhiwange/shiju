@@ -1,17 +1,6 @@
-//! 内置格式化器清单。
-//!
-//! 该模块集中声明文件扩展名、执行命令、环境变量和启用条件之间的映射，
-//! 供格式化运行时按文件类型选择可用格式化器。
-
 use super::state::{EnabledCheck, FormatterInfo};
 use std::collections::HashMap;
 
-/// 构建内置格式化器索引。
-///
-/// # 返回值
-///
-/// 返回以格式化器名称为 key 的配置表。每个条目描述命令模板、适用扩展名、
-/// 额外环境变量以及启用探测方式。
 pub(super) fn builtin_formatters() -> HashMap<String, FormatterInfo> {
     let mut out = HashMap::new();
     let mut insert = |f: FormatterInfo| {

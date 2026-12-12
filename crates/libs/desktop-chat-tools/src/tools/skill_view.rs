@@ -1,7 +1,3 @@
-//! 技能工具的极简聊天流视图。
-//!
-//! 该视图只展示技能名称，完整技能内容交给已有工具详情弹窗承载。
-
 use iced::widget::{button, container, mouse_area};
 use iced::{Element, Length, Padding, Theme};
 use serde_json::Value;

@@ -1,25 +1,3 @@
-//! # 集成注册表模块
-//!
-//! 本模块提供 VibeWindow 支持的所有外部集成和服务的完整目录。
-//!
-//! ## 功能概述
-//!
-//! - 定义并返回系统支持的全部集成条目列表
-//! - 涵盖聊天通道、AI 模型、生产力工具、智能家居等多个类别
-//! - 根据当前配置动态判断每个集成的状态（激活/可用/即将推出）
-//!
-//! ## 集成类别
-//!
-//! - **聊天通道 (Chat)**: 飞书、钉钉等即时通讯平台
-//! - **AI 模型 (AiModel)**: OpenRouter、Anthropic、OpenAI 等大语言模型服务
-//! - **生产力工具 (Productivity)**: GitHub、Notion、Obsidian 等办公协作工具
-//! - **音乐音频 (MusicAudio)**: Spotify、Sonos 等音频服务
-//! - **智能家居 (SmartHome)**: Home Assistant、Philips Hue 等家居自动化
-//! - **工具自动化 (ToolsAutomation)**: Shell、文件系统、浏览器等本地工具
-//! - **媒体创意 (MediaCreative)**: 图像生成、屏幕捕获等创意工具
-//! - **社交平台 (Social)**: Twitter/X、电子邮件等社交渠道
-//! - **平台支持 (Platform)**: macOS、Linux、Windows 等操作系统支持
-
 use super::{IntegrationCategory, IntegrationEntry, IntegrationStatus};
 use config_provider::is_moonshot_alias;
 
@@ -30,43 +8,9 @@ fn default_provider_matches(c: &agent_config::runtime::Config, aliases: &[&str])
     aliases.iter().any(|alias| provider.eq_ignore_ascii_case(alias))
 }
 
-/// 返回系统支持的所有集成条目的完整目录
-///
-/// 该函数构建并返回一个包含所有受支持集成的向量。
-/// 每个集成条目包含名称、描述、类别以及状态判断函数。
-///
-/// # 返回值
-///
-/// 返回 `Vec<IntegrationEntry>`，包含所有已注册的集成条目。
-///
-/// # 状态判断逻辑
-///
-/// 每个集成通过 `status_fn` 闭包根据当前配置动态判断其状态：
-/// - `Active`: 集成已配置并正在使用
-/// - `Available`: 集成可用但尚未配置
-/// - `ComingSoon`: 集成即将推出，暂不可用
-///
-/// # 示例
-///
-/// ```ignore
-/// use agent_integrations::registry::all_integrations;
-///
-/// let integrations = all_integrations();
-/// for entry in integrations {
-///     println!("{}: {:?}", entry.name, entry.category);
-/// }
-/// ```
-///
-/// # 注意事项
-///
-/// - 该函数在每次调用时都会重新构建向量，适合在需要时按需调用
-/// - 状态判断基于传入的配置对象，确保状态始终反映最新配置
 #[allow(clippy::too_many_lines)]
 pub fn all_integrations() -> Vec<IntegrationEntry> {
     vec![
-        // ═══════════════════════════════════════════════════════════
-        // 聊天通道集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "Webhooks",
             description: "HTTP endpoint for triggers",
@@ -103,9 +47,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
                 }
             },
         },
-        // ═══════════════════════════════════════════════════════════
-        // AI 模型集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "OpenRouter",
             description: "Claude Sonnet 4.6, GPT-5.2, Gemini 3.1 Pro",
@@ -391,9 +332,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             category: IntegrationCategory::AiModel,
             status_fn: |_c| IntegrationStatus::Available,
         },
-        // ═══════════════════════════════════════════════════════════
-        // 生产力工具集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "GitHub",
             description: "Code, issues, PRs",
@@ -448,9 +386,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             category: IntegrationCategory::Productivity,
             status_fn: |_| IntegrationStatus::ComingSoon,
         },
-        // ═══════════════════════════════════════════════════════════
-        // 音乐与音频集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "Spotify",
             description: "Music playback control",
@@ -469,9 +404,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             category: IntegrationCategory::MusicAudio,
             status_fn: |_| IntegrationStatus::ComingSoon,
         },
-        // ═══════════════════════════════════════════════════════════
-        // 智能家居集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "Home Assistant",
             description: "Home automation hub",
@@ -490,9 +422,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             category: IntegrationCategory::SmartHome,
             status_fn: |_| IntegrationStatus::ComingSoon,
         },
-        // ═══════════════════════════════════════════════════════════
-        // 工具与自动化集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "Browser",
             description: "Chrome/Chromium control",
@@ -547,9 +476,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             category: IntegrationCategory::ToolsAutomation,
             status_fn: |_| IntegrationStatus::ComingSoon,
         },
-        // ═══════════════════════════════════════════════════════════
-        // 媒体与创意工具集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "Image Gen",
             description: "AI image generation",
@@ -574,9 +500,6 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             category: IntegrationCategory::MediaCreative,
             status_fn: |_| IntegrationStatus::ComingSoon,
         },
-        // ═══════════════════════════════════════════════════════════
-        // 社交平台集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "Twitter/X",
             description: "Tweet, reply, search",
@@ -588,21 +511,16 @@ pub fn all_integrations() -> Vec<IntegrationEntry> {
             description: "IMAP/SMTP email channel",
             category: IntegrationCategory::Social,
             status_fn: |c| {
-                // 电子邮件集成在非 WASM 目标平台可用
                 #[cfg(not(target_arch = "wasm32"))]
                 if c.channels_config.email.is_some() {
                     IntegrationStatus::Active
                 } else {
                     IntegrationStatus::Available
                 }
-                // WASM 目标平台暂不支持
                 #[cfg(target_arch = "wasm32")]
                 IntegrationStatus::Available
             },
         },
-        // ═══════════════════════════════════════════════════════════
-        // 操作系统平台集成
-        // ═══════════════════════════════════════════════════════════
         IntegrationEntry {
             name: "macOS",
             description: "Native support + AppleScript",

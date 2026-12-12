@@ -436,7 +436,6 @@ async fn ui_refresh_07_layout_and_interaction() {
             size,
         );
         let card = scene.bounds(&[]);
-        // Both the shared overlay and the lifecycle wrapper reserve 12px per side.
         assert_eq!(card.width, size.width - 2.0 * (12.0 + 12.0));
         assert!((card.center_x() - size.width / 2.0).abs() < 0.5);
         assert!((card.center_y() - size.height / 2.0).abs() < 0.5);
@@ -495,7 +494,6 @@ async fn ui_refresh_07_preserves_launch_identity_and_literal_parameters() {
     assert!((scene.bounds(arg).center_y() - scene.bounds(remove).center_y()).abs() < 0.5);
 
     assert!(scene.click(&mut renderer, select_path).is_empty());
-    // Each call rebuilds the menu overlay, as the runtime does between update and draw.
     let first = Point::new(select.center_x(), select.y + select.height + 18.0);
     let second = Point::new(first.x, first.y + 36.0);
     scene.hover(&mut renderer, first);

@@ -1,5 +1,3 @@
-//! 定义桌面应用共享的数据模型和 UI 状态结构。
-
 pub use session_ui_types::{
     ChatMessage, ChatRole, ChatSession, ChatSessionMeta, ChatSessionStep, SessionTodoItem,
     ThinkTiming, TokenUsage, ToolTiming,

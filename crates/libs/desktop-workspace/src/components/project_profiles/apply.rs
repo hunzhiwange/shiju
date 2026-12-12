@@ -1,4 +1,3 @@
-//! Executor preview and result use the shared themed, scrolling settings modal.
 use crate::project_profiles::{State, PreviewAction};
 use super::{Event, ApplyEvent};
 use desktop_ui_controls::system_settings_common::*;

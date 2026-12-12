@@ -1,4 +1,3 @@
-//! Read-only Antigravity exports and summary index; encrypted binary bodies stay opaque.
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, io::{BufRead, BufReader}, path::{Component, Path, PathBuf}};
 use vw_api_external_session::*;
@@ -11,8 +10,6 @@ struct IndexEntry {
     source_path: Option<String>,
 }
 
-/// The CLI/IDE and provider-profile roots belong to the authorized execution host.
-/// Callers resolve application configuration, never the gateway's process HOME.
 pub fn session_roots(gemini_dir: &Path, profiles_root: &Path) -> Result<Vec<PathBuf>, String> {
     checked_path(gemini_dir)?;
     checked_path(profiles_root)?;
@@ -77,7 +74,6 @@ pub fn records(path: &Path) -> Result<Vec<Value>, String> {
     checked_path(path)?;
     let file =
         fs::File::open(path).map_err(|e| { let _ = e; "Cannot read Antigravity transcript".to_string() })?;
-    // The export can rewrite steps as they finish. The latest record for a step wins.
     let mut steps = BTreeMap::new();
     for line in BufReader::new(file).lines() {
         let line = line.map_err(|e| { let _ = e; "Cannot read Antigravity transcript".to_string() })?;
@@ -93,9 +89,6 @@ pub fn records(path: &Path) -> Result<Vec<Value>, String> {
 
 
 
-/// Missing roots are tolerated; a session id found in several roots is reported once. The first
-/// root wins, except that an index-only entry yields to a later root holding the transcript: the
-/// IDE can continue a conversation the CLI index also lists, and only the transcript has usage.
 fn scan_roots(sources: &[(PathBuf, Option<PathBuf>)]) -> Result<Vec<IndexEntry>, String> {
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut sessions: Vec<IndexEntry> = Vec::new();
@@ -106,7 +99,6 @@ fn scan_roots(sources: &[(PathBuf, Option<PathBuf>)]) -> Result<Vec<IndexEntry>,
                     seen.insert(meta.session_id.clone(), sessions.len());
                     sessions.push(meta);
                 }
-                // Replace the whole entry so its resume command matches the transcript's root.
                 Some(&i) if sessions[i].source_path.is_none() && meta.source_path.is_some() => {
                     sessions[i] = meta;
                 }
@@ -163,7 +155,6 @@ fn scan_root(root: &Path, gemini_dir: Option<&Path>) -> Result<Vec<IndexEntry>, 
                 continue;
             }
             let summary = summaries.remove(&id);
-            // Avoid parsing every transcript on list refresh when agy's own index is available.
             let mut meta = if let Some(meta) = summary {
                 meta
             } else {
@@ -187,7 +178,6 @@ fn scan_root(root: &Path, gemini_dir: Option<&Path>) -> Result<Vec<IndexEntry>, 
             sessions.push(meta);
         }
     }
-    // A binary-only conversation can still be found and resumed, but has no readable transcript.
     sessions.extend(summaries.into_values());
     Ok(sessions)
 }
@@ -234,8 +224,6 @@ fn read_summaries(path: &Path, _gemini_dir: Option<&Path>) -> Result<BTreeMap<St
     Ok(result)
 }
 
-/// agy stores each prompt wrapped in `<USER_REQUEST>`, followed by context it adds itself
-/// (`<ADDITIONAL_METADATA>`, `<USER_SETTINGS_CHANGE>`, ...). Only the part the user typed is shown.
 fn user_request(content: &str) -> &str {
     content
         .split_once("<USER_REQUEST>")
@@ -265,7 +253,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
         } else {
             content
         };
-        // Keep unrecognized steps visible instead of silently dropping future tool/event types.
         let content = if content.is_empty() {
             serde_json::to_string_pretty(&value).unwrap_or_default()
         } else {

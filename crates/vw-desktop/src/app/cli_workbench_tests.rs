@@ -1583,7 +1583,6 @@ fn workbench_recovery_desktop_reattaches_native_tabs_in_their_saved_panes() {
     state.workspace = workspace::Store::load(path);
     let mut restored = Project::new("A".into(), "/projects/a".into());
     state.workspace.merge_sessions("a", &mut restored, vec![]);
-    // Reopening with only the initial live list leaves a disconnected placeholder.
     let tab = restored.active_tab().unwrap();
     assert_eq!(tab.name.as_deref(), Some("Build"));
     assert_eq!(tab.session.state, Process::Disconnected);

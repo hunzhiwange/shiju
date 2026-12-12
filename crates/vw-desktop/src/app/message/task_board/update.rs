@@ -1,5 +1,3 @@
-//! 任务看板桌面适配：委派局部更新，映射会话、通知、持久化及原生操作效果。
-
 use crate::app::message::ViewMessage;
 use crate::app::{App, AppTab, Message, Screen};
 use crate::app::state::TaskBoardDetailTab;
@@ -2199,7 +2197,6 @@ fn apply_local_effect(
             app.task_board.task_board_draft.module_ids = None;
             app.task_board.task_board_draft.property_changes.clear();
             close_logs_context_menu(app);
-            // Showing the first result should not change unread or recently viewed filters.
             let record_view = if automatic {
                 iced::Task::none()
             } else {

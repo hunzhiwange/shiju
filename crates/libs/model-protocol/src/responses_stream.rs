@@ -1,4 +1,3 @@
-//! Request-local, size-bounded SSE conversion; cancellation drops the upstream stream.
 use super::{
     responses::{self, ChatTools},
     stream_observer::{InvalidStream, is_keepalive},
@@ -51,7 +50,6 @@ struct Native {
 }
 
 impl Decoder {
-    // Flush only a held prefix/tail. This does not synthesize successful completion.
     fn flush_inline(&mut self) -> String {
         if !self.resident.as_ref().is_some_and(|state| state.inline_think.has_pending_content()) {
             return String::new();
@@ -155,8 +153,6 @@ impl Decoder {
             &self.tool_names,
             self.codex_chat && self.resident.is_none(),
         )?;
-        // Codex accepts an absent output breakdown, but requires reasoning_tokens
-        // when the breakdown is present. A Chat-only breakdown cannot express it.
         if self.codex_chat
             && let Some(usage) = response["usage"].as_object_mut()
             && usage
@@ -220,7 +216,6 @@ impl Decoder {
                 }
                 continue;
             } else if item["type"] == "tool_search_call" {
-                // Search arguments are structured JSON; publish the complete client call.
                 let mut start = item.clone();
                 start["status"] = "in_progress".into();
                 out.push_str(&self.emit(
@@ -368,7 +363,6 @@ impl Decoder {
                 chunk["response_id"] = self.id.clone().into();
             }
             self.started = true;
-            // Native event order, optional fields and sequence numbers remain untouched.
             return Ok(event(chunk));
         }
         if let Some(state) = &mut self.resident {
@@ -410,7 +404,6 @@ impl Decoder {
                 if !self.compact && !reasoning.is_empty() {
                     self.retained += reasoning.len();
                     if self.text_open {
-                        // Codex tracks one active item. Defer late reasoning until text closes.
                         self.late_reasoning.push_str(reasoning);
                     } else {
                         let item_id = format!("{}_rs", self.id);
@@ -515,8 +508,6 @@ impl Decoder {
             InvalidStream::Malformed => StatusCode::BAD_GATEWAY,
         };
         let mut out = String::new();
-        // Validate only through the terminal frame, even when the transport
-        // delivers trailing bytes in the same chunk.
         for fragment in bytes.split_inclusive(|byte| *byte == b'\n') {
             if self.resident.is_none() {
                 self.observer.push(fragment).map_err(status)?;

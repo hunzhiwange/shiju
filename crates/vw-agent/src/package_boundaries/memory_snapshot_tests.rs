@@ -1,5 +1,3 @@
-//! 验证旧快照入口的本地恢复、导出及持久化布局。
-
 #[test]
 fn memory_snapshot_production_boundary() {
     use crate::memory::snapshot;

@@ -92,7 +92,6 @@ pub fn tabbed_page_owns_save_error(active_tab: SystemTab) -> bool {
     )
 }
 
-/// Mobile settings chrome; effects are chosen by the host.
 pub fn mobile_shell<'a, Message: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     content: Element<'a, Message>,

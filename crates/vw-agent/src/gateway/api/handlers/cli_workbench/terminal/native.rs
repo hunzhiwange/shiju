@@ -169,8 +169,6 @@ fn set_child_context(command: &mut std::process::Command, context: Option<String
     }
 }
 
-/// Starts an explicitly opted-in initial attempt or reopens an already claimed
-/// record. The recovery supervisor supplies the currently authorized project.
 #[cfg(target_os = "macos")]
 pub(in super::super) async fn start_codex_recovery(
     scope: ProjectScope,
@@ -571,7 +569,6 @@ pub(super) async fn input(
             "invalid terminal input",
         ));
     }
-    // The client sends one request at a time. Serialize writes from independent attachments too.
     let _guard = pty.input.lock().await;
     let attachment = pty.process.attach(0).map_err(io_error)?;
     if let Some(size) = input.size {

@@ -1,4 +1,3 @@
-//! User-initiated native Kimi login. Supplier terminal-auth commands are never consumed.
 use super::{AuthErrorCode, AuthService, FlowError, PolicyFile, TenantScope};
 use axum::{
     Extension, Json, Router,
@@ -37,7 +36,6 @@ struct Owner {
     host: String,
 }
 
-// Deliberately no Debug: the terminal can contain a device challenge.
 #[derive(Clone, Serialize)]
 struct Snapshot {
     id: String,
@@ -126,7 +124,6 @@ impl Sessions {
         let snapshot = Snapshot::running(id.clone());
         let state = Arc::new(Mutex::new(snapshot.clone()));
         let (cancel, cancelled) = oneshot::channel();
-        // Acknowledgement follows the real contained spawn, never a queued command.
         process::spawn(prepared, state.clone(), cancelled)?;
         entries.insert(id, Entry { owner, snapshot: state, cancel: Some(cancel) });
         Ok(snapshot)

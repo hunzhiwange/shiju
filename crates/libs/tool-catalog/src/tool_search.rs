@@ -1,5 +1,3 @@
-//! Client-side discovery. Only runtime-owned state can expose deferred tools.
-
 use super::discovery::{MAX_SEARCH_LIMIT, ToolDiscoveryCatalog, ToolExposureState};
 use super::ToolSpec;
 use serde::Deserialize;
@@ -8,8 +6,6 @@ use std::sync::Mutex;
 
 pub const TOOL_SEARCH_ID: &str = "tool_search";
 
-/// One authorized user turn. Sharing this reference never grants extra tools.
-/// Callers capture exposed_specs before executing a batch, then refresh next round.
 pub struct ToolDiscoverySession {
     catalog: ToolDiscoveryCatalog,
     exposure: Mutex<ToolExposureState>,
@@ -34,7 +30,6 @@ impl ToolDiscoverySession {
         }
     }
 
-    /// Preserve loaded IDs only while the replacement still authorizes them.
     pub fn rebase(&self, authorized_specs: Vec<ToolSpec>) -> Self {
         let next = Self::new(authorized_specs);
         let mut exposure = self.exposure.lock().unwrap_or_else(|error| error.into_inner()).clone();
@@ -80,8 +75,6 @@ impl ToolDiscoverySession {
             anyhow::bail!("tool_search is not authorized for this request");
         }
         let tools = self.catalog.search(&args.query, args.limit)?;
-        // Prepare the model result before changing visibility. No JSON from a
-        // tool result, hook, history or context_updates is accepted as state.
         let output = serde_json::to_string(&json!({"tools": tools}))?;
         self.exposure
             .lock()

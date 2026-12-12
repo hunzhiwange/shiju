@@ -1,4 +1,3 @@
-//! Lifecycle of a single container owned by the managed Shell process host.
 use super::{ManagedCommand, termination};
 use crate::shell::apply_allowed_shell_environment;
 use agent_runtime::DockerRuntime;

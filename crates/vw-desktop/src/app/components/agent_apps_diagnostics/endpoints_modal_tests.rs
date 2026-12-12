@@ -40,7 +40,6 @@ fn diagnostic_desktop_endpoint_selection_requires_save() {
             Some("model".into()),
         ));
         app.app_providers.form = Some(form);
-        // The first assertion was observed failing against the unimplemented production handler.
         let opening = app.update(endpoints::message(Event::Open));
         assert!(
             app.app_providers.endpoint_speed.is_some(),
@@ -212,7 +211,6 @@ fn diagnostic_desktop_endpoint_selection_requires_save() {
             "late success cannot replace cancelled terminal state"
         );
         assert_eq!(state.candidates.len(), 3, "failed and unfinished candidates remain visible");
-        // Cancel editing discards selection and leaves the real provider draft intact.
         drop(app.update(endpoints::message(Event::Close)));
         assert!(app.app_providers.endpoint_speed.is_none());
         assert_eq!(
@@ -238,7 +236,6 @@ fn diagnostic_desktop_endpoint_selection_requires_save() {
             "previous editor generation cannot overwrite candidates"
         );
         drop(app.update(endpoints::message(Event::Select(DiagnosticEndpointId("fast".into())))));
-        // Closing while submission is in flight must cancel the accepted job and await cleanup.
         let mut second_job = job.clone();
         second_job.task_id = "second-speed-job".into();
         let task = app.update(endpoints::message(Event::Start));
@@ -275,7 +272,6 @@ fn diagnostic_desktop_endpoint_selection_requires_save() {
             .unwrap(),
         );
         drop(app.update(reply));
-        // Address-book editing reuses its original form/SDK without throwing away the provider draft.
         let task = app.update(endpoints::message(Event::ManageCustom));
         let (reply, request) = drive(task, serde_json::json!([]));
         assert!(request.starts_with("GET /v1/app-providers/claude/provider/endpoints "));
@@ -323,7 +319,6 @@ fn diagnostic_desktop_endpoint_selection_requires_save() {
             candidates[1].display_url
         );
         assert!(_requests.try_recv().is_err(), "applying a candidate only changes the draft");
-        // The existing provider save action is the only configuration mutation.
         let task = app.update(crate::app::message::app_providers::edit::message(
             crate::app::message::app_providers::edit::EditMessage::Save,
         ));
@@ -376,7 +371,6 @@ async fn render_panel(i18n: desktop_i18n::I18n, state: &crate::app::message::age
             mouse::Cursor::Unavailable,
             &Rectangle::with_size(size),
         );
-        // Exercise the actual modal overlay as well as the root; it owns the form text.
         if let Some(mut overlay) = element.as_widget_mut().overlay(
             &mut tree,
             Layout::new(&node),

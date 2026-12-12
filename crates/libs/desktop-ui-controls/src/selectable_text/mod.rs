@@ -1,4 +1,3 @@
-//! Selectable text, safe link targets and context menus shared by desktop domains.
 pub mod markdown_links;
 pub mod markdown_selection;
 pub mod selection_menu;

@@ -1,6 +1,5 @@
 use vw_api_app_operations::{AppActionPreview, AppActionPreviewRequest, AppActionSubmitRequest, AppActionTarget, AppLifecycleAction, AppOperationPhase, AppOperationStatus};
 use vw_api_app_identity::{AppInstallationSource};
-// SDK-only lifecycle interaction. Recover reads; never replay an uncertain submission.
 use desktop_provider_apps::AgentAppsContext;
 use super::{catalog::CatalogRow, lifecycle::LifecycleState};
 use crate::aggregation::{Notice, error as notify_error};

@@ -1,4 +1,3 @@
-//! Synchronize Goose ACP server approvals without editing global CLI/provider config.
 use super::*;
 use crate::access_policy::goose::{
     RESTRICTED_MODE, advertises_mode, current_mode, restricted_mode,
@@ -43,7 +42,6 @@ impl AcpClient {
         let modes = capabilities.as_ref().and_then(|info| info.modes.as_ref());
         let config_mode = current_mode(options);
         let legacy_mode = modes.map(|modes| modes.current_mode_id.0.as_ref());
-        // Chat suppresses tools; a permission toggle must not silently enable them.
         if config_mode.or(legacy_mode) == Some("chat") {
             return Ok(());
         }
@@ -61,11 +59,8 @@ impl AcpClient {
             if [config_mode, legacy_mode].into_iter().flatten().any(|mode| !restricted_mode(mode)) {
                 return self.block_goose_access(session_id, "Goose elevated approvals cannot be revoked without an advertised approve control; restore approve mode before prompting");
             }
-            // Older/custom entries retain client approvals without invented options.
             return Ok(());
         }
-        // Auto ignores NeverAllow user rules. Keep native denies and let the
-        // current host permission mode resolve individual ACP approval requests.
         let desired = RESTRICTED_MODE;
         if config_mode.or(legacy_mode) == Some(desired)
             && legacy_mode.is_none_or(|mode| mode == desired)

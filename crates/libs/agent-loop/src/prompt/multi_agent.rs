@@ -1,6 +1,3 @@
-//! 普通会话、AgentTool 子会话与 task-plan 子会话共享的递归编排策略。
-
-/// 每层父智能体都必须遵循的递归编排策略。
 pub fn recursive_orchestration_policy() -> &'static str {
     "## Recursive Multi-Agent Orchestration\n\n\
      - Assess independent workstreams before delegation. Proactively delegate bounded work only when parallelism has clear benefit; handle tightly coupled work directly. Avoid unbounded recursive delegation.\n\
@@ -22,7 +19,6 @@ pub fn recursive_orchestration_policy() -> &'static str {
      - The parent agent remains responsible for checking every required task state, then must verify evidence and synthesize required results before answering."
 }
 
-/// 目标验收器对递归后代证据使用的硬门禁。
 pub fn descendant_acceptance_policy() -> &'static str {
     "## AgentTool 后代验收门禁\n\n\
      - 任何后代仍为 active、waiting、queued 或 running 时，目标尚未完成。\n\

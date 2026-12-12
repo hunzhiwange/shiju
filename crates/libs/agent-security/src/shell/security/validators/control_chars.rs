@@ -1,7 +1,3 @@
-//! 控制字符 validator。
-//!
-//! 阻断不可见控制字符，避免终端控制、日志欺骗或 shell 行为被隐藏字符改变。
-
 use super::{SecurityCategory, SecurityValidator, block, has_control_characters, raw};
 use crate::shell::ast::ParsedCommand;
 

@@ -1,4 +1,3 @@
-//! 识矩应用领域状态导出与桌面辅助程序路径适配。
 pub(crate) mod preview;
 
 pub(crate) use desktop_app_launch::{

@@ -158,8 +158,6 @@ use vw_api_app_provider_base::AppProviderSummary;
             drop(app.update(reply));
             let task = app.update(model::message(Event::Cancel(index)));
             if kind == DiagnosticProbeKind::Model {
-                // Close before the cancellation task is even polled by the runtime.
-                // The remote POST must still be sent and allowed to finish.
                 drop(app.update(model::message(Event::Close)));
             }
             let cancelling = snapshot(&expected, DiagnosticJobState::Cancelling {});
@@ -167,7 +165,6 @@ use vw_api_app_provider_base::AppProviderSummary;
             assert!(request.contains(&format!("/jobs/job-{index}/cancel?")));
             drop(app.update(reply));
             assert!(!app.apps_catalog.model_diagnostics.runs[index].terminal());
-            // The actual navigation hook aborts polling and preserves accepted jobs.
             if kind != DiagnosticProbeKind::Model {
                 let handle = app.apps_catalog.model_diagnostics.runs[index].poll.clone().unwrap();
                 drop(app.update(Message::Settings(SettingsMessage::SystemTabSelected(

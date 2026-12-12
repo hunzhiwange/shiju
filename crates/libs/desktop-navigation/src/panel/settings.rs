@@ -1,4 +1,3 @@
-//! Settings/panel navigation state and explicit cross-domain requests.
 use crate::{
     components::{
         cli_command_help::CliCommandsTab,

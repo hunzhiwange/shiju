@@ -1,4 +1,3 @@
-//! Host adapter contract: local configuration effects become desktop tasks.
 use super::*;
 #[test]
 fn configuration_refresh_maps_to_desktop_tasks() {

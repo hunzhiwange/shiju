@@ -1,5 +1,3 @@
-//! 构建代理设置中的插件检索、详情与管理页面。
-
 use super::browser::{
     DetailActionStyle, detail_action_button, empty_state, loading_banner, status_banner,
 };
@@ -22,7 +20,6 @@ use config_ui::DesktopLocale;
 
 pub const PLUGINS_HELP: &str = "原包来源、依赖观察与信任状态；文件存在不代表运行兼容。";
 
-/// 在插件标识、名称、版本、说明和来源路径中执行不区分大小写的匹配。
 pub fn plugin_matches_query(
     locale: DesktopLocale,
     plugin: &PluginCatalogItem,
@@ -48,7 +45,6 @@ pub fn plugin_matches_query(
             .is_some_and(|path| path.to_ascii_lowercase().contains(&query))
 }
 
-/// 构造插件启停请求消息，不直接修改目录状态。
 pub fn plugin_set_enabled_message(plugin_id: &str, enabled: bool) -> Message {
     Message::PluginsSetEnabledRequested {
         plugin_id: plugin_id.to_string(),
@@ -56,7 +52,6 @@ pub fn plugin_set_enabled_message(plugin_id: &str, enabled: bool) -> Message {
     }
 }
 
-/// 构造插件删除请求消息，由设置更新层执行确认与持久化。
 pub fn plugin_delete_message(plugin_id: &str) -> Message {
     Message::PluginsDeleteRequested(plugin_id.to_string())
 }
@@ -80,7 +75,6 @@ fn artwork_svg(data: &'static str, width: f32, height: f32) -> iced::widget::Svg
     svg(svg::Handle::from_memory(data.as_bytes())).width(width).height(height)
 }
 
-/// 构建插件目录卡片，并突出当前选中项和启用状态。
 pub fn plugin_catalog_item(
     locale: DesktopLocale,
     plugin: PluginCatalogItem,
@@ -178,7 +172,6 @@ fn plugin_path_note(locale: DesktopLocale, path: Option<&str>) -> Element<'stati
     .into()
 }
 
-/// 构建所选插件的详情及启停、删除操作区域。
 pub fn plugin_detail_panel(
     locale: DesktopLocale,
     selected: Option<&PluginCatalogItem>,
@@ -289,7 +282,6 @@ pub fn plugin_detail_panel(
     .into()
 }
 
-/// 组合插件搜索、目录与详情面板的完整设置页面。
 pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
     view_with_heading(app, true)
 }
@@ -496,7 +488,6 @@ pub struct ViewState<'a> {
  pub plugin_status_message: &'a Option<String>, pub plugin_status_message_translation: &'a Option<desktop_i18n::format::Message>, pub plugin_status_is_error: bool,
 }
 
-/// Text consumed by the plugin failure banner; diagnostics remain data.
 pub(crate) fn failure_feedback(locale: DesktopLocale, error: &str) -> String {
     desktop_i18n::__!(I18n::new(locale), "插件安装失败：%s", error)
         .expect("valid plugin failure template")

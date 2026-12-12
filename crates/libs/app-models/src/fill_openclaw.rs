@@ -1,18 +1,13 @@
-//! Read-only OpenClaw model metadata fill suggestions.
-
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use vw_api_model_catalog::{ModelMetadataDto, ModelMetadataField, ModelMetadataProvenance};
 
-/// OpenClaw model keys to merge into the draft, with sources for the changed fields.
 #[derive(Debug, Default, PartialEq)]
 pub struct OpenClawModelFill {
     pub changes: Map<String, Value>,
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// Compare a native `OpenClawProfile::declaration.models` row with metadata resolved for
-/// this OpenClaw deployment and model.
 pub fn fill_openclaw_model(
     model: &Map<String, Value>,
     resolved: &ModelMetadataDto,

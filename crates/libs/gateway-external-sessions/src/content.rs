@@ -1,4 +1,3 @@
-//! Lazy text reads accept only references issued by the authorized transcript.
 use axum::{Extension, Json, http::{HeaderMap, StatusCode}};
 use vw_agent_apps::sessions::{cache, content_file, content_sqlite};
 use {
@@ -26,7 +25,6 @@ fn execute(
     let (_, transcript, _, source, fingerprint) = super::messages::resolve_source(
         policy, tenant, headers, SessionMessagesRequest { identity: request.identity }, None,
     )?;
-    // Never forward a client-supplied locator to a reader, even under an allowed root.
     let reference = transcript.messages().iter().flat_map(|message| &message.blocks)
         .find_map(|block| text_reference(block, &request.content_ref))
         .ok_or_else(|| failure(StatusCode::FORBIDDEN, ExternalSessionErrorCode::Forbidden))?;
@@ -60,7 +58,6 @@ fn text_reference<'a>(block: &'a SessionBlock, wanted: &ContentRef) -> Option<&'
 }
 
 fn content_failure(error: String) -> Failure {
-    // Domain diagnostics are private; expose stable codes and safe messages only.
     let (status, code) = match error.as_str() {
         "不支持的内容引用" | "引用的内容不是文本" =>
             (StatusCode::NOT_IMPLEMENTED, ExternalSessionErrorCode::Unsupported),

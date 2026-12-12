@@ -174,7 +174,6 @@ async fn auth6_codex_browser_commits_expected_scoped_result() {
     let sent = received.await.unwrap();
     let (headers, body) = sent.split_once("\r\n\r\n").unwrap();
     assert!(headers.starts_with("POST /oauth/token HTTP/1.1"));
-    // The final header has no trailing CRLF after splitting off the body.
     let content_type = headers
         .lines()
         .filter_map(|line| line.split_once(':'))

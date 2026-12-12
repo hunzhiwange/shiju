@@ -1,4 +1,3 @@
-//! Repository-only fixture. Any unexpected host capability fails closed.
 use tool_context::{host::ContextHost, context::ToolUseContext, PermissionDecision};
 use std::{path::{Path, PathBuf}, sync::Arc};
 use tool_types::{Tool, ToolResult};

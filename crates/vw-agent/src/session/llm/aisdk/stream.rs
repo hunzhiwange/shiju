@@ -1,4 +1,3 @@
-//! Host composition for the canonical AI SDK implementation.
 #[cfg(test)]
 use llm_runtime::aisdk::stream::*;
 use super::host::NativeHost;

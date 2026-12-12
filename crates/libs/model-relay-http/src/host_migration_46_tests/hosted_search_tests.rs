@@ -42,7 +42,6 @@ fn cc_route_044_rejects_invalid_limits_and_execution_modes() {
     let mut body = request();
     body["tools"][0]["type"] = json!("web_search_20260209");
     assert!(messages_responses_request::to_responses(&body).is_err());
-    // Without a declared hosted tool, even terminal streamed search is rejected.
     let mut decoder = messages_responses_stream::Decoder::new("m".into());
     assert!(decoder.frame(&json!({"type":"response.completed","response":{
         "id":"r","model":"upstream","status":"completed","output":[{"id":"w","type":"web_search_call","status":"completed"}],

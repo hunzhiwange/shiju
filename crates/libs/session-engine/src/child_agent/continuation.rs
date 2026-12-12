@@ -1,4 +1,3 @@
-//! 同一存活运行时的串行续派入口。重启后不从磁盘推断权限。
 use super::{ChildAgentCoordinator, ChildAgentFollowup, ChildAgentTaskState};
 use anyhow::{Result, bail};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,7 +6,6 @@ use tokio::sync::mpsc;
 
 pub use vw_api_session::session::MAX_SUBAGENT_FOLLOWUP_BYTES as MAX_FOLLOWUP_BYTES;
 
-/// The live queue owns this preview until the turn finishes or is discarded.
 pub struct PendingFollowupMessage {
     child: String,
     preview_id: String,
@@ -52,7 +50,6 @@ tokio::task_local! {
     static FOLLOWUP_MESSAGE: Arc<PendingFollowupMessage>;
 }
 
-/// Associate the actual storage ID with the authorized child turn before persistence.
 pub fn record_followup_user_message(child: &str, user_id: &str) {
     let _ = FOLLOWUP_MESSAGE.try_with(|message| {
         if message.child == child {
@@ -156,7 +153,6 @@ impl ChildAgentCoordinator {
             .collect()
     }
 
-    /// Return the current turn and its capabilities for a previously authorized child.
     pub fn interaction(&self, parent: &str, child: &str) -> Option<(u64, bool, bool)> {
         let state = self.lock_state();
         let entry = state.tasks.get(child)?;
@@ -170,7 +166,6 @@ impl ChildAgentCoordinator {
         Some((entry.snapshot.turn, live, can_interrupt))
     }
 
-    /// Cancel only the expected turn. The child keeps its delegated runtime for later turns.
     pub fn interrupt_turn(&self, parent: &str, child: &str, expected_turn: u64) -> Result<bool> {
         let state = self.lock_state();
         let Some(entry) = state.tasks.get(child) else {

@@ -1,5 +1,3 @@
-//! Analyze a video attachment in its chat turn using a gateway media route.
-
 use std::path::Path;
 
 use agent_gateway::api::media::{MAX_MEDIA_TEXT_BYTES, MediaModelSelection, MediaSessionQuery};

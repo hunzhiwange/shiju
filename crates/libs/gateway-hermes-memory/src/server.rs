@@ -1,4 +1,3 @@
-//! Authorized native Hermes memory and read-only provider model projection.
 use axum::{Extension, Json, Router, extract::{Path, Query, DefaultBodyLimit}, http::{HeaderMap, StatusCode}, routing::{get, put}};
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -15,14 +14,12 @@ use app_config_write::write_guard::WriteError;
 #[derive(Clone)]
 struct Policy(Option<PathBuf>, Authorize);
 
-/// The authorized executor paths needed by native Hermes operations.
 pub struct AuthorizedHost {
     pub id: String,
     pub home: PathBuf,
     pub credential_root: Option<PathBuf>,
 }
 
-/// Host authorization preserves project/tenant scope and explicit write grants.
 pub type Authorize = fn(Option<&std::path::Path>, &HeaderMap, &ProjectScope, &str, bool)
     -> Result<AuthorizedHost, StatusCode>;
 #[derive(Deserialize)]
@@ -58,7 +55,6 @@ fn path_error(error: app_workspace_paths::PathError) -> StatusCode {
     }
 }
 fn memory(host: &AuthorizedHost, target: &str, create: bool) -> Result<app_workspace_memory::hermes_memory::HermesMemory, StatusCode> {
-    // Same executor environment and path semantics as the provider's native reader.
     let root = std::env::var_os("HERMES_HOME").filter(|v| !v.to_string_lossy().trim().is_empty())
         .map(|v| PathBuf::from(v.to_string_lossy().trim())).unwrap_or_else(|| host.home.join(".hermes"));
     app_workspace_memory::hermes_memory::HermesMemory::open(target, &host.id, &host.home, &root, create).map_err(path_error)

@@ -1,4 +1,3 @@
-//! Real editor/terminal widget dispatch; run with --test-threads=1 (global editor focus).
 #[path = "maximize_tests.rs"]
 mod maximize_tests;
 use super::support::Routing;
@@ -16,7 +15,6 @@ use iced::advanced::{Layout, Shell, layout, widget::Tree};
 use iced::{Element, Event, Font, Length, Pixels, Point, Rectangle, Size, Task};
 use iced_runtime::futures::futures::StreamExt;
 
-// Only terminal inputs, a real adjacent editor widget and emitted cross-domain data.
 struct Inputs {
     routing: Routing,
     editor: Editor,
@@ -55,8 +53,6 @@ impl Inputs {
                 crate::updates::Effect::AppendChat(text) => {
                     self.append_chat = Some(text);
                     self.editor.inner.lose_focus();
-                    // The host focuses its chat input, removing Iced focus from
-                    // the terminal. This fixture has no chat widget to focus.
                     tasks.push(iced_runtime::task::widget(
                         iced::advanced::widget::operation::focusable::unfocus(),
                     ));
@@ -214,7 +210,6 @@ impl Harness {
                     _,
                     iced_term::BackendCommand::Write(bytes),
                 ))) => {
-                    // Inspect the real widget's PTY delivery without executing typed commands.
                     writes.push(bytes);
                 }
                 Message::Terminal(e) => self.message(e).await,
@@ -350,8 +345,6 @@ async fn terminal_context_menu_preserves_selection_and_appends_to_chat_draft() {
 async fn terminal_focus_click_delivers_keys_in_both_directions() {
     let mut h = Harness::new().await;
     for turn in 0..3 {
-        // Separate clicks spatially so the editor does not classify a rapid
-        // round trip as double/triple click (which intentionally selects text).
         h.click(Point::new(120.0 + turn as f32 * 20.0, 80.0)).await;
         let before = h.app.editor.content();
         assert!(h.key().await.is_empty());
@@ -659,8 +652,6 @@ async fn terminal_context_menu_splits_the_clicked_pane() {
 
     let mut messages = Vec::new();
     {
-        // Leave room below the click for the full menu. Split Down is the
-        // fourth split entry, after the clipboard and chat actions.
         let mut ui = UserInterface::build(
             view(&h.app, h.workspace),
             Size::new(800.0, 800.0),
@@ -842,7 +833,6 @@ async fn terminal_split_routes_input_and_closes_empty_panes() {
     );
     assert!(h.app.routing.terminal.tabs[1].term.text().iter().all(|line| !line.contains("FIRST:")));
 
-    // The per-pane + button targets its pane even when the other pane owns focus.
     h.click(Point::new(350.0, 297.0)).await;
     let left_extra = h.app.routing.terminal.active_id.unwrap();
     assert_eq!(h.app.routing.terminal.panes.grid.get(left).unwrap().tabs, [first, left_extra]);
@@ -862,7 +852,6 @@ async fn terminal_split_routes_input_and_closes_empty_panes() {
     assert_eq!(h.app.routing.terminal.active_id, Some(first));
     assert_eq!(h.app.routing.terminal.panes.grid.get(right).unwrap().active_id, Some(second));
 
-    // Split the left pane again, leaving the right pane intact.
     click_split_menu(&mut h, Point::new(382.0, 297.0), 3).await;
     assert_eq!(h.app.routing.terminal.panes.grid.len(), 3);
     let bottom = h.app.routing.terminal.panes.focused;
@@ -875,7 +864,6 @@ async fn terminal_split_routes_input_and_closes_empty_panes() {
     assert!(regions[&bottom].y > regions[&left].y);
     assert_eq!(regions[&right].height, 220.0);
 
-    // The native renderer must paint a visible separator across both themes.
     {
         use iced_runtime::user_interface::{Cache, UserInterface};
 
@@ -914,7 +902,6 @@ async fn terminal_split_routes_input_and_closes_empty_panes() {
         )));
     }
 
-    // The short bottom pane can still be split and the new tab can be closed.
     click_split_menu(&mut h, Point::new(382.0, 407.0), 3).await;
     assert_eq!(h.app.routing.terminal.panes.grid.len(), 4);
     let small_pane_id = h.app.routing.terminal.active_id.unwrap();

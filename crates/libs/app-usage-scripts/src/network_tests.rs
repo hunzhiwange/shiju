@@ -125,7 +125,6 @@ async fn usage_scripts_network_rejects_invalid_input() {
         custom(&denied_url).send_request(2, std::slice::from_ref(&base)).await,
         Err(NetworkError::DestinationDenied)
     );
-    // Even an independently authorized redirect target must receive no request.
     assert_eq!(
         custom(&base).send_request(2, &[base.clone(), denied_url]).await,
         Err(NetworkError::Redirect)
@@ -199,7 +198,6 @@ async fn usage_scripts_network_timeout_covers_response_body() {
             assert_ne!(stream.read_buf(&mut request).await.unwrap(), 0);
         }
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n{").await.unwrap();
-        // Keep the response open until the client times out and closes it.
         assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
     });
     let script = prepare(UsageTemplate::Custom, json!({"url": base.as_str(), "method": "GET"}), "");

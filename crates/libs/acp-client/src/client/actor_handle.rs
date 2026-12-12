@@ -1,12 +1,6 @@
-//! ACP actor 句柄生命周期和请求通道。
-
 use super::*;
 
 impl AcpClient {
-    /// 启动后台 actor 线程。
-    ///
-    /// 如果 actor 已在运行则直接返回 `Ok(())`。启动失败会返回初始化或线程创建
-    /// 相关错误，并清理已记录的 actor 状态。
     pub async fn start(&self) -> Result<(), AcpError> {
         {
             let state = self.actor_state.lock();
@@ -44,7 +38,6 @@ impl AcpClient {
         }
     }
 
-    /// 关闭后台 actor 和当前代理进程。
     pub async fn close(&self) -> Result<(), AcpError> {
         let mut handle = {
             let mut state = self.actor_state.lock();

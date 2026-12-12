@@ -1,5 +1,3 @@
-//! Execution-host adapter for xAI device authorization.
-
 use super::{
     codex_device::send,
     credential_file::XaiCredential,
@@ -39,7 +37,6 @@ pub struct XaiDeviceAuth {
     client: Client,
 }
 
-/// Only the challenge is public. The discovered token endpoint and grant stay on the host.
 pub struct XaiDeviceStart {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
@@ -176,7 +173,6 @@ impl XaiDeviceAuth {
         Ok(XaiDeviceStart { response, flow_id, grant })
     }
 
-    /// Commit the credential only while its original scoped flow is still pending.
     pub async fn poll(
         &self,
         flows: &AuthFlows,
@@ -290,7 +286,6 @@ fn complete_account(
     if !valid_token(&tokens.access_token) || !valid_token(&tokens.refresh_token) {
         return Err(AuthErrorCode::UpstreamFailure);
     }
-    // These claims come from the host's TLS token exchange, never from caller-provided tokens.
     let claims = tokens
         .id_token
         .as_deref()

@@ -54,12 +54,8 @@ mod linux_kilocode;
 #[path = "linux/autohand.rs"]
 mod linux_autohand;
 
-/// A per-adapter driver is registered only for targets covered by its release review.
 pub(in crate::acp) struct LinuxDriver {
-    /// ACP CLI wire protocol demonstrated by this release on the current target.
     pub protocol: model_protocols::ModelProtocol,
-    /// Recheck target-specific artifact identity and the isolation used by this launch.
-    /// The profile variant of the config also carries the host's launch reference.
     pub verify_host: fn(&agent_config::schema::AcpAgentConfig) -> anyhow::Result<()>,
     pub configure: fn(&mut AcpLaunchProfile, &str, &str) -> anyhow::Result<()>,
 }
@@ -108,13 +104,9 @@ impl LinuxDriver {
             command, args, ..Default::default()
         };
         if agent == "aionrs" {
-            // This configuration comes only from the registry result above,
-            // never from request input. Actual launches still use verify_host.
             return linux_aionrs::verify_discovered_entry(&config).is_ok();
         }
         if agent == "auggie" {
-            // Only this invocation's fully reviewed registry result reaches here.
-            // Preview availability never replaces the launch/spawn integrity checks.
             return linux_auggie::verify_discovered_entry(&config).is_ok();
         }
         self.verify_entry(agent, &config, &config.command, &config.args).is_ok()
@@ -139,10 +131,6 @@ impl LinuxDriver {
     }
 }
 
-/// This advertises reviewed CLI binding support, not availability for every model.
-/// Each selected model must pass launch_route before private configuration is written.
-/// Only explicitly supported platforms are published for each route.
-/// Patched adapters stay unavailable until their reviewed artifact is installed.
 pub fn capabilities(
     agent: &str,
 ) -> Vec<vw_api_acp_model::acp_model_source::AcpModelSourceCapability> {
@@ -160,7 +148,6 @@ pub fn capabilities(
                     && (backend != "glm-acp-agent" || super::verify_glm_launch_arguments(&[]).is_ok()),
             )
         }
-        // Custom keys retain explicit CLI-local configuration.
         None => (true, false),
     };
     #[cfg(not(windows))]
@@ -220,8 +207,6 @@ fn non_windows_model_sources(agent: &str) -> (bool, bool) {
                 entry.is_some_and(|(_, args)| super::verify_glm_launch_arguments(&args).is_ok())
             })
     } else {
-        // iFlow's explicit Linux managed requests retain their existing
-        // reviewed entry. Public discovery awaits per-architecture evidence.
         cfg!(all(target_os = "macos", target_arch = "aarch64"))
             && verified_release(agent).is_some()
             && (!patched
@@ -236,7 +221,6 @@ fn non_windows_model_sources(agent: &str) -> (bool, bool) {
     (cli_local, verified)
 }
 
-/// These are evidence bounds, never a compatibility claim for a newer release.
 pub fn verified_release(agent: &str) -> Option<&'static str> {
     Some(match agent {
         "antigravity" if acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET => "1.5.27",
@@ -287,7 +271,6 @@ pub fn verified_release(agent: &str) -> Option<&'static str> {
     })
 }
 
-/// The source is the reviewed CLI's actual wire format, never the upstream target.
 pub fn source_protocol(
     agent: &str,
     api: &model_types::ApiInfo,
@@ -314,8 +297,6 @@ pub fn source_protocol(
     })
 }
 
-/// Startup uses the same deployment/authentication selector as the relay. Dynamic
-/// payload capabilities are checked again when each actual request is dispatched.
 pub fn launch_route(
     agent: &str,
     profile: &AcpLaunchProfile,
@@ -356,7 +337,6 @@ pub fn configure(
     let agent = acp_agent_registry::agent_registry::desktop_permission_agent(agent).unwrap_or(agent);
     #[cfg(windows)]
     if agent != "antigravity" {
-        // Antigravity checks the generated request reference in its own driver.
         super::verify_session_model_config(agent, profile.config())?;
     }
     let route = launch_route(agent, profile)?;
@@ -364,8 +344,6 @@ pub fn configure(
         driver.verify(agent, profile.config())?;
         #[cfg(target_os = "linux")]
         if agent == "auggie" {
-            // Same profile, immediately after the complete check above; no await
-            // or caller-supplied replacement can intervene before configuration.
             return auggie::configure_linux_verified(profile, endpoint, directory);
         }
         return (driver.configure)(profile, endpoint, directory);

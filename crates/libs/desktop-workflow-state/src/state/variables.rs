@@ -1,7 +1,3 @@
-//! # Workflow 变量状态操作
-//!
-//! 该模块处理环境变量和会话变量面板、编辑器、提交与删除逻辑。
-
 use super::*;
 
 impl WorkflowState {

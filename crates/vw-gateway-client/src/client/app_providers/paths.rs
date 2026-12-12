@@ -5,7 +5,6 @@ use vw_api_app_identity::{AppId};
 
 
 impl GatewayClient {
-    /// Native transport only; token authorizes the selected execution host independently.
     pub async fn app_provider_paths(
         &self,
         app: AppId,

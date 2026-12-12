@@ -1,4 +1,3 @@
-//! No batch/shell invocation. Every child enters a private Job before it runs.
 use super::*;
 use acp_host_io::windows_job::WindowsJob;
 use app_lifecycle::operations::{self, Phase};
@@ -69,8 +68,6 @@ pub(crate) fn execute(mut cmd: Command, install: bool, initialize: bool) -> Resu
             if let Some(stream) = stdout {
                 let mut stream = stream.take(16385);
                 if initialize {
-                    // These servers may remain alive waiting for the next RPC.
-                    // Keep stdin open until their response, then shut down the job.
                     BufReader::new(stream)
                         .read_until(b'\n', &mut bytes)
                         .await

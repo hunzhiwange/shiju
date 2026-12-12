@@ -1,5 +1,3 @@
-//! DeepSeek Harness Web and Desktop share one account grant on the execution host.
-
 use super::{
     copilot::{read_json_limited, valid_token},
     dsh_login::{
@@ -33,8 +31,6 @@ const DEVICE_RECORD: &str = "deepseek-account-platform/device";
 const STATUS_PATH: &str = "/auth-api/v0/users/current";
 const MAX_STATUS_BYTES: usize = 64 * 1024;
 
-/// Access to the native slot. The executor must resolve its home and prove the
-/// requesting scope owns that slot before constructing this handle.
 #[derive(Clone, Copy)]
 pub struct DshAccount<'a> {
     home: &'a Path,
@@ -115,8 +111,6 @@ impl<'a> DshAccount<'a> {
         })
     }
 
-    /// Read an authorized native slot without provisioning transaction storage.
-    /// The executor must prove the scope owns the native slot before calling.
     pub async fn read_account(
         home: &'a Path,
         transactions: Option<&'a ProviderTransactions>,
@@ -132,7 +126,6 @@ impl<'a> DshAccount<'a> {
         .await
     }
 
-    /// Confirm that this scope owns the requested local grant without sending it upstream.
     pub fn require_account(
         home: &'a Path,
         transactions: Option<&'a ProviderTransactions>,
@@ -169,8 +162,6 @@ impl<'a> DshAccount<'a> {
         credential_document(bytes.as_deref()).map_err(storage_error)
     }
 
-    /// Reads the current native grant and checks it against the fixed platform.
-    /// Only the scoped account DTO and a stable credential state are returned.
     pub async fn status(
         &self,
         locale: &str,
@@ -244,13 +235,10 @@ impl<'a> DshAccount<'a> {
         account(owner, state, None).map(Some)
     }
 
-    /// Removes the local login from both profiles. A valid foreign-issuer grant
-    /// can be cleared locally without sending its token anywhere.
     pub fn sign_out(&self) -> Result<(), AuthErrorCode> {
         self.clear_grant(false)
     }
 
-    /// Delete the selected shared grant without contacting the issuer.
     pub fn remove_account(
         &self,
         scope: AuthAccountScope<'_>,
@@ -335,7 +323,6 @@ impl<'a> DshAccount<'a> {
     }
 }
 
-/// A browser attempt bound to the native slot and the grant it observed.
 pub struct DshAccountLogin<'a> {
     account: DshAccount<'a>,
     login: DshLogin,
@@ -461,7 +448,6 @@ fn records_mut(document: &mut Yaml) -> &mut Mapping {
 }
 
 fn yaml_record(payload: serde_json::Value) -> Result<Yaml, AuthErrorCode> {
-    // JSON text preserves numeric scalars with serde_json arbitrary_precision enabled.
     let json = serde_json::to_string(&serde_json::json!({"kind": "grant", "payload": payload}))
         .map_err(|_| AuthErrorCode::StorageUnavailable)?;
     serde_yaml::from_str(&json).map_err(|_| AuthErrorCode::StorageUnavailable)

@@ -64,7 +64,6 @@ pub fn copy_modal_editor_action(git_copy_modal_editor: &mut text_editor::Content
     (*git_copy_modal_editor).perform(action);
 }
 
-/// 打开复制弹窗；主题与字体参数由宿主投影。
 pub fn open_copy_modal_with_text(
     show: &mut bool, use_color: &mut bool,
     editor: &mut iced::widget::text_editor::Content,

@@ -45,7 +45,6 @@ pub fn help_text(locale: config_ui::DesktopLocale) -> &'static str {
 "#)
 }
 
-/// Local help visibility and rendering; copy/close are explicit host effects.
 pub fn view_overlays<'a, Message: SelectionMessage + 'static>(
     visible: bool,
     locale: config_ui::DesktopLocale,

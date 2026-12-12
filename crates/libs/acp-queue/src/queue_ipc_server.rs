@@ -1,15 +1,3 @@
-//! 队列所有者服务端的连接处理与任务调度。
-//!
-//! 本模块实现后台队列所有者的服务端逻辑，负责监听 IPC 请求、维护待处理任务队列，
-//! 并将外部请求转交给当前活动会话控制器执行。
-//!
-//! # 主要组件
-//!
-//! - QueueOwnerSocketLease：描述当前队列所有者占有的套接字租约
-//! - QueueTask：表示一项待执行的会话任务及其响应通道
-//! - QueueOwnerControlHandlers：抽象对活动会话的控制能力
-//! - SessionQueueOwner：管理监听、排队、发送和关闭的核心服务对象
-
 #[cfg(unix)]
 use std::collections::VecDeque;
 use std::io;
@@ -45,20 +33,12 @@ use acp_types::types::{PermissionMode, SessionResumePolicy};
 #[cfg(unix)]
 use acp_types::{NonInteractivePermissionPolicy, text_prompt};
 
-/// 当前队列所有者占有的套接字租约信息。
-///
-/// 它描述服务端实际监听的套接字路径，以及与租约记录对应的 owner 代次，
-/// 用于帮助客户端识别返回消息是否来自当前有效的 owner。
 #[derive(Debug, Clone)]
 pub struct QueueOwnerSocketLease {
     pub socket_path: PathBuf,
     pub owner_generation: Option<u64>,
 }
 
-/// 一项排队中的会话任务。
-///
-/// 任务中不仅包含 prompt 内容，还包含权限模式、恢复策略、超时、
-/// 输出抑制等运行控制参数，以及把结果回写给客户端的响应通道。
 #[derive(Clone)]
 pub struct QueueTask {
     pub request_id: String,
@@ -85,10 +65,6 @@ impl QueueTask {
     }
 }
 
-/// 活动会话控制器需要提供的最小控制接口。
-///
-/// 队列所有者本身不关心底层会话具体如何实现，只依赖这里约定的取消、
-/// 切换模式、切换模型和更新配置能力。
 #[async_trait]
 pub trait QueueOwnerControlHandlers: Send + Sync {
     async fn cancel_prompt(&self) -> Result<bool, QueueConnectionError>;
@@ -110,10 +86,8 @@ pub trait QueueOwnerControlHandlers: Send + Sync {
     ) -> Result<SetSessionConfigOptionResponse, QueueConnectionError>;
 }
 
-/// 队列深度变化时触发的回调。
 pub type QueueDepthChangedCallback = Arc<dyn Fn(usize) + Send + Sync>;
 
-/// 创建 `SessionQueueOwner` 时可选的行为配置。
 #[derive(Clone, Default)]
 pub struct SessionQueueOwnerOptions {
     pub max_queue_depth: Option<usize>,
@@ -178,10 +152,6 @@ struct QueueOwnerState {
     closed: bool,
 }
 
-/// 后台会话队列所有者服务对象。
-///
-/// 该对象持有监听循环、待处理队列、关闭信号和活动控制器引用，
-/// 用于把外部 IPC 请求串行地接入当前会话执行环境。
 pub struct SessionQueueOwner {
     #[cfg(unix)]
     control_handlers: Arc<dyn QueueOwnerControlHandlers>,

@@ -1,4 +1,3 @@
-//! Render the dialogue and quick message forms and exercise their real controls.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::dialogue_inputs::quick;

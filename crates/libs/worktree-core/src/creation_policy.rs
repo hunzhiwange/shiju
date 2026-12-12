@@ -1,4 +1,3 @@
-//! Shared preflight for ordinary and fork checkout creation.
 use super::{
     Error,
     native::{run_git, worktree_root},
@@ -21,8 +20,6 @@ pub async fn prepare(
     if settings.fetch_before_create {
         fetch_upstream(primary).await?;
     }
-    // Resolve the selected root once, then require each checkout's real parent
-    // to remain this directory immediately before invoking Git.
     if tokio::fs::symlink_metadata(&root)
         .await
         .is_ok_and(|metadata| metadata.file_type().is_symlink())
@@ -86,7 +83,6 @@ async fn fetch_upstream(primary: &str) -> Result<(), Error> {
             )
         })??;
     if !output.status.success() {
-        // Git stderr may include credential-bearing remote URLs.
         return Err(Error::Invalid(
             "Creation fetch failed; check the configured upstream remote and credentials".into(),
         ));

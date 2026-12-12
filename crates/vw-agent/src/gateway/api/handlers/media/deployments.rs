@@ -128,7 +128,6 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
                 key
             };
 
-            // The exact account and configured API base authorize managed media endpoints.
             let advertised = if managed {
                 if !account_grants.contains_key(&base) {
                     let found =
@@ -225,7 +224,6 @@ async fn project_routes(selected: Option<(String, String)>) -> Result<Vec<Route>
                         capabilities
                     }
                 };
-                // A selected deployment can also supply the file ASR needed by frame fallback.
                 if selected.as_ref().is_some_and(|(_, id)| id != model_id) {
                     capabilities.retain(|cap| *cap == Cap::FileAsr);
                 }

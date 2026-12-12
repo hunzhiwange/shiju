@@ -1,4 +1,3 @@
-//! Fixed Dsh paths, retained directory handles and native locks.
 use super::{Snapshot, invalid};
 use crate::providers::live::write_guard::WriteError;
 
@@ -16,7 +15,6 @@ use std::{
     path::Path,
 };
 use vw_api_app_identity::{AppId};
-/// All target directories are retained and locked before any bytes are prepared.
 pub struct DshFiles {
     pub guard: AppWriteGuard,
     keys: Vec<String>,
@@ -45,7 +43,6 @@ fn child(parent: &File, name: &str, create: bool) -> Result<Option<File>, WriteE
             invalid()
         };
     }
-    // SAFETY: new descriptor, owned once; every component was opened without following links.
     let f = unsafe { File::from_raw_fd(fd) };
     let m = f.metadata().map_err(|_| WriteError::Io)?;
     if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o022 != 0 {
@@ -128,7 +125,6 @@ impl DshFiles {
                     return invalid();
                 }
             }
-            // Symlink aliases are rejected by child; actual duplicate directory identities are rejected by the shared guard.
             locks.push(NativeLock::acquire(&dir, "cordis.patch.yml.lock")?);
             targets.push(DirectoryTarget {
                 key: name.into(),
@@ -218,8 +214,6 @@ impl DshFiles {
         })
     }
 }
-/// The account slot shares the provider adapter's physical application guard
-/// and the native DSH lock, without opening or provisioning any profile files.
 #[cfg(target_os = "macos")]
 pub(crate) struct DshCredentials<'a> {
     home: &'a Path,
@@ -270,7 +264,6 @@ impl<'a> DshCredentials<'a> {
     }
 }
 
-/// Dsh's exclusive-create `<file>.lock` protocol; never remove an unknown or live owner's lock.
 struct NativeLock {
     parent: File,
     name: CString,
@@ -293,7 +286,6 @@ impl NativeLock {
         if fd < 0 {
             return Err(WriteError::Conflict);
         }
-        // SAFETY: newly created exclusive descriptor, consumed once.
         let mut f = unsafe { File::from_raw_fd(fd) };
         let m = f.metadata().map_err(|_| WriteError::Io)?;
         let lock = Self { parent, name, dev: m.dev(), ino: m.ino() };
@@ -327,12 +319,10 @@ impl Drop for NativeLock {
         }
     }
 }
-/// Read observations without creating directories or taking native write locks.
 pub fn read(home: &Path) -> Result<Snapshot, WriteError> {
     read_files(home, &["credentials", "home", "web", "desktop", "headless", "acp"])
 }
 
-/// Read only the profile patches that can contain MCP declarations.
 pub fn read_mcp_profiles(home: &Path) -> Result<Snapshot, WriteError> {
     read_files(home, &["web", "desktop", "headless", "acp"])
 }

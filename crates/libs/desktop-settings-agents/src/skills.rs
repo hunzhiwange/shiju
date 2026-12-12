@@ -1,7 +1,4 @@
 use crate::help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help};
-// 系统设置中委托代理默认技能和访问策略的界面拼装。
-//
-// 本模块只负责把已发现的技能目录映射成代理级默认注入选择控件。
 
 use super::shared::is_dark_theme;
 use desktop_ui_controls::system_settings_common::{

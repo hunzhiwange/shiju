@@ -1,5 +1,3 @@
-//! 仅为库内私有行为测试组合远程命令；完整 CLI 集成测试保留在 vw-cli。
-
 use clap::{Parser, Subcommand};
 use super::{
     ApiArgs, ApiOptions, RootApiCommands, RootConfigCommands, cli_workbench::WorkbenchArgs,

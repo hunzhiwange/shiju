@@ -1,9 +1,7 @@
-// 租户头解析与注入属于共享请求边界，不依赖宿主路由。
 use super::*;
 use axum::{Extension, Router, body::Body, http::{HeaderValue, StatusCode}, middleware, routing::get};
 use tower::util::ServiceExt;
 
-// 租户路由回显扩展中的作用域，用于证明请求头已完成解析和注入。
 fn tenant_test_router() -> Router {
     Router::new()
         .route(

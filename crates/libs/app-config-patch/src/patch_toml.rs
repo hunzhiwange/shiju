@@ -1,5 +1,3 @@
-//! Named TOML table/key edits. File selection, authorization, locks and commit
-//! belong to callers; no partial document is returned after an error.
 use toml_edit::{DocumentMut, InlineTable, Item, Table, TableLike};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,17 +9,12 @@ pub enum PatchError {
 
 #[derive(Default)]
 pub struct TomlPatch {
-    /// Paths are literal key segments, including quoted keys containing dots.
-    /// Explicit targets win over remove. Missing table ancestors are created.
     pub set: Vec<(Vec<String>, Item)>,
     pub remove: Vec<Vec<String>>,
-    /// Existing values are kept, even when different from the seed.
     pub seed: Vec<(Vec<String>, Item)>,
 }
 
 impl TomlPatch {
-    /// Prepare bytes in a private document; missing files start empty.
-    /// Invalid UTF-8/TOML and non-table ancestors fail with payload-free errors.
     pub fn apply(&self, pre: Option<&[u8]>) -> Result<Vec<u8>, PatchError> {
         let mut doc = parse(pre.unwrap_or_default())?;
         for path in self

@@ -1,5 +1,3 @@
-//! Application-specific projections for native MCP configurations.
-
 pub mod claude;
 #[cfg(test)]
 mod claude_tests;

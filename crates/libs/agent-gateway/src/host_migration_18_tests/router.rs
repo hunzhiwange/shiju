@@ -1,6 +1,3 @@
-// 验证路由层对认证、租户上下文及各类端点的装配。
-
-// 同一路由会从处理器路由和完整应用两条装配路径验证，防止注册遗漏。
 use axum::Router;
 fn build_router(cors: Vec<String>) -> Router {
     crate::router::build_router_with_auth(cors, Router::new(), gateway_global::router(), gateway_global::router(), Router::new())

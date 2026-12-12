@@ -1,4 +1,3 @@
-//! Read-only Claude Desktop presence on the authorized execution host.
 use std::{
     io,
     path::{Path, PathBuf},
@@ -15,15 +14,10 @@ pub enum DesktopPlatform {
 #[derive(Debug, PartialEq, Eq)]
 pub struct DesktopPresence {
     pub supported: bool,
-    /// None means application detection is unavailable, never “not installed”.
     pub app_bundles: Option<Vec<PathBuf>>,
-    /// Existing configuration directories are observations, not installation proof.
     pub config_directories: Vec<PathBuf>,
 }
 
-/// `base` is home on macOS, LocalAppData on Windows, XDG config root on Linux.
-/// `applications` is the host's system Applications directory on macOS.
-/// Inputs must be an authorized host snapshot, never client-supplied authority.
 pub fn probe(
     platform: DesktopPlatform,
     base: &Path,
@@ -53,7 +47,6 @@ pub fn probe(
         if directory(&exact)? {
             config_directories.push(exact);
         } else if platform == DesktopPlatform::Windows {
-            // Preserve the upstream versioned Windows config-directory fallback.
             let entries = match std::fs::read_dir(&config_root) {
                 Ok(entries) => Some(entries),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => None,

@@ -1,5 +1,3 @@
-//! Execute media generation and explicitly selected media models in chat.
-
 use std::borrow::Cow;
 
 use agent_gateway::api::media::{
@@ -360,7 +358,6 @@ fn execute_turn(
         .map_err(|code| code.message())?;
 
     let usage = session_port::ui_types::TokenUsage::default();
-    // Keep an inspectable trajectory without persisting the provider-bound image bytes.
     let raw = LlmRawArtifact::from_full_raw_rounds(
         turn_id.as_str(),
         &[json!({
@@ -419,7 +416,6 @@ async fn generate(
         return Err(Code::Conflict);
     }
 
-    // A resumed turn references the same job. A deliberate new turn gets a new ID.
     let mut hash = Sha256::new();
     let domain = match operation {
         MediaOperation::ImageGenerate => "shiju:image-generation-turn:v1",
@@ -459,7 +455,6 @@ fn has_attachment_markers(query: &str) -> bool {
 
 fn speech_text(query: &str) -> Cow<'_, str> {
     let query = query.trim();
-    // Desktop shortcuts insert a localized heading on a new line, even in an existing draft.
     let heading = [
         "请把下面这段文字合成为语音：",
         "請將以下文字轉成語音：",

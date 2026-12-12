@@ -1,7 +1,3 @@
-//! 渲染聊天消息分叉目标选择对话框。
-//!
-//! 本模块只负责把分叉目标选择转成明确的聊天消息，不直接执行会话或 worktree 操作。
-
 #[derive(Debug, Clone)]
 pub enum Event { CloseForkSessionDialog, ForkSessionAt { anchor: desktop_session::message::chat::fork::ForkSessionAnchor, target: desktop_session::message::chat::events::ForkSessionTarget } }
 

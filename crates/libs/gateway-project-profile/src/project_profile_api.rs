@@ -1,4 +1,3 @@
-//! Project profile maintenance runs exclusively on the authorized gateway host.
 use super::GatewayProjectProfileClient;
 use gateway_project::encode_path_segment;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -25,7 +24,6 @@ impl std::fmt::Display for ProjectProfileApiError {
 }
 impl std::error::Error for ProjectProfileApiError {}
 
-/// Project and tenant are checked against the endpoint before any request.
 #[derive(Debug, Clone)]
 pub struct ProjectProfileApiScope {
     pub project: ProjectScope,
@@ -44,8 +42,6 @@ pub struct ProjectProfileDeleted {
     pub deleted: bool,
 }
 
-/// Persisted outcome, read after reconnect without resubmitting application.
-/// A missing outcome is not evidence that a previous write never started.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectProfileStoredResult {
@@ -79,7 +75,6 @@ impl GatewayProjectProfileClient {
         self.project_profile_read(scope, "/current").await
     }
 
-    /// Snapshot availability is decided by the executor; never substitute local state.
     pub async fn project_profile_create(&self, scope: &ProjectProfileApiScope, name: &str) -> Result<ProjectProfile, ProjectProfileApiError> {
         self.project_profile_write(reqwest::Method::POST, "", scope, None, Some(name)).await
     }
@@ -89,7 +84,6 @@ impl GatewayProjectProfileClient {
         self.project_profile_write(reqwest::Method::PATCH, &path, scope, Some(expected_version), Some(name)).await
     }
 
-    /// Replaces only the requested application group on the execution host.
     pub async fn project_profile_resnapshot(&self, scope: &ProjectProfileApiScope, id: &ProjectProfileId, expected_version: u64) -> Result<ProjectProfile, ProjectProfileApiError> {
         let path = format!("{}/resnapshot", profile_path(id)?);
         self.project_profile_write(reqwest::Method::POST, &path, scope, Some(expected_version), None).await
@@ -100,13 +94,10 @@ impl GatewayProjectProfileClient {
         self.project_profile_write(reqwest::Method::DELETE, &path, scope, Some(expected_version), None).await
     }
 
-    /// Clears the selected marker without undoing native configuration.
     pub async fn project_profile_clear(&self, scope: &ProjectProfileApiScope) -> Result<ProjectProfileCurrent, ProjectProfileApiError> {
         self.project_profile_write(reqwest::Method::POST, "/current/clear", scope, None, None).await
     }
 
-    /// Read-only preview on the execution host. The current server returns 503
-    /// until native observations are wired; its success schema is not frozen.
     pub async fn project_profile_preview(
         &self, scope: &ProjectProfileApiScope, id: &ProjectProfileId, expected_version: u64,
     ) -> Result<serde_json::Value, ProjectProfileApiError> {
@@ -114,10 +105,6 @@ impl GatewayProjectProfileClient {
         self.project_profile_write(reqwest::Method::POST, &path, scope, Some(expected_version), None).await
     }
 
-    /// Submit exactly once using the native no-retry/no-redirect transport.
-    /// On a transport error the outcome is unknown: read current/result after
-    /// reconnect. Neither this method nor result reads automatically replay apply.
-    /// The server currently returns 503; no successful admission schema exists yet.
     pub async fn project_profile_apply(
         &self, scope: &ProjectProfileApiScope, id: &ProjectProfileId, expected_version: u64,
     ) -> Result<serde_json::Value, ProjectProfileApiError> {
@@ -125,16 +112,12 @@ impl GatewayProjectProfileClient {
         self.project_profile_write(reqwest::Method::POST, &path, scope, Some(expected_version), None).await
     }
 
-    /// Read the latest persisted group result, preserving partial, uncaptured,
-    /// cancelled and per-item outcomes. This is not an operation-specific receipt.
     pub async fn project_profile_result(
         &self, scope: &ProjectProfileApiScope,
     ) -> Result<ProjectProfileStoredResult, ProjectProfileApiError> {
         self.project_profile_read(scope, "/current/result").await
     }
 
-    /// Query an admitted operation without restarting it. The current server has
-    /// no admitted operations and returns 404; retain that structured error.
     pub async fn project_profile_progress(
         &self, scope: &ProjectProfileApiScope, operation_id: &str,
     ) -> Result<serde_json::Value, ProjectProfileApiError> {
@@ -142,8 +125,6 @@ impl GatewayProjectProfileClient {
         self.project_profile_read(scope, &path).await
     }
 
-    /// Request cancellation once. Only the executor can confirm cancellation;
-    /// a failed request does not synthesize a cancelled result.
     pub async fn project_profile_cancel(
         &self, scope: &ProjectProfileApiScope, operation_id: &str,
     ) -> Result<serde_json::Value, ProjectProfileApiError> {

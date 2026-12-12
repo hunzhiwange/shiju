@@ -1,10 +1,7 @@
-//! 工作流运行参数草稿与文档输入投影。
-
 use super::*;
 
 impl WorkflowState {
     pub fn open_saved_app_run_prompt(&mut self, uuid: String) {
-        // 回填上次运行的 query，输入项的值在参数加载完成后再按名称覆盖。
         let query =
             self.last_run_drafts.get(&uuid).map(|draft| draft.query.clone()).unwrap_or_default();
         self.saved_app_run_prompt = Some(WorkflowRunPromptDraft {
@@ -44,7 +41,6 @@ impl WorkflowState {
         prompt.loading = false;
         match result {
             Ok(mut inputs) => {
-                // 结构以文档为准，但用上次运行缓存的同名输入值回填，方便重复测试。
                 if let Some(cached) = self.last_run_drafts.get(uuid) {
                     for input in inputs.iter_mut() {
                         if let Some(remembered) = cached.inputs.iter().find(|cached_input| {
@@ -92,7 +88,6 @@ impl WorkflowState {
         }
     }
 
-    /// 缓存本次运行填写的参数草稿，供下次打开同一应用的运行弹窗时回填。
     pub fn remember_saved_app_run_draft(&mut self, prompt: WorkflowRunPromptDraft) {
         let mut draft = prompt;
         draft.loading = false;

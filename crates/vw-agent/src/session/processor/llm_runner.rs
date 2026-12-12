@@ -1,4 +1,3 @@
-//! Transport scope adapter for session-engine's stream processor.
 use crate::session::llm;
 use crate::session::message::AssistantError;
 use crate::tools::ToolSpec;
@@ -47,8 +46,6 @@ fn spawn_llm_stream_thread(
 use spawn_real_llm_stream_thread as spawn_llm_stream_thread;
 
 fn llm_stream_runtime() -> std::io::Result<&'static tokio::runtime::Runtime> {
-    // The SDK pools HTTP connections across turns. Their dispatch tasks must
-    // outlive the stream thread that opened them.
     static RUNTIME: once_cell::sync::OnceCell<tokio::runtime::Runtime> =
         once_cell::sync::OnceCell::new();
     RUNTIME.get_or_try_init(|| {

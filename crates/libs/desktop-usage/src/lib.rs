@@ -1,4 +1,3 @@
-//! Usage center state, local views, and authoritative snapshot operations.
 pub mod utils;
 pub mod models;
 pub mod apps_usage_cards;

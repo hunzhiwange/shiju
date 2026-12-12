@@ -1,8 +1,3 @@
-//! PostgreSQL 记忆后端的 `Memory` trait 实现。
-//!
-//! 本文件只负责把通用记忆操作映射到 PostgreSQL SQL 语句。阻塞式数据库客户端统一放入
-//! `spawn_blocking`，避免占用异步运行时工作线程。
-
 use super::super::traits::{Memory, MemoryCategory, MemoryEntry};
 use super::PostgresMemory;
 use anyhow::{Context, Result};
@@ -123,23 +118,10 @@ impl PostgresMemory {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Memory for PostgresMemory {
-    /// 返回该记忆后端的稳定名称。
     fn name(&self) -> &str {
         "postgres"
     }
 
-    /// 写入或更新一条记忆。
-    ///
-    /// # 参数
-    ///
-    /// - `key`: 记忆的唯一键。
-    /// - `content`: 需要保存的正文。
-    /// - `category`: 记忆分类。
-    /// - `session_id`: 可选会话范围，存在时用于按会话过滤。
-    ///
-    /// # 错误
-    ///
-    /// 当阻塞任务调度失败或 PostgreSQL 写入失败时返回错误。
     async fn store(
         &self,
         key: &str,
@@ -154,7 +136,6 @@ impl Memory for PostgresMemory {
         tokio::task::spawn_blocking(move || -> Result<()> {
             let now = Utc::now();
             let mut client = client.lock();
-            // 表名由构造阶段完成限定与校验，参数值仍全部使用绑定参数，避免把用户输入拼进 SQL。
             let stmt = Self::store_statement(&qualified_table);
 
             let id = Uuid::new_v4().to_string();
@@ -175,17 +156,6 @@ impl Memory for PostgresMemory {
         .await?
     }
 
-    /// 按查询文本召回记忆。
-    ///
-    /// # 参数
-    ///
-    /// - `query`: 用于匹配 key 和 content 的关键词；空字符串表示只按时间取最近记录。
-    /// - `limit`: 最大返回条数。
-    /// - `session_id`: 可选会话过滤条件。
-    ///
-    /// # 错误
-    ///
-    /// 当查询执行失败、行转换失败或阻塞任务失败时返回错误。
     async fn recall(
         &self,
         query: &str,
@@ -208,11 +178,6 @@ impl Memory for PostgresMemory {
         .await?
     }
 
-    /// 按唯一键读取单条记忆。
-    ///
-    /// # 错误
-    ///
-    /// 当数据库查询或结果转换失败时返回错误。
     async fn get(&self, key: &str) -> Result<Option<MemoryEntry>> {
         let client = self.client.clone();
         let qualified_table = self.qualified_table.clone();
@@ -228,16 +193,6 @@ impl Memory for PostgresMemory {
         .await?
     }
 
-    /// 列出指定分类和会话范围内的记忆。
-    ///
-    /// # 参数
-    ///
-    /// - `category`: 可选分类过滤。
-    /// - `session_id`: 可选会话过滤。
-    ///
-    /// # 错误
-    ///
-    /// 当数据库查询或结果转换失败时返回错误。
     async fn list(
         &self,
         category: Option<&MemoryCategory>,
@@ -259,11 +214,6 @@ impl Memory for PostgresMemory {
         .await?
     }
 
-    /// 删除指定键对应的记忆，并返回是否实际删除了记录。
-    ///
-    /// # 错误
-    ///
-    /// 当删除语句执行失败时返回错误。
     async fn forget(&self, key: &str) -> Result<bool> {
         let client = self.client.clone();
         let qualified_table = self.qualified_table.clone();
@@ -278,11 +228,6 @@ impl Memory for PostgresMemory {
         .await?
     }
 
-    /// 统计当前 PostgreSQL 记忆表中的记录数。
-    ///
-    /// # 错误
-    ///
-    /// 当查询失败或数据库返回无法转换为 `usize` 的计数时返回错误。
     async fn count(&self) -> Result<usize> {
         let client = self.client.clone();
         let qualified_table = self.qualified_table.clone();
@@ -298,9 +243,6 @@ impl Memory for PostgresMemory {
         .await?
     }
 
-    /// 执行轻量健康检查。
-    ///
-    /// 返回 `false` 表示连接不可用、阻塞任务失败或数据库未响应。
     async fn health_check(&self) -> bool {
         let client = self.client.clone();
         tokio::task::spawn_blocking(move || client.lock().simple_query("SELECT 1").is_ok())

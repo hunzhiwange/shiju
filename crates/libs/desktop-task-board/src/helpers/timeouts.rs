@@ -1,4 +1,3 @@
-//! 有界超时扫描。
 use desktop_task_model::{Task, TaskStatus, TaskBoardSettings};
 use runtime_time::now_ms;
 use super::execution::{

@@ -1,10 +1,7 @@
-//! 验证技能能力策略只解析配置模式，不允许模型自行扩权。
-
 use super::{CapabilityPolicyResolution, resolve_skill_capabilities};
 use config_agent::DelegateCapabilityPolicy;
 
 #[test]
-// 模型只能在预先配置的能力范围内选择，不能借输出内容自行扩大权限。
 fn skill_capability_policy_resolves_both_modes_without_model_self_authorization() {
     let skills = ["review", "rustcodegraph", "disabled"];
     let strict_skills = resolve_skill_capabilities(

@@ -1,4 +1,3 @@
-//! Observe Host FS callbacks at the ACP session boundary.
 use super::*;
 use agent_client_protocol::{
     Agent, InitializeRequest, NewSessionRequest, PromptRequest, ProtocolVersion,

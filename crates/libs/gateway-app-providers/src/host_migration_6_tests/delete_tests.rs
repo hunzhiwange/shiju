@@ -25,7 +25,6 @@ fn setup(root: &Path) -> (Router, GlobalDatabase) {
     let settings = GatewaySettingsStore::new(db.clone()).unwrap();
     for app in ["kimi", "opencode", "claude"] {
         for id in ["used", "unused"] {
-            // These catalog records may precede provider-session profile support.
             settings
                 .upsert(
                     &tenant("a"),
@@ -61,7 +60,6 @@ async fn cc04_delete_sdk_http_rejects_members_and_deletes_only_unused_rows() {
     std::fs::write(&kimi, kimi_bytes).unwrap();
     std::fs::write(&opencode, open_bytes).unwrap();
     let (app, db) = setup(root.path());
-    // Current native persistence has only catalog records: no managed direct/route writer.
     let namespaces: Vec<String> = db
         .connect_sqlite()
         .unwrap()

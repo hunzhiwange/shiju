@@ -236,7 +236,6 @@ async fn rejects(fixture: Fixture) -> anyhow::Result<()> {
     }
     assert_eq!(fs::read_to_string(fixture.home.join(".kimi-code/config.toml"))?, CONFIG);
 
-    // The isolated execution home has no native keychain directory.
     let absent = format!("fixture-{}abc", uuid::Uuid::new_v4().simple());
     let response = gateway.put(&absent, AGY, "c", SKEY).await?;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);

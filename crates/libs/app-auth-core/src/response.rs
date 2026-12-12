@@ -1,5 +1,3 @@
-//! Bounded upstream authentication responses and token validation.
-
 use reqwest::Response;
 use serde::de::DeserializeOwned;
 use std::time::{SystemTime, UNIX_EPOCH};

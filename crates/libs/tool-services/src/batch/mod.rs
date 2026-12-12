@@ -1,8 +1,3 @@
-//! 批量工具调用工具
-//!
-//! 在单个调用中执行多个工具调用，支持并行执行。
-//! 适合需要同时执行多个独立操作的场景。
-
 use tool_types::{Tool, ToolResult};
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -162,8 +157,6 @@ impl<H: crate::BatchHost> Tool for BatchTool<H> {
 
                 let params = args.unwrap_or_else(|| serde_json::Value::Object(Default::default()));
                 let execution = if let Some(context) = tool_context::context::current_tool_use_context::<H>() {
-                    // Keep inner calls inside the same authorization, exposure,
-                    // permission and hook chain as ordinary runtime calls.
                     let registry =
                         H::boxed_registry_from_arcs(self.tools.as_ref().clone());
                     tool_context::executor::execute_tool_from_registry(&registry, &tool, params, context)

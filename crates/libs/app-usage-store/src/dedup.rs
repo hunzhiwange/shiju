@@ -1,4 +1,3 @@
-//! Conservative cross-source reconciliation. Fingerprints alone never erase usage.
 use rusqlite::{Connection, OptionalExtension, params};
 use vw_api_usage::UsageSourceKind;
 use super::store::{StoredUsageRecord, UsageSourceIdentity, UsageStoreError};
@@ -8,7 +7,6 @@ const MATCH_WINDOW_SECONDS: i64 = 600;
 fn storage(_: rusqlite::Error) -> UsageStoreError { UsageStoreError::StorageUnavailable }
 
 pub(super) fn initialize(connection: &Connection) -> Result<(), UsageStoreError> {
-    // Receipts survive detail pruning, preventing late sources from billing twice.
     connection.execute_batch("CREATE TABLE IF NOT EXISTS usage_dedup_receipts (
         scope_key TEXT NOT NULL, identity_key TEXT NOT NULL, record_id TEXT NOT NULL,
         payload_json TEXT NOT NULL, PRIMARY KEY(scope_key, identity_key));
@@ -41,7 +39,6 @@ pub(super) struct DedupMatch {
     pub suspected: Option<String>,
 }
 
-/// Reads only the already authorized scope/host. Same-kind retries remain distinct.
 pub(super) fn find(
     connection: &Connection, scope_key: &str, identity: &UsageSourceIdentity,
     value: &StoredUsageRecord,
@@ -81,7 +78,6 @@ pub(super) fn find(
         if !same_semantics(&stored, value) { continue; }
         let id: String = row.get(1).map_err(storage)?;
         if previous.native_request_id == identity.native_request_id {
-            // Ambiguous stable IDs must not silently pick one request.
             if result.canonical.as_ref().is_some_and(|existing| existing != &id) {
                 return Ok(DedupMatch { canonical: None, suspected: Some(id) });
             }

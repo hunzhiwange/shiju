@@ -205,7 +205,6 @@ async fn mobile_bottom_bar_reaches_page_edges_on_all_tabs() {
             .expect("headless renderer");
     let mut app = App::new().0;
     app.mobile_layout.select(LayoutPreference::Mobile);
-    // 检查完整手机页面，避免仅测底栏而漏掉父级 padding 引入的空隙。
     fn has_bottom_bar(layout: Layout<'_>, size: Size) -> bool {
         let bounds = layout.bounds();
         let children: Vec<_> = layout.children().collect();

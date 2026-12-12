@@ -26,7 +26,7 @@ fn cc_apps_windows_discovery_paths_extensions_and_alias_rejection() {
     ] {
         std::fs::write(path, b"fixture").unwrap();
     }
-    std::fs::write(first.join("tool.com"), b"").unwrap(); // Alias placeholder outside WindowsApps.
+    std::fs::write(first.join("tool.com"), b"").unwrap();
     std::fs::create_dir(first.join("tool.bat")).unwrap();
     let dirs = vec![alias, PathBuf::from("relative"), first.clone(), second.clone()];
     assert_eq!(find_executable("tool", &dirs, Some(".CMD;.EXE")), Some(first.join("tool.cmd")));

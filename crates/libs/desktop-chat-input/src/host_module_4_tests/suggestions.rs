@@ -220,7 +220,6 @@ fn slash_palette_and_file_search_are_mutually_exclusive() {
     assert!(state.show_file_search);
     assert!(!state.show_slash_palette);
 
-    // Replace input with slash query.
     {
         set_text(&mut editor, "");
     }

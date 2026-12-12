@@ -1,4 +1,3 @@
-//! Desktop update selection, verified downloads and native installation.
 pub mod app {
     pub mod desktop_update;
     #[cfg(not(target_arch = "wasm32"))]

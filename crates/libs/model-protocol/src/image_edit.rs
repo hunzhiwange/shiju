@@ -1,4 +1,3 @@
-//! Images edits policy. Multipart bytes remain opaque; filenames are never opened.
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 
 pub fn is_path(path: &str) -> bool {
@@ -20,8 +19,6 @@ pub fn url(target: &reqwest::Url, incoming: &Uri) -> Result<reqwest::Url, Status
     Ok(url)
 }
 
-/// Require a single unambiguous media type and a valid MIME boundary. Preserve
-/// the complete original header, including quoting, to match the untouched body.
 pub fn content_type(headers: &HeaderMap) -> Result<HeaderValue, StatusCode> {
     let mut values = headers.get_all(header::CONTENT_TYPE).iter();
     let value = values.next().ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
@@ -42,7 +39,6 @@ pub fn content_type(headers: &HeaderMap) -> Result<HeaderValue, StatusCode> {
         let decoded = if raw.starts_with('"') {
             raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or(StatusCode::BAD_REQUEST)?
         } else {
-            // Unquoted MIME parameters must be tokens.
             if !raw.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)) {
                 return Err(StatusCode::BAD_REQUEST);
             }

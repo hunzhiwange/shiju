@@ -14,7 +14,6 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         if domain::project_home(app.navigation_tabs.screen, app.navigation_tabs.project_path.is_some(), app.session_state.active_session_id.is_some(), &mut app.navigation_workspace) {
             app.stash_active_session_view();
             app.session_state.active_session_id = None;
-            // The stash may retain the view in place when it exceeds cache capacity.
             app.chat_view.chat.clear();
             app.chat_view.chat_message_ids.clear();
             app.chat_view.usage = Default::default();

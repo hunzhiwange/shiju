@@ -1,4 +1,3 @@
-//! Authorized executable catalogs and tool discovery.
 pub mod catalog;
 pub mod discovery;
 pub mod exposure;

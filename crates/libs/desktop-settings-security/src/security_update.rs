@@ -1,4 +1,3 @@
-//! 安全设置的局部更新与配置映射。
 use crate::security_state::{SecurityListKind, SecuritySettingsState};
 use crate::security_message::Message;
 pub use crate::security_config::apply_security_settings_to_config;
@@ -57,10 +56,8 @@ fn remove_list_item(state: &mut SecuritySettingsState, kind: SecurityListKind, i
     save_security_settings(state)
 }
 
-/// 更新页面状态，返回是否需要保存配置。
 pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
     match message {
-        // Bash 命令执行前安全检查开关变更
         Message::SecurityBashSecurityEnabledToggled(v) => {
             state.bash.enabled = v;
             save_security_settings(state)
@@ -138,118 +135,98 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
             false
         }
 
-        // 沙箱启用状态变更
         Message::SecuritySandboxEnabledChanged(enabled) => {
             state.sandbox_enabled = enabled;
             save_security_settings(state)
         }
 
-        // 内存限制变更（32 MB - 64 GB）
         Message::SecurityResourcesMaxMemoryMbChanged(v) => {
             state.resources_max_memory_mb = v.clamp(32, 65_536);
             save_security_settings(state)
         }
 
-        // CPU 时间限制变更（1 秒 - 24 小时）
         Message::SecurityResourcesMaxCpuTimeSecondsChanged(v) => {
             state.resources_max_cpu_time_seconds = v.clamp(1, 86_400);
             save_security_settings(state)
         }
 
-        // 子进程数限制变更（1 - 10000）
         Message::SecurityResourcesMaxSubprocessesChanged(v) => {
             state.resources_max_subprocesses = v.clamp(1, 10_000);
             save_security_settings(state)
         }
 
-        // 内存监控开关变更
         Message::SecurityResourcesMemoryMonitoringToggled(v) => {
             state.resources_memory_monitoring = v;
             save_security_settings(state)
         }
 
-        // 审计启用开关变更
         Message::SecurityAuditEnabledToggled(v) => {
             state.audit_enabled = v;
             save_security_settings(state)
         }
 
-        // 审计日志路径变更
         Message::SecurityAuditLogPathChanged(v) => {
             state.audit_log_path = v;
             save_security_settings(state)
         }
 
-        // 审计日志大小限制变更（1 MB - 10 GB）
         Message::SecurityAuditMaxSizeMbChanged(v) => {
             state.audit_max_size_mb = v.clamp(1, 10_000);
             save_security_settings(state)
         }
 
-        // 审计事件签名开关变更
         Message::SecurityAuditSignEventsToggled(v) => {
             state.audit_sign_events = v;
             save_security_settings(state)
         }
 
-        // 系统调用异常检测启用开关变更
         Message::SecuritySyscallAnomalyEnabledToggled(v) => {
             state.syscall_anomaly_enabled = v;
             save_security_settings(state)
         }
 
-        // 系统调用异常检测严格模式开关变更
         Message::SecuritySyscallAnomalyStrictModeToggled(v) => {
             state.syscall_anomaly_strict_mode = v;
             save_security_settings(state)
         }
 
-        // 未知系统调用告警开关变更
         Message::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(v) => {
             state.syscall_anomaly_alert_on_unknown_syscall = v;
             save_security_settings(state)
         }
 
-        // 每分钟最大拒绝事件数变更（1 - 10000）
         Message::SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(v) => {
             state.syscall_anomaly_max_denied_events_per_minute = v.clamp(1, 10_000);
             save_security_settings(state)
         }
 
-        // 每分钟最大总事件数变更（1 - 100000）
         Message::SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(v) => {
             state.syscall_anomaly_max_total_events_per_minute = v.clamp(1, 100_000);
             save_security_settings(state)
         }
 
-        // 每分钟最大告警数变更（1 - 10000）
         Message::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(v) => {
             state.syscall_anomaly_max_alerts_per_minute = v.clamp(1, 10_000);
             save_security_settings(state)
         }
 
-        // 告警冷却时间变更（1 秒 - 1 小时）
         Message::SecuritySyscallAnomalyAlertCooldownSecsChanged(v) => {
             state.syscall_anomaly_alert_cooldown_secs = v.clamp(1, 3600);
             save_security_settings(state)
         }
 
-        // 系统调用异常日志路径变更
         Message::SecuritySyscallAnomalyLogPathChanged(v) => {
             state.syscall_anomaly_log_path = v;
             save_security_settings(state)
         }
 
-        // 手动保存所有安全设置
         Message::SecuritySave => save_security_settings(state),
 
-        // 打开帮助模态框
         Message::SecurityHelpOpen => {
             state.show_help_modal = true;
             false
         }
 
-        // 关闭帮助模态框
         Message::SecurityHelpClose => {
             state.show_help_modal = false;
             false

@@ -1,6 +1,3 @@
-//! 验证消息视图在明暗主题下的颜色、阴影、排版与交互样式契约。
-//! 颜色断言覆盖透明度和亮度阈值，确保弱化状态仍保持可读而非仅能成功构建。
-
 use super::styles::{
     ASSISTANT_BLOCK_SPACING, ASSISTANT_HEADER_BODY_SPACING, COMPACT_ACTION_BUTTON_RADIUS,
     MARKDOWN_BLOCK_SPACING, MESSAGE_META_TEXT_SIZE, MESSAGE_TEXT_SIZE,
@@ -101,25 +98,17 @@ fn processing_duration_colors_adapt_to_light_and_dark_themes() {
 
 #[test]
 fn message_body_text_color_alpha_is_correct_per_branch() {
-    // Light theme, user: scale_alpha(0.90)
     assert!((message_body_text_color(&Theme::Light, true).a - 0.90).abs() < 1e-6);
-    // Light theme, assistant: scale_alpha(0.88)
     assert!((message_body_text_color(&Theme::Light, false).a - 0.88).abs() < 1e-6);
-    // Dark theme, user: scale_alpha(0.96)
     assert!((message_body_text_color(&Theme::Dark, true).a - 0.96).abs() < 1e-6);
-    // Dark theme, assistant: scale_alpha(0.91)
     assert!((message_body_text_color(&Theme::Dark, false).a - 0.91).abs() < 1e-6);
 }
 
 #[test]
 fn message_meta_text_color_alpha_is_correct_per_branch() {
-    // Dark theme, user: text.scale_alpha(0.50)
     assert!((message_meta_text_color(&Theme::Dark, true).a - 0.50).abs() < 1e-6);
-    // Dark theme, assistant: scale_alpha(0.46)
     assert!((message_meta_text_color(&Theme::Dark, false).a - 0.46).abs() < 1e-6);
-    // Light theme, assistant: scale_alpha(0.48)
     assert!((message_meta_text_color(&Theme::Light, false).a - 0.48).abs() < 1e-6);
-    // Light theme, user: extended_palette secondary base text.scale_alpha(0.72)
     let light_user = message_meta_text_color(&Theme::Light, true);
     let expected = Theme::Light.extended_palette().secondary.base.text.scale_alpha(0.72);
     assert!((light_user.a - expected.a).abs() < 1e-6);

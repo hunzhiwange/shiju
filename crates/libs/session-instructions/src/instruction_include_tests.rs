@@ -1,10 +1,7 @@
-//! 验证指令包含语法的路径解析、递归展开与安全限制。
-
 use super::instruction_include;
 use agent_security::SecurityPolicy;
 
 #[test]
-// 包含内容先于父文件展开，并通过去重阻止递归环。
 fn agents_include_expands_safe_text_before_parent_without_cycles() {
     let workspace = tempfile::tempdir().expect("workspace");
     let agents = workspace.path().join("AGENTS.md");

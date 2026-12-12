@@ -1,5 +1,3 @@
-//! Generic password entries on the authorized macOS execution host.
-
 use std::{
     io::{self, Read, Write},
     process::{Command, Stdio},
@@ -26,7 +24,6 @@ pub enum EntryError {
     VerificationFailed,
 }
 
-/// A service and account chosen by the trusted host-side caller.
 pub struct KeychainEntry<'a> {
     service: &'a str,
     account: &'a str,
@@ -45,7 +42,6 @@ impl<'a> KeychainEntry<'a> {
         Ok(Self { service, account })
     }
 
-    /// Returns the password as printed by `security -w`, which hex-encodes nonprintable data.
     pub fn read(&self) -> Result<Option<Vec<u8>>, EntryError> {
         self.read_in(None)
     }
@@ -68,7 +64,6 @@ impl<'a> KeychainEntry<'a> {
     }
 
     pub fn write(&self, payload: &str) -> Result<(), EntryError> {
-        // The interactive command has a fixed-size buffer. Keep the secret off argv.
         if payload.is_empty() || payload.len() > MAX_LINE / 2 {
             return Err(EntryError::InvalidPayload);
         }
@@ -81,8 +76,6 @@ impl<'a> KeychainEntry<'a> {
         self.write_password("-X", &hex, expected, None)
     }
 
-    /// go-keyring's restricted ASCII representation fits without doubling it to hex.
-    /// The old value is checked again in the located keychain just before the write.
     pub fn replace_base64(
         &self,
         before: Option<&[u8]>,
@@ -124,7 +117,6 @@ impl<'a> KeychainEntry<'a> {
         if output.code != 0 {
             return Err(EntryError::CommandFailed { operation: "write", code: output.code });
         }
-        // The interactive shell can exit successfully even if the inner command fails.
         if output.has_diagnostic {
             return Err(EntryError::WriteRejected);
         }
@@ -137,8 +129,6 @@ impl<'a> KeychainEntry<'a> {
     fn write_target(&self) -> Result<(String, bool), EntryError> {
         let found =
             run(&["find-generic-password", "-a", self.account, "-s", self.service], None, true)?;
-        // With an implicit keychain, -U can try to add in the default keychain
-        // after an update fails in another keychain. Pin the write to one location.
         let (output, prefix, existing) = match found.code {
             0 => (found, "keychain: ", true),
             NOT_FOUND => (run(&["default-keychain"], None, true)?, "    ", false),
@@ -163,7 +153,6 @@ impl<'a> KeychainEntry<'a> {
         Ok((path.to_owned(), existing))
     }
 
-    /// Remove the located entry only if it still holds the observed grant.
     pub fn delete_matching(&self, before: &[u8]) -> Result<(), EntryError> {
         let (path, exists) = self.write_target()?;
         if !exists || self.read_in(Some(&path))?.as_deref() != Some(before) {

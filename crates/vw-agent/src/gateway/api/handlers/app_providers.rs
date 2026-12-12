@@ -1,4 +1,3 @@
-//! Native application provider records. Responses and errors never contain credentials.
 #[cfg(test)]
 use crate::{app_providers::AppProviderStore, global_database::GlobalDatabase};
 use axum::{Router, extract::DefaultBodyLimit, routing::get};

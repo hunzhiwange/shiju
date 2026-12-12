@@ -1,5 +1,3 @@
-//! Execution-host adapter for Kimi's regional device authorization.
-
 use super::{
     codex_device::send,
     credential_file::KimiCredential,
@@ -42,8 +40,6 @@ const MAX_INTERVAL: u64 = 300;
 type ScopeKey = (TenantScope, String, String);
 type StartSlot = Arc<AsyncMutex<Option<AuthFlowId>>>;
 
-/// Keep one adapter alongside the host's flow registry. Starts serialize only
-/// with other starts from the same owner and execution host.
 pub struct KimiDeviceAuth {
     pub(super) client: Client,
     starts: Mutex<HashMap<ScopeKey, StartSlot>>,
@@ -55,7 +51,6 @@ pub struct KimiDeviceStart {
     grant: Arc<Mutex<Option<DeviceGrant>>>,
 }
 
-/// Resolved by the host from an existing account in the authorized scope.
 pub struct KimiLoginTarget {
     pub region: AuthRegion,
     pub device_id: String,
@@ -128,7 +123,6 @@ impl KimiDeviceAuth {
         let mut previous = slot.lock().await;
         flows.reap_expired(Instant::now())?;
         if let Some(flow_id) = &*previous {
-            // A flow that finished while the new request was being validated is already terminal.
             match flows.cancel(scope, flow_id, Instant::now) {
                 Ok(()) | Err(AuthErrorCode::Conflict) => {}
                 Err(error) => return Err(error),

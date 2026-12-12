@@ -1,4 +1,3 @@
-//! Fixed OpenClaw settings. Provider snapshots and model choices retain their existing SDK owners.
 use super::GatewayOpenClawSettingsClient;
 use serde::{Serialize, de::DeserializeOwned};
 use {
@@ -13,7 +12,6 @@ pub struct OpenClawSettingsScope {
     pub target_host_id: String,
 }
 
-/// Do not include response bodies or transport details: they may contain configuration secrets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenClawSettingsError {
     InvalidInput,
@@ -34,7 +32,6 @@ impl std::fmt::Display for OpenClawSettingsError {
 impl std::error::Error for OpenClawSettingsError {}
 
 impl GatewayOpenClawSettingsClient {
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_model(
         &self,
         scope: &OpenClawSettingsScope,
@@ -43,7 +40,6 @@ impl GatewayOpenClawSettingsClient {
         self.openclaw_settings_request(reqwest::Method::GET, "model", scope, token, None).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_model(
         &self,
         scope: &OpenClawSettingsScope,
@@ -55,7 +51,6 @@ impl GatewayOpenClawSettingsClient {
             .await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_catalog(
         &self,
         scope: &OpenClawSettingsScope,
@@ -64,7 +59,6 @@ impl GatewayOpenClawSettingsClient {
         self.openclaw_settings_request(reqwest::Method::GET, "catalog", scope, token, None).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_catalog(
         &self,
         scope: &OpenClawSettingsScope,
@@ -76,7 +70,6 @@ impl GatewayOpenClawSettingsClient {
             .await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_defaults(
         &self,
         scope: &OpenClawSettingsScope,
@@ -85,7 +78,6 @@ impl GatewayOpenClawSettingsClient {
         self.openclaw_settings_request(reqwest::Method::GET, "defaults", scope, token, None).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_defaults(
         &self,
         scope: &OpenClawSettingsScope,
@@ -97,7 +89,6 @@ impl GatewayOpenClawSettingsClient {
             .await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_env(
         &self,
         scope: &OpenClawSettingsScope,
@@ -106,7 +97,6 @@ impl GatewayOpenClawSettingsClient {
         self.openclaw_settings_request(reqwest::Method::GET, "env", scope, token, None).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_env(
         &self,
         scope: &OpenClawSettingsScope,
@@ -117,7 +107,6 @@ impl GatewayOpenClawSettingsClient {
         self.openclaw_settings_request(reqwest::Method::PUT, "env", scope, token, Some(body)).await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_tools(
         &self,
         scope: &OpenClawSettingsScope,
@@ -126,7 +115,6 @@ impl GatewayOpenClawSettingsClient {
         self.openclaw_settings_request(reqwest::Method::GET, "tools", scope, token, None).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_tools(
         &self,
         scope: &OpenClawSettingsScope,

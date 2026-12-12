@@ -1,6 +1,3 @@
-//! 验证文本域换行结果与光标、滚动、编辑和预览布局使用同一显示宽度模型。
-//! 覆盖 Unicode 强制断行、悬挂空白、终端缩放及最大长度输入的安全边界。
-
 use super::super::TextArea;
 use super::super::TextAreaState;
 use super::visible_prefix;
@@ -17,18 +14,16 @@ use ratatui::text::Line;
 use ratatui::widgets::StatefulWidgetRef;
 use ratatui::widgets::WidgetRef;
 
-// 将内部含哨兵终点的字节范围转换为便于断言的源文本行切片。
 fn wrapped_rows(text: &str, width: u16) -> Vec<&str> {
     wrapped_lines(text, width).into_iter().map(|range| &text[range.start..range.end - 1]).collect()
 }
 
 #[test]
-// 垂直移动保存的是渲染列，目标行含 Tab 时仍落在相同显示列。
 fn vertical_navigation_preserves_destination_tab_columns() {
     let mut t = TextArea::new();
     t.insert_str("a\tb\nxyz");
-    let area = Rect::new(0, 0, /*width*/ 8, /*height*/ 2);
-    t.set_cursor(/*pos*/ 5);
+    let area = Rect::new(0, 0, 8, 2);
+    t.set_cursor(5);
     let _ = t.desired_height(area.width);
     t.move_cursor_up();
     assert_eq!((t.cursor(), t.cursor_pos(area)), (1, Some((1, 0))));
@@ -37,9 +32,8 @@ fn vertical_navigation_preserves_destination_tab_columns() {
 }
 
 #[test]
-// 每类 Unicode 强制断行符都保留独立光标位置，并支持左右移动往返。
 fn mandatory_breaks_keep_distinct_cursor_positions() {
-    let area = Rect::new(0, 0, /*width*/ 4, /*height*/ 3);
+    let area = Rect::new(0, 0, 4, 3);
     for separator in ["\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}", "\r"] {
         let text = format!("abad{separator}next");
         let rows = wrapped_rows(&text, area.width);
@@ -47,7 +41,7 @@ fn mandatory_breaks_keep_distinct_cursor_positions() {
 
         let mut t = TextArea::new();
         t.insert_str(&text);
-        t.set_cursor(/*pos*/ 4);
+        t.set_cursor(4);
         let before = t.cursor_pos(area);
         t.move_cursor_right();
         let after = (t.cursor(), t.cursor_pos(area));
@@ -73,11 +67,10 @@ fn mandatory_breaks_keep_distinct_cursor_positions() {
 }
 
 #[test]
-// 超长悬挂空白只计算可见前缀，且组合字素与源文本均保持完整。
 fn visible_prefix_bounds_long_hanging_runs_without_splitting_graphemes() {
     let width = 80;
     let count = MAX_USER_INPUT_TEXT_CHARS - 2;
-    let area = Rect::new(0, 0, width, /*height*/ 2);
+    let area = Rect::new(0, 0, width, 2);
     for separator in [" ", "\t", "\u{2003}", "\u{3000}"] {
         let text = format!("a{}x", separator.repeat(count));
         assert_eq!(
@@ -90,11 +83,10 @@ fn visible_prefix_bounds_long_hanging_runs_without_splitting_graphemes() {
         assert_eq!(t.cursor_pos(area), Some((0, 1)));
         assert_eq!(t.text(), text);
     }
-    assert_eq!(visible_prefix("a  \u{301} hidden", /*width*/ 2), "a  \u{301}");
+    assert_eq!(visible_prefix("a  \u{301} hidden", 2), "a  \u{301}");
 }
 
 #[test]
-// 连字符、斜杠、破折号和不换行空格继续遵循 textwrap 的既有分词边界。
 fn preserves_textwrap_word_boundaries() {
     for (text, width, expected_rows) in [
         ("a foo-barbaz", 10, ["a foo-", "barbaz"]),
@@ -117,7 +109,6 @@ fn preserves_textwrap_word_boundaries() {
 }
 
 #[test]
-// 可断 Unicode 空格悬挂在上一视觉行，后续单词再按宽度折行。
 fn breakable_unicode_spaces_hang_before_following_words() {
     for (text, expected_rows) in [
         ("abad abcde", ["abad ", "abcd", "e"]),
@@ -126,15 +117,14 @@ fn breakable_unicode_spaces_hang_before_following_words() {
         ("abad\u{3000}abcde", ["abad\u{3000}", "abcd", "e"]),
         ("abad\u{3000} \u{2003}abcde", ["abad\u{3000} \u{2003}", "abcd", "e"]),
     ] {
-        assert_eq!(wrapped_rows(text, /*width*/ 4), expected_rows, "text={text:?}");
+        assert_eq!(wrapped_rows(text, 4), expected_rows, "text={text:?}");
     }
 }
 
 #[test]
-// 行尾悬挂空格不改源文本，且光标导航与退格编辑保持一致映射。
 fn hanging_spaces_preserve_source_editing_and_visual_navigation() {
     let text = "abad  next";
-    let area = Rect::new(0, 0, /*width*/ 4, /*height*/ 3);
+    let area = Rect::new(0, 0, 4, 3);
     let mut t = TextArea::new();
     t.insert_str(text);
     assert_eq!(t.desired_height(area.width), 3);
@@ -150,19 +140,18 @@ fn hanging_spaces_preserve_source_editing_and_visual_navigation() {
     assert_eq!(t.cursor(), 0);
     t.move_cursor_down();
     assert_eq!(t.cursor(), 6);
-    t.delete_backward(/*n*/ 1);
+    t.delete_backward(1);
     assert_eq!(t.text(), "abad next");
     assert_eq!(t.cursor_pos(area), Some((0, 1)));
-    t.delete_backward(/*n*/ 1);
+    t.delete_backward(1);
     assert_eq!(t.text(), "abadnext");
     assert_eq!(t.cursor_pos(area), Some((0, 1)));
 }
 
 #[test]
-// 悬挂 Tab 的光标、单行滚动和上下移动必须共享同一行列计算。
 fn hanging_tabs_keep_cursor_scrolling_and_navigation_aligned() {
     let text = "abc\t a";
-    let area = Rect::new(0, 0, /*width*/ 4, /*height*/ 2);
+    let area = Rect::new(0, 0, 4, 2);
     let mut t = TextArea::new();
     t.insert_str(text);
     let cursors = (0..=text.len())
@@ -173,9 +162,9 @@ fn hanging_tabs_keep_cursor_scrolling_and_navigation_aligned() {
         .collect::<Vec<_>>();
     assert_eq!(cursors, [(0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 1), (1, 1)].map(Some));
 
-    t.set_cursor(/*pos*/ 4);
+    t.set_cursor(4);
     let mut state = TextAreaState::default();
-    let mut terminal = Terminal::new(TestBackend::new(area.width, /*height*/ 1)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(area.width, 1)).unwrap();
     terminal
         .draw(|frame| {
             StatefulWidgetRef::render_ref(&(&t), frame.area(), frame.buffer_mut(), &mut state);
@@ -200,7 +189,6 @@ fn hanging_tabs_keep_cursor_scrolling_and_navigation_aligned() {
 }
 
 #[test]
-// 终端变窄时保存列会按新布局收敛，恢复宽度后仍能回到原目标列。
 fn vertical_navigation_clamps_saved_column_after_resize() {
     let text = "abcdefghij\nabcd  xyz";
     let mut t = TextArea::new();
@@ -213,21 +201,21 @@ fn vertical_navigation_clamps_saved_column_after_resize() {
         cursors.push(format!("{label}: {cursor:?}"));
     };
 
-    let _ = t.desired_height(/*width*/ 10);
+    let _ = t.desired_height(10);
     t.move_cursor_up();
-    record(&t, "up at width 10", /*width*/ 10, (10, Some((0, 1))));
-    record(&t, "resize to width 4", /*width*/ 4, (10, Some((2, 2))));
+    record(&t, "up at width 10", 10, (10, Some((0, 1))));
+    record(&t, "resize to width 4", 4, (10, Some((2, 2))));
     t.move_cursor_down();
-    record(&t, "down to abcd", /*width*/ 4, (14, Some((3, 3))));
+    record(&t, "down to abcd", 4, (14, Some((3, 3))));
     t.move_cursor_down();
-    record(&t, "down to xyz", /*width*/ 4, (20, Some((3, 4))));
+    record(&t, "down to xyz", 4, (20, Some((3, 4))));
     t.move_cursor_up();
-    record(&t, "up to abcd", /*width*/ 4, (14, Some((3, 3))));
+    record(&t, "up to abcd", 4, (14, Some((3, 3))));
     t.move_cursor_up();
-    record(&t, "up to ij", /*width*/ 4, (10, Some((2, 2))));
-    let _ = t.desired_height(/*width*/ 10);
+    record(&t, "up to ij", 4, (10, Some((2, 2))));
+    let _ = t.desired_height(10);
     t.move_cursor_down();
-    record(&t, "restore width 10", /*width*/ 10, (20, Some((9, 2))));
+    record(&t, "restore width 10", 10, (20, Some((9, 2))));
 
     assert_eq!(t.text(), text);
     let layouts = [4, 10].map(|width| {
@@ -246,9 +234,8 @@ fn vertical_navigation_clamps_saved_column_after_resize() {
 }
 
 #[test]
-// 满行后追加空格先悬挂，继续键入或删除单词时只重排显示而不篡改正文。
 fn typing_after_eol_spaces_reflows_without_changing_text() {
-    let area = Rect::new(0, 0, /*width*/ 4, /*height*/ 2);
+    let area = Rect::new(0, 0, 4, 2);
     let mut t = TextArea::new();
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
     let mut snapshots = Vec::new();
@@ -259,7 +246,7 @@ fn typing_after_eol_spaces_reflows_without_changing_text() {
         ("delete following word", "", (3, 1)),
     ] {
         if input.is_empty() {
-            t.delete_backward(/*n*/ 1);
+            t.delete_backward(1);
         } else {
             t.insert_str(input);
         }
@@ -280,7 +267,6 @@ fn typing_after_eol_spaces_reflows_without_changing_text() {
 }
 
 #[test]
-// 显式换行后的缩进和输入末尾空格各自占行，不适用词间悬挂规则。
 fn explicit_indentation_and_trailing_spaces_do_not_hang() {
     for (text, expected_rows) in [
         ("abad\n a", vec!["abad", "", " a"]),
@@ -290,22 +276,20 @@ fn explicit_indentation_and_trailing_spaces_do_not_hang() {
         ("abad\u{2003}", vec!["abad", "\u{2003}"]),
         ("abad\u{3000}\n a", vec!["abad", "\u{3000}", " a"]),
     ] {
-        assert_eq!(wrapped_rows(text, /*width*/ 4), expected_rows, "text={text:?}");
+        assert_eq!(wrapped_rows(text, 4), expected_rows, "text={text:?}");
     }
 }
 
 #[test]
-// 不换行空格必须跟随相邻文本折行，不能作为可悬挂分隔符。
 fn nonbreaking_spaces_never_hang() {
     for space in ['\u{a0}', '\u{2007}', '\u{202f}'] {
         let text = format!("abcd{space} x");
         let last = format!("{space} x");
-        assert_eq!(wrapped_rows(&text, /*width*/ 4), ["abcd", last.as_str()]);
+        assert_eq!(wrapped_rows(&text, 4), ["abcd", last.as_str()]);
     }
 }
 
 #[test]
-// 普通文本的编辑器视觉行应与排队输入预览采用相同换行结果。
 fn prose_wraps_like_the_queued_input_preview() {
     for text in ["new access tokens", "aaaa   next", "a foo-barbaz", "some ordinary prose"] {
         for width in 3..=16 {
@@ -325,7 +309,6 @@ fn prose_wraps_like_the_queued_input_preview() {
 }
 
 #[test]
-// 达到输入上限的无断点单词按宽度一次性分段，首尾范围完整覆盖正文。
 fn wraps_maximum_length_unbroken_word_in_one_pass() {
     let text = "x".repeat(MAX_USER_INPUT_TEXT_CHARS);
     let width = 80;
@@ -337,7 +320,6 @@ fn wraps_maximum_length_unbroken_word_in_one_pass() {
 }
 
 #[test]
-// 穷举短 ASCII 输入，证明每行宽度有效、范围连续且光标位置单调前进。
 fn ascii_wrapped_rows_fit_and_preserve_cursor_positions() {
     for len in 0_u32..=7 {
         for mut encoded in 0..4_usize.pow(len) {

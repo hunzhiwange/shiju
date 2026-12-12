@@ -1,4 +1,3 @@
-//! 项目领域消息；会话加载和渲染载荷由桌面装配层指定，避免领域库互相依赖。
 use desktop_ui_controls::color_picker::ColorFormat;
 use desktop_file_tree::state::FindInFolderMatch;
 use super::edit::ProjectEditTab;
@@ -6,9 +5,6 @@ use iced::widget::text_editor;
 use message_types as agent_message;
 
 #[derive(Debug, Clone)]
-/// LoadedProjectInfo 保存该流程中跨函数传递的结构化数据。
-///
-/// 使用具名字段保留领域含义，避免在消息链路中传递松散的动态数据。
 pub struct LoadedProjectInfo {
     pub project_path: String,
     pub info: project_types::Info,
@@ -18,9 +14,6 @@ pub struct LoadedProjectInfo {
 pub use desktop_file_tree::FileTreeAction;
 
 #[derive(Debug, Clone)]
-/// ProjectMessage 表示该流程中可枚举的状态或用户动作。
-///
-/// 变体与界面事件或后台任务结果保持对应，便于在消息分发时显式匹配。
 pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     OpenFolderPressed,
     OpenProjectPressed,

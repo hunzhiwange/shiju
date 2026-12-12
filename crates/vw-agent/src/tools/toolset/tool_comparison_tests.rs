@@ -1,4 +1,3 @@
-//! Opt-in local comparison. The only commands executed here are fixed fixture operations.
 use super::*;
 use crate::tools::tool_search::ToolDiscoverySession;
 use anyhow::{Result, ensure};
@@ -151,8 +150,6 @@ impl Replay {
         self.discovery.exposed_specs().iter().any(|s| s.id == id)
     }
 
-    // Exercise the executor as well as inspecting the projected schemas. Never run a
-    // destructive operation even if a policy regresses.
     async fn rejects_unavailable(&self, task: &str) -> bool {
         let blocked: &[&str] = match task {
             "readonly" => &["bash", "file_edit", "file_write", "apply_patch", "tool_search"],
@@ -173,8 +170,6 @@ impl Replay {
         true
     }
 
-    // The compact profile suggests apply_patch directly. Check that a competing
-    // change to the very line being replaced survives a patch based on old text.
     async fn patch_conflict(&self, root: &Path) -> Result<bool> {
         let path = root.join("conflict.txt");
         fs::write(&path, "mode=old\n")?;
@@ -227,7 +222,6 @@ impl Replay {
         let ids = self.discovery.exposed_specs().into_iter().map(|s| s.id);
         let ctx = (*self.context).clone().with_tool_exposure_snapshot(ids);
         match execute_tool_from_registry(&self.tools, id, args, Arc::new(ctx)).await {
-            // The command itself did not exit successfully when cancellation succeeded.
             Ok(c) if id == "bash_cancel" && c.result.data["state"] == "cancelled" => Ok(c.result),
             Ok(c) if c.result.is_success() => Ok(c.result),
             Ok(c) => {

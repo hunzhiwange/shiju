@@ -1,6 +1,5 @@
 use crate::message::{Event, AgentsMessage, AcpMessage};
 use crate::state::*;
-// 基础参数中的资料字段；描述编辑缓冲不参与持久化。
 use desktop_ui_controls::{agent_icons, system_settings_common::*};
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use iced::widget::{button, column, container, responsive, row, text};

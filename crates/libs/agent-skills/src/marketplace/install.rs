@@ -1,7 +1,3 @@
-//! 市场制品的统一校验与原子安装流程。
-//!
-//! 在落盘前验证签名、摘要、压缩包边界和技能清单，并以替换目录方式提交安装。
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Cursor, Read, Write};
@@ -31,7 +27,6 @@ const MAX_RELATIVE_PATH_BYTES: usize = 240;
 const SKILL_MANIFEST: &str = "SKILL.md";
 const META_FILE: &str = "_meta.json";
 
-/// 验证、审计并原子安装一个不可变市场制品。
 pub fn install_verified_market_artifact(
     skills_root: &Path,
     coordinate: &SkillMarketCoordinateDto,
@@ -41,7 +36,6 @@ pub fn install_verified_market_artifact(
     install_verified_market_artifact_ref(skills_root, coordinate, &artifact, security)
 }
 
-/// 将已验证制品安装到每个不同根目录；后续目标失败时回滚本次已完成目标。
 pub fn install_verified_market_artifact_for_roots(
     skills_roots: &[PathBuf],
     coordinate: &SkillMarketCoordinateDto,
@@ -119,7 +113,6 @@ fn install_verified_market_artifact_ref(
     Ok(target)
 }
 
-/// 验证并暂存完整技能集，所有成员通过后才一次性提交。
 pub fn install_verified_market_skill_set(
     skills_root: &Path,
     artifact: SkillMarketSkillSetArtifact,
@@ -233,7 +226,6 @@ pub fn install_verified_market_skill_set(
     Ok(targets)
 }
 
-/// 校验市场坐标的来源、标识、版本与内容摘要格式。
 pub fn validate_market_coordinate(coordinate: &SkillMarketCoordinateDto) -> Result<()> {
     target_directory_name(coordinate).map(|_| ())
 }

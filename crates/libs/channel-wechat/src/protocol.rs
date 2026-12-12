@@ -2,7 +2,6 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::RequestBuilder;
 use uuid::Uuid;
 
-/// 与腾讯官方 iLink 客户端兼容的协议版本。
 pub(crate) const CHANNEL_VERSION: &str = "2.4.10";
 pub const APP_CLIENT_VERSION: &str = "132106";
 

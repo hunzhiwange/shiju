@@ -1,4 +1,3 @@
-//! Completed-recording transcription; never uses the generic chat capability trait.
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use vw_api_voice::VoiceErrorCode;
@@ -39,8 +38,6 @@ impl TranscriptionProvider {
         let endpoint: reqwest::Url = format!("{}/audio/transcriptions", base.trim_end_matches('/'))
             .parse()
             .map_err(|_| service(VoiceErrorCode::InvalidRequest))?;
-        // A configured upstream is privileged configuration, never supplied by a recording.
-        // HTTP is limited to loopback development servers; public credentials require TLS.
         if !(endpoint.scheme() == "https"
             || (endpoint.scheme() == "http"
                 && matches!(endpoint.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))))
@@ -63,7 +60,6 @@ impl TranscriptionProvider {
         Ok(Self { client, endpoint, authorization, timeout })
     }
 
-    /// One billable completion attempt. Cancellation drops both upload and response body.
     pub async fn transcribe(
         &self,
         audio: Vec<u8>,
@@ -109,7 +105,6 @@ impl TranscriptionProvider {
                 .map_err(transport_error)?;
             let status = response.status();
             if !status.is_success() {
-                // Never read or attach upstream error bodies, URLs or credential headers.
                 return Err(service(match status.as_u16() {
                     401 | 403 => VoiceErrorCode::ProviderAuth,
                     429 => VoiceErrorCode::RateLimited,
@@ -182,7 +177,6 @@ fn transport_error(error: reqwest::Error) -> TranscriptionError {
     })
 }
 
-/// Parse RIFF chunks rather than trusting content type, filename or client duration.
 fn validate_wav(audio: &[u8], media_type: &str) -> Result<(), TranscriptionError> {
     let invalid = || service(VoiceErrorCode::UnsupportedMedia);
     if audio.len() > 24_000_000 {

@@ -1,4 +1,3 @@
-//! Real-process regression for the synchronous Codex exit protocol.
 #[cfg(unix)]
 #[tokio::test]
 async fn codex_plugin_compat_t34_interprets_command_exit_protocol() {

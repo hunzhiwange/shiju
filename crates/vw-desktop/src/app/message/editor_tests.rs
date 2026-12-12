@@ -1,5 +1,3 @@
-// 验证编辑器设置、预览状态与输入事件的消息处理行为。
-
 use super::editor::{EditorMessage, update};
 use crate::app::components::editor::Editor;
 use crate::app::{App, PreviewTab};
@@ -579,7 +577,6 @@ fn editor_settings_save_ignores_gateway_delay_and_persists_latest() {
             })
         );
 
-        // All these updates finish before the first HTTP response is released.
         let _ = update(&mut app, EditorMessage::FontSizePreview(24.0));
         assert!(
             iced_runtime::task::into_stream(commit_metrics_input(
@@ -617,7 +614,6 @@ fn editor_settings_save_ignores_gateway_delay_and_persists_latest() {
         assert!(iced_runtime::task::into_stream(finish(&runtime, second, &mut app)).is_none());
         assert_eq!(drain.try_recv(), Ok(()));
 
-        // The loopback fixture merges the captured patches, then answers a real settings reload.
         let mut persisted = json!({"terminal_font_size": 19.0});
         persisted.as_object_mut().unwrap().extend(first_patch.as_object().unwrap().clone());
         persisted.as_object_mut().unwrap().extend(second_patch.as_object().unwrap().clone());

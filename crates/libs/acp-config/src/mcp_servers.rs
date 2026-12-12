@@ -1,5 +1,3 @@
-//! MCP 服务器配置字段的解析与校验。
-
 use std::path::PathBuf;
 
 use agent_client_protocol::{

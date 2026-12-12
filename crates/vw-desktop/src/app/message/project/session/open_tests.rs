@@ -1,9 +1,3 @@
-// 宿主保留依据：打开会话关联历史准备、热缓存、模型权限、工作区和异步世代，保留宿主装配契约。
-// 验证会话打开、工作区切换及聊天草稿迁移流程。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
-
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -454,8 +448,6 @@ fn hot_restore_preserves_virtual_window_and_scroll_anchor() {
     assert_eq!(restored_window.render_end_idx, expected_window.render_end_idx);
 }
 
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn cold_session_open_applies_cached_history_and_prepares_base_ui() {
     let mut app = app();
@@ -1045,9 +1037,6 @@ fn open_project_session_keeps_workflow_mode_for_root_session() {
 
 
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
-
 
 
 
@@ -1330,8 +1319,6 @@ fn project_branches_loaded_ignores_stale_project_and_applies_current_project() {
 
 
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn handle_returns_none_for_message_owned_by_another_project_submodule() {
     let mut app = app();
@@ -1545,7 +1532,6 @@ fn fork_selection_reopen_hot_cache_uses_fresh_authority() {
     app.chat_view.chat_message_ids = vec![Some("inherited".into())];
     app.chat_view.active_session_view_state.ui_preparing = false;
     app.chat_view.active_session_view_state.base_ready = true;
-    // A rejected local submission must not defeat a fresh unstarted server state.
     app.current_session_runtime_mut().fork_request_submitted = true;
     let _ = super::open_project_session(
         &mut app,
@@ -1556,7 +1542,6 @@ fn fork_selection_reopen_hot_cache_uses_fresh_authority() {
     );
     assert_eq!(app.chat_view.chat[0].content, "继承历史");
     assert!(!app.current_session_has_started());
-    // A cached unstarted view must not unlock a fork started by another client.
     info.fork_execution_started = Some(true);
     let _ = super::open_project_session(&mut app, "/repo".into(), "fork".into(), Some(info), None);
     assert_eq!(app.chat_view.chat[0].content, "继承历史");

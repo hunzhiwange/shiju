@@ -1,4 +1,3 @@
-//! Complete memory/storage page behavior migrated from the desktop host.
 mod memory;
 mod storage;
 mod support;

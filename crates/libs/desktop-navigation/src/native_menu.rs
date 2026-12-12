@@ -1,5 +1,3 @@
-//! 原生菜单动作解析与状态快照。
-
 use desktop_platform::native_menu::window_tab_title;
 
 use crate::components::top_bar::menus::Message;
@@ -13,7 +11,6 @@ use desktop_platform::menu_actions::NativeMenuAction;
 
 pub use desktop_platform::native_menu::WindowTabEntry;
 
-/// 驱动原生菜单重建的状态快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeMenuSnapshot {
     pub locale: config_ui::DesktopLocale,
@@ -54,7 +51,6 @@ pub fn window_tab_entries<'a>(
         .collect()
 }
 
-/// 与 topbar 同源的菜单分区（不含窗口菜单；窗口菜单含动态标签列表）。
 pub fn menu_sections(snapshot: &NativeMenuSnapshot) -> [(&'static str, Vec<MenuEntry>); 3] {
     [
         ("文件", file_menu_entries(snapshot.screen)),
@@ -73,7 +69,6 @@ pub fn help_section() -> (&'static str, Vec<MenuEntry>) {
     ("帮助", help_menu_entries())
 }
 
-/// 按局部快照解析原生菜单动作为与 UI 控件相同的 Message。
 pub fn resolve_native_menu_action(
     snapshot: &NativeMenuSnapshot,
     action: NativeMenuAction,
@@ -98,7 +93,6 @@ pub fn resolve_native_menu_action(
     None
 }
 
-/// Strip local messages before installing the native menu.
 pub fn platform_snapshot(
     snapshot: NativeMenuSnapshot,
 ) -> desktop_platform::native_menu::NativeMenuSnapshot {

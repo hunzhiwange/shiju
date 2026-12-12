@@ -1,4 +1,3 @@
-//! App 消息与原生平台事件之间的窄适配。
 use super::actions::NativeMenuSnapshot;
 use crate::app::{
     Message,

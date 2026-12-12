@@ -1,11 +1,3 @@
-//! 面向用户命令行入口的公共规划接口。
-//!
-//! 本模块负责把配置中的 agent 规格、顶层动词和全局标志装配为稳定的
-//! 用户可见命令行界面，并产出后续执行阶段需要的计划对象。
-//!
-//! 它关注“命令应该如何呈现和分流”，而不是“命令最终如何执行”。
-//! 因此这里主要处理公共 CLI 布局、动态 agent 命令解析和根级 prompt 动作判断。
-
 use std::collections::HashSet;
 
 use crate::{ResolvedAcpxConfig, list_built_in_agents};

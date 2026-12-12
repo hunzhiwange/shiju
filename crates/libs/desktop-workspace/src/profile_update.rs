@@ -1,4 +1,3 @@
-//! SDK reads are tied to the current project, execution host and request generation.
 use super::project_profiles::{Action, Management};
 use vw_api_transport::TenantScope;
 use iced::Task;
@@ -34,7 +33,6 @@ pub enum Event<C> {
     Loaded(Identity<C>, ProjectProfileScope, Result<(Vec<ProjectProfile>, Option<ProjectProfileId>, Result<Option<ProjectProfileApplyResult>, ()>), ()>),
 }
 
-/// A synchronous UI effect and the asynchronous domain task are mapped separately by the shell.
 pub struct Update<C> {
     pub task: Task<Event<C>>,
     pub toast: Option<(bool, &'static str)>,
@@ -45,7 +43,6 @@ impl<C> Update<C> {
     fn toast(error: bool, text: &'static str) -> Self { Self { task: Task::none(), toast: Some((error, text)) } }
 }
 
-/// Current catalog identity and admission flags, separate from profile state.
 pub struct Catalog<'a, C> {
     pub context: C,
     pub tenant: TenantScope,

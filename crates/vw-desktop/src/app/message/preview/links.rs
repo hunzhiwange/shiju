@@ -5,7 +5,6 @@ use desktop_ui_controls::selectable_text::markdown_links::LinkTarget;
 use iced::Task;
 
 pub(super) fn open(app: &mut App, url: String, project: Option<String>) -> Task<Message> {
-    // 带协议的地址仍由原有的 HTTP(S) 白名单校验。
     let (path, location) = split_location(&url);
     if path.contains(':') {
         return Task::done(Message::View(ViewMessage::OpenUrlExternal(url)));

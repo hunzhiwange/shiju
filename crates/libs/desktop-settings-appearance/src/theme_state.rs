@@ -1,20 +1,13 @@
-//! Initial theme resolution and the active appearance state.
 use iced::Theme;
 pub struct State {
-    /// 应用主题
     pub app_theme: Theme,
-    /// 当前应用的自定义主题 id（配置键 `custom:<id>`）；内置主题时为 `None`
     pub active_custom_theme_id: Option<String>,
-    /// 活动自定义主题的皮肤快照（背景路径与 chrome）；内置主题时为 `None`
     pub active_theme_skin: Option<desktop_theme::theme_catalog::ActiveThemeSkin>,
-    /// 编辑器是否跟随系统主题
     pub editor_follow_system_theme: bool,
-    /// 编辑器主题
     pub editor_theme: Theme,
 }
 impl State {
     pub fn new(system: &config_ui::AppSystemSettingsConfig) -> Self {
-        // 应用程序主题（启动时轻量种子内置预设，失败仅 warn）
         if let Some(root) = desktop_theme::theme_catalog::current_themes_root()
             && let Err(err) = desktop_theme::theme_catalog::ensure_bundled_presets(&root) {
                 tracing::warn!(
@@ -38,7 +31,6 @@ impl State {
                 }
                 None => (Theme::Light, None),
             };
-        // 编辑器主题配置
         let cfg_editor_follow_system_theme = system.editor_follow_system_theme;
         let cfg_editor_theme = desktop_theme::theme_catalog::resolve_app_theme_name(
             &system.editor_theme,

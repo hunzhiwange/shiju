@@ -1,4 +1,3 @@
-//! HTTP agent host bindings.
 use super::{state::AppState, types::AgentBody};
 use super::chat::run_gateway_chat_with_tools;
 use axum::{extract::{ConnectInfo, State}, http::{HeaderMap, StatusCode}, response::{Json, Response}};

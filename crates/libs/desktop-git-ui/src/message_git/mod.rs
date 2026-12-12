@@ -1,4 +1,3 @@
-//! Git 局部消息逻辑。
 pub mod shared;
 pub mod diff;
 pub mod modal;

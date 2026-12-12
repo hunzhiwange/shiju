@@ -1,10 +1,8 @@
-//! 原生工作流 agent 的权限检查、轮次与终态处理。
 use crate::{check_allowed, WorkflowAgentRequest, WorkflowAgentResult};
 use serde_json::Value;
 use session_port::{PromptEvent, PromptTermination, PromptTurn, ToolEvent};
 use tokio_util::sync::CancellationToken;
 
-/// 宿主保留强类型请求、租户作用域及会话启动；领域层消费原提示事件。
 pub trait NativeAgentHost: Send + Sync + 'static {
     type Stage: Send + 'static;
     fn allowed_tools(&self) -> Option<&Value>;
@@ -38,7 +36,6 @@ pub async fn run_agent<H: NativeAgentHost>(host: H, request: WorkflowAgentReques
                             host.emit_tool(event);
                         }
                         PromptEvent::StepStart { .. } => {
-                            // Agent nodes expose the final turn, not earlier tool-round commentary.
                             output.clear();
                             iterations += 1;
                             if iterations > max_iterations {

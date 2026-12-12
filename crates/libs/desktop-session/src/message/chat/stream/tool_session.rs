@@ -1,4 +1,3 @@
-//! SessionTool 创建结果的业务投影。
 pub fn session_tool_created_session(
     event: &gateway_chat_stream::GatewayChatToolEvent,
 ) -> Option<(String, Option<String>)> {

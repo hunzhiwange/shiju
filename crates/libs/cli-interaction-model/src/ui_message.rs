@@ -1,42 +1,28 @@
-//! 新 TUI 的内部消息模型。
-//!
-//! 这里不直接复用 `ChatSession` 的扁平消息外形，而是为 CLI 新 TUI 定义更细粒度的
-//! `UiMessage` 主枚举，承接后续 event -> message 标准化与 grouped/collapsed 渲染。
-
 use session_ui_types as session_ui;
 
 use super::attachment::UiAttachment;
 
-/// 新 TUI 内部使用的消息标识符。
-///
-/// 当前先统一用字符串承载，调用方可自行选择 `gateway:*` 或 `local:*` 命名空间，
-/// 避免在 Phase 2 过早引入额外 id 分配器。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UiMessageId(String);
 
 impl UiMessageId {
-    /// 使用既有原始值创建内部消息 ID。
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
 
-    /// 为本地尚未持久化的消息创建 `local:*` 形式的 ID。
     pub fn local(seed: impl Into<String>) -> Self {
         Self(format!("local:{}", seed.into()))
     }
 
-    /// 为 gateway 已分配消息创建 `gateway:*` 形式的 ID。
     pub fn gateway(seed: impl Into<String>) -> Self {
         Self(format!("gateway:{}", seed.into()))
     }
 
-    /// 返回底层字符串值。
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
 }
 
-/// 所有 UI 消息共享的元信息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiMessageBase {
     pub id: UiMessageId,
@@ -47,37 +33,31 @@ pub struct UiMessageBase {
 }
 
 impl UiMessageBase {
-    /// 创建一条最小消息元信息。
     pub fn new(id: UiMessageId) -> Self {
         Self { id, parent_id: None, session_id: None, created_ms: None, origin: None }
     }
 
-    /// 绑定父消息 ID。
     pub fn with_parent_id(mut self, parent_id: UiMessageId) -> Self {
         self.parent_id = Some(parent_id);
         self
     }
 
-    /// 绑定会话 ID。
     pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
         self.session_id = Some(session_id.into());
         self
     }
 
-    /// 绑定创建时间戳。
     pub fn with_created_ms(mut self, created_ms: u64) -> Self {
         self.created_ms = Some(created_ms);
         self
     }
 
-    /// 标记消息来自 gateway、命令或本地恢复流程。
     pub fn with_origin(mut self, origin: UiMessageOrigin) -> Self {
         self.origin = Some(origin);
         self
     }
 }
 
-/// 消息进入 UI 管线的来源。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiMessageOrigin {
     Gateway { event_type: String },
@@ -85,10 +65,6 @@ pub enum UiMessageOrigin {
     Local,
 }
 
-/// 新 TUI 内部使用的 token 统计结构。
-///
-/// 这里刻意复制共享层字段，而不是直接把共享结构塞进 view model，避免后续 renderer
-/// 与 selector 被共享层序列化细节反向牵引。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UiTokenUsage {
     pub input_tokens: i64,
@@ -119,7 +95,6 @@ impl From<&session_ui::TokenUsage> for UiTokenUsage {
     }
 }
 
-/// thinking 块的时间片视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiThinkingTiming {
     pub start_ms: u64,
@@ -147,10 +122,6 @@ impl From<&session_ui::ThinkTiming> for UiThinkingTiming {
     }
 }
 
-/// 一次 turn 的终态语义。
-///
-/// 该枚举刻意与当前 legacy/gateway 对照桥的 done/cancelled/timeout/error 终态对齐，
-/// 方便后续 reducer 在不感知底层 transport 来源的情况下处理 turn 生命周期。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum UiTurnTerminal {
     #[default]
@@ -170,7 +141,6 @@ pub enum UiTurnTerminal {
     },
 }
 
-/// 工具调用消息的执行状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum UiToolCallState {
     #[default]
@@ -181,7 +151,6 @@ pub enum UiToolCallState {
     Cancelled,
 }
 
-/// step 消息的执行状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum UiStepState {
     #[default]
@@ -192,7 +161,6 @@ pub enum UiStepState {
     Failed,
 }
 
-/// system 消息的展示级别。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UiSystemMessageLevel {
     #[default]
@@ -201,14 +169,12 @@ pub enum UiSystemMessageLevel {
     Success,
 }
 
-/// 用户消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiUserMessage {
     pub base: UiMessageBase,
     pub text: String,
 }
 
-/// 助手文本消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiAssistantMessage {
     pub base: UiMessageBase,
@@ -219,7 +185,6 @@ pub struct UiAssistantMessage {
     pub model: Option<String>,
 }
 
-/// 工具调用消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiToolCall {
     pub base: UiMessageBase,
@@ -230,7 +195,6 @@ pub struct UiToolCall {
     pub state: UiToolCallState,
 }
 
-/// 工具结果消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiToolResult {
     pub base: UiMessageBase,
@@ -241,7 +205,6 @@ pub struct UiToolResult {
     pub is_error: bool,
 }
 
-/// thinking 内容块。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UiThinkingPhase {
     #[default]
@@ -251,7 +214,6 @@ pub enum UiThinkingPhase {
     HiddenHistory,
 }
 
-/// thinking 内容块。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiThinkingBlock {
     pub base: UiMessageBase,
@@ -262,7 +224,6 @@ pub struct UiThinkingBlock {
     pub phase: UiThinkingPhase,
 }
 
-/// step 行为消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiStep {
     pub base: UiMessageBase,
@@ -275,7 +236,6 @@ pub struct UiStep {
     pub state: UiStepState,
 }
 
-/// 系统提示消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiSystemMessage {
     pub base: UiMessageBase,
@@ -283,7 +243,6 @@ pub struct UiSystemMessage {
     pub level: UiSystemMessageLevel,
 }
 
-/// 错误消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiErrorMessage {
     pub base: UiMessageBase,
@@ -291,7 +250,6 @@ pub struct UiErrorMessage {
     pub recoverable: bool,
 }
 
-/// 可更新的后台进度消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiProgressMessage {
     pub base: UiMessageBase,
@@ -301,7 +259,6 @@ pub struct UiProgressMessage {
     pub completed: bool,
 }
 
-/// 会话压缩前后之间的稳定 transcript 边界。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiCompactBoundary {
     pub base: UiMessageBase,
@@ -309,7 +266,6 @@ pub struct UiCompactBoundary {
     pub compacted_messages: usize,
 }
 
-/// 未识别外部内容块的显式、安全降级。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiUnknownMessage {
     pub base: UiMessageBase,
@@ -317,7 +273,6 @@ pub struct UiUnknownMessage {
     pub summary: String,
 }
 
-/// 新 TUI 的主消息枚举。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiMessage {
     User(UiUserMessage),
@@ -334,7 +289,6 @@ pub enum UiMessage {
     Unknown(UiUnknownMessage),
 }
 
-/// `UiMessage` 的逻辑分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiMessageKind {
     User,
@@ -352,7 +306,6 @@ pub enum UiMessageKind {
 }
 
 impl UiMessage {
-    /// 返回消息的共享元信息。
     pub fn base(&self) -> &UiMessageBase {
         match self {
             Self::User(message) => &message.base,
@@ -370,7 +323,6 @@ impl UiMessage {
         }
     }
 
-    /// 返回消息逻辑分类。
     pub fn kind(&self) -> UiMessageKind {
         match self {
             Self::User(_) => UiMessageKind::User,
@@ -388,7 +340,6 @@ impl UiMessage {
         }
     }
 
-    /// 返回内部消息 ID。
     pub fn id(&self) -> &UiMessageId {
         &self.base().id
     }

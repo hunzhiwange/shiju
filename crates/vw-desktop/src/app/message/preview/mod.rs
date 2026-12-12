@@ -1,6 +1,3 @@
-//! 文件预览消息路由：标签页与保存交给 `tab`，搜索交给 `search`，编辑与 LSP 交给 `editor`。
-//! LSP 集成仅在非 WASM 平台启用。
-
 use crate::app::{App, Message};
 use iced::Task;
 
@@ -18,7 +15,6 @@ pub(crate) fn dismiss_preview_popup_menus(app: &mut App) {
     desktop_editor::preview::tab::dismiss_preview_popup_menus(&mut tab::state(app));
 }
 
-/// 分发预览消息，返回后续文件操作、编辑或 LSP 任务。
 pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
     match message {
         PreviewMessage::BlankEditorAction(action) => {
@@ -109,7 +105,6 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
     }
 }
 
-/// 轮询 LSP 后台事件与待处理请求；仅原生平台可用。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn tick_lsp(app: &mut App) -> Task<Message> {
     lsp::tick(app)

@@ -1,4 +1,3 @@
-//! 最小结果卡片测试存储，不构造桌面应用。
 #[derive(Default)]
 pub struct TestApp {
  pub chat_tool_hovered_idx: Option<u64>,

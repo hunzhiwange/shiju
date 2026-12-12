@@ -1,4 +1,3 @@
-//! Native resume is a separately authorized execution-host operation.
 use super::catalog::Policy;
 use axum::{Extension, Json, http::{HeaderMap, StatusCode}};
 use {

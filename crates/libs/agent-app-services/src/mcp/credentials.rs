@@ -1,5 +1,3 @@
-//! Masked catalog edits and execution-host-only credential resolution.
-
 use std::collections::BTreeMap;
 
 use vw_agent_apps::{
@@ -16,7 +14,6 @@ use super::{
 };
 
 impl McpCatalogStore {
-    /// Return only editor placeholders for this authorized record revision.
     pub fn credential_masks(
         &self,
         authorized_scope: &McpCatalogScope,
@@ -83,7 +80,6 @@ pub(super) fn retain_credentials(
     }
 }
 
-/// Managed definitions keep raw credential fields out of catalog storage.
 pub(super) fn validate_catalog_connection(
     connection: &McpConnectionDefinition,
 ) -> Result<(), McpFailureCode> {
@@ -141,7 +137,6 @@ mod execution {
     vw_api_mcp_management::McpTransport,
 };
 
-    /// Host-private transport inputs. Keep this out of serialized settings and diagnostics.
     pub enum McpExecutionConnection {
         Stdio {
             command: String,
@@ -157,9 +152,6 @@ mod execution {
     }
 
     impl McpCatalogStore {
-        /// Resolve for an already authorized local execution host. The host caller must authorize
-        /// use of each exact reference for this record revision and destination. The returned
-        /// scope must come from trusted policy, never from the catalog definition.
         pub async fn resolve_for_execution<'a>(
             &self,
             authorized_scope: &McpCatalogScope,
@@ -228,7 +220,6 @@ mod execution {
             expected: &McpRecordRef,
         ) -> Result<McpExecutionConnection, McpFailureCode> {
             let connection = self.execution_definition(scope, expected)?;
-            // A project selection carries no execution-host credential grant.
             let fields = connection_fields(&connection)
                 .iter()
                 .map(|(key, field)| match field {

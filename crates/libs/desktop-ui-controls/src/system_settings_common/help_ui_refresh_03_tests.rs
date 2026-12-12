@@ -54,7 +54,6 @@ async fn ui_refresh_03_layout_and_interaction_hides_background_menu() {
     let select = base.children().next().unwrap();
     let cursor = mouse::Cursor::Available(Point::new(select.bounds().center_x(), 16.0));
 
-    // Recreate the state of a selector that was already open when the modal appeared.
     let mut underlying: Element<'_, Message> =
         settings_select(["原值", "第二项"], Some("原值"), |_| Message::GatewayHealthTick).into();
     for event in [

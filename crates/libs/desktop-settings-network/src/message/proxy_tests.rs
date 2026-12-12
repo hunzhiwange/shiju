@@ -1,5 +1,3 @@
-// 验证代理开关、作用域别名及地址列表字段更新。
-
 use super::*;
 type App = ProxySettingsState;
 use config_proxy::ProxyScope;

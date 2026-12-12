@@ -1,5 +1,3 @@
-//! CLI 标志位的解析、校验与归一化。
-
 use std::path::{Component, PathBuf};
 
 use acp_agent_registry::agent_registry::{

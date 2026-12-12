@@ -1,7 +1,3 @@
-//! # Workflow 默认配置
-//!
-//! 该模块定义不同节点类型的默认尺寸、默认句柄方向和默认数据结构。
-
 use super::*;
 
 fn default_start_variables_value() -> Value {

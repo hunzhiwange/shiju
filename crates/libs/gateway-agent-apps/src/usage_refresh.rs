@@ -1,5 +1,3 @@
-//! Gateway-owned polling for explicitly authorized provider quota queries.
-
 use std::{
     collections::HashMap,
     hash::{BuildHasher, Hash, RandomState},
@@ -110,7 +108,6 @@ pub struct UsageRefresh {
     pub settings: UsageSettingsStore,
     pub projects: ProjectStore,
     pub operations: super::apps_usage_refresh::Operations,
-    // Process-local, keyed generations. Never store raw credentials in cache keys.
     generations: RandomState,
     state: Mutex<State>,
     pub query_slots: tokio::sync::Semaphore,
@@ -413,8 +410,6 @@ impl UsageRefresh {
             biased;
             result = flight.request.clone() => Some(result),
             _ = consumer.cancelled() => {
-                // Admission and the last subscriber's cancellation use the same lock.
-                // Detach without interrupting another authorized consumer.
                 let cleanup = {
                     let mut state = self.state.lock();
                     if Arc::strong_count(&flight) == 1 {
@@ -428,8 +423,6 @@ impl UsageRefresh {
                     }
                 };
                 if let Some(flight) = cleanup {
-                    // QuickJS may be on a blocking thread. Wait for its exit before
-                    // reporting the caller's cancellation as terminal.
                     let _ = flight.request.clone().await;
                 }
                 None

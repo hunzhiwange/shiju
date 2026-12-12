@@ -1,6 +1,3 @@
-//! 验证代理基础设置的注册、委派控件可见性与视图状态。
-//! 不同代理来源和能力组合用于确认仅在支持时暴露相应控制项。
-
 use super::basic_view as view;
 use crate::state::DelegateAgentSettingsEntry;
 use iced::advanced::widget::Tree;
@@ -17,11 +14,10 @@ fn view_tree(
 fn assert_common_field_structure(tree: &Tree, has_registration: bool) {
     let offset = usize::from(has_registration);
     assert_eq!(tree.children.len(), 4 + offset);
-    // Profile fields and the single defaults/model group precede runtime controls.
     assert_eq!(tree.children[0].children.len(), 5);
     assert_eq!(tree.children[1].children.len(), 2);
     let runtime = &tree.children[3 + offset];
-    assert_eq!(runtime.children.len(), 7); // Four rows and three dividers.
+    assert_eq!(runtime.children.len(), 7);
 }
 
 #[test]

@@ -1,5 +1,3 @@
-//! 记忆后端组合、嵌入与命令行服务。
-
 pub mod backend;
 pub mod chunker;
 pub mod cli;
@@ -75,7 +73,6 @@ where
         }
         MemoryBackendKind::Postgres => postgres_builder(),
         MemoryBackendKind::Markdown => {
-            // WASM 环境支持 Markdown 后端
             Ok(Box::new(MarkdownMemory::new(workspace_dir)))
         }
         MemoryBackendKind::None => Ok(Box::new(NoneMemory::new())),
@@ -93,14 +90,12 @@ pub fn create_memory_for_migration(
     workspace_dir: &Path,
 ) -> anyhow::Result<Box<dyn Memory>> {
     let backend = effective_memory_backend_name(backend, None);
-    // "none" 后端禁用持久化，无法进行迁移
     if matches!(classify_memory_backend(&backend), MemoryBackendKind::None) {
         anyhow::bail!(
             "memory backend 'none' disables persistence; choose sqlite or markdown before migration"
         );
     }
 
-    // PostgreSQL 不支持直接迁移
     if classify_memory_backend(&backend) == MemoryBackendKind::Postgres {
         anyhow::bail!(
             "memory migration for the 'postgres' backend is unsupported; migrate with sqlite or markdown first"

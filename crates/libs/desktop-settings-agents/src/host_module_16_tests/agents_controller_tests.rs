@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use super::agents_controller::{AgentsControllerFixture, handle_agents_config_saved, update};
 use crate::agents_update::build_agents_settings_patch;
 use crate::agents_update_message::{AgentsMessage, Message, SettingsMessage};
@@ -234,7 +232,6 @@ async fn agent_config_cleanup_global_mutations_do_not_use_skill_directory() {
                     let _ = update(&mut app, message);
                 }
             }
-            // Reopen the saved draft to exercise deletion through the same transaction.
             if app.agents_settings.profile_modal.is_none() {
                 app.agents_settings.profile_modal =
                     app.agents_settings.entries.iter().find(|e| e.key == key).cloned();
@@ -308,7 +305,6 @@ async fn agent_config_cleanup_stale_skill_catalog_is_ignored() {
             .count(),
         2
     );
-    // Returning to the same directory still rejects a response from an earlier generation.
     let _ = update(&mut app, SettingsMessage::Agents(AgentsMessage::SkillCatalogRefresh));
     let generation = app.agents_settings.skill_catalog_generation;
     let _ = update(
@@ -356,7 +352,6 @@ async fn agent_config_cleanup_profile_http_roundtrips_multiline_and_runtime() {
         body["agents"]["textarea"].clone()
     };
     assert!(payload.get("description_editor").is_none());
-    // The HTTP fixture captures a Merge Patch: null deletes the ACP backend field.
     assert!(payload["runtime"]["backend"].is_null());
     payload["runtime"].as_object_mut().unwrap().remove("backend");
     let directory = tempfile::tempdir().unwrap();

@@ -1,7 +1,6 @@
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 识矩包直接安装或卸载的阶段状态。
 pub enum ShijuDirectInstallState {
     #[default]
     Idle,
@@ -20,21 +19,18 @@ pub enum ShijuDirectInstallState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 一次手动下载使用的代次和目标平台包。
 pub struct ShijuManualDownloadState {
     pub generation: u64,
     pub package_id: super::ShijuPackageId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 在操作开始时冻结的安装目标选择。
 pub struct ShijuSelectionOperation {
     pub generation: u64,
     pub selections: Vec<super::SkillInstallSelection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 安装向导的目标选择、在途操作与本地安装探测状态。
 pub struct ShijuInstallGuideState {
     pub open: bool,
     pub current_package: Option<super::ShijuPackageId>,
@@ -59,7 +55,6 @@ pub struct ShijuInstallGuideState {
 }
 
 impl ShijuInstallGuideState {
-    /// 使全部向导请求代次失效，并清除在途操作但保留用户选择。
     pub fn reset_requests(&mut self) {
         self.agent_generation = self.agent_generation.wrapping_add(1);
         self.manual_generation = self.manual_generation.wrapping_add(1);
@@ -100,7 +95,6 @@ impl ShijuInstallGuideState {
         Some(generation)
     }
 
-    /// 冻结当前非空目标选择并进入包获取阶段；忙碌时拒绝重复启动。
     pub fn start_direct_install(
         &mut self,
         package_id: super::ShijuPackageId,
@@ -181,7 +175,6 @@ impl ShijuInstallGuideState {
         true
     }
 
-    /// 切换目标但至少保留一个选择，任何安装或同步在途时禁止修改。
     pub fn toggle_target(&mut self, target: super::SkillInstallTarget) -> bool {
         if self.is_busy() {
             return false;

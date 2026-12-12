@@ -24,16 +24,12 @@ use tokio_util::sync::CancellationToken;
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Model input and relay-owned controls cross into the provider transport.
 pub struct RelayRequest {
     pub path: &'static str,
     pub body: Bytes,
     pub claude_responses_effort: Option<String>,
 }
 
-/// Protocol transport boundary implemented by the low-level provider adapters.
-/// Implementations must revalidate the bound provider/model and credentials on each call,
-/// disable redirects, and never execute returned tool calls or enter session/prompt.
 #[async_trait::async_trait]
 pub trait RelayBackend: Send + Sync + 'static {
     async fn execute(
@@ -44,7 +40,6 @@ pub trait RelayBackend: Send + Sync + 'static {
     ) -> Result<Response, StatusCode>;
 }
 
-/// Host services that require the application catalog and request context.
 #[async_trait::async_trait]
 pub trait RelayHost: Send + Sync + 'static {
     fn accepts_messages_key(&self, _: &RelayIdentity) -> bool { false }
@@ -67,8 +62,6 @@ struct ServerState {
     claude_responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
 }
 
-/// A dedicated listener per capability makes tokens unusable against other sessions.
-/// Dropping the owner revokes the capability; shutdown additionally joins all HTTP tasks.
 pub struct RelayServer {
     address: SocketAddr,
     binding: Arc<RelayBinding>,
@@ -110,8 +103,6 @@ impl RelayServer {
         Self::start_listener(binding, backend, host, private_routes, vtcode_catalog, listener, address, None)
     }
 
-    /// Bind the production model and verified MCP routes without a TCP listener.
-    /// The returned logical address is only for HTTP URI construction over the socket.
     #[cfg(unix)]
     pub async fn start_vtcode_unix(
         binding: Arc<RelayBinding>,
@@ -125,7 +116,6 @@ impl RelayServer {
         Self::start_private_unix(binding, backend, host, private_routes, vtcode_catalog, "shiju-vt-")
     }
 
-    /// Own a single socket for the approved Auggie model and MCP routes.
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     pub fn start_auggie_unix(
         binding: Arc<RelayBinding>,
@@ -156,7 +146,6 @@ impl RelayServer {
         Ok(server)
     }
 
-    /// Expose only the reviewed MCP routes on a second, Unix-only listener.
     #[cfg(target_os = "linux")]
     pub fn bind_sigit_mcp_unix(&mut self, routes: Router) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -308,7 +297,6 @@ impl RelayServer {
         self.sigit_mcp.as_ref().map(|(socket, _)| socket.as_path())
     }
 
-    /// TCP listener address, or a logical HTTP origin when `unix_socket` is set.
     pub fn address(&self) -> SocketAddr {
         self.address
     }
@@ -445,8 +433,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         if request.uri().query().is_some() {
             return StatusCode::BAD_REQUEST.into_response();
         }
-        // Corust validates its relay credential against this catalog. Expose
-        // only the model already bound to the authenticated request.
         let model = &state.binding.identity().model;
         return axum::Json(serde_json::json!({
             "provider": "onerouter",
@@ -468,8 +454,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             Some(r) => r.split_once(':').map_or((Some(r), None), |(n, a)| (Some(n), Some(a))),
             None => (None, None),
         };
-        // The reviewed Antigravity runtime uses two fixed Gemini API resources.
-        // The authenticated request is still rewritten to its bound catalog model below.
         let antigravity = state.binding.identity().session.ends_with(":antigravity");
         if name.is_some_and(|n| n != state.binding.identity().model
             && !(antigravity && matches!(n, "gemini-3.1-pro-preview" | "gemini-3.1-flash-lite-preview")))
@@ -506,8 +490,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     }) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    // Kiro initializes its local catalog/settings concurrently. Keep this bounded
-    // local-only lane separate from the four upstream model request permits.
     let capacity = if kiro_control { &state.control_capacity } else { &state.capacity };
     let Ok(permit) = capacity.clone().try_acquire_owned() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
@@ -550,9 +532,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?
         };
         if kiro_control {
-            // This fixed-version wire-format flag carries no model data or grant.
-            // Kiro falls back to its unsupported legacy protocol if resolving the
-            // provider catalog delays this local response beyond five seconds.
             if kiro_target == "KiroRuntimeService.GetFeatureConfiguration" {
                 return model_protocol::kiro::control(&kiro_target, &json, "")
                     .map(|value| axum::Json(value).into_response());
@@ -598,7 +577,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         } else {
             body
         };
-        // Address/auth/session override keys are not part of any accepted protocol.
         let Some(object) = json.as_object() else {
             return Err(StatusCode::BAD_REQUEST);
         };
@@ -656,7 +634,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             return status.into_response();
         },
     };
-    // Never expose redirects (including Location credentials) or arbitrary backend errors.
     if !response.status().is_success() {
         if let Some(usage) = &mut guard.usage {
             usage.fail(response.status());
@@ -665,7 +642,6 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             && response.status() == StatusCode::BAD_REQUEST
             && response.extensions().get::<UpstreamBadRequest>().is_some()
         {
-            // The Responses handler replaces this with the fixed error envelope.
             return response;
         }
         return StatusCode::BAD_GATEWAY.into_response();
@@ -721,7 +697,6 @@ fn relay_body(
             let Some(chunk) = next else { return Ok(None) };
             let bytes = chunk.map_err(|_| Error::other("relay stream failed"))?;
             if streaming {
-                // Only complete SSE events renew the timer. Comments and partial reads do not.
                 for line in lines
                     .push(&bytes, BODY_LIMIT)
                     .map_err(|_| Error::other("invalid relay SSE framing"))?
@@ -772,8 +747,6 @@ fn retain_corust_tools(request: &mut serde_json::Value) {
 
 fn retain_vtcode_tools(request: &mut serde_json::Value, catalog: &[String], isolated_workspace: bool) {
     if let Some(tools) = request.get_mut("tools").and_then(serde_json::Value::as_array_mut) {
-        // The native catalog still advertises shell tools when its sandbox denies them.
-        // Expose only the read and patch surfaces supported by the managed launch.
         tools.retain(|tool| {
             tool.pointer("/function/name").and_then(serde_json::Value::as_str).is_some_and(|name| {
                 name == "list_files"

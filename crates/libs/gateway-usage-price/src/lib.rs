@@ -1,4 +1,3 @@
-//! Host-owned usage pricing, model sync configuration and display preferences.
 #[derive(Debug, Clone)]
 pub struct GatewayUsagePriceClient {
     transport: gateway_http::GatewayTransport,

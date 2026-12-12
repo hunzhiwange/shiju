@@ -1,4 +1,3 @@
-//! 智能体资料草稿消息与保存事务。
 use super::*;
 use crate::defaults::ModelSourceStatus;
 
@@ -176,7 +175,6 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 if draft.key != MAIN_AGENT_KEY && draft.icon.as_ref() != previous_icon {
                     patch["agents"][&draft.key]["icon"] = serde_json::json!(draft.icon);
                 }
-                // A single-agent edit must not remove unrelated legacy entries.
                 patch["agents"].as_object_mut().unwrap().remove("general");
             }
             app.state.profile_icon_picker = false;

@@ -1,4 +1,3 @@
-//! Resident Responses SSE differences. Framing and final result validation stay shared.
 use super::messages_responses_result::replayable_reasoning_block;
 use axum::{
     body::{Body, Bytes},
@@ -31,7 +30,6 @@ fn read_chunk(next: Option<Result<Bytes, axum::Error>>) -> Result<Bytes, StatusC
 }
 
 fn event_kind(ty: &str) -> &'static str {
-    // Classify only known protocol constants. Arbitrary upstream strings can echo payloads.
     match ty {
         "response.metadata" => "response.metadata",
         "codex.rate_limits" => "codex.rate_limits",
@@ -424,7 +422,6 @@ impl Decoder {
             if value.get("response_id").is_some_and(|id| id.as_str() != self.id.as_deref()) {
                 return Err(INVALID);
             }
-            // This event describes the response, so it has no Messages content block.
             return Ok(out);
         }
         let index = value["output_index"].as_u64().ok_or(INVALID)?;
@@ -451,11 +448,9 @@ impl Decoder {
             {
                 return Err(INVALID);
             }
-            // The authoritative output item snapshot contains the final annotations.
             return Ok(out);
         }
         if ty.starts_with("response.reasoning_summary_") {
-            // The complete item owns both the summary and its replay signature.
             return if item["type"] == "reasoning" { Ok(out) } else { Err(INVALID) };
         }
         let (kind, part, field, snapshot, close) = match ty {
@@ -585,7 +580,6 @@ pub async fn with_search(
         .map_err(|_| INVALID)
 }
 
-/// Collect a Responses stream for a Messages client that requested a JSON response.
 pub async fn collect(
     response: Response,
     model: String,

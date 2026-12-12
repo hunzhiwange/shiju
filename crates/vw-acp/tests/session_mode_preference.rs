@@ -1,9 +1,3 @@
-//! 验证会话模式与模型偏好的归一化、持久化和 advertised state 同步。
-//!
-//! 模式/模型字段会被 UI、运行时和持久化记录共同读取；这些测试确保空白输入被
-//! 清理，写入 desired 字段时保留其它 session option，并以 ACP 通知中的模型状态
-//! 覆盖当前可用模型列表。
-
 use std::collections::HashMap;
 
 use agent_client_protocol::{ModelInfo, SessionModelState};
@@ -13,7 +7,6 @@ use vw_acp::{
     set_current_model_id, set_desired_mode_id, set_desired_model_id, sync_advertised_model_state,
 };
 
-/// 构造包含完整必填字段的最小 session 记录，供偏好 helper 做就地修改。
 fn sample_record() -> SessionRecord {
     SessionRecord {
         schema: SESSION_RECORD_SCHEMA.to_string(),
@@ -56,7 +49,6 @@ fn sample_record() -> SessionRecord {
     }
 }
 
-/// 模式 id 只保留非空白的规范化值。
 #[test]
 fn normalize_mode_id_trims_and_filters_empty_values() {
     assert_eq!(normalize_mode_id(Some("  code-review  ")), Some("code-review".to_string()));
@@ -64,7 +56,6 @@ fn normalize_mode_id_trims_and_filters_empty_values() {
     assert_eq!(normalize_mode_id(None), None);
 }
 
-/// desired mode 写入和读取应使用同一套归一化规则。
 #[test]
 fn desired_mode_helpers_round_trip_normalized_value() {
     let mut record = sample_record();
@@ -74,7 +65,6 @@ fn desired_mode_helpers_round_trip_normalized_value() {
     assert_eq!(get_desired_mode_id(record.vwacp.as_ref()), Some("focus".to_string()));
 }
 
-/// 清空 desired model 时不能丢失其它 session option，例如 allowed tools。
 #[test]
 fn desired_model_helpers_preserve_other_session_options() {
     let mut record = sample_record();
@@ -106,7 +96,6 @@ fn desired_model_helpers_preserve_other_session_options() {
     );
 }
 
-/// advertised model state 应同步当前模型和可选模型列表。
 #[test]
 fn current_model_and_advertised_model_state_are_synced() {
     let mut record = sample_record();

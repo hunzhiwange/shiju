@@ -24,7 +24,6 @@ fn markdown_block_editor_ignores_edit_actions_and_applies_navigation_actions() {
     app.chat_markdown_block_editors
         .insert(block_key, text_editor::Content::with_text("markdown block"));
 
-    // Edit 动作被忽略。
     handle_markdown_block_editor_action(
         &mut app.chat_markdown_block_editors,
         block_key,
@@ -34,7 +33,6 @@ fn markdown_block_editor_ignores_edit_actions_and_applies_navigation_actions() {
     );
     assert_eq!(app.chat_markdown_block_editors[&block_key].text(), "markdown block");
 
-    // 非 Edit 动作（SelectAll）生效。
     handle_markdown_block_editor_action(
         &mut app.chat_markdown_block_editors,
         block_key,
@@ -48,7 +46,6 @@ fn markdown_block_editor_ignores_edit_actions_and_applies_navigation_actions() {
         Some("markdown block")
     );
 
-    // 缺失键返回 None 分支。
     handle_markdown_block_editor_action(
         &mut app.chat_markdown_block_editors,
         u128::MAX,

@@ -1,8 +1,3 @@
-//! 验证 ACP 文件系统 handler 的读写行为和工作区边界。
-//!
-//! 测试覆盖读取行号/限制、写入确认回调，以及禁止写出 cwd 子树的安全约束。
-//! 这些路径直接接触本地文件系统，因此使用真实临时目录验证路径规范化结果。
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,7 +9,6 @@ use vw_acp::{
     FileSystemHandlers, FileSystemHandlersOptions, NonInteractivePermissionPolicy, PermissionMode,
 };
 
-/// 生成唯一临时目录，避免异步测试或重复运行时共享同一文件系统状态。
 fn unique_temp_dir() -> PathBuf {
     static UNIQUE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
@@ -22,7 +16,6 @@ fn unique_temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("vw-acp-filesystem-{nanos}-{counter}"))
 }
 
-/// 验证读取文本文件时 `line` 和 `limit` 参数按 ACP 约定裁剪输出。
 #[tokio::test]
 async fn read_text_file_honors_line_and_limit() {
     let dir = unique_temp_dir();
@@ -54,7 +47,6 @@ async fn read_text_file_honors_line_and_limit() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// 验证写入文件前会调用确认回调，并在确认通过后创建父目录和目标文件。
 #[tokio::test]
 async fn write_text_file_uses_confirmation_callback() {
     let dir = unique_temp_dir();
@@ -69,7 +61,6 @@ async fn write_text_file_uses_confirmation_callback() {
         on_operation: None,
         confirm_write: Some(Arc::new(|_path, preview| {
             Box::pin(async move {
-                // 确认回调收到 preview，调用方可以在非交互策略下审计即将写入的内容。
                 assert!(preview.contains("hello world"));
                 Ok(true)
             })
@@ -89,7 +80,6 @@ async fn write_text_file_uses_confirmation_callback() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// 验证即使权限模式允许写入，也不会允许目标路径逃逸出配置的工作目录。
 #[tokio::test]
 async fn write_text_file_rejects_path_outside_root() {
     let dir = unique_temp_dir();

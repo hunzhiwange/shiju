@@ -1,6 +1,3 @@
-//! 处理聊天流式会话事件。
-//! 本模块把网关轮询和流式增量落到会话状态，避免 UI 层理解传输细节。
-
 use super::ChatMessage;
 use desktop_session::session_gateway;
 use crate::app::{App, Message};

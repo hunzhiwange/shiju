@@ -1,11 +1,3 @@
-//! 模型基线元数据的加载、缓存与刷新。
-//!
-//! 本模块负责维护 provider 基线元数据，主要能力包括：
-//! - 通过 provider-model-catalog 解析并合并内置目录
-//! - 读取本地缓存的模型元数据文件
-//! - 兼容不同 JSON 包装结构
-//! - 在进程内缓存解析结果，避免重复读取与反序列化
-
 use once_cell::sync::Lazy;
 use provider_request_identity::flag;
 use provider_runtime_paths as global;
@@ -23,7 +15,6 @@ mod native;
 
 pub use model_reasoning::ReasoningOption;
 
-/// Public subscription metadata. The gateway's connection method chooses this profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SubscriptionProfile {
     ChatGpt,
@@ -46,7 +37,6 @@ pub use provider_model_catalog::{
 };
 
 #[allow(dead_code)]
-/// 返回 models.dev 的基础地址。
 fn url() -> String {
     models_url(flag::VIBEWINDOW_MODELS_URL.as_deref())
 }
@@ -56,12 +46,10 @@ fn models_url(configured: Option<&str>) -> String {
 }
 
 #[allow(dead_code)]
-/// 返回本地缓存文件路径。
 fn cache_path() -> PathBuf {
     global::paths().cache.join("models.json")
 }
 
-/// The result of explicitly requesting a models.dev refresh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelsRefreshStatus {
     Updated,
@@ -70,7 +58,6 @@ pub enum ModelsRefreshStatus {
     Failed,
 }
 
-/// Fetch metadata for the shared remote cache. Failed attempts leave `fetched_at` unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelsRefresh {
     pub status: ModelsRefreshStatus,
@@ -79,16 +66,13 @@ pub struct ModelsRefresh {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Catalog used by the resolver, including the bundled Shiju overlay.
 pub struct ModelsSnapshot {
     pub providers: HashMap<String, Provider>,
-    /// Modification time of the managed models.json file, including legacy caches.
     pub fetched_at: Option<SystemTime>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl ModelsSnapshot {
-    /// Returns no freshness status for bundled or custom snapshots without a download time.
     pub fn cache_is_stale(&self) -> Option<bool> {
         let elapsed = self.fetched_at?.elapsed().ok()?;
         Some(elapsed >= native::STALE_TIME)
@@ -116,7 +100,6 @@ fn subscription_cache(profile: SubscriptionProfile) -> Arc<native::ModelsCache> 
     Arc::new(native::ModelsCache::subscription(&global::paths().cache, &url(), profile))
 }
 
-/// Read one public v2 profile on demand. A missing catalog grants no account permissions.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn subscription_snapshot(
     profile: SubscriptionProfile,
@@ -143,7 +126,6 @@ fn subscription_cache_for(profile: SubscriptionProfile) -> &'static Arc<native::
 #[cfg(target_arch = "wasm32")]
 static CACHE: Lazy<Mutex<Option<HashMap<String, Provider>>>> = Lazy::new(|| Mutex::new(None));
 
-/// 清空进程内模型元数据缓存，使下一次读取重新加载磁盘目录。
 pub fn invalidate_cache() {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -158,7 +140,6 @@ pub fn invalidate_cache() {
     }
 }
 
-/// Refresh the shared models.dev cache and report the outcome to the caller.
 pub async fn refresh() -> ModelsRefresh {
     #[cfg(not(target_arch = "wasm32"))]
     return CACHE.refresh(*flag::VIBEWINDOW_DISABLE_MODELS_FETCH).await;
@@ -168,7 +149,6 @@ pub async fn refresh() -> ModelsRefresh {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// 读取内置目录并复用进程内缓存。
 pub async fn get() -> HashMap<String, Provider> {
     if let Ok(lock) = CACHE.lock() {
         if let Some(v) = lock.clone() {
@@ -186,25 +166,19 @@ pub async fn get() -> HashMap<String, Provider> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Read the effective catalog and its fetch time without using the network.
 pub async fn snapshot() -> Arc<ModelsSnapshot> {
     CACHE.snapshot().await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 读取模型元数据，优先复用进程内缓存。
 pub async fn get() -> HashMap<String, Provider> {
     snapshot().await.providers.clone()
 }
 
 #[cfg(target_arch = "wasm32")]
-/// wasm 环境无需额外初始化。
 pub fn init() {}
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 预留初始化入口，便于调用方显式触发模块加载。
-///
-/// 当前实现保持为空，但保留该入口可让上层显式表达初始化时机。
 pub fn init() {
     static INIT: Lazy<()> = Lazy::new(|| {});
 

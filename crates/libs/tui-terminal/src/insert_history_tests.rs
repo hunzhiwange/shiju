@@ -31,7 +31,7 @@ fn writes_semantic_web_link_without_changing_visible_text() {
     let line = tui_render::terminal_hyperlinks::annotate_web_urls_in_line(Line::from(destination));
     let mut actual = Vec::new();
 
-    write_history_line(&mut actual, &line, /*wrap_width*/ 80).expect("write history line");
+    write_history_line(&mut actual, &line, 80).expect("write history line");
 
     let output = String::from_utf8(actual).expect("UTF-8 terminal output");
     assert!(output.contains("\x1b]8;;https://example.com/long/path\x07"));

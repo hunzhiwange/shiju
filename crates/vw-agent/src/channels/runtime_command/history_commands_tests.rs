@@ -1,4 +1,3 @@
-//! 历史命令经过真实入站入口、项目和会话存储；只有外部网络被替换。
 use super::runtime_command::session_commands_tests::{
     lifecycle_dispatch, lifecycle_fixture, lifecycle_id,
 };
@@ -81,7 +80,6 @@ impl Drop for ModelServer {
     }
 }
 
-// 提供项目模型配置；摘要响应由共享 runner 的模型脚本边界提供。
 async fn model_server(
     ctx: &ChannelRuntimeContext,
     summary: &'static str,
@@ -113,7 +111,7 @@ async fn model_server(
 }
 
 #[tokio::test]
-#[allow(clippy::await_holding_lock)] // 串行使用现有模型边界脚本队列。
+#[allow(clippy::await_holding_lock)]
 async fn channel_session_history_compact_persists_summary_and_next_chat_reads_it() {
     let (_temp, ctx, msg, id, ids) = fixture().await;
     let (server, requests) = model_server(&ctx, "compressed context").await;
@@ -164,7 +162,7 @@ async fn channel_session_history_compact_persists_summary_and_next_chat_reads_it
 }
 
 #[tokio::test]
-#[allow(clippy::await_holding_lock)] // Serialize the scripted model boundary.
+#[allow(clippy::await_holding_lock)]
 async fn channel_session_history_blank_compaction_preserves_persisted_history_and_cache() {
     let (_temp, ctx, msg, id, ids) = fixture().await;
     let (server, requests) = model_server(&ctx, " ").await;
@@ -203,7 +201,6 @@ async fn channel_session_history_rejects_forged_binding_across_projects_and_tena
     foreign.message_snapshot = None;
     for mut candidate in [other, foreign] {
         let snapshot = resolve_channel_message_snapshot(&candidate, &msg).await.unwrap();
-        // 即使内存绑定被错误填入外域 ID，也必须在底层所有权边界拒绝。
         sender_session_store().lock().unwrap().insert(snapshot.scope.clone(), id.clone());
         candidate.message_snapshot = Some(snapshot.clone());
         candidate

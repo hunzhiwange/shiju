@@ -1,4 +1,3 @@
-//! Incremental OpenCode JSONC adapter. All writes use the shared transaction owner.
 #[path = "opencode_form.rs"]
 pub mod form;
 
@@ -49,7 +48,6 @@ pub fn validate(profile: &OpenCodeProfile) -> Result<(), WriteError> {
             }
         }
     }
-    // A declaration is a fragment, never a pasted full config.
     if ["provider", "providers", "$schema"].iter().any(|k| v.get(k).is_some()) {
         return invalid();
     }
@@ -64,7 +62,6 @@ fn value(pre: Option<&[u8]>) -> Result<Value, WriteError> {
     }
     Ok(v)
 }
-/// Read-only declarations, with valid native declarations taking precedence.
 pub fn declarations(pre: Option<&[u8]>) -> Result<BTreeMap<String, OpenCodeProfile>, WriteError> {
     let v = value(pre)?;
     let mut rows = BTreeMap::new();
@@ -100,8 +97,6 @@ pub fn state(pre: Option<&[u8]>) -> Result<OpenCodeState, WriteError> {
         .transpose()?;
     Ok(OpenCodeState { members: declarations(pre)?.into_keys().collect(), model })
 }
-// Replacing a declaration still edits its individual keys, retaining JSONC
-// trivia inside existing objects as well as outside the selected provider.
 fn declaration_patch(
     patch: &mut JsonPatch,
     path: Vec<String>,
@@ -128,7 +123,6 @@ fn declaration_patch(
         patch.set.push((path, desired.clone()));
     }
 }
-/// Only the named provider node or top-level model changes; never small_model.
 pub fn patch(
     pre: Option<&[u8]>,
     id: &str,
@@ -197,7 +191,6 @@ pub fn patch(
     }
     patch.apply(pre).map_err(|_| WriteError::InvalidResource)
 }
-/// Read without creating directories, locks, files or transaction state.
 pub fn read(home: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     for name in ["opencode.jsonc", "opencode.json"] {
         let bytes = app_auth::providers::catalog::read_file(home, &[".config", "opencode", name])
@@ -212,7 +205,6 @@ pub struct OpenCodeFiles {
     pub guard: super::live::write_guard::AppWriteGuard,
     directory: std::fs::File,
 }
-/// Open or provision an already-authorized OpenCode directory beneath the host home.
 pub fn open_config_directory(
     home: &Path,
     directory: &Path,
@@ -244,13 +236,11 @@ pub fn open_config_directory(
         .open(home)
         .map_err(|_| WriteError::InvalidResource)?;
     for name in names {
-        // SAFETY: validated single child of the retained authorized directory.
         if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
             && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
         {
             return Err(WriteError::Io);
         }
-        // SAFETY: validated child, no symlinks, and a newly owned descriptor.
         let fd = unsafe {
             libc::openat(
                 dir.as_raw_fd(),
@@ -282,7 +272,6 @@ impl OpenCodeFiles {
             Ok(("opencode.json", self.guard.read(OsStr::new("opencode.json"))?))
         }
     }
-    /// Detect a higher-precedence file appearing before a JSON fallback is published.
     pub fn selected_file_preflight(
         &self,
         name: &str,
@@ -293,8 +282,6 @@ impl OpenCodeFiles {
             if json_fallback {
                 use std::os::fd::AsRawFd;
                 let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
-                // SAFETY: retained directory, fixed child and valid output buffer;
-                // existence (including a symlink) changes JSONC path precedence.
                 let exists = unsafe {
                     libc::fstatat(
                         directory.as_raw_fd(),

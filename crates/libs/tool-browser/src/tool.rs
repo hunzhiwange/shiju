@@ -1,7 +1,3 @@
-//! 浏览器工具的规格定义、动作分派与后端回退策略。
-//!
-//! 所有导航目标先经过安全策略和域名约束，再交给可用的浏览器后端执行。
-
 use super::BrowserTool;
 use super::actions::{
     BrowserAction, is_computer_use_only_action, is_supported_browser_action, parse_browser_action,
@@ -24,7 +20,6 @@ use std::sync::Arc;
 use vw_api_tools::ToolResultContentDto;
 
 impl BrowserTool {
-    /// 使用默认代理浏览器后端创建受安全策略约束的工具。
     pub fn new(
         security: Arc<SecurityPolicy>,
         allowed_domains: Vec<String>,
@@ -43,7 +38,6 @@ impl BrowserTool {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// 使用显式后端配置创建浏览器工具。
     pub fn new_with_backend(
         security: Arc<SecurityPolicy>,
         allowed_domains: Vec<String>,
@@ -75,13 +69,10 @@ impl BrowserTool {
         }
     }
 
-    /// Backward-compatible alias.
-    /// 探测默认浏览器后端是否可用。
     pub async fn is_available() -> bool {
         Self::is_agent_browser_available().await
     }
 
-    /// 解析配置的浏览器后端标识。
     pub(crate) fn configured_backend(&self) -> anyhow::Result<BrowserBackendKind> {
         BrowserBackendKind::parse(&self.backend)
     }
@@ -114,7 +105,6 @@ impl BrowserTool {
         )
     }
 
-    /// 返回经过解析与协议校验的 Computer Use 服务地址。
     #[cfg(test)]
     pub(crate) fn computer_use_endpoint_url(&self) -> anyhow::Result<reqwest::Url> {
         self.computer_use_client().endpoint_url()
@@ -197,8 +187,6 @@ impl BrowserTool {
         }
     }
 
-    /// Validate URL against allowlist
-    /// 依据安全策略校验浏览器目标 URL 与允许域名。
     pub(crate) fn validate_url(&self, url: &str) -> anyhow::Result<()> {
         self.computer_use_client().validate_url(url)
     }
@@ -280,7 +268,6 @@ impl BrowserTool {
     }
 
     #[allow(clippy::unnecessary_wraps, clippy::unused_self)]
-    /// 把浏览器后端响应转换为统一工具结果并清理敏感载荷。
     pub(crate) fn to_result(&self, resp: AgentBrowserResponse) -> anyhow::Result<ToolResult> {
         if resp.success {
             let output = resp
@@ -599,7 +586,6 @@ impl Tool for BrowserTool {
     }
 
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
-        // Security checks
         if !self.security.can_act() {
             return Ok(ToolResult {
                 success: false,
@@ -619,7 +605,6 @@ impl Tool for BrowserTool {
             }
         };
 
-        // Parse action from args
         let action_str = args
             .get("action")
             .and_then(|v| v.as_str())

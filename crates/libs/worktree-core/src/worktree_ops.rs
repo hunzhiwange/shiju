@@ -18,15 +18,11 @@ use crate::project::instance;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
-/// 创建新的 worktree（WASM 平台实现）
-///
-/// Web 版本不支持 worktree 功能
 #[cfg(target_arch = "wasm32")]
 pub async fn create(_input: Option<CreateInput>) -> Result<Info, Error> {
     Err(Error::Invalid("worktree 在 Web 版本不可用".to_string()))
 }
 
-/// 创建新的 worktree（原生平台实现）
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn create(input: Option<CreateInput>) -> Result<Info, Error> {
     let project = ensure_git_project()?;
@@ -105,7 +101,6 @@ async fn add_worktree(
     Ok((info, lifecycle))
 }
 
-/// Prepare a checked-out worktree before a fork can be published.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn create_fork_checkout(name: Option<&str>) -> Result<Info, Error> {
     let project = ensure_git_project()?;
@@ -134,15 +129,11 @@ pub async fn remove_fork_checkout(directory: String) -> Result<(), Error> {
     Ok(())
 }
 
-/// 删除 worktree（WASM 平台实现）
-///
-/// Web 版本不支持 worktree 功能
 #[cfg(target_arch = "wasm32")]
 pub async fn remove(_input: RemoveInput) -> Result<bool, Error> {
     Err(Error::Invalid("worktree 在 Web 版本不可用".to_string()))
 }
 
-/// 删除 worktree（原生平台实现）
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn remove(input: RemoveInput) -> Result<bool, Error> {
     remove_for_tenant(input, crate::host::current_tenant_scope()?).await
@@ -174,7 +165,6 @@ pub async fn remove_for_tenant(
     remove_locked(input, &scope, std::path::Path::new(&primary)).await
 }
 
-/// Remove a Git-linked checkout without deleting its branch or forcing dirty files.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn remove_unmanaged_checkout(
     scope: vw_api_transport::ProjectScope,
@@ -289,15 +279,11 @@ pub(super) async fn remove_locked(
     Ok(true)
 }
 
-/// 列出所有 worktree 目录（WASM 平台实现）
-///
-/// Web 版本不支持 worktree 功能
 #[cfg(target_arch = "wasm32")]
 pub async fn list_directories() -> Result<Vec<String>, Error> {
     Err(Error::Invalid("worktree 在 Web 版本不可用".to_string()))
 }
 
-/// 列出所有 worktree 目录（原生平台实现）
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn list_directories() -> Result<Vec<String>, Error> {
     let _project = ensure_git_project()?;
@@ -305,7 +291,6 @@ pub async fn list_directories() -> Result<Vec<String>, Error> {
     if primary.trim().is_empty() {
         return Err(Error::MissingProject("missing instance worktree".to_string()));
     }
-    // Git API 的 worktree 校验同样使用内置库，避免间接依赖系统 Git。
     tokio::task::spawn_blocking(move || -> Result<Vec<String>, Error> {
         let read = || -> Result<Vec<String>, git2::Error> {
             let repository = git2::Repository::open(&primary)?;
@@ -332,15 +317,11 @@ pub async fn list_directories() -> Result<Vec<String>, Error> {
     .await?
 }
 
-/// 重置 worktree 到指定状态（WASM 平台实现）
-///
-/// Web 版本不支持 worktree 功能
 #[cfg(target_arch = "wasm32")]
 pub async fn reset(_input: ResetInput) -> Result<bool, Error> {
     Err(Error::Invalid("worktree 在 Web 版本不可用".to_string()))
 }
 
-/// 重置 worktree 到指定状态（原生平台实现）
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn reset(input: ResetInput) -> Result<bool, Error> {
     let project = ensure_git_project()?;
@@ -437,7 +418,6 @@ async fn rollback_checkout(scope: &vw_api_transport::ProjectScope, primary: &str
     }
 }
 
-/// Checkout and bootstrap failures are rolled back; failed initialization is retained for retry.
 #[cfg(not(target_arch = "wasm32"))]
 async fn prepare_checkout(
     info: &Info,
@@ -451,7 +431,6 @@ async fn prepare_checkout(
         if !populated.success {
             return Err(Error::Invalid(populated.error_text("Failed to populate worktree")));
         }
-        // Use the caller's verified tenant/project rather than default-tenant discovery.
         let context = instance::Context {
             directory: info.directory.clone(),
             worktree: info.directory.clone(),
@@ -490,7 +469,6 @@ fn publish_preparation(info: &Info, project_id: &str, result: &Result<(), Error>
     let _ = bus::publish(definition, payload, Some(info.directory.clone()));
 }
 
-/// Retry only failed setup, preserving checkout contents and successful command stages.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn retry_environment(directory: String) -> Result<(), Error> {
     let project = ensure_git_project()?;

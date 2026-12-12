@@ -47,7 +47,6 @@ async fn autonomy_tool_search_submits_existing_tool() {
     assert_eq!(value, "fixture_tool_27");
 
     let cache = ui.into_cache();
-    // The saved tags can disappear in the same rebuild that opens search suggestions.
     state.auto_approve.clear();
     assert!(!crate::autonomy_update::update(&mut state, message.clone()));
     let editor = list_editor(

@@ -1,10 +1,7 @@
-//! Wire identifiers published by the three aggregation clients.
-
 use vw_api_app_identity::{AppId};
 
 const CLAUDE_PREFIX: &str = "ccs-claude-";
 const CODEX_PREFIX: &str = "ccs-";
-// Desktop filters vendor names from its selector. Six digits also avoid date-suffix stripping.
 const DESKTOP_PREFIX: &str = "claude-fable-ccs-";
 pub(super) const ONE_M_MARKER: &str = "[1M]";
 
@@ -16,18 +13,15 @@ pub enum ModelIdError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decoded<'a> {
-    /// The identifier has no reserved prefix for this application.
     Plain,
     Stack {
         key: &'a str,
         model: &'a str,
         one_m: bool,
     },
-    /// Resolve these digits against the published Desktop catalog.
     Code(&'a str),
 }
 
-/// Encode a model with its registered member key. Pass Claude's 1M marker via `one_m`.
 pub fn encode(app: AppId, key: &str, model: &str, one_m: bool) -> Result<String, ModelIdError> {
     match app {
         AppId::Claude | AppId::Codex | AppId::ClaudeDesktop
@@ -48,7 +42,6 @@ pub fn encode(app: AppId, key: &str, model: &str, one_m: bool) -> Result<String,
     }
 }
 
-/// Decode an application-specific identifier. Malformed reserved IDs cannot enter default routing.
 pub fn decode(app: AppId, id: &str) -> Result<Decoded<'_>, ModelIdError> {
     match app {
         AppId::Claude => {
@@ -107,7 +100,6 @@ pub(super) fn strip_one_m(text: &str) -> Option<&str> {
         .then(|| trimmed[..start].trim_end())
 }
 
-// Preserve the upstream FNV-1a calculation across toolchain versions.
 fn desktop_code(key: &str, model: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for byte in key.bytes().chain([0]).chain(model.bytes()) {

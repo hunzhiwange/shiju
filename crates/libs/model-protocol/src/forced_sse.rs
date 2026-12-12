@@ -1,4 +1,3 @@
-//! Resident-only bounded SSE aggregation. Session relay policy is unchanged.
 use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
@@ -9,13 +8,10 @@ use super::stream_observer::StreamObserver;
 
 const BAD: StatusCode = StatusCode::BAD_GATEWAY;
 
-/// The caller bounds decoded bytes and owns the request deadline and cancellation.
-/// Validate the entire stream, including EOF, before returning any JSON.
 pub fn aggregate(bytes: &[u8], protocol: P, limit: usize) -> Result<Vec<u8>, StatusCode> {
     if bytes.len() > limit {
         return Err(BAD);
     }
-    // Resident sources may omit the final blank delimiter, but not a terminal event.
     let mut observer = StreamObserver::new(protocol);
     observer.push(bytes).map_err(|_| BAD)?;
     observer.push(b"\n\n").map_err(|_| BAD)?;
@@ -87,7 +83,7 @@ pub fn aggregate(bytes: &[u8], protocol: P, limit: usize) -> Result<Vec<u8>, Sta
                                 }
                             }
                             _ if value.is_null() => {}
-                            _ => return Err(BAD), // Never silently drop an unsupported delta.
+                            _ => return Err(BAD),
                         }
                     }
                     if !choice["finish_reason"].is_null() {

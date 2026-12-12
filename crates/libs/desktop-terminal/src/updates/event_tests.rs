@@ -15,7 +15,6 @@ fn update(app: &mut TestApp, message: super::TerminalMessage) -> iced::Task<supe
     app.focus_area = if focused { FocusArea::Terminal } else { FocusArea::None };
     result
 }
-// 验证终端拖拽开始事件对光标与高度快照的记录。
 
 use super::apply_drag_started;
 use super::TerminalState;

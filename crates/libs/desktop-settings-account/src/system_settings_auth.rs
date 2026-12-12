@@ -1,5 +1,3 @@
-//! Scoped authorization center and temporary management connection form.
-
 mod account_action_modal;
 mod binding_modal;
 

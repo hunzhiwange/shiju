@@ -1,5 +1,3 @@
-//! `project` 项目与 worktree 生命周期测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

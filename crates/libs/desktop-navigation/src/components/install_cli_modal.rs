@@ -1,5 +1,3 @@
-//! CLI 安装提示与桌面更新弹窗。
-
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style, rounded_action_btn_style,
@@ -24,7 +22,6 @@ const UPDATE_LOGO_IMAGE_SIZE: f32 = 144.0;
 const UPDATE_LOGO_BADGE_SIZE: f32 = 160.0;
 const UPDATE_LOGO_BADGE_RADIUS: f32 = 26.0;
 
-/// 渲染 CLI 安装提示，使用简体中文默认语言。
 pub fn view<'a>(title: &'a str, content: &'a str, help: HelpRenderer) -> Element<'a, Message> {
     view_inner(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),

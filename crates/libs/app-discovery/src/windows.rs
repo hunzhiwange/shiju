@@ -1,8 +1,6 @@
-//! Windows execution-host path rules. Inputs must come from the authorized host.
 use shell_command::windows_path::{executable_candidate, executable_candidates};
 use std::path::{Path, PathBuf};
 
-/// Merge process, user, machine and package-manager directories in priority order.
 pub fn merge_paths(parts: &[&str]) -> Vec<String> {
     let mut result = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -25,7 +23,6 @@ pub fn merge_paths(parts: &[&str]) -> Vec<String> {
     result
 }
 
-/// Find a runnable entry without consulting the current working directory.
 pub fn find_executable(
     tool: &str,
     directories: &[PathBuf],
@@ -56,8 +53,6 @@ pub fn find_executable(
     None
 }
 
-/// Add conventional package-manager locations after effective PATH entries.
-/// Environment values are a host snapshot, never client-supplied execution authority.
 pub fn search_directories(parts: &[&str], environment: &[(String, String)]) -> Vec<String> {
     let mut paths = merge_paths(parts);
     let mut extra = Vec::new();
@@ -83,8 +78,6 @@ pub fn search_directories(parts: &[&str], environment: &[(String, String)]) -> V
     merge_paths(&[&paths.join(";")])
 }
 
-/// Only the gateway process can supply these values. Ignore remote shares and
-/// aliases before doing any filesystem IO, including looking up npm itself.
 #[cfg(windows)]
 pub fn host_directories() -> Vec<PathBuf> {
     let environment = [

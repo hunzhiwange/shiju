@@ -1,5 +1,3 @@
-//! 仅准备当前环境的原生技能，并在写盘时读取最新账户凭据。
-
 use super::installer::{
     install_shiju_archive_at_home, shiju_installation_at_home,
     sync_shiju_key_at_home,
@@ -37,7 +35,6 @@ pub struct NativeShijuSkillPrepared {
 }
 
 impl NativeShijuSkillState {
-    /// 与密钥写盘共用锁，账户替换完成后不再允许旧凭据落盘。
     pub fn set_credential(&self, credential: Option<SecretSkey>) {
         let mut account = self.account.lock();
         if account.credential != credential {
@@ -75,7 +72,6 @@ fn native_installation(home: &Path) -> Result<Option<ShijuInstallation>> {
         .filter(|installation| installation.installed_dir.join("SKILL.md").is_file()))
 }
 
-/// 只在缺失时下载；下载边界可替换，路径校验、安装和密钥写盘始终走真实安装器。
 pub async fn prepare_native_shiju_skill<F, Fut>(
     state: NativeShijuSkillState,
     home: PathBuf,
@@ -100,7 +96,6 @@ where
         let archive = download(credential).await?;
         let install_home = home.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
-            // 下载期间用户可能已手动安装，不覆盖现有安装及其配置。
             if native_installation(&install_home)?.is_none() {
                 install_shiju_archive_at_home(archive.path(), &install_home)?;
             }
@@ -111,7 +106,6 @@ where
     }
 
     tokio::task::spawn_blocking(move || {
-        // 锁仅覆盖本地同步，不跨越网络请求；退出或切换后使用最新账户。
         let account = state.account.lock();
         if let Some(credential) = &account.credential {
             sync_shiju_key_at_home(&home, credential)?;

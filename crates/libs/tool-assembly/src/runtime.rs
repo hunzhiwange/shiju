@@ -1,4 +1,3 @@
-//! Context-owned tool assembly and execution orchestration.
 use crate::{Tool, ToolSpec, ToolCallResult, ToolCallError, ExecutedToolCall};
 use crate::toolset::{boxed_registry_from_arcs, parse_tool_input, finish_tool_call, classify_message};
 use crate::discovery::ToolDiscoveryCatalog;
@@ -21,22 +20,13 @@ pub trait RuntimeHost: crate::factory::FactoryHost + ContextHost<SecurityPolicy 
  fn discovery_state(discovery: &Self::ToolDiscoverySession) -> &tool_catalog::tool_search::ToolDiscoverySession;
  fn register_app(context: &ToolRuntimeContext<Self>, name: &str, result: &mut ToolCallResult) -> anyhow::Result<()>;
 }
-/// Claude Tools V2 运行时上下文。
-///
-/// 对外仍保留 `session/root` 这两个轻量字段，避免影响现有调用点；真正的共享
-/// 运行时能力则集中放在内部的 `ToolUseContext` 中，以便权限、审批、hook 与
-/// read_state 在不同入口之间复用。
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(bound = "")]
 pub struct ToolRuntimeContext<H: RuntimeHost> {
-    /// 当前会话标识。
     pub session: String,
-    /// 当前工作区根目录。
     pub root: Option<String>,
-    /// 厚上下文共享状态。
     #[serde(skip)]
     tool_use_context: Arc<ToolUseContext<H>>,
-    /// 只属于当前会话的预发现工具。
     #[serde(skip)]
     session_tools: SessionToolset,
     #[cfg(any(test, feature = "test-support"))]
@@ -54,7 +44,6 @@ impl<H: RuntimeHost> Default for ToolRuntimeContext<H> {
 }
 
 impl<H: RuntimeHost> ToolRuntimeContext<H> {
-    /// 创建新的运行时上下文。
     pub fn new(session: impl Into<String>, root: Option<String>) -> Self {
         let session = session.into();
         let tool_use_context = ToolUseContext::new(session.clone(), root.clone());
@@ -68,7 +57,6 @@ impl<H: RuntimeHost> ToolRuntimeContext<H> {
         }
     }
 
-    /// 构造用于工具规格枚举的默认上下文。
     pub fn for_specs() -> Self {
         Self::new(
             "specs",
@@ -76,32 +64,26 @@ impl<H: RuntimeHost> ToolRuntimeContext<H> {
         )
     }
 
-    /// 用完整 ToolUseContext 覆盖内部共享状态。
     pub fn with_tool_use_context(mut self, tool_use_context: ToolUseContext<H>) -> Self {
         self.tool_use_context = Arc::new(tool_use_context.with_root(self.root.clone()));
         self
     }
 
-    /// 获取当前共享运行时上下文。
     pub fn tool_use_context(&self) -> Arc<ToolUseContext<H>> {
         self.tool_use_context.clone()
     }
 
-    /// 注入只属于当前会话的工具集合。
     pub fn with_session_tools(mut self, session_tools: SessionToolset) -> Self {
         self.session_tools = session_tools;
         self
     }
 
-    /// Isolate config storage while exercising the real registry and permission pipeline.
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_test_config(mut self, config: Config) -> Self {
         self.test_config = Some(Arc::new(config));
         self
     }
 
-    /// Reuse native configuration, full-access inheritance and delegated restrictions
-    /// for file-only entry points without constructing the executable tool registry.
     pub fn path_security_policy(&self) -> Arc<SecurityPolicy> {
         let config = runtime_config_for_context(self);
         let base = self.tool_use_context();
@@ -109,13 +91,11 @@ impl<H: RuntimeHost> ToolRuntimeContext<H> {
         security_for_tool_context(&config, &workspace, &base)
     }
 
-    /// 返回当前会话的工具集合。
     pub fn session_tools(&self) -> &SessionToolset {
         &self.session_tools
     }
 }
 
-/// Resolve the session-owned refresh source; ACP leases remain isolated from native chats.
 pub fn mcp_connections_for_context<H: RuntimeHost>(
     ctx: &ToolRuntimeContext<H>,
 ) -> Arc<McpSessionConnections> {
@@ -132,7 +112,6 @@ pub fn mcp_connections_for_context<H: RuntimeHost>(
 
 
 
-/// 根据当前上下文构建可执行工具集。
 pub fn execution_tools_for_context<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>) -> Vec<Box<dyn Tool>> {
     execution_environment_for_context(ctx).0
 }
@@ -255,14 +234,10 @@ pub fn execution_environment_for_config_inner<H: RuntimeHost>(
         tools = scoped_tools;
     }
 
-    // Session tools may replace registry entries, but cannot supply a forged
-    // search implementation or widen the caller's authorized catalog.
     tools.retain(|tool| tool.name() != TOOL_SEARCH_ID);
     if let Some(discovery) = tool_use_context.tool_discovery() {
         tools.retain(|tool| H::discovery_state(&discovery).authorizes(&tool.spec().id));
         if H::discovery_state(&discovery).authorizes(TOOL_SEARCH_ID) {
-            // The description comes from the authorized snapshot, including
-            // deferred tool namespaces rather than the currently exposed subset.
             tools.push(boxed_registry_from_arcs(vec![H::search_tool(&ToolDiscoveryCatalog::new(H::discovery_state(&discovery).authorized_specs()))]).remove(0));
         }
     } else {
@@ -300,7 +275,6 @@ pub fn execution_environment_for_context_with_agent_callback<H: RuntimeHost>(
 
 use crate::security::security_for_tool_context;
 
-/// 枚举当前上下文下的所有工具规格。
 pub fn tool_specs_for_context<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>) -> Vec<ToolSpec> {
     if let Some(discovery) = ctx.tool_use_context().tool_discovery() {
         return H::discovery_state(&discovery).exposed_specs();
@@ -308,7 +282,6 @@ pub fn tool_specs_for_context<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>) -> Ve
     execution_environment_for_context(ctx).0.into_iter().map(|tool| tool.spec()).collect()
 }
 
-/// 执行一次工具调用。
 pub fn execute_tool_call<H: RuntimeHost>(
     requested_name: &str,
     input: &str,
@@ -349,7 +322,6 @@ pub fn execute_bound_app_tool<H: RuntimeHost>(
     finish_tool_call(executed)
 }
 
-/// 执行 AgentTool，并在真实子会话创建后报告其定位信息。
 pub fn execute_agent_tool_call<H: RuntimeHost>(
     requested_name: &str,
     input: &str,
@@ -368,7 +340,6 @@ pub fn execute_agent_tool_call<H: RuntimeHost>(
     finish_tool_call(executed)
 }
 
-/// 在给定注册表中执行工具调用。
 pub async fn execute_tool_from_registry<H: RuntimeHost>(
     tools: &[Box<dyn Tool>],
     requested_name: &str,

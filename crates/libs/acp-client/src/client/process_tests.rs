@@ -1,7 +1,3 @@
-//! 验证代理子进程启动、环境合并、错误包装与退出信息收集。
-//!
-//! 子进程与内存 I/O fixture 只暴露可观察的字节、退出状态和清理结果。
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 #[cfg(unix)]
@@ -89,7 +85,6 @@ fn process_exists(process_id: u32) -> bool {
     !matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH))
 }
 
-// 下列行为用例覆盖成功转发、挂起或失败 I/O 以及进程终止边界。
 #[test]
 fn spawn_child_rejects_empty_command() {
     let client = client_with_config(AcpAgentConfig {
@@ -246,7 +241,6 @@ async fn finalize_child_handles_missing_stderr_task() {
 #[tokio::test]
 async fn finalize_child_ignores_cancelled_stderr_task() {
     let client = shell_client(shell_args("exit 0", vec![]));
-    // Cancellation supplies a real JoinError without depending on panic unwinding.
     let stderr_task = tokio::spawn(std::future::pending::<String>());
     stderr_task.abort();
 
@@ -448,8 +442,6 @@ fn claude_managed_child_resolves_shebang_with_augmented_path() {
         format!("export PATH=\"{}:$PATH\"\n", bin.display()),
     )
     .unwrap();
-    // A separate process gives the PATH cache a fresh desktop-like environment
-    // without changing global environment variables in the test runner.
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -713,7 +705,6 @@ async fn glm_managed_runtime_probe_executes_only_fixed_node_arguments() {
             .map(|key| (key.to_owned(), home.to_owned()))
             .collect(),
     };
-    // An invalid preload would fail initialization if the environment were inherited by Node.
     config.env.insert("NODE_OPTIONS".into(), "--require=missing-glm-fixture".into());
     let client = AcpClient::new("diagnostic", config.clone());
     assert!(matches!(
@@ -854,7 +845,6 @@ kill 'KILL', $$;
         .parse::<u32>()
         .unwrap();
     let leader = child.id().unwrap();
-    // Cause a crash and observe it without reaping or taking a prior tree snapshot.
     child.stdin.as_mut().unwrap().write_all(b"crash\n").await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         while !super::linux_child_has_exited(leader).unwrap() {
@@ -986,8 +976,6 @@ while ($null -ne ($line = [Console]::ReadLine())) {
 
     impl ObservedProcess {
         fn open(pid: u32) -> Self {
-            // SAFETY: the process ID came from the private fixture; use the same handle
-            // for all observations, including those after the process exits.
             let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
             assert!(!handle.is_null(), "open PID {pid}: {}", std::io::Error::last_os_error());
             let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
@@ -1117,7 +1105,6 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         };
         let client = fixture_client(std::path::Path::new(&dir), "unresponsive");
         let handles = client.spawn_child().expect("start ACP inside test host");
-        // The parent test kills this host without running destructors.
         sleep(Duration::from_secs(30)).await;
         drop(handles);
     }

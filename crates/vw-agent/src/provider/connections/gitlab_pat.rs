@@ -1,5 +1,3 @@
-//! Personal access tokens bound to their GitLab Duo instance.
-
 use super::{
     ApiError, ConnectionCredential, HostFuture, Method, ProviderConnectRequest,
     ProviderConnectResult, ProviderConnectionKind, ProviderConnectionSummary, Registry, StatusCode,
@@ -64,7 +62,6 @@ fn connect(
         if key.is_empty() || key.len() > 8192 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(invalid_input());
         }
-        // Bind the PAT to the workspace origin before transmitting it to the instance.
         let directory = registry.context.directory.clone();
         let issuer = instance.clone();
         on_storage_thread(move || {
@@ -88,8 +85,6 @@ fn connect(
                 message: "GitLab personal access token is inactive".into(),
             });
         }
-        // GitLab's editor authentication contract requires api for project lookup, GraphQL
-        // discovery and the Duo workflow API. read_user and repository scopes are unnecessary.
         if !info.scopes.iter().any(|scope| scope == "api") {
             return Err(ApiError {
                 status: StatusCode::FORBIDDEN,

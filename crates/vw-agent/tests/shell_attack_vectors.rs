@@ -1,6 +1,3 @@
-//! 覆盖 shell 工具的攻击向量回归测试。
-//! 用例集中验证命令注入、路径穿越和危险操作不会被只读/权限策略误放行。
-
 use std::sync::Arc;
 
 use serde_json::json;

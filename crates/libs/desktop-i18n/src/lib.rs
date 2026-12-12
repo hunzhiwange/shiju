@@ -1,4 +1,3 @@
-//! Explicit locale catalogs. Raw user and service content is never translated.
 pub mod native;
 pub mod format;
 pub mod other;

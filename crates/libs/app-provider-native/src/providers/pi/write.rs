@@ -1,4 +1,3 @@
-//! Revision-checked edits of one provider in the authorized Pi directory.
 use super::{PiFiles, WriteError, form::directory_declaration, provider_entries};
 use crate::providers::live::{
     commit::ProviderTransactions,
@@ -40,8 +39,6 @@ impl From<WriteError> for PiDirectoryWriteError {
     }
 }
 
-// Settings are observational. The write revision guards the chosen models file,
-// including exact bytes and the distinction between missing and present.
 pub(super) fn source_revision(directory: &Path, models: Option<&[u8]>) -> String {
     let mut hash = Sha256::new();
     hash.update(b"pi-models-v1");
@@ -54,8 +51,6 @@ pub(super) fn source_revision(directory: &Path, models: Option<&[u8]>) -> String
 }
 
 impl PiFiles {
-    /// Project-bound directory edits use the existing project transaction owner.
-    /// Ownership must already be proved; this API never claims legacy inputs.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_directory_change_for_project(
         &mut self,
@@ -112,9 +107,6 @@ impl PiFiles {
         Ok(())
     }
 
-    /// The caller authorizes the project and host, then verifies any scope-bound
-    /// revision against this native source revision. Recheck upstream inputs
-    /// through `unchanged` before the existing transaction publishes.
     pub fn apply_directory_change(
         &mut self,
         tx: &ProviderTransactions,

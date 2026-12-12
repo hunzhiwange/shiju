@@ -94,7 +94,6 @@ async fn usage_scripts_runtime_bounds_memory_in_both_stages() {
 
 #[tokio::test]
 async fn usage_scripts_runtime_bounds_stack_in_both_stages() {
-    // Local slots force the recursion to use the engine stack before exhausting its heap.
     let source = r#"
         function recurse(depth) {
             let a = depth, b = depth, c = depth, d = depth, e = depth;

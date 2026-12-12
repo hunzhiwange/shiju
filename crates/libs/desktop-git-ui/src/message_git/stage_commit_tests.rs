@@ -169,8 +169,6 @@ fn changed_file_fixture(old_content: &str, new_content: &str) -> tempfile::TempD
 
 
 #[cfg(not(target_arch = "wasm32"))]
-// 状态转换：覆盖交互前后的字段同步、选择关系与清理规则。
-// 连续操作仍需保持模块不变量，并清除已经失效的瞬态反馈。
 #[test]
 fn select_all_file_lines_replaces_only_target_with_changed_lines() {
     let temp = changed_file_fixture("keep\nold\nremove\n", "keep\nnew\n");

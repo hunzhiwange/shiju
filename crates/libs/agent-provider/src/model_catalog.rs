@@ -1,5 +1,3 @@
-//! Assemble an explicitly bound native catalog into the agent's resolver views.
-
 use super::provider::{
     ApiInfo, CapabilityIO, Model, ModelCost, ModelCostCache, ModelLimit, ProviderSource, State,
     default_model_capabilities,
@@ -15,7 +13,6 @@ use vw_api_transport::TenantScope;
 
 pub use provider_model_cache::SubscriptionProfile;
 
-/// Internal identity supplied by the gateway after resolving the current connection.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct ConnectionCatalogKey {
     pub scope: TenantScope,
@@ -24,13 +21,10 @@ pub struct ConnectionCatalogKey {
     pub provider_id: String,
     pub connection_id: String,
     pub method_id: String,
-    /// Opaque gateway revision of the account binding and selection.
     pub binding_revision: String,
-    /// An endpoint change invalidates grants obtained for the previous endpoint.
     pub endpoint_revision: Option<(String, String)>,
 }
 
-/// Evidence from authorized account discovery or an adapter's verified static plan list.
 #[derive(Default, PartialEq, Eq)]
 pub struct AuthorizedModels {
     pub model_ids: BTreeSet<String>,
@@ -87,7 +81,6 @@ impl ConnectionCatalogSnapshot {
     }
 }
 
-/// A selected connection ID is never inferred from a cached grant.
 pub enum ConnectionCatalog {
     Unavailable,
     Selected {
@@ -173,7 +166,6 @@ impl ConnectionCatalogCache {
         self.state.lock().unwrap().entries.get(key).cloned()
     }
 
-    /// A concurrent discoverer can await the same account check without using its old grants.
     pub async fn read_after_discovery(
         &self,
         key: &ConnectionCatalogKey,
@@ -188,7 +180,6 @@ impl ConnectionCatalogCache {
         }
     }
 
-    /// Readers see an empty grant while account validation is in flight.
     pub fn begin(&self, key: ConnectionCatalogKey) -> Option<ConnectionDiscovery<'_>> {
         let mut state = self.state.lock().unwrap();
         if state.entries.get(&key).is_some_and(|entry| entry.checked_at.is_none()) {
@@ -197,7 +188,6 @@ impl ConnectionCatalogCache {
         Some(self.begin_locked(&mut state, key))
     }
 
-    /// Check freshness and claim the same discovery slot atomically.
     pub fn begin_if_stale(
         &self,
         key: ConnectionCatalogKey,
@@ -213,7 +203,6 @@ impl ConnectionCatalogCache {
         Some(self.begin_locked(&mut state, key))
     }
 
-    /// A bound request may renew a cached grant, but cannot bootstrap a new scope.
     pub fn begin_renewal(
         &self,
         key: ConnectionCatalogKey,
@@ -342,7 +331,6 @@ impl ConnectionCatalog {
     }
 }
 
-/// Install selected public metadata before applying the existing user override rules.
 pub(crate) fn enrich_connection_baselines(
     database: &mut HashMap<String, provider_model_cache::Provider>,
     connections: &ConnectionCatalogs,
@@ -632,7 +620,6 @@ pub fn project_model(provider_id: &str, adapter: &str, row: &ModelCatalogEntry) 
             url: row.identity.deployment.endpoint.clone(),
             adapter: adapter.into(),
         },
-        // Keep display aliases out of runtime name-based routing heuristics.
         name: id.into(),
         family: None,
         capabilities,
@@ -665,7 +652,6 @@ fn modalities(values: &[String]) -> CapabilityIO {
     }
 }
 
-/// Validate runtime bindings before reading tenant-owned metadata through the host port.
 pub fn read_with(
     config: &agent_config::runtime::Config,
     mut read: impl FnMut(

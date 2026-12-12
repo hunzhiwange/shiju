@@ -1,4 +1,3 @@
-//! Real native bindings for the domain's streaming acceptance assertions.
 use super::stream::Host;
 use gateway_session::stream_runtime_acceptance_host::{CapturedRequest, CapturedTool, RuntimeAcceptanceHost};
 impl RuntimeAcceptanceHost for Host {

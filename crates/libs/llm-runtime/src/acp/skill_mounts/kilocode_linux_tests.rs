@@ -8,7 +8,6 @@ fn acp_linux_kilocode_registers_model_only_on_supported_gnu_targets() {
     let registered = cfg!(all(target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")));
     assert_eq!(model_source::drivers::linux_driver("kilocode").is_some(), registered);
     assert_eq!(model_source::validate_linux_session_model_target("kilocode").is_ok(), registered);
-    // A registered driver still requires an installed fixed artifact and trusted bwrap.
     let caps = model_source::drivers::capabilities("kilocode");
     assert!(caps.contains(&Capability::Supported { source: Source::CliLocal }));
     assert!(skill_mounts::validate("kilocode", true).is_err());

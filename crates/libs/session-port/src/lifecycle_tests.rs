@@ -1,5 +1,3 @@
-//! 会话作用域的目录校验，不依赖宿主运行时。
-
 use super::{LifecycleError, SessionScope};
 use tempfile::TempDir;
 use vw_api_transport::id::TenantScope;

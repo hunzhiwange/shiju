@@ -1,7 +1,3 @@
-//! 验证 Actor 提示词循环的事件收集、取消竞争与错误收尾。
-//!
-//! 最小客户端、通道和运行时 fixture 用于显式驱动异步状态转换与资源收尾。
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -212,7 +208,6 @@ async fn with_runtime<R>(
         .await
 }
 
-// 下列行为用例重点检查复用、取消、通道关闭和失败后的状态一致性。
 #[tokio::test]
 async fn run_actor_prompt_collects_events_and_updates_session_state() {
     let (agent, prompt_response_tx) = TestAgent::new("session-1", false);
@@ -436,7 +431,6 @@ async fn active_prompt_services_model_control_without_blocking_cancellation() {
                     response_tx: reply,
                 })
                 .unwrap();
-            // 此 Agent 不支持切模，必须立即返回协议错误，不能排在活动提示后。
             let result =
                 tokio::time::timeout(Duration::from_secs(1), result).await.unwrap().unwrap();
             assert!(result.is_err());

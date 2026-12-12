@@ -1,7 +1,3 @@
-//! # Workflow 开始变量草稿
-//!
-//! 该模块负责开始节点输入变量的草稿解析、回填 YAML 以及默认草稿生成。
-
 use super::*;
 
 pub(super) fn build_start_variable_draft(value: &Value) -> WorkflowStartVariableDraft {

@@ -1,10 +1,6 @@
-//! 验证模型选择弹窗的分组、搜索、能力标识与选择消息。
-//! 同时约束限定模型名、裸模型名、Unicode 截断及刷新时保留旧目录的回退。
-
 use super::model_popover::model_popover_content;
 use crate::app::state::{ModelSummary, ProviderModelsSummary};
 
-// 模型 fixture 默认开启工具能力；需要验证能力徽标时再显式覆盖各能力位。
 fn model(id: &str, name: &str, enabled: bool) -> ModelSummary {
     ModelSummary {
         id: id.to_string(),
@@ -46,7 +42,6 @@ impl iced::advanced::widget::Operation for ForkModelLabels {
     }
 }
 
-// 宿主保留：ACP 会话执行状态与来源控件的宿主交互契约。
 #[tokio::test(flavor = "multi_thread")]
 async fn fork_selection_popover_click_and_chinese_render_follow_execution_state() {
     use crate::app::{Message, message::ChatMessage};

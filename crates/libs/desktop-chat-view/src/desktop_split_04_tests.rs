@@ -4,7 +4,6 @@ use iced::widget::text_editor;
 use session_ui_types::{ChatMessage, ChatRole};
 use std::collections::{HashMap, HashSet};
 
-// Own only the state borrowed by ChatUi. No desktop runtime or startup tasks.
 #[derive(Default)]
 struct Fixture {
     chat: Vec<session_ui_types::ChatMessage>,

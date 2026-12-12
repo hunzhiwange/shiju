@@ -1,5 +1,3 @@
-//! 处理模型提供商设置子模块的目录、认证和连接状态。
-
 use crate::provider_message::Message;
 use desktop_config::ConfigAccess;
 use gateway_endpoint::GatewayEndpoint;

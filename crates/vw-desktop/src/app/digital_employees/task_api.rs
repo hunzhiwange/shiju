@@ -341,7 +341,6 @@ pub(super) struct Deliverables {
 pub(super) struct Artifact {
     pub(super) name: String,
     pub(super) content_type: Option<String>,
-    // The service can return both names on the same artifact.
     byte_size: Option<u64>,
     size_bytes: Option<u64>,
 }

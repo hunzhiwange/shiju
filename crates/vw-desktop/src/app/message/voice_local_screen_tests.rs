@@ -127,7 +127,7 @@ fn voice_task_17_local_cancel_disable_revoke_end_and_switch_discard_frames() {
             1 => {
                 let _ = screen::update(&mut app, ScreenEvent::Enable(false));
             }
-            2 => {} // Permission is the OS boundary replaced below, not a fabricated image service.
+            2 => {}
             3 => super::super::end_conversation(&mut app),
             4 => {
                 app.session_state.active_session_id = Some("other-session".into());

@@ -1,4 +1,3 @@
-//! Supplier bootstrap overrides are derived from the reviewed script identity.
 use std::{collections::HashMap, path::Path};
 
 pub(super) fn pin_environment(
@@ -29,8 +28,6 @@ pub(super) fn pin_environment(
         {
             return Err("Qwen native-account launch conflicts with a managed session environment");
         }
-        // Windows environment keys are case-insensitive. Remove aliases before
-        // publishing canonical values so HashMap iteration cannot select a stale pin.
         const OVERRIDES: &[&str] = &[
             "QWEN_CODE_RELAUNCH_ARGS",
             "QWEN_CODE_LAUNCHER_PATH",

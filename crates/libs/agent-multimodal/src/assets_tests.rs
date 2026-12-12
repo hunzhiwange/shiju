@@ -172,13 +172,11 @@ fn partial_write_is_not_published() {
 
     let asset_dir = asset_dir_for_tests(&store, &scope, &image_id);
     std::fs::create_dir_all(&asset_dir).unwrap();
-    // 仅写入原图、缺少 metadata.json：对解析方不可见。
     std::fs::write(asset_dir.join("original.bin"), &original).unwrap();
     assert!(!store.is_published(&scope, &image_id));
     assert!(store.get_metadata(&scope, &image_id).is_err());
     assert!(store.read_variant(&scope, &image_id, ImageAssetVariant::Original).is_err());
 
-    // 带 `.tmp-` 前缀的半成品目录同样不可解析。
     let staging = asset_dir.parent().unwrap().join(format!(".tmp-{}-orphan", image_id.as_str()));
     std::fs::create_dir_all(&staging).unwrap();
     std::fs::write(staging.join("original.bin"), &original).unwrap();
@@ -203,7 +201,6 @@ fn partial_write_is_not_published() {
     .unwrap();
     assert!(!store.is_published(&scope, &image_id));
 
-    // 完整 put 应能原子发布，并覆盖半成品目录。
     let (published_id, _, _) = put_fixture(&store, &scope, &original);
     assert_eq!(published_id, image_id);
     assert!(store.is_published(&scope, &image_id));

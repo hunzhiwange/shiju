@@ -1,4 +1,3 @@
-//! Install built-in recommended MCP servers on the local gateway host.
 mod browse;
 mod chrome_devtools;
 mod rustcodegraph;
@@ -190,7 +189,6 @@ pub(super) async fn start(
         });
     }
     let guard = InstallGuard;
-    // Keep ownership of the installation if the HTTP connection is interrupted.
     let report = tokio::spawn(async move {
         let _guard = guard;
         let result = install(extension, &tenant, request.target_version.as_deref(), &mut log).await;

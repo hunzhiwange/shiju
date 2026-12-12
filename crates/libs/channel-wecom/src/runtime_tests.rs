@@ -155,7 +155,6 @@ async fn wecom_runtime_disconnect_and_credentials_reload_invalidate_old_handle()
 fn wecom_runtime_old_generation_drop_preserves_new_generation() {
     let scope = scope();
     let old = runtime::Registration::claim(scope.clone()).unwrap();
-    // Force the cleanup race: a stale guard must never remove a replacement owner.
     runtime::registry().lock().unwrap().remove(&scope);
     let new = runtime::Registration::claim(scope.clone()).unwrap();
     drop(old);

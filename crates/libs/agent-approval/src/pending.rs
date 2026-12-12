@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 impl ApprovalManager {
-    /// 创建一个待处理的非 CLI 审批请求。
     pub fn create_non_cli_pending_request(
         &self,
         tool_name: &str,
@@ -69,7 +68,6 @@ impl ApprovalManager {
         req
     }
 
-    /// 确认一个待处理的非 CLI 审批请求。
     pub fn confirm_non_cli_pending_request(
         &self,
         request_id: &str,
@@ -86,7 +84,6 @@ impl ApprovalManager {
         )
     }
 
-    /// 拒绝一个待处理的非 CLI 审批请求。
     pub fn reject_non_cli_pending_request(
         &self,
         request_id: &str,
@@ -118,14 +115,12 @@ impl ApprovalManager {
         Ok(())
     }
 
-    /// 检查指定的待处理非 CLI 请求是否仍存在。
     pub fn has_non_cli_pending_request(&self, request_id: &str) -> bool {
         let mut pending = self.pending_non_cli_requests.lock();
         prune_expired_pending_requests(&mut pending);
         pending.contains_key(request_id)
     }
 
-    /// 记录待处理非 CLI 请求的 Yes/No 决策。
     pub fn record_non_cli_pending_resolution(&self, request_id: &str, decision: ApprovalResponse) {
         if !matches!(decision, ApprovalResponse::Yes | ApprovalResponse::No) {
             return;
@@ -139,12 +134,10 @@ impl ApprovalManager {
         resolved.insert(request_id.to_string(), decision);
     }
 
-    /// 消费已解析的待处理请求决策（如果存在）。
     pub fn take_non_cli_pending_resolution(&self, request_id: &str) -> Option<ApprovalResponse> {
         self.resolved_non_cli_requests.lock().remove(request_id)
     }
 
-    /// 列出活跃的待处理非 CLI 审批请求。
     pub fn list_non_cli_pending_requests(
         &self,
         requested_by: Option<&str>,
@@ -168,7 +161,6 @@ impl ApprovalManager {
         rows
     }
 
-    /// 移除特定工具的所有待处理请求。
     pub fn clear_non_cli_pending_requests_for_tool(&self, tool_name: &str) -> usize {
         let mut pending = self.pending_non_cli_requests.lock();
         prune_expired_pending_requests(&mut pending);
@@ -219,7 +211,6 @@ impl ApprovalManager {
     }
 }
 
-/// 检查待处理请求是否已过期。
 pub(super) fn is_pending_request_expired(req: &PendingNonCliApprovalRequest) -> bool {
     if super::is_acp_approval_channel(&req.requested_channel) {
         return false;
@@ -229,7 +220,6 @@ pub(super) fn is_pending_request_expired(req: &PendingNonCliApprovalRequest) -> 
         .unwrap_or(true)
 }
 
-/// 清理已过期的待处理请求。
 pub(super) fn prune_expired_pending_requests(
     pending: &mut HashMap<String, PendingNonCliApprovalRequest>,
 ) -> usize {

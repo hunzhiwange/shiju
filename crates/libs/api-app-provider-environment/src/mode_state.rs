@@ -1,4 +1,3 @@
-//! Read-only observation of the active application provider.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

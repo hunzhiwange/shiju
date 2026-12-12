@@ -1,4 +1,3 @@
-//! Shared real package/resource fixtures and host-executed provenance assertions.
 use crate::mcp_connections::McpSessionConnections;
 use std::{path::Path, sync::Arc};
 use serde_json::json;

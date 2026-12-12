@@ -49,7 +49,6 @@ pub enum Navigation {
     Draft { project_path: String, id: String },
     Resolve { id: String, cached: Option<Info>, path: String },
 }
-/// Select a local destination without touching chat, render caches or request state.
 pub fn navigation(
     path: String,
     id: String,
@@ -72,7 +71,6 @@ pub fn navigation(
     if cached.is_some_and(|info| info.is_agent_tool() || info.is_plan_run()) {
         return Navigation::Ignore;
     }
-    // A running local draft can also be listed by the gateway as pending.
     if let Some((project_path, directory)) = requesting_draft
         && directory == path
     {
@@ -82,7 +80,6 @@ pub fn navigation(
             Navigation::Draft { project_path: project_path.to_owned(), id }
         };
     }
-    // The active list and the project list can finish loading in either order.
     let cached = match cached {
         Some(pending) if pending.is_first_response_pending() => copies
             .find(|info| {
@@ -108,7 +105,6 @@ pub fn navigation(
                     (path != &info.directory && contains_session(sessions)).then_some(path)
                 })
             }).or_else(|| {
-                // A cached project list can also contain chats in the main checkout.
                 project_sessions.get_key_value(&info.directory)
                     .filter(|(_, sessions)| contains_session(sessions))
                     .map(|(path, _)| path)
@@ -146,7 +142,6 @@ pub fn navigation_is_current(generation: u64, current_generation: u64,
         && from_project == current_project && from_session == active_session
 }
 
-/// The session-list projection borrows the existing collections; no parallel cache is created.
 pub struct SessionLists<'a> {
     pub sessions: &'a mut Vec<Info>,
     pub previews: &'a mut HashMap<String, String>,
@@ -179,8 +174,6 @@ pub fn update_lists(lists: &mut SessionLists<'_>, current_project: &Option<Strin
         ListEvent::Bootstrap { project_path, result, previews, archived } => {
             if let Some(path) = project_path.as_ref() { lists.loading.remove(path); }
             if &project_path != current_project { return vec![]; }
-            // Keep the first known preview. Older sessions return their latest message,
-            // which can be an error notice after a failed turn.
             for (id, preview) in previews {
                 lists.previews.entry(id).or_insert(preview);
             }
@@ -191,7 +184,6 @@ pub fn update_lists(lists: &mut SessionLists<'_>, current_project: &Option<Strin
                         let existing = lists.projects.remove(&path);
                         let loaded_count = sessions.len();
                         let merged = merge_project_sessions(existing, sessions);
-                        // The active list uses only the entries returned by this load.
                         *lists.sessions = merged[..loaded_count].to_vec();
                         lists.projects.insert(path, merged);
                     } else {
@@ -232,7 +224,6 @@ pub fn update_lists(lists: &mut SessionLists<'_>, current_project: &Option<Strin
     vec![]
 }
 
-/// Update only project metadata; chat/task-board capability changes stay with their owners.
 fn apply_project_metadata(recent: &mut [super::edit_meta::RecentProjectMeta], path: &str,
     info: &project_types::Info) -> bool {
     let icon = info.icon.as_ref().and_then(|x| x.override_icon.clone()).filter(|x| !x.trim().is_empty());

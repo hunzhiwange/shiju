@@ -1,7 +1,3 @@
-// 宿主契约：模型、路由、分类及多模态四个领域的错误横幅按 active_tab 投影。
-//! 验证模型设置的提供商筛选、批量操作、状态视图与详情覆盖层。
-//! 搜索分别匹配提供商、模型编号和名称，禁用模型不得意外消失于详情流程。
-
 use super::*;
 use crate::app::state::{
     ModelConfigTab,
@@ -9,7 +5,6 @@ use crate::app::state::{
 use crate::app::App;
 use iced::advanced::widget::Tree;
 
-// 提供商目录完全由 fixture 提供，避免网络刷新状态进入筛选和批量操作测试。
 fn test_app() -> App {
     App::new().0
 }

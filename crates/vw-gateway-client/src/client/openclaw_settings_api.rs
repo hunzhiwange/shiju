@@ -2,7 +2,6 @@ use super::{GatewayClient, OpenClawSettingsError, OpenClawSettingsScope};
 use vw_api_openclaw_settings::*;
 
 impl GatewayClient {
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_model(
         &self,
         scope: &OpenClawSettingsScope,
@@ -12,7 +11,6 @@ impl GatewayClient {
             .openclaw_settings_model(scope, token).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_model(
         &self,
         scope: &OpenClawSettingsScope,
@@ -23,7 +21,6 @@ impl GatewayClient {
             .set_openclaw_settings_model(scope, value, token).await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_catalog(
         &self,
         scope: &OpenClawSettingsScope,
@@ -33,7 +30,6 @@ impl GatewayClient {
             .openclaw_settings_catalog(scope, token).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_catalog(
         &self,
         scope: &OpenClawSettingsScope,
@@ -44,7 +40,6 @@ impl GatewayClient {
             .set_openclaw_settings_catalog(scope, value, token).await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_defaults(
         &self,
         scope: &OpenClawSettingsScope,
@@ -54,7 +49,6 @@ impl GatewayClient {
             .openclaw_settings_defaults(scope, token).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_defaults(
         &self,
         scope: &OpenClawSettingsScope,
@@ -65,7 +59,6 @@ impl GatewayClient {
             .set_openclaw_settings_defaults(scope, value, token).await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_env(
         &self,
         scope: &OpenClawSettingsScope,
@@ -75,7 +68,6 @@ impl GatewayClient {
             .openclaw_settings_env(scope, token).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_env(
         &self,
         scope: &OpenClawSettingsScope,
@@ -86,7 +78,6 @@ impl GatewayClient {
             .set_openclaw_settings_env(scope, value, token).await
     }
 
-    /// Read the section without substituting defaults for null or unknown fields.
     pub async fn openclaw_settings_tools(
         &self,
         scope: &OpenClawSettingsScope,
@@ -96,7 +87,6 @@ impl GatewayClient {
             .openclaw_settings_tools(scope, token).await
     }
 
-    /// Preserve write warnings; callers retain their draft if the write fails.
     pub async fn set_openclaw_settings_tools(
         &self,
         scope: &OpenClawSettingsScope,

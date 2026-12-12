@@ -1,5 +1,3 @@
-//! 将独立生命周期服务错误映射为宿主 API 错误；不持有业务状态。
-
 use crate::app::agent::gateway::ApiError;
 use crate::global_database::GlobalDatabase;
 use vw_api_transport::TenantScope;

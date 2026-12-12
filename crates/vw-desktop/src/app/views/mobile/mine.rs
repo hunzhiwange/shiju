@@ -1,4 +1,3 @@
-//! ShiJu 账号页复用真实账户仓库与登录操作。
 use crate::app::{App, Message};
 use iced::widget::{column, container, row, scrollable, svg, text};
 use iced::{Element, Length};

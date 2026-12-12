@@ -1,5 +1,3 @@
-//! Local logout and confirmed remote revocation on the management chain.
-
 use super::{
     auth_access::{AccountTermination, authorize_auth_account_termination},
     agent_apps_auth_read::PolicyFile,
@@ -105,7 +103,6 @@ async fn run(
 ) -> Result<StatusCode, FlowError> {
     let Query(ScopeQuery { host_id, service }) = query.map_err(|_| AuthErrorCode::InvalidInput)?;
     validate_identity(&host_id).map_err(|_| AuthErrorCode::InvalidInput)?;
-    // Keep the transaction alive after it starts, even if the HTTP client disconnects.
     tokio::task::spawn_blocking(move || {
         let host = authorize_auth_account_termination(
             policy.0.as_deref(),

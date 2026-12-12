@@ -1,4 +1,3 @@
-//! Conversation overlay uses the shared modal layout and theme palette.
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, round_icon_btn_style, rounded_action_btn_style,
@@ -168,7 +167,6 @@ fn voice_action(
     )
 }
 
-/// Inline local controls leave chat approvals and questions unobstructed.
 pub fn local_inline<'a>(
     i18n: I18n,
     chat: LocalView<'a>,

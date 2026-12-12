@@ -1,5 +1,3 @@
-//! Kimi Coding Plan usage from the official regional API.
-
 use std::time::Duration;
 
 use chrono::DateTime;
@@ -29,8 +27,6 @@ use app_provider_validation::validation::header_value;
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// Queries the Kimi Coding Plan for a region resolved on the execution host.
-/// The caller must authorize the query, resolve its credential, and supply the query time.
 pub async fn query_kimi(
     region: AuthRegion,
     api_key: &str,
@@ -40,7 +36,6 @@ pub async fn query_kimi(
     query_at(client_builder(), api_root(region), api_key, queried_at, correlation_id).await
 }
 
-/// Uses the same fixed regional endpoint with the execution host's transport settings.
 pub async fn query_kimi_with_transport(
     transport: ClientBuilder,
     region: AuthRegion,
@@ -237,7 +232,6 @@ fn parse_reset_time(value: Option<&Value>) -> Result<Option<String>, UsageQueryE
     if timestamp <= 0 {
         return Ok(None);
     }
-    // Kimi reports epoch seconds and milliseconds in the same field.
     let millis = if timestamp < 1_000_000_000_000 { timestamp * 1000 } else { timestamp };
     DateTime::from_timestamp_millis(millis)
         .map(|time| Some(time.to_rfc3339()))

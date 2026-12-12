@@ -1,4 +1,3 @@
-//! Resident Responses result differences; reuse the shared text/tool decoder.
 use axum::http::StatusCode;
 use model_protocols::ModelProtocol;
 use serde_json::{Value, json};
@@ -10,8 +9,6 @@ pub fn from_responses(body: &Value, model: &str) -> Result<Value, StatusCode> {
 }
 
 pub(super) fn replayable_reasoning_block(item: &Value) -> Option<Value> {
-    // Messages clients replay thinking during tool use. An unsigned public
-    // summary cannot be returned as a thinking block that they can send back.
     item["encrypted_content"].as_str().filter(|content| !content.is_empty())?;
     super::reasoning_bridge::anthropic_block_from_openai_reasoning_item(item)
 }
@@ -34,7 +31,6 @@ pub fn with_search(
         {
             true
         }
-        // Missing/unknown reasons must not become a successful end_turn.
         _ => return Err(INVALID),
     };
     let mut normalized = body.clone();
@@ -121,8 +117,6 @@ pub fn with_search(
                     if !text.is_empty() {
                         layout.push(Some(json!({"type":"text","text":text})));
                     }
-                    // Citations are already rendered in the resident layout. The shared
-                    // bridge only accepts text without annotations.
                     if part["type"] == "output_text" && part["annotations"].is_array() {
                         part["annotations"] = json!([]);
                     }
@@ -135,7 +129,6 @@ pub fn with_search(
                 }
             }
             Some("function_call") => {
-                // Partial tool arguments cannot safely be returned as executable input.
                 if item.get("status").is_some_and(|status| status != "completed") {
                     return Err(INVALID);
                 }
@@ -151,7 +144,6 @@ pub fn with_search(
     let mut chat = super::protocol_bridge::response(ModelProtocol::Responses, &normalized)
         .map_err(|_| INVALID)?;
     let usage = &body["usage"];
-    // Direct cache counters take precedence, including an explicit zero.
     let cached =
         count(usage, &["/cache_read_input_tokens", "/input_tokens_details/cached_tokens"])?;
     let created = count(

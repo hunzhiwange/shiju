@@ -1,4 +1,3 @@
-//! 识矩云端知识库分页、检索与正文读取客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayShijuKnowledgeClient {
     transport: gateway_http::GatewayTransport,

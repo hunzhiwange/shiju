@@ -1,4 +1,3 @@
-//! Real session/context boundary for the domain notification contract.
 #[tokio::test]
 async fn codex_plugin_compat_t20_inspection_refreshes_only_notified_resource_and_prompt_catalogs() {
     use crate::tools::{ToolUseContext, scope_tool_use_context};

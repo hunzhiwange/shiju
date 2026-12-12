@@ -1,5 +1,3 @@
-//! Manual usage refreshes use the same query service as scheduled refreshes.
-
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -117,7 +115,6 @@ async fn single(
                     Ok(None) => return Err(AuthErrorCode::NotFound.into()),
                     Err(error) => Err(error),
                 };
-                // An overlapping grant may authorize the current provider origin.
                 if selected.as_ref().is_none_or(|(_, old)| old.is_err() && prepared.is_ok()) {
                     selected = Some((target, prepared));
                 }

@@ -1,5 +1,3 @@
-//! Authenticated session host bindings. Secrets and live callbacks are never persisted.
-
 use super::{
     SessionScope,
     dynamic_calls::{ClientToolHost, ClientToolRequests, DynamicCallOwner},
@@ -64,7 +62,6 @@ impl SessionHost {
         let restored = ui_store::with_tenant_scope_sync(scope.tenant().clone(), || {
             ui_store::with_dynamic_tool_store(&info.project_id, |store, scope| store.load_dynamic_tools(scope, session))
         })?;
-        // A saved catalog supplies a version, never executors or authorization.
         let catalog = match &restored {
             Some(record) => session_store::dynamic_tool_store::rebind(record, Vec::new(), Vec::<String>::new())?,
             None => ToolCatalog::default(),
@@ -99,7 +96,6 @@ impl SessionHost {
     }
 
     pub fn replace<H: HostTools>(&self, request: ReplaceDynamicToolsRequest) -> Result<u64> {
-        // Persistence is a trusted server policy, never a client-granted capability.
         if request.persist && !self.policy.allows_updates() {
             bail!("persistent dynamic tool updates are disabled by server policy");
         }
@@ -149,8 +145,6 @@ impl SessionHost {
             })?
         } else {
             if let Some(record) = state.restored.as_ref() {
-                // Fresh host registration may rebind saved specifications, but cannot
-                // silently change them. A durable change needs the trusted policy.
                 session_store::dynamic_tool_store::rebind(record, tools.clone(), ids.clone())?;
             }
             self.catalog.replace(tools, ids)?
@@ -191,8 +185,6 @@ impl Drop for SessionHostCalls {
     }
 }
 
-/// Overlay only at model request boundaries. Existing executors and grants remain intact.
-/// The shared executor still applies configured tool policy, approvals and hooks.
 pub fn request_catalog<H: HostTools>(
     context: &ToolUseContext<H::Context>,
     base: Arc<ToolCatalogSnapshot>,
@@ -220,16 +212,12 @@ pub fn request_catalog<H: HostTools>(
     let discovery = ToolDiscoveryCatalog::new(specs);
     if discovery.has_deferred_tools() && !tools.iter().any(|tool| tool.spec().id == TOOL_SEARCH_ID)
     {
-        // Host tools arrive after the ordinary factory. Use the same trusted search
-        // implementation; request allowlists and the shared executor still filter it.
         tools.push(H::search_tool(&discovery));
         ids.push(TOOL_SEARCH_ID.into());
     }
-    // Catalog validation rejects collisions atomically; a host cannot shadow a builtin/MCP tool.
     ToolCatalog::default().replace(tools, ids)
 }
 
-/// Existing authenticated client executor and search executor factories.
 pub trait HostTools {
     type Context: ContextHost;
     fn client_tool(spec: ToolSpec, host: Arc<ClientToolHost>) -> Result<Arc<dyn Tool>>;

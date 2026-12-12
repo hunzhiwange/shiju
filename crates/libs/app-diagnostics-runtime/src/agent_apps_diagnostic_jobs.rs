@@ -1,5 +1,3 @@
-//! Execution-host lifecycle for application diagnostics.
-
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -47,7 +45,6 @@ const INVALID_RESULT: DiagnosticFailure = DiagnosticFailure {
     code: DiagnosticFailureCode::InvalidResponse,
 };
 
-/// Identity resolved by the gateway's authorization boundary for both starts and reads.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DiagnosticJobOwner {
     pub scope: DiagnosticScope,
@@ -62,13 +59,11 @@ pub enum DiagnosticJobError {
     NotFound,
 }
 
-/// A worker returns a public failure code or reports that cancellation cleanup is complete.
 pub enum DiagnosticProbeError {
     Failed(DiagnosticFailure),
     Cancelled,
 }
 
-/// Share one registry per execution host across all diagnostic kinds and callers.
 #[derive(Clone)]
 pub struct DiagnosticJobs(Arc<Registry>);
 
@@ -87,7 +82,6 @@ struct Job {
     cancellation: Option<CancellationToken>,
 }
 
-// The bounded checkpoint retains only the fields needed to query an interrupted job.
 #[derive(Serialize, Deserialize)]
 struct JobMetadata {
     identity: DiagnosticJobIdentity,
@@ -110,7 +104,6 @@ impl DiagnosticJobs {
                 return None;
             }
             let metadata = fs::symlink_metadata(&directory).ok()?;
-            // SAFETY: geteuid reads the current process identity and takes no pointers.
             if !metadata.is_dir()
                 || metadata.mode() & 0o077 != 0
                 || metadata.uid() != unsafe { libc::geteuid() }
@@ -125,8 +118,6 @@ impl DiagnosticJobs {
         result
     }
 
-    /// Open a registry in an agent-owned private directory on the execution host.
-    /// Call on a blocking thread. Unfinished entries are recovered without replaying probes.
     pub fn open(directory: &Path) -> Result<Self, DiagnosticJobError> {
         Self::open_registry(directory).map_err(|_| DiagnosticJobError::Unavailable)
     }
@@ -187,11 +178,6 @@ impl DiagnosticJobs {
         })))
     }
 
-    /// Submit server-prepared work from a blocking thread within the host runtime.
-    /// The caller resolves authorized configuration before submission. Probe closures
-    /// start I/O only after obtaining a host permit. Each receives a child token
-    /// to stop I/O and retry waits, and must close connections and reap children
-    /// before returning. The host permit is held until the probe returns.
     pub fn start<F, Fut>(
         &self,
         owner: DiagnosticJobOwner,
@@ -265,7 +251,6 @@ impl DiagnosticJobs {
         Ok(identity)
     }
 
-    /// Unknown, expired and differently owned tasks have the same lookup result.
     pub fn snapshot(
         &self,
         owner: &DiagnosticJobOwner,
@@ -279,7 +264,6 @@ impl DiagnosticJobs {
             .ok_or(DiagnosticJobError::NotFound)
     }
 
-    /// Request cancellation for the authorized owner. Cleanup may still be running.
     pub fn cancel(
         &self,
         owner: &DiagnosticJobOwner,
@@ -356,7 +340,6 @@ impl Registry {
                         }
                         job.metadata.state = DiagnosticJobState::Running {};
                     }
-                    // Let the worker finish asynchronous cleanup before dropping its permit.
                     let result =
                         AssertUnwindSafe(async { probe(cancellation.child_token()).await })
                             .catch_unwind()
@@ -423,7 +406,6 @@ impl Registry {
         if saved {
             if let Some(result) = result {
                 let results = job.results.as_mut().expect("active job retains results");
-                // Publish each completion immediately. Speed results retain selection order.
                 let index = if job.metadata.identity.kind == DiagnosticProbeKind::Speed {
                     results.partition_point(|(previous, _)| *previous < position)
                 } else {
@@ -455,7 +437,6 @@ impl Registry {
         job.metadata.expires_at = Some(SystemTime::now() + RETENTION);
         job.expires = Some(Instant::now() + RETENTION);
         if save(&self.checkpoint, &entries).is_err() {
-            // A subsequent process can only prove that this job was interrupted.
             entries.get_mut(id).expect("job is retained").metadata.state =
                 DiagnosticJobState::Interrupted {};
             return Err(OperationFailure::Failed);

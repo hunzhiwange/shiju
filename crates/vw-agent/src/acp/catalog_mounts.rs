@@ -1,5 +1,3 @@
-//! Read committed ACP catalog references after checking the exact session scope.
-
 pub use agent_acp::catalog_mounts::{CatalogMountSelection, CatalogMountSnapshot};
 
 pub async fn read_catalog_mounts(

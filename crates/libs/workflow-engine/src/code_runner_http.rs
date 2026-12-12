@@ -1,5 +1,3 @@
-//! Workflow code 节点的 Rust HTTP bridge。
-
 use axum::{Json, Router, extract::State, routing::post};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

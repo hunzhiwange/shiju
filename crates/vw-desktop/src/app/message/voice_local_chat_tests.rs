@@ -19,7 +19,6 @@ pub(super) fn app() -> App {
         },
         false,
     );
-    // Tests explicitly feed media events and do not poll hardware-start tasks.
     app.voice.local_conversation.as_mut().unwrap().cancel_media();
     app
 }
@@ -203,7 +202,6 @@ fn voice_task_11_local_preserves_model_history_and_permission_policy() {
     assert_eq!(request.query, "保持原会话");
     assert_eq!(request.history, history);
     assert_eq!(request.model.as_deref(), Some("voice-test-selected-model"));
-    // Existing sessions defer to the saved gateway policy, just like typed chat.
     assert_eq!(request.full_access_enabled, ordinary.full_access_enabled);
     assert_ne!(request.full_access_enabled, Some(true));
     assert_eq!(request.allowed_tools, ordinary.allowed_tools);

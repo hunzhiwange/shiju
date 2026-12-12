@@ -1,4 +1,3 @@
-//! Scoped bindings for stock Codex cards consumed by the existing isolated launcher.
 use super::*;
 use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use serde::{Deserialize, Serialize};

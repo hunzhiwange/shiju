@@ -1,5 +1,3 @@
-// 验证会话删除后活动上下文、运行时与偏好同步。
-
 use super::*;
 use crate::app::models::{ChatMessage, ChatRole, TokenUsage};
 use session_info::{Info, TimeInfo};

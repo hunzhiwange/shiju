@@ -1,5 +1,3 @@
-//! 运行器命令分发。
-
 use super::{
     ActiveRunner,
     ActiveStreamKind,

@@ -1,5 +1,3 @@
-//! 系统状态与发现客户端，共享网关传输及连接池。
-
 #[derive(Debug, Clone)]
 pub struct GatewaySystemClient {
     transport: gateway_http::GatewayTransport,

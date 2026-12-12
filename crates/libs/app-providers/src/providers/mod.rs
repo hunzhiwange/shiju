@@ -1,4 +1,3 @@
-//! Application-provider services and validation exports.
 pub use app_provider_validation::{validate_identity, validate_profile};
 
 pub mod catalog;

@@ -1,6 +1,3 @@
-//! 验证工具集按运行时能力、配置、安全上下文及动态 MCP 服务完成注册与执行。
-//! 覆盖默认、全量与执行环境构造路径，确保能力缺失时不会注册伪可用工具。
-
 use super::*;
 use crate::app::agent::config::{
     Config, MemoryConfig,
@@ -20,7 +17,6 @@ fn test_memory(workspace: &Path) -> Arc<dyn Memory> {
     Arc::from(memory::create_memory(&mem_cfg, workspace, None).unwrap())
 }
 
-// 所有工具集用例从同一最小配置出发，只显式开启当前场景所需能力。
 fn test_config(workspace: &Path) -> Config {
     Config {
         workspace_dir: workspace.to_path_buf(),
@@ -32,8 +28,6 @@ fn test_config(workspace: &Path) -> Config {
 fn tool_names(tools: &[Box<dyn Tool>]) -> Vec<&str> {
     tools.iter().map(|tool| tool.name()).collect()
 }
-
-// 先固定纯辅助逻辑，再由后续用例组合运行时、MCP 与递归代理上下文。
 
 #[tokio::test]
 async fn block_on_bridges_when_called_inside_tokio_runtime() {
@@ -135,7 +129,6 @@ fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
     for id in ["SessionTool", "handoff_thread", "move_workflow_step"] {
         assert!(!specs.iter().any(|spec| spec.id == id));
     }
-    // The native desktop tool depends on the platform and service availability.
     if specs.iter().any(|spec| spec.id == config_tools::COMPUTER_CONTROL_TOOL_ID) {
         deferred.push(config_tools::COMPUTER_CONTROL_TOOL_ID);
     }
@@ -334,7 +327,6 @@ fn shell_outer_timeout_yield_does_not_cancel_process() {
         )
         .unwrap();
     }
-    // Each synchronous call destroys its bridge runtime and rebuilds its registry.
     let waiting = execute_tool_call(
         "bash_wait",
         &json!({"process_id": id, "cursor": ready.data["next_cursor"], "yield_time_ms": 250})

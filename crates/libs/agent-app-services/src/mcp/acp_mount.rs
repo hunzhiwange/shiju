@@ -1,5 +1,3 @@
-//! Resolve managed MCP references against the scope of an owned ACP session.
-
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "acp_mount_tests.rs"]
 mod tests;
@@ -112,8 +110,6 @@ pub fn resolve_mounts(
                     Ok(server) => server,
                     Err(_) => return Ok(Err(mount_error(McpFailureCode::InvalidDefinition))),
                 };
-                // Transport materialization can touch the filesystem. Recheck the
-                // pinned record before handing the candidate to the session pool.
                 match store.connection_for_revision(&mount.scope, &mount.record) {
                     Ok(_) => {}
                     Err(McpFailureCode::NotFound | McpFailureCode::StaleRevision) if restoring => {
@@ -150,7 +146,6 @@ fn catalog_store(database: impl FnOnce() -> anyhow::Result<GlobalDatabase>) -> a
     McpCatalogStore::new(database).map_err(|_| unavailable())
 }
 
-/// The session pool keeps these references apart from client-supplied ACP transport metadata.
 pub struct AcpMountLeases {
     scope: SessionScope,
     session: String,
@@ -169,8 +164,6 @@ impl AcpMountLeases {
         let Some(mount) = self.mounts.iter().find(|mount| mount.record.id.0 == name) else {
             return Ok(true);
         };
-        // Discovery from the owned session pool has no tool turn context. Tool
-        // calls carry the gateway's authenticated principal, session and root.
         if let Some((tenant, session, directory)) = context
             && (tenant != self.scope.tenant()
                 || session != self.session

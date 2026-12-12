@@ -1,4 +1,3 @@
-//! Explicit native integration entry points; no automatic system registration.
 pub mod menu_actions;
 pub mod native_menu;
 pub mod desktop_notification;

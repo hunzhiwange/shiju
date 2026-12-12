@@ -1,4 +1,3 @@
-//! 流式持久化队列、修订和重试状态。
 #[cfg(test)]
 #[path = "save_tests.rs"]
 mod tests;
@@ -36,7 +35,6 @@ impl StreamSaveState {
         else { self.dirty_records.push(record); }
     }
 
-    /// Only gateway-confirmed IDs may repair provisional records at the same sequence.
     pub fn confirm_terminal_ids(
         &mut self,
         generation: u64,
@@ -92,7 +90,6 @@ impl StreamSaveState {
         self.in_flight = Some((self.generation, self.revision, updated_ms));
         Some((self.generation, self.revision, delta))
     }
-    /// Missing persisted rows are recovered only from the caller's real bounded history.
     #[allow(clippy::too_many_arguments)]
     pub fn acknowledge(&mut self, generation: u64, revision: u64, updated_ms: u64, result: &Result<(), SessionMessageDeltaSaveError>, base_updated_ms: u64, request_generation: Option<u64>, mut repair: impl FnMut(usize) -> Option<(session_ui_types::ChatMessage, Option<String>)>) -> (SaveOutcome, bool) {
         if self.in_flight != Some((generation, revision, updated_ms)) { return (SaveOutcome::Ignored, false); }
@@ -166,7 +163,6 @@ impl std::fmt::Display for SessionMessageDeltaSaveError {
 }
 
 impl StreamSaveState {
-    /// Reuse only an exact pending append prefix; replacements take a fresh snapshot.
     pub fn snapshot(&mut self, source: &session_ui_types::ChatMessage, seq_no: u64, previous_content_len: Option<usize>) -> (session_ui_types::ChatMessage, bool) {
         let previous = previous_content_len.filter(|len| source.content.is_char_boundary(*len)).and_then(|len| {
             self.dirty_records.iter_mut().find(|record| record.seq_no == seq_no && record.message.content.len() == len).map(|record| std::mem::take(&mut record.message.content))

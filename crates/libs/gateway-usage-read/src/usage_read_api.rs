@@ -1,4 +1,3 @@
-//! Read-only queries for the gateway’s local usage ledger.
 use crate::{GatewayUsageReadClient, usage_read_types::*};
 use serde::de::DeserializeOwned;
 use vw_api_usage::*;

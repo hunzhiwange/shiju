@@ -1,4 +1,3 @@
-//! Request protocol state and context checkpoint decisions for the session runner.
 use crate::{context_governance, llm_messages};
 use crate::helpers::is_acp_request;
 use crate::session_memory::Session;
@@ -8,7 +7,6 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
-/// Existing scoped checkpoint storage and plugin lifecycle operations.
 pub trait RunnerCheckpointHost {
     fn restore_skills(session: &str, agent: &str, history: &[Value]) -> Result<Vec<agent_skills::invoked::InvokedSkillRecord>, String>;
     fn save_skills(session: &str, agent: &str, history: &[Value], records: &[agent_skills::invoked::InvokedSkillRecord]) -> Result<(), String>;
@@ -22,9 +20,6 @@ pub trait RunnerCheckpointHost {
     fn compact_hook(session: &str, conversation: &str, model: &str, automatic: bool, completed: bool) -> Result<(), String>;
 }
 
-/// Desktop 单轮执行期间的临时协议状态。
-///
-/// 状态只控制 provider 请求的临时消息，不能进入 `Session`，以免 UI 历史出现元提醒。
 #[derive(Default)]
 pub struct DesktopSessionProtocol {
     pub skills: Vec<agent_skills::Skill>,
@@ -94,7 +89,6 @@ impl DesktopSessionProtocol {
         ))
     }
 
-    /// Assemble the continuation with the same catalog reset as a committed compaction.
     pub fn assemble_after_compaction(
         &mut self,
         history: &[Value],
@@ -116,7 +110,6 @@ impl DesktopSessionProtocol {
         skill_policy: Option<&crate::capability_policy::CapabilityPolicyResolution>,
         user_referenced_skills: &BTreeSet<String>,
     ) -> Result<(), String> {
-        // 验证原始默认 ID，不能先与已发现项求交而把丢失/禁用项静默丢弃。
         let default_skills = option_string_values(options, "delegate_default_allowed_skills")
             .into_iter()
             .map(|name| name.to_lowercase())
@@ -127,8 +120,6 @@ impl DesktopSessionProtocol {
         {
             return Err(format!("默认技能不存在、已禁用或不在当前权限范围内：{missing}"));
         }
-        // Outbound ACP resolves directory mounts at the adapter boundary. Native
-        // preloads and checkpoint replay would send expanded skill bodies instead.
         if is_acp_request(options) {
             return Ok(());
         }
@@ -147,8 +138,6 @@ impl DesktopSessionProtocol {
         extra_messages: &[tool_types::ToolExtraMessage],
         llm_messages: &mut Vec<Value>,
     ) {
-        // Skill bodies are rebuilt from the typed runtime provenance below,
-        // rather than copied from model-shaped context_updates or result JSON.
         if tool_name == "skill" {
             return;
         }
@@ -219,8 +208,6 @@ pub fn prepare_context_before_llm_step(
     observed_input_tokens: Option<i64>,
     is_acp: bool,
 ) -> Result<context_governance::ContextCompactionResult, String> {
-    // ACP agents own their model window and remote session history. The local
-    // placeholder model limit cannot govern or summarize that context.
     if is_acp {
         return Ok(context_governance::ContextCompactionResult::default());
     }
@@ -241,8 +228,6 @@ pub fn provider_request_options(options: &Value) -> Value {
     options
 }
 
-/// A function call message may start a parallel batch. Native search pairs and
-/// tool-supplied context can appear between that message and its final result.
 fn completed_tool_groups(messages: &[Value]) -> Vec<std::ops::Range<usize>> {
     let mut groups = Vec::new();
     let mut start = None;
@@ -294,7 +279,7 @@ fn completed_tool_groups(messages: &[Value]) -> Vec<std::ops::Range<usize>> {
                     _ => false,
                 }
             }
-            (Some("user"), _) => true, // For example, an image attached by pdf_read.
+            (Some("user"), _) => true,
             _ => false,
         };
         if !valid {
@@ -326,7 +311,6 @@ fn compaction_history(
     let reserved = request_overhead_tokens
         .saturating_add(user_tokens)
         .saturating_add(crate::compaction_budget::summary_output_budget(model_limit));
-    // Share the continuation window with the summary, current user, and request scaffolding.
     let mut budget = (window / 4).min(window.saturating_sub(reserved));
     let mut omit_from_summary = tail
         .iter()
@@ -360,8 +344,6 @@ fn compaction_history(
         }
         let tokens = context_governance::context_usage_tokens(&group, &[], &[], None);
         let retain = tokens <= budget;
-        // Complete groups either travel together to the continuation or remain
-        // together in the summary input. Unmatched protocol items go to neither.
         omit_from_summary[range].fill(retain);
         if retain {
             budget -= tokens;
@@ -382,16 +364,13 @@ fn compaction_history(
     (summary_input, retained)
 }
 
-/// Maps the raw checkpoint source to the live prefix eligible for compaction.
 pub struct CompactionBoundary {
     pub source: Vec<Value>,
     pub live_prefix_len: usize,
     pub hidden_prefetch: std::ops::Range<usize>,
 }
 
-/// Summarize completed history around the user position captured at session ingestion.
-/// Replace model context after checkpoint persistence and move the index to the retained user.
-#[allow(clippy::too_many_arguments)] // Keep request identity, budget, and lifecycle explicit.
+#[allow(clippy::too_many_arguments)]
 pub fn compact_transient_history_for_request<H: RunnerCheckpointHost + crate::compaction_summary::SummaryHost>(
     session_id: &str,
     mut boundary: Option<&mut CompactionBoundary>,

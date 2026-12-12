@@ -1,6 +1,5 @@
 use super::*;
 
-/// Normalize form aliases and model arrays without reading environment credentials.
 pub fn normalize_declaration(v: &Value) -> Result<Value, WriteError> {
     let mut obj = v.as_object().cloned().ok_or(WriteError::InvalidResource)?;
     for (old, new) in [

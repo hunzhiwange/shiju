@@ -1,4 +1,3 @@
-//! Fixed dashboard actions on the authenticated execution host.
 #![cfg(target_os = "macos")]
 use axum::{Extension, Json, Router, extract::{Path, Query}, http::{HeaderMap, StatusCode}, routing::{get, post}};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}};
@@ -48,7 +47,6 @@ async fn start(Extension(state): Extension<State>, Extension(tenant): Extension<
         use vw_api_app_identity::{AppId, LaunchRequest};
         let material = tokio::task::spawn_blocking(move || {
             let observed = read(AppId::Hermes, &LocalReadEnvironment { host_id: host.id.clone(), home: host.home.clone(), search_paths: host.search_paths.clone(), applications: host.applications }).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            // Never choose arbitrarily between multiple installations.
             if observed.installations.len() != 1 { return Err(StatusCode::UNPROCESSABLE_ENTITY); }
             let request = LaunchRequest { app_id: AppId::Hermes, installation_id: observed.installations[0].id.clone(), cwd: host.home.to_string_lossy().into_owned(), args: vec!["dashboard".into()], skip_permissions: false };
             let material = validate_launch_request(&request, &host.id, &observed.installations, std::slice::from_ref(&host.home), false).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -70,7 +68,6 @@ async fn start(Extension(state): Extension<State>, Extension(tenant): Extension<
             tokio::select! {
                 result = child.wait() => if result.is_ok_and(|s| s.success()) { Ok(()) } else { Err(OperationFailure::Failed) },
                 _ = worker.cancelled() => {
-                    // Terminate the owned process group, then reap before acknowledging cancellation.
                     unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
                     child.wait().await.map_err(|_| OperationFailure::Failed)?;
                     Err(OperationFailure::Cancelled)
@@ -78,7 +75,6 @@ async fn start(Extension(state): Extension<State>, Extension(tenant): Extension<
             }
         }).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         jobs.insert(id.clone(), (project, scope.target_host_id, principal, operation.clone()));
-        // Running is process progress, never a claim that the HTTP panel is online.
         Ok(Json(operation_status(id, &operation)))
     }
 }
@@ -102,7 +98,6 @@ async fn cancel(Extension(state): Extension<State>, Extension(tenant): Extension
 #[path = "hermes_dashboard_tests.rs"]
 mod tests;
 
-// Convert the existing snapshot; app-lifecycle re-exports the app-auth operation.
 fn operation_status(id: String, op: &Operation) -> DashboardOperation {
     use vw_api_app_operations::{AppOperationPhase, AppOperationStatus};
     use vw_api_transport::id::TaskId;

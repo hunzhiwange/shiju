@@ -1,38 +1,26 @@
 use vw_api_external_session::ToolKind;
 
-/// 工具结果预览的最大行数
 pub const PREVIEW_LINES: usize = 12;
-/// 工具结果预览的最大字符数
 pub const PREVIEW_CHARS: usize = 1200;
-/// 工具参数预览的最大字符数（标题 / detail 已提炼出要点，参数只需看个开头；
-/// 大会话里 Bash 参数预览曾占 payload 的五分之一）
 pub const INPUT_PREVIEW_CHARS: usize = 400;
-/// 思考正文预览的最大字符数
 pub const THINKING_PREVIEW_CHARS: usize = 400;
-/// 工具标题的最大字符数
 pub const TITLE_CHARS: usize = 200;
-/// Text 块超过该字符数时只下发预览 + 引用（注入的 AGENTS.md / developer / task-notification 等）
 pub const INLINE_TEXT_MAX_CHARS: usize = 8 * 1024;
-/// 压缩摘要等长事件说明的预览字符数
 pub const EVENT_PREVIEW_CHARS: usize = 400;
 
-/// 工具调用来自哪家 Agent；同名工具在不同 Agent 下归类可能不同。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolSource {
     Claude,
     Codex,
     Gemini,
     OpenCode,
-    /// Pi 与 OpenClaw（同构）
     Pi,
-    /// Hermes / Grok Build 等：按名称关键字推断
     Generic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedTool {
     pub kind: ToolKind,
-    /// MCP 服务器名（kind = Mcp 时）
     pub server: Option<String>,
 }
 
@@ -49,15 +37,11 @@ impl NormalizedTool {
     }
 }
 
-/// 按 §3.3 的映射表把原始工具名归一化为 [`ToolKind`]。
-///
-/// `namespace` 只有 Codex `function_call.namespace` 会传（如 `mcp__cua_repl`）。
 pub fn normalize_tool(
     source: ToolSource,
     raw_name: &str,
     namespace: Option<&str>,
 ) -> NormalizedTool {
-    // MCP：Codex 看 namespace，其余看 `mcp__<server>__<tool>` 名称
     if let Some(server) = namespace.and_then(|ns| ns.strip_prefix("mcp__")) {
         return NormalizedTool::mcp(server.trim_end_matches('_'));
     }
@@ -83,7 +67,6 @@ pub fn normalize_tool(
             "exec" | "exec_command" | "shell" | "local_shell" | "write_stdin"
             | "CommandExecution" => Shell,
             "read_file" => Read,
-            // apply_patch / FileChange 默认按 Edit；全是新增文件时由解析器改为 Write
             "apply_patch" | "FileChange" => Edit,
             "write_file" => Write,
             "web_search" | "web_search_call" | "open_page" | "WebSearch" => Web,
@@ -104,7 +87,6 @@ pub fn normalize_tool(
             "web_fetch" | "google_web_search" => Web,
             "ask_user" => Ask,
             "write_todos" => Todo,
-            // 待核实：Gemini CLI 的 MCP 工具名形如 `server/tool`
             name if name.contains('/') => {
                 let server = name.split('/').next().unwrap_or_default();
                 return NormalizedTool::mcp(server);
@@ -122,7 +104,6 @@ pub fn normalize_tool(
             "question" => Ask,
             "todowrite" | "todoread" => Todo,
             "invalid" => Other,
-            // 待核实：OpenCode 的 MCP 工具名形如 `server_tool`（内置表之外含 `_` 的名字）
             name if name.contains('_') => {
                 let server = name.split('_').next().unwrap_or_default();
                 return NormalizedTool::mcp(server);
@@ -143,7 +124,6 @@ pub fn normalize_tool(
     NormalizedTool::of(kind)
 }
 
-/// Hermes / Grok Build：没有固定工具表，按名称关键字推断。
 fn generic_kind(raw_name: &str) -> ToolKind {
     let name = raw_name.to_ascii_lowercase();
     let has = |keys: &[&str]| keys.iter().any(|k| name.contains(k));
@@ -164,14 +144,12 @@ fn generic_kind(raw_name: &str) -> ToolKind {
     }
 }
 
-/// 拆 `mcp__<server>__<tool>`；不是这种形式返回 `None`。
 pub fn split_mcp_name(raw_name: &str) -> Option<(&str, &str)> {
     let rest = raw_name.strip_prefix("mcp__")?;
     let (server, tool) = rest.split_once("__")?;
     (!server.is_empty() && !tool.is_empty()).then_some((server, tool))
 }
 
-/// Shell 命令按首个程序名细化：`rg`/`grep`/`fd`/`find`/`ls` 开头算搜索，其余仍是 Shell。
 pub fn refine_shell_kind(command: &str) -> ToolKind {
     let program = command
         .split_whitespace()
@@ -184,7 +162,6 @@ pub fn refine_shell_kind(command: &str) -> ToolKind {
     }
 }
 
-/// Codex `CommandExecution.parsed_cmd[].type` → kind（`unknown` 返回 `None`，保持 Shell）
 pub fn kind_from_codex_parsed_cmd(parsed_type: &str) -> Option<ToolKind> {
     match parsed_type {
         "read" => Some(ToolKind::Read),

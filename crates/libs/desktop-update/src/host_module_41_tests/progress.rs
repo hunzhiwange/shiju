@@ -1,5 +1,4 @@
 use super::*;
-// Download completion preserves measured progress and permits a fresh retry.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn desktop_integration_48_preserves_expected_behavior() {
@@ -26,7 +25,6 @@ fn desktop_integration_48_preserves_expected_behavior() {
     sender.send(progress.clone()).unwrap();
     let _ = app.update(ViewMessage::AppUpdateProgressTick);
     assert_eq!(app.update_panel.app_update_progress, Some(progress.clone()));
-    // Completion can beat the next tick, including a queue longer than its 48-event budget.
     for bytes in 18..=80 {
         progress.downloaded_bytes = bytes;
         sender.send(progress.clone()).unwrap();

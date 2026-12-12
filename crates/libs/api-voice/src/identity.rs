@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
-/// Opaque ASCII identifier (1–128 printable bytes). Never a URL, credential or device name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct VoiceId(String);
@@ -26,7 +25,6 @@ impl AsRef<str> for VoiceId {
     }
 }
 
-/// Both generation and per-direction sequence start at one and fit exactly in JSON clients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u64", into = "u64")]
 pub struct VoiceCounter(u64);

@@ -1,5 +1,3 @@
-//! Preflight every Markdown payload before sending an acknowledged prefix.
-
 use super::*;
 use channel_support::markdown_chunk::split_markdown;
 use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKind};
@@ -7,7 +5,6 @@ use channel_support::outbound_format::normalize_chat_markdown;
 use anyhow::Context;
 use std::time::Duration;
 
-// Conservative local budgets; these do not claim to be platform protocol limits.
 const BODY_BYTES: usize = 3000;
 const JSON_BYTES: usize = 16 * 1024;
 const MARKDOWN_MAX_CHARS: usize = 3500;
@@ -61,7 +58,6 @@ impl DingTalkChannel {
     }
 
     pub(super) async fn send_webhook_reply(&self, message: &SendMessage) -> anyhow::Result<()> {
-        // Clone the route once; neither cache updates nor a slow endpoint hold the mapping lock.
         let webhook_url = self.session_webhooks.read().await.get(&message.recipient).cloned();
         let payloads = Self::webhook_reply_payloads(message)?;
         let total = payloads.len();

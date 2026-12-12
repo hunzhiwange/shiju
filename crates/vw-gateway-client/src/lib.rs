@@ -1,8 +1,3 @@
-//! 网关 HTTP JSON 与聊天 SSE 客户端的兼容发布门面。
-//!
-//! 内部消费者直接依赖对应领域库；请求与响应复用共享 API 类型。
-//! 保持错误文本稳定，并支持异步与少量阻塞调用。
-
 mod client;
 pub use vw_api_types::cli_workbench;
 #[cfg(not(target_arch = "wasm32"))]
@@ -17,14 +12,12 @@ mod stream;
 mod tests;
 
 pub use client::ComputerControlApiError;
-/// 保留每步原始 LLM 载荷的会话 UI 批量加载结果。
 pub use client::SessionUiLoadResult;
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::{
     AgentAppsAuthBinding, AgentAppsAuthCredentials, AgentAppsAuthError, AgentAppsAuthFlowError,
     AgentAppsAuthLogout, AgentAppsAuthReadError,
 };
-/// 网关 HTTP 与流式接口的统一客户端入口。
 pub use client::{
     AgentAppsLifecycleError, AgentAppsReadError, AgentAppsSettingsError, GatewayClient,
 };
@@ -34,7 +27,6 @@ pub use client::{
     AppsUsageReadError, AppsUsageScriptTrial, AppsUsageSettings, AppsUsageSigningCredentialRefs,
     AppsUsageTemplate, AppsUsageWriteError, GatewayChatWebSocket,
 };
-/// Channel QR-code authorization transport contract.
 pub use client::{ChannelQrFetchResponseDto, ChannelQrStatusDto, ChannelQrStatusResponseDto};
 pub use client::{
     CronAddRequest, CronHistoryResponse, CronHistoryRunDto, CronJobDto, CronPreviewRequest,
@@ -50,7 +42,6 @@ pub use client::{
     PtyUpdateRequest,
 };
 pub use client::{GatewayAgentRequest, GatewayAgentResponse, GatewayChatWebSocketEvent};
-/// Workflow streaming 请求与事件类型。
 pub use client::{
     GatewayWorkflowDefaultStreamRequest, GatewayWorkflowResponseMode, GatewayWorkflowRunOutcome,
     GatewayWorkflowStreamError, GatewayWorkflowStreamEvent, GatewayWorkflowStreamRequest,
@@ -62,20 +53,17 @@ pub use client::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::{PtyConnection, PtyWebSocketEvent};
-/// SHIJU account gateway transport contract.
 pub use client::{
     SHIJU_CREDENTIAL_HEADER, ShijuAccountDepartmentDto, ShijuAccountMeDto,
     ShijuAccountPasswordUpdateRequest, ShijuAccountProfileDto, ShijuAccountRoleDto,
     ShijuAccountUpdateRequest, ShijuAccountUpdateResponseDto, ShijuCredential,
     ShijuLoginChallengeDto, ShijuLoginPollDto, ShijuModelTokenDto, ShijuMonthlyQuotaDto,
 };
-/// SHIJU application gateway transport contract.
 pub use client::{
     ShijuAppApiKeyBindingDto, ShijuAppApiKeyBindingSaveRequest, ShijuAppCatalogDto,
     ShijuAppLaunchDto, ShijuAppListDto, ShijuAppPersonalApiKeyBindingDto, ShijuCatalogAppDto,
     ShijuIamApiKeyDto, ShijuIamApiKeyListDto, ShijuInstalledAppDto,
 };
-/// SHIJU private-skill gateway transport contract.
 pub use client::{
     ShijuInstalledSkillDto, ShijuMaintainedSkillQuery, ShijuMarketplaceSkillDto,
     ShijuSkillCursorPageDto, ShijuSkillDetailDto, ShijuSkillPageDto, ShijuSkillReadmeDto,
@@ -83,7 +71,6 @@ pub use client::{
     ShijuSkillVersionContentDto, ShijuSkillVersionDto, ShijuSkillVisibilityDto,
     ShijuSkillVisibilityScopeDto, ShijuSystemSkillDto, ShijuSystemSkillQuery, ShijuTenantSkillDto,
 };
-/// Unified skill-market transport contract.
 pub use client::{
     SkillMarketCategoryDto, SkillMarketCoordinateDto, SkillMarketEnvelope,
     SkillMarketInstallScopeDto, SkillMarketInstallSelectionDto, SkillMarketInstallTargetDto,
@@ -92,13 +79,8 @@ pub use client::{
     SkillMarketSkillQuery, SkillMarketSkillSetDetailDto, SkillMarketSkillSetDto,
     SkillMarketSkillSetPageDto, SkillMarketSort, SkillMarketSourceDto,
 };
-/// 网关认证参数与基础端点配置。
 pub use endpoint::{GatewayAuth, GatewayEndpoint};
-/// 判断错误文本是否表示网关当前不可达。
-///
-/// 调用方可在有本地或默认回退的读取路径中用它避免把预期离线状态记录为告警。
 pub use http::is_gateway_unavailable_error;
-/// 会话相关请求与响应类型。
 pub use session::{
     GatewaySessionCreateBody, GatewaySessionDiffQuery, GatewaySessionForkBody,
     GatewaySessionForkTarget, GatewaySessionMessageDeltaResponse, GatewaySessionMessageListQuery,
@@ -110,20 +92,13 @@ pub use session::{
     SessionMessagePageDirection,
 };
 #[allow(deprecated)]
-/// 兼容旧命名的会话类型别名。
-///
-/// 仅用于平滑迁移旧调用点，新代码应优先使用 `Gateway*` 前缀类型。
 pub use session::{
     SessionCreateBody, SessionDiffQuery, SessionForkBody, SessionMessageListQuery,
     SessionPatchBody, SessionPatchTime, SessionResetBody, SessionSummarizeBody, SessionTodoItem,
     SessionTodoPutBody,
 };
 #[allow(deprecated)]
-/// 兼容旧命名的流式聊天类型别名。
 pub use stream::{ChatStreamEvent, ChatStreamRequest};
-/// 流式聊天请求与事件类型。
-///
-/// 对应网关 `/v1/chat/stream` 接口的请求体与事件枚举。
 pub use stream::{
     GatewayChatStepFinishEvent, GatewayChatStepStartEvent, GatewayChatStreamEvent,
     GatewayChatStreamRequest, GatewayChatToolEvent, GatewayChatToolEventKind,
@@ -132,7 +107,6 @@ pub use stream::{
     GatewayTypedChatStreamEvent, LAST_EVENT_ID_HEADER, STREAM_REQUEST_ID_HEADER,
     normalize_chat_stream_event, normalize_chat_tool_event,
 };
-/// 对外透出共享的 API 类型定义。
 pub use vw_api_types;
 #[cfg(not(target_arch = "wasm32"))]
 pub use vw_api_app_auth::{
@@ -166,7 +140,6 @@ pub use client::{
     ShijuConnectorVariable,
 };
 
-/// Read-only SHIJU knowledge pagination, retrieval and document transport contract.
 pub use client::{
     ShijuKnowledgeBaseDto, ShijuKnowledgeDocumentDto, ShijuKnowledgePageDto,
     ShijuKnowledgePageQuery, ShijuKnowledgeReadDto, ShijuKnowledgeReadRequest,

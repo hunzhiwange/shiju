@@ -17,7 +17,6 @@ async fn overflow_row_shares_hover_but_keeps_close_and_select_separate() {
         view: Box::new(|| Space::new().into()),
     };
     let size = Size::new(200, 30);
-    // The X is opaque against the faint hover background in the rightmost 24 pixels.
     let close_visible = |pixels: &[u8]| {
         pixels
             .chunks_exact(200 * 4)
@@ -47,7 +46,6 @@ async fn overflow_row_shares_hover_but_keeps_close_and_select_separate() {
         let pixels = renderer.screenshot(size, 1.0, Color::TRANSPARENT);
         assert!(close_visible(&pixels));
         let row = &pixels.as_chunks::<4>().0[13 * 200..14 * 200];
-        // Sample the empty area before the label and inside the close button's left padding.
         assert!(row[10][3] > 0);
         assert_eq!(row[10], row[178]);
 

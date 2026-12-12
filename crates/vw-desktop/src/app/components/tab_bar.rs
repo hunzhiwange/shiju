@@ -1,4 +1,3 @@
-//! 标签栏的桌面消息适配。
 use std::borrow::Cow;
 
 use desktop_assets::assets::Icon;

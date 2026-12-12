@@ -1,5 +1,3 @@
-//! 补丁文件系统应用模块，负责将解析后的补丁 hunk 应用到指定根目录下的文件。
-
 use serde_json::json;
 use std::collections::HashMap;
 use std::fs;
@@ -18,9 +16,6 @@ fn resolve_path(root: Option<&Path>, path: &str) -> PathBuf {
     path
 }
 
-/// 应用 hunks to files 变更。
-///
-/// 返回受影响路径或错误，文件系统写入失败时不会被吞掉。
 pub fn apply_hunks_to_files(hunks: &[Hunk], root: Option<&Path>) -> Result<AffectedPaths, Error> {
     if hunks.is_empty() {
         return Err(Error::Parse("No files were modified.".to_string()));
@@ -74,17 +69,11 @@ pub fn apply_hunks_to_files(hunks: &[Hunk], root: Option<&Path>) -> Result<Affec
     Ok(AffectedPaths { added, modified, deleted })
 }
 
-/// 应用 patch 变更。
-///
-/// 返回受影响路径或错误，文件系统写入失败时不会被吞掉。
 pub fn apply_patch(patch_text: &str, root: Option<&Path>) -> Result<AffectedPaths, Error> {
     let parsed = parse_patch(patch_text)?;
     apply_hunks_to_files(&parsed.hunks, root)
 }
 
-/// 生成 changes 预览。
-///
-/// 该函数只计算预览数据，不直接修改文件系统。
 pub fn preview_changes(patch_text: &str, root: Option<&Path>) -> Result<serde_json::Value, Error> {
     let parsed = parse_patch(patch_text)?;
     let mut changes = HashMap::<String, serde_json::Value>::new();

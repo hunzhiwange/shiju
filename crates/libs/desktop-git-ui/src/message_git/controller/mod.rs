@@ -1,4 +1,3 @@
-//! Git 消息入口的局部输入与宿主效果。
 use super::messages::GitMessage;
 use crate::state::State;
 use iced::Task;

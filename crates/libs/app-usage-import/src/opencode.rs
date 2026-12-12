@@ -1,4 +1,3 @@
-//! Read-only OpenCode usage projection. Roots and source identities are host-authorized.
 use super::{
     cost::{ModelPricing, calculate},
     cursors::{UsageCursor, UsageCursorError, UsageCursorKey, load_usage_cursor},
@@ -56,7 +55,6 @@ fn invalid() -> OpenCodeScanError {
     UsageCursorError::InvalidRecord.into()
 }
 
-/// Prefer V2 after migration, when frozen V1 tables may still be present.
 pub fn detect_schema(db: &Connection) -> Result<OpenCodeSchema, OpenCodeScanError> {
     let exists = |table| {
         db.query_row(
@@ -95,10 +93,6 @@ fn label<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str().filter(|s| !s.trim().is_empty() && !s.contains('\0'))
 }
 
-/// Ledger and per-session message update watermarks commit atomically. Pending
-/// messages pin their session watermark so completion can be retried even if the
-/// session timestamp does not change. Never use main-file mtime (WAL may be newer).
-/// The caller initializes the shared ledger/cursor schemas before scanning.
 pub fn scan_opencode_database(
     ledger: &mut Connection,
     scope: &ProjectScope,

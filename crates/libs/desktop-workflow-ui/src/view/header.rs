@@ -1,5 +1,3 @@
-//! 工作流顶部栏视图模块，负责渲染标题、运行状态、操作按钮和更多操作浮层。
-
 use super::*;
 use iced::widget::{column, row};
 

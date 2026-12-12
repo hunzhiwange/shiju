@@ -1,6 +1,3 @@
-//! 验证 CLI 转录渲染的回归行为。
-//! 测试覆盖消息片段、工具卡片和文本边界，确保终端输出保持可读。
-
 use super::{
     ACCENT_CYAN, ACCENT_RED, SUCCESS, TEXT_SUBTLE, ThinkBlockMeta, TranscriptEntry, TranscriptRole,
     WARNING, build_streaming_transcript_view, default_empty_transcript_line, think_block_expanded,

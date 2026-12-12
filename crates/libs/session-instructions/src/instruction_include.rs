@@ -1,20 +1,13 @@
-//! AGENTS `@include` 展开。
-//!
-//! 只接受已知的文本文件，并在读取每个被包含文件前复用运行时的路径策略。包含内容
-//! 总在包含者之前输出，防止父级指令覆盖其依赖的细化约束。
-
 use agent_security::SecurityPolicy;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// 展开结果中单个文件的来源关系。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub filepath: String,
     pub parent: Option<String>,
 }
 
-/// 一次安全包含展开的结果。
 #[derive(Debug, Default)]
 pub struct Expanded {
     pub content: String,
@@ -22,7 +15,6 @@ pub struct Expanded {
     pub diagnostics: Vec<String>,
 }
 
-/// 安全地展开一个指令文件中的 `@path` 引用。
 pub fn expand(filepath: &Path, policy: &SecurityPolicy) -> Expanded {
     let mut expanded = Expanded::default();
     let mut visiting = HashSet::new();
@@ -124,7 +116,6 @@ fn expand_file(
             }
         }
         if children.len() == child_count {
-            // 保留未展开的引用，连同诊断一起让调用方明确看到拒绝原因。
             parent_content.push_str(segment);
         }
     }

@@ -28,7 +28,6 @@ impl App {
         settings::apply_bootstrap_agent_config(self, config, gateway);
     }
 
-    /// 使用本机连接配置和默认值构造首屏，由启动任务在服务就绪后回填配置。
     pub fn new() -> (Self, Task<Message>) {
         let cfg = serde_json::json!({});
         let system_settings_cfg = config_ui::AppSystemSettingsConfig::default();
@@ -87,7 +86,6 @@ impl App {
 
         let cfg_web_bookmarks = load_web_bookmarks(&cfg);
 
-        // 初始化LSP（语言服务器协议）事件通道（仅非WASM平台）
         #[cfg(not(target_arch = "wasm32"))]
         let (lsp_event_sender, lsp_events) = {
             let (event_tx, event_rx) = std::sync::mpsc::channel();
@@ -131,7 +129,6 @@ impl App {
             work_browser: state::WorkBrowserState::default(),
             #[cfg(not(target_arch = "wasm32"))]
             work_browser_controller: crate::app::webview_runtime::WorkBrowserController::default(),
-            // Project rows come from the gateway. Keep the old local history on disk as a record.
             workspace_state: desktop_workspace::project_state::State::new(&cfg, Vec::new(), recent_meta, cfg_project_worktree_enabled),
             project_order: Default::default(),
 
@@ -380,7 +377,6 @@ impl App {
 
         crate::app::theme_catalog::sync_active_theme_skin(&mut app);
 
-        // 对终端应用主题（仅非WASM平台）
         #[cfg(not(target_arch = "wasm32"))]
         {
             app.terminal.apply_app_theme(&app.appearance.app_theme);

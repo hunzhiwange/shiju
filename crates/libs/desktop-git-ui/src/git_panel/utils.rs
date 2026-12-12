@@ -1,21 +1,3 @@
-//! Git 面板工具模块
-//!
-//! 本模块提供 Git 差异视图所需的各种工具函数和类型定义，包括：
-//! - 文件状态枚举（`FileStatus`）
-//! - 编程语言枚举（`Lang`）及识别函数
-//! - 语法高亮支持
-//! - 单词级别差异计算
-//! - 差异内容渲染
-//! - 主题配色方案
-//!
-//! # 主要功能
-//!
-//! 1. **语言识别**：根据文件扩展名识别编程语言
-//! 2. **语法高亮**：对代码行进行简单的关键字高亮
-//! 3. **差异高亮**：在单词级别标记文本差异
-//! 4. **UI 渲染**：将差异内容渲染为 Iced UI 组件
-//! 5. **主题配色**：提供 GitHub 和 Monokai 两种配色方案
-
 use std::ops::Range;
 
 use iced::widget::{container, rich_text, span, text};
@@ -23,18 +5,6 @@ use iced::{Color, Element};
 
 use crate::DiffTheme;
 
-/// Git 文件状态枚举
-///
-/// 表示 Git 仓库中文件的不同状态，用于在差异视图中区分文件变更类型。
-///
-/// # 变体
-///
-/// - `Modified` - 文件已修改
-/// - `Added` - 文件新增
-/// - `Deleted` - 文件已删除
-/// - `Renamed` - 文件已重命名
-/// - `Untracked` - 未跟踪文件
-/// - `Unknown` - 未知状态
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FileStatus {
     Modified,
@@ -45,27 +15,6 @@ pub enum FileStatus {
     Unknown,
 }
 
-/// 编程语言枚举
-///
-/// 表示支持的编程语言类型，用于语法高亮和语言特定处理。
-///
-/// # 支持的语言
-///
-/// - `Rust` - Rust 语言
-/// - `Js` - JavaScript 语言
-/// - `Ts` - TypeScript 语言
-/// - `Json` - JSON 格式
-/// - `Toml` - TOML 配置格式
-/// - `Yaml` - YAML 配置格式
-/// - `Python` - Python 语言
-/// - `Go` - Go 语言
-/// - `C` - C 语言
-/// - `Cpp` - C++ 语言
-/// - `Html` - HTML 标记语言
-/// - `Css` - CSS 样式语言
-/// - `Sql` - SQL 查询语言
-/// - `Bash` - Bash 脚本语言
-/// - `Other` - 其他/未知语言
 #[derive(Clone, Copy)]
 pub enum Lang {
     Rust,
@@ -85,27 +34,6 @@ pub enum Lang {
     Other,
 }
 
-/// 根据文件名识别编程语言
-///
-/// 通过检查文件扩展名来判断文件所属的编程语言类型。
-///
-/// # 参数
-///
-/// * `name` - 文件名（包含扩展名）
-///
-/// # 返回值
-///
-/// 返回对应的 `Lang` 枚举值
-///
-/// # 示例
-///
-/// ```ignore
-/// let lang = lang_for_file("main.rs");
-/// assert_eq!(lang, Lang::Rust);
-///
-/// let lang = lang_for_file("config.json");
-/// assert_eq!(lang, Lang::Json);
-/// ```
 pub fn lang_for_file(name: &str) -> Lang {
     if name.ends_with(".rs") {
         Lang::Rust
@@ -144,15 +72,6 @@ pub fn lang_for_file(name: &str) -> Lang {
     }
 }
 
-/// 获取编程语言的默认文件扩展名
-///
-/// # 参数
-///
-/// * `lang` - 编程语言枚举值
-///
-/// # 返回值
-///
-/// 返回该语言的典型文件扩展名（不含点号）
 #[allow(dead_code)]
 fn lang_extension(lang: Lang) -> &'static str {
     match lang {
@@ -174,45 +93,10 @@ fn lang_extension(lang: Lang) -> &'static str {
     }
 }
 
-/// 判断字符是否为单词字符
-///
-/// 单词字符包括 ASCII 字母、数字和下划线，用于语法高亮分段。
-///
-/// # 参数
-///
-/// * `c` - 待判断的字符
-///
-/// # 返回值
-///
-/// 如果是单词字符返回 `true`，否则返回 `false`
 fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// 计算代码行的高亮片段
-///
-/// 将一行代码分割成多个片段，并标记哪些片段是关键字。
-/// 片段按照单词字符和非单词字符边界进行划分。
-///
-/// # 参数
-///
-/// * `line` - 待分析的代码行
-/// * `_lang` - 编程语言（当前未使用，预留用于未来扩展）
-/// * `_theme` - 差异主题（当前未使用，预留用于未来扩展）
-///
-/// # 返回值
-///
-/// 返回一个元组向量，每个元组包含三个元素：
-/// - `usize` - 片段起始位置（字节偏移）
-/// - `usize` - 片段结束位置（字节偏移）
-/// - `bool` - 是否为关键字
-///
-/// # 实现细节
-///
-/// 1. 遍历每个字符，根据 `is_word_char` 判断字符类型
-/// 2. 当字符类型发生变化时，创建新的片段
-/// 3. 检查单词片段是否匹配已知关键字列表
-/// 4. 支持的关键字：`if`、`let`、`var`、`else`、`fn`、`function`、`class`、`export`
 pub fn highlight_segments(line: &str, _lang: Lang, _theme: DiffTheme) -> Vec<(usize, usize, bool)> {
     let mut out: Vec<(usize, usize, bool)> = Vec::new();
     if line.is_empty() {
@@ -262,32 +146,6 @@ pub fn highlight_segments(line: &str, _lang: Lang, _theme: DiffTheme) -> Vec<(us
     out
 }
 
-/// 计算单词级别的差异范围
-///
-/// 使用 `similar` 库对新旧文本进行单词级别的差异分析，
-/// 返回在旧文本和新文本中发生变更的字符范围。
-///
-/// # 参数
-///
-/// * `old` - 旧文本内容
-/// * `new` - 新文本内容
-///
-/// # 返回值
-///
-/// 返回一个元组，包含两个 `Range<usize>` 向量：
-/// - 第一个向量：旧文本中被删除内容的字符范围
-/// - 第二个向量：新文本中插入内容的字符范围
-///
-/// # 示例
-///
-/// ```ignore
-/// let (old_ranges, new_ranges) = get_word_diff_ranges(
-///     "hello world",
-///     "hello rust"
-/// );
-/// // old_ranges 包含 "world" 的范围
-/// // new_ranges 包含 "rust" 的范围
-/// ```
 pub fn get_word_diff_ranges(
     old: &str,
     new: &str,
@@ -341,32 +199,6 @@ fn trim_diff_range_whitespace(content: &str, range: Range<usize>) -> Option<Rang
     (start < end).then_some(start..end)
 }
 
-/// 渲染差异行内容
-///
-/// 将差异内容渲染为 Iced UI 组件，支持语法高亮和差异高亮。
-///
-/// # 参数
-///
-/// * `content` - 要渲染的文本内容
-/// * `lang` - 编程语言，用于语法高亮
-/// * `theme` - 差异主题配色方案
-/// * `highlight_syntax` - 是否启用语法高亮
-/// * `ranges` - 需要高亮显示的字符范围（通常表示差异部分）
-/// * `base_bg` - 基础背景色
-/// * `highlight_bg` - 高亮背景色
-///
-/// # 返回值
-///
-/// 返回一个 Iced `Row` 组件，包含渲染后的文本片段
-///
-/// # 实现细节
-///
-/// 1. 如果启用语法高亮，调用 `highlight_segments` 获取片段和关键字标记
-/// 2. 关键字使用特定颜色（红棕色 `#D73A49`）
-/// 3. 遍历每个片段，根据 `ranges` 判断是否在差异范围内
-/// 4. 差异范围内的文本使用 `highlight_bg` 背景色
-/// 5. 差异范围外的文本使用 `base_bg` 背景色
-/// 6. 每个文本片段包装在 `container` 中，带有适当的样式
 #[derive(Clone, Copy)]
 pub(crate) struct LineContentPart {
     pub(crate) start: usize,
@@ -458,7 +290,6 @@ fn build_line_content<Message: 'static>(
     base_bg: Color,
     highlight_bg: Color,
 ) -> Element<'static, Message> {
-    // Shape the full line so wrapping can start each continuation at the left edge.
     let spans: Vec<_> = parts
         .iter()
         .map(|part| {
@@ -492,37 +323,6 @@ pub fn render_line_content<Message: 'static>(
     build_line_content(content, &parts, base_bg, highlight_bg)
 }
 
-/// 获取差异视图的配色方案
-///
-/// 根据指定的主题返回差异视图所需的 8 种颜色。
-///
-/// # 参数
-///
-/// * `theme` - 差异主题枚举值
-///
-/// # 返回值
-///
-/// 返回一个包含 8 个 `Color` 的元组，顺序为：
-/// 1. 普通行背景色
-/// 2. 普通行文本色
-/// 3. 新增行背景色（淡色）
-/// 4. 新增行背景色（深色/高亮）
-/// 5. 删除行背景色（淡色）
-/// 6. 删除行背景色（深色/高亮）
-/// 7. 修改行背景色（淡色）
-/// 8. 修改行文本色/高亮色
-///
-/// # 主题说明
-///
-/// ## GitHub 主题
-/// - 采用 GitHub PR 界面的配色风格
-/// - 绿色系表示新增，红色系表示删除
-/// - 整体色调偏冷、柔和
-///
-/// ## Monokai 主题
-/// - 采用经典 Monokai 配色方案
-/// - 深色背景，高对比度
-/// - 适合暗色主题环境
 pub fn get_diff_colors(
     theme: DiffTheme,
 ) -> (Color, Color, Color, Color, Color, Color, Color, Color) {

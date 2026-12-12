@@ -67,7 +67,6 @@ fn strip_inline_keeps_link_text() {
 
 #[test]
 fn strip_inline_keeps_lonely_markers() {
-    // 乘法等非强调用法（标记后紧跟空白）应原样保留。
     assert_eq!(strip_inline_markdown("2 * 3 = 6"), "2 * 3 = 6");
 }
 

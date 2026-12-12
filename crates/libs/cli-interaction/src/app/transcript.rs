@@ -1,5 +1,3 @@
-//! 终端历史与阅读器。
-
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::{
     GatewayV3Bridge,
@@ -23,7 +21,6 @@ use super::{
 };
 
 impl V3GatewayApp {
-    /// 返回创建应用时选定的终端模式。
     pub(crate) fn terminal_mode(&self) -> TerminalMode {
         self.terminal_mode
     }
@@ -39,17 +36,14 @@ impl V3GatewayApp {
         )
     }
 
-    /// 使用聊天视图同一批已提交与活跃单元构造完整 transcript 阅读器。
     pub(crate) fn transcript_pager(&self, _width: u16) -> TranscriptPager {
         TranscriptPager::new(self.transcript_lines(u16::MAX, true))
     }
 
-    /// 按宽度生成 transcript 行，供内联历史插入和窗口缩放回放共用。
     pub(crate) fn transcript_lines(&self, width: u16, include_active: bool) -> Vec<Line<'static>> {
         self.widget.transcript_lines(width, include_active)
     }
 
-    /// 仅将已提交单元写入终端原生回滚区，不泄漏尚未完成的流式内容。
     #[cfg(test)]
     pub(crate) fn insert_committed_history<B>(
         &self,
@@ -62,7 +56,6 @@ impl V3GatewayApp {
         insert_history_lines(terminal, self.transcript_lines(width, false))
     }
 
-    /// 仅在宽度确实变化时返回可用于回滚重放的源数据行。
     pub(crate) fn resize_reflow_lines(&mut self, width: u16) -> Option<Vec<Line<'static>>> {
         let change = self.transcript_reflow.note_width(width);
         if change.changed {

@@ -3,7 +3,6 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, clipboard, layout, render
 use iced::widget::TextInput;
 use iced::{Event, Length, Rectangle, Renderer, Size, Theme, mouse};
 
-/// Keep line breaks as separators before the single-line input filters clipboard text.
 pub(super) struct DelimitedPaste<'a, Message>(pub(super) TextInput<'a, Message>);
 
 struct ListClipboard<'a>(&'a mut dyn Clipboard);

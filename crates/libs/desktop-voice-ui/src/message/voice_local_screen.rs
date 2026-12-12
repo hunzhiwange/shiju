@@ -1,4 +1,3 @@
-//! Consent-bound screen validation and ordinary chat image payload.
 use super::{State, Stage};
 pub fn screen_call(chat: Option<&State>, same_scope: bool, active_session: Option<&str>, stopping: bool, ready: Result<(), &'static str>, supported: bool) -> Result<u128, &'static str> {
     let chat = chat.ok_or("语音通话已结束。")?;

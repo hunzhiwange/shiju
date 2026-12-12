@@ -1,4 +1,3 @@
-//! WebView binary mode dispatch.
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(not(any(target_arch = "wasm32", coverage)))]

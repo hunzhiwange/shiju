@@ -1,6 +1,3 @@
-//! 验证队列面板的任务分组、状态展示、操作消息与空态渲染。
-//! 队列 fixture 固定发送行为和历史策略，便于单独验证顺序与移动可用性。
-
 use super::attachment::AttachmentDisplayItem;
 use super::queue_panel::{
     QueuePreview, is_dark_theme, queue_attachment_previews, queue_item_label, queue_item_style,

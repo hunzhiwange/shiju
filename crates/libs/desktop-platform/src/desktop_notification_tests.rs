@@ -1,5 +1,3 @@
-//! 验证 macOS 授权与展示能力的边界，不访问真实系统设置。
-
 use super::validate_macos_settings;
 use mac_usernotifications::{AuthorizationStatus, NotificationSettingStatus, NotificationSettings};
 

@@ -7,8 +7,6 @@ use {
 };
 use config_worktree::WorktreeSettings;
 
-// A process owns all lazy stores and environment variables. Never mutate a live
-// test runner's environment or share tenant databases with a parallel fixture.
 fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_WORKTREE_CLEANUP_FLOW_CHILD";
     if std::env::var(CHILD).as_deref() == Ok(test) {

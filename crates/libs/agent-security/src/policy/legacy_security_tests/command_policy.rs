@@ -1,6 +1,5 @@
 use super::*;
 
-// 测试基本允许的命令列表
 #[test]
 fn allowed_commands_basic() {
     let p = default_policy();
@@ -12,7 +11,6 @@ fn allowed_commands_basic() {
     assert!(p.is_command_allowed("date"));
 }
 
-// 测试基本被阻止的命令列表
 #[test]
 fn blocked_commands_basic() {
     let p = default_policy();
@@ -24,7 +22,6 @@ fn blocked_commands_basic() {
     assert!(!p.is_command_allowed("node malicious.js"));
 }
 
-// 测试只读模式允许显式只读命令
 #[test]
 fn readonly_allows_readonly_commands() {
     let p = readonly_policy();
@@ -33,7 +30,6 @@ fn readonly_allows_readonly_commands() {
     assert!(p.is_command_allowed("echo hello"));
 }
 
-// 测试只读模式仍阻止写命令
 #[test]
 fn readonly_blocks_non_readonly_commands() {
     let p = readonly_policy();
@@ -41,7 +37,6 @@ fn readonly_blocks_non_readonly_commands() {
     assert!(!p.is_command_allowed("rm -rf target"));
 }
 
-// 测试完全自治模式仍使用命令白名单
 #[test]
 fn full_autonomy_still_uses_allowlist() {
     let p = full_policy();
@@ -49,7 +44,6 @@ fn full_autonomy_still_uses_allowlist() {
     assert!(!p.is_command_allowed("rm -rf /"));
 }
 
-// 测试绝对路径命令提取基本名称进行校验
 #[test]
 fn command_with_absolute_path_extracts_basename() {
     let p = default_policy();
@@ -57,7 +51,6 @@ fn command_with_absolute_path_extracts_basename() {
     assert!(p.is_command_allowed("/bin/ls -la"));
 }
 
-// 测试白名单支持显式可执行文件路径
 #[test]
 fn allowlist_supports_explicit_executable_paths() {
     let p = SecurityPolicy {
@@ -69,7 +62,6 @@ fn allowlist_supports_explicit_executable_paths() {
     assert!(!p.is_command_allowed("antigravity"));
 }
 
-// 测试白名单支持通配符条目
 #[test]
 fn allowlist_supports_wildcard_entry() {
     let p = SecurityPolicy { allowed_commands: vec!["*".into()], ..SecurityPolicy::default() };
@@ -82,7 +74,6 @@ fn allowlist_supports_wildcard_entry() {
     assert!(blocked.unwrap_err().contains("high-risk"));
 }
 
-// 测试空命令被阻止
 #[test]
 fn empty_command_blocked() {
     let p = default_policy();
@@ -90,7 +81,6 @@ fn empty_command_blocked() {
     assert!(!p.is_command_allowed("   "));
 }
 
-// 测试带管道的命令验证所有管道段
 #[test]
 fn command_with_pipes_validates_all_segments() {
     let p = default_policy();
@@ -100,7 +90,6 @@ fn command_with_pipes_validates_all_segments() {
     assert!(!p.is_command_allowed("echo hello | python3 -"));
 }
 
-// 测试自定义命令白名单
 #[test]
 fn custom_allowlist() {
     let p = SecurityPolicy {
@@ -113,7 +102,6 @@ fn custom_allowlist() {
     assert!(!p.is_command_allowed("git status"));
 }
 
-// 测试空白名单阻止所有命令
 #[test]
 fn empty_allowlist_blocks_everything() {
     let p = SecurityPolicy { allowed_commands: vec![], ..SecurityPolicy::default() };
@@ -121,7 +109,6 @@ fn empty_allowlist_blocks_everything() {
     assert!(!p.is_command_allowed("echo hello"));
 }
 
-// 测试只读命令被评估为低风险
 #[test]
 fn command_risk_low_for_read_commands() {
     let p = default_policy();
@@ -129,7 +116,6 @@ fn command_risk_low_for_read_commands() {
     assert_eq!(p.command_risk_level("ls -la"), CommandRiskLevel::Low);
 }
 
-// 测试修改性命令被评估为中风险
 #[test]
 fn command_risk_medium_for_mutating_commands() {
     let p = SecurityPolicy {
@@ -140,14 +126,12 @@ fn command_risk_medium_for_mutating_commands() {
     assert_eq!(p.command_risk_level("touch file.txt"), CommandRiskLevel::Medium);
 }
 
-// 测试危险命令被评估为高风险
 #[test]
 fn command_risk_high_for_dangerous_commands() {
     let p = SecurityPolicy { allowed_commands: vec!["rm".into()], ..SecurityPolicy::default() };
     assert_eq!(p.command_risk_level("rm -rf /tmp/test"), CommandRiskLevel::High);
 }
 
-// 测试中风险命令需要显式审批
 #[test]
 fn validate_command_requires_approval_for_medium_risk() {
     let p = SecurityPolicy {
@@ -165,7 +149,6 @@ fn validate_command_requires_approval_for_medium_risk() {
     assert_eq!(allowed.unwrap(), CommandRiskLevel::Medium);
 }
 
-// 测试高风险命令默认被阻止
 #[test]
 fn validate_command_blocks_high_risk_by_default() {
     let p = SecurityPolicy {
@@ -179,7 +162,6 @@ fn validate_command_blocks_high_risk_by_default() {
     assert!(result.unwrap_err().contains("high-risk"));
 }
 
-// 测试完全自治模式跳过中风险审批门槛
 #[test]
 fn validate_command_full_mode_skips_medium_risk_approval_gate() {
     let p = SecurityPolicy {
@@ -193,7 +175,6 @@ fn validate_command_full_mode_skips_medium_risk_approval_gate() {
     assert_eq!(result.unwrap(), CommandRiskLevel::Medium);
 }
 
-// 测试后台链式命令绕过被拒绝
 #[test]
 fn validate_command_rejects_background_chain_bypass() {
     let p = default_policy();

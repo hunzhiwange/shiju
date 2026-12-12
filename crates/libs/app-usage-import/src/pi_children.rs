@@ -1,6 +1,3 @@
-//! Scope-local Pi child projection. Supply the complete authorized file set and
-//! the persisted first-import cutoff. Replace the previous projection atomically;
-//! never append this snapshot or advance cursors after an error.
 use std::{
     collections::{BTreeMap, HashSet},
     fs::File,
@@ -24,8 +21,6 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid Pi child session")
 }
 
-/// Linked paths are evidence only: they are never opened or added to the
-/// authorized set. Missing/out-of-scope children retain their parent projection.
 pub fn projection_session_files(entry: &Value) -> Vec<&str> {
     let mut links = Vec::new();
     if entry["type"] == "message" && entry["message"]["role"] == "toolResult"
@@ -48,8 +43,6 @@ fn collect_links<'a>(value: &'a Value, links: &mut Vec<&'a str>) {
     }
 }
 
-/// Only the official single/parallel/chain contract carries embedded requests.
-/// Linked extensions use their session files/top-level usage instead.
 pub fn parse_subagent_records(entry: &Value) -> Option<Vec<Value>> {
     let message = &entry["message"];
     let details = &message["details"];
@@ -61,7 +54,6 @@ pub fn parse_subagent_records(entry: &Value) -> Option<Vec<Value>> {
     collect_links(details, &mut links);
     if !links.is_empty() { return None; }
     let results = details["results"].as_array()?;
-    // Exclude mutable details/usage from native parent identity.
     let parent = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())
         .map(str::to_owned).unwrap_or_else(|| semantic_key(entry));
     let mut records = Vec::new();
@@ -101,9 +93,6 @@ fn semantic_key(entry: &Value) -> String {
     hex::encode(Sha256::digest(pi::canonical_json(&semantic).to_string().as_bytes())).to_string()
 }
 
-/// Reparse all revisions so same-size repairs, cutoff changes and changes to
-/// child availability invalidate the projection together. One scope per call.
-/// Nested children follow the upstream extension-less parent directory rule.
 pub fn project_files(files: &[PathBuf], child_cutoff: i64) -> io::Result<PiChildrenSnapshot> {
     let imported: HashSet<PathBuf> = files.iter().map(std::fs::canonicalize)
         .collect::<io::Result<_>>()?;
@@ -112,8 +101,6 @@ pub fn project_files(files: &[PathBuf], child_cutoff: i64) -> io::Result<PiChild
         revisions: BTreeMap::new(), messages: Vec::new(), incomplete_files: Vec::new(),
     };
     let mut requests = BTreeMap::new();
-    // Semantic dedup applies when either copy lacks an entry ID. Two distinct
-    // native IDs remain separate requests, even with identical token counts.
     let mut semantics: BTreeMap<String, Vec<(bool, String)>> = BTreeMap::new();
     let mut paths: Vec<_> = imported.iter().collect();
     paths.sort();
@@ -136,7 +123,6 @@ pub fn project_files(files: &[PathBuf], child_cutoff: i64) -> io::Result<PiChild
             }
             let Ok(entry) = serde_json::from_slice::<Value>(line) else { continue; };
             if header.is_none() {
-                // Let the shared main parser enforce the header contract.
                 pi::parse_reader(line)?;
                 header = Some(entry);
                 continue;
@@ -145,7 +131,6 @@ pub fn project_files(files: &[PathBuf], child_cutoff: i64) -> io::Result<PiChild
             for entry in records {
                 let text = format!("{}\n{}\n", header.as_ref().ok_or_else(invalid)?, entry);
                 for message in pi::parse_reader(text.as_bytes())?.0 {
-                    // Missing timestamps cannot safely select either cutoff side.
                     let time = message.timestamp.ok_or_else(invalid)?.0;
                     if nested && time < child_cutoff { continue; }
                     let links = projection_session_files(&entry);
@@ -167,7 +152,6 @@ pub fn project_files(files: &[PathBuf], child_cutoff: i64) -> io::Result<PiChild
         if header.is_none() && !snapshot.incomplete_files.contains(path) { return Err(invalid()); }
         snapshot.revisions.insert(path.clone(), before);
     }
-    // Detect child rewrites during a parent's parse before publishing anything.
     for (path, expected) in &snapshot.revisions {
         if pi::revision(&mut File::open(path)?)? != *expected { return Err(changed()); }
     }

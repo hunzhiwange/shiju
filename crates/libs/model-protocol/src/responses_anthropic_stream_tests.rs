@@ -40,7 +40,6 @@ async fn cc_route_059_responses_anthropic_stream_expected_behavior() {
         ),
         Some(json!({"type":"thinking","thinking":"consider","signature":"fixture-signature"})),
     );
-    // Signed reasoning is emitted atomically so it remains replayable.
     for kind in ["response.output_item.added", "response.output_item.done"] {
         assert!(events.iter().any(|event| event["type"] == kind && event["item"] == *reasoning));
     }

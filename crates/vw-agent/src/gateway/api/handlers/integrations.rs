@@ -1,4 +1,3 @@
-//! Integration route composition and real host integration tests.
 use crate::app::agent::gateway::AppState;
 use crate::app::agent::config::Config;
 use axum::{extract::{Path, State}, http::{HeaderMap, StatusCode},

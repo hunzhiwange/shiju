@@ -1,5 +1,3 @@
-//! Apply one authorized MCP binding and retry native cleanup for deleted records.
-
 use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
@@ -34,9 +32,6 @@ use super::{
 use crate::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::run_sync_database;
 
-/// Executor input assembled after authorizing the catalog, installation and execution
-/// host. The installation and native paths must come from host discovery and policy.
-/// The caller must resolve the same profile associated with the target on every attempt.
 pub struct McpBindingTarget<'a> {
     pub target: &'a McpAppTarget,
     pub installation: &'a AppInstallation,
@@ -68,8 +63,6 @@ impl McpBindingTarget<'_> {
     }
 }
 
-// Serialize catalog changes to a record during native publication. The adapters
-// independently acquire the provider's physical application/directory write locks.
 pub(super) fn lock_record(key: &str) -> MutexGuard<'static, ()> {
     static LOCKS: [Mutex<()>; 64] = [const { Mutex::new(()) }; 64];
     let mut hash = DefaultHasher::new();
@@ -78,8 +71,6 @@ pub(super) fn lock_record(key: &str) -> MutexGuard<'static, ()> {
 }
 
 impl McpCatalogStore {
-    /// Persist the desired binding, then project the authorized connection on the local host.
-    /// A failed projection returns the committed revision so the same target can be retried.
     pub async fn set_app_binding<'a>(
         &self,
         scope: &McpCatalogScope,
@@ -205,8 +196,6 @@ impl McpCatalogStore {
             (NativeMcpEdit::Update(connection), Err(McpFailureCode::Conflict))
                 if restore_missing =>
             {
-                // Some adapters require an existing entry for Update. A fresh guarded Insert
-                // repairs deletion while still rejecting any same-name entry.
                 write.apply(key, NativeMcpEdit::Insert(connection), preflight)?
             }
             (_, result) => result?,
@@ -219,8 +208,6 @@ impl McpCatalogStore {
         Ok(McpDistributionOutcome::Applied)
     }
 
-    /// Run one saved revocation on a blocking worker after authorizing its target.
-    /// Cleanup does not resolve the deleted definition's credentials.
     pub fn revoke_app_binding(
         &self,
         scope: &McpCatalogScope,

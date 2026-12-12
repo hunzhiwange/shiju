@@ -1,4 +1,3 @@
-//! 工作台、终端和任务池共享的项目侧栏控件。
 use super::system_settings_projects::project_avatar_for_path;
 use crate::app::project_order::{self, ProjectList};
 use crate::app::workbench_projects::{self, Event, SEARCH_INPUT};

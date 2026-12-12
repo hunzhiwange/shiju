@@ -27,8 +27,6 @@ impl Host {
         }
         let webview = builder.with_related_view(opener).build_gtk(&host.0)?;
         webview_media_permissions::install(i18n, &webview, &host.0);
-        // Wry destroys the native widget on window.close(). GTK also destroys
-        // that widget when its containing window closes.
         let native = webview.webview();
         native.connect_destroy(move |_| on_close());
         let window = host.0.downgrade();
@@ -43,7 +41,6 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        // The widget belongs to the GTK main thread and destruction is idempotent.
         unsafe { self.0.destroy() };
     }
 }

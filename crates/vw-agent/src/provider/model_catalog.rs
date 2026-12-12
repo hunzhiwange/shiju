@@ -1,4 +1,3 @@
-//! Host lifecycle and tenant-owned storage port for the provider catalog.
 use crate::config::{Config, Error};
 pub use agent_provider::model_catalog::*;
 
@@ -68,7 +67,6 @@ mod connections {
         let directory = agent_project::instance::directory();
         let mut selections = read_selections(&tenant, &directory).await?;
         loop {
-            // Suppress ambient credentials and saved selections for restricted or retired plans.
             let mut catalogs: ConnectionCatalogs = GLM_CODING_PLAN_PROVIDERS
                 .into_iter()
                 .chain([RETIRED_UMANS_CODING_PLAN])
@@ -97,8 +95,6 @@ mod connections {
                 let (id, catalog) = result?;
                 catalogs.insert(id, catalog);
             }
-            // Go requires a bound connection so its key and session header cannot
-            // come from the ambient provider configuration or SDK.
             catalogs
                 .entry(super::super::connections::opencode_go::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
@@ -146,8 +142,6 @@ mod connections {
             if !discover || selections.is_empty() {
                 return Ok(catalogs);
             }
-            // Account discovery runs outside the resolver's lock. Re-read the store so a
-            // late response cannot make an old connection visible to the caller.
             let current = read_selections(&tenant, &directory).await?;
             if current.len() == selections.len()
                 && selections.iter().all(|(id, selected)| same_selection(current.get(id), selected))
@@ -162,7 +156,6 @@ mod connections {
                 }
             }
             selections = current;
-            // The new selection must be probed with the resolver's freshly read configuration.
             discover = false;
             refresh = false;
         }
@@ -184,7 +177,6 @@ mod connections {
                     gitlab_oauth::METHOD_ID | digitalocean_oauth::METHOD_ID
                 ) =>
             {
-                // Refresh rotates the encrypted grant while keeping the account binding.
 
                 current.summary == previous.summary && current.revision == previous.revision
             }
@@ -285,8 +277,6 @@ mod connections {
                 let mut request = Box::pin(async move {
                     manual_key::discover(&send_endpoint, &bearer).await
                 });
-                // This path builds the single catalog request synchronously and first yields
-                // inside its HTTP send. The selection lock serializes that start with revocation.
                 let _entered = runtime.enter();
                 let first = request.as_mut().poll(&mut Context::from_waker(&waker));
                 Ok((request, first))
@@ -611,13 +601,9 @@ mod connections {
                     profile: None,
                 });
             }
-            // A credential selected for one endpoint must not make a previous endpoint
-            // or its model list reusable after a provider configuration change.
             key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));
             let cached = CACHE.read(&key);
             use super::super::connections::opencode_go;
-            // Vendor-specific discovery has its own transport. Renew only through the
-            // ordinary manual-key path whose first HTTP send is guarded above.
             let renewal_allowed = renew == Some(&key)
                 && matches!(&selection.credential, ConnectionCredential::ApiKey { target: Some(_), .. })
                 && key.method_id == gateway_provider::API_KEY_METHOD_ID
@@ -1121,7 +1107,6 @@ pub(crate) async fn read(config: &Config) -> Result<DeploymentCatalogs, Error> {
     let config = config.clone();
     let tenant = crate::session::ui_store::current_tenant_scope();
     crate::global_database::run_isolated(move || {
-        // Open storage lazily: unbound configurations must not require a database.
         let mut database = None;
         read_with(&config, |deployment| {
             if database.is_none() {

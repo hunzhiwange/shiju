@@ -1,8 +1,3 @@
-//! 消息文本主体相关工具。
-//!
-//! 该模块负责纯文本消息、只读编辑器和思考文本内容的呈现，
-//! 并集中维护分段显示与粗略高度估算逻辑。
-
 use iced::widget::{column, container, row, text, text_editor};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 
@@ -35,7 +30,6 @@ pub struct SessionControlSelection {
     pub shiju_skills: Vec<String>,
 }
 
-/// 返回长用户消息的预览边界，始终保持 UTF-8 字符完整。
 pub fn user_message_preview(text: &str) -> Option<&str> {
     let mut lines = 1;
     for (count, (offset, ch)) in text.char_indices().enumerate() {

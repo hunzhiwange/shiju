@@ -1,4 +1,3 @@
-//! 跨通道与任务计划的提示词集成断言，由真实宿主测试入口注册。
 use agent_loop::prompt::*;
 use tool_types::{Tool, ToolResult};
 use async_trait::async_trait;

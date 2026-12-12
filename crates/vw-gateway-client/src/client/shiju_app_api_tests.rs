@@ -1,4 +1,3 @@
-//! 验证兼容门面继续导出领域 DTO。
 use super::{ShijuAppCatalogDto, ShijuAppLaunchDto};
 
 #[test]

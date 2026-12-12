@@ -1,4 +1,3 @@
-//! 宿主技能能力绑定；状态与规则唯一归属 agent-loop。
 use agent_loop::core::skills::CoreSkillHost;
 use crate::{config::Config, skills::{Skill, InvokedSkillRecord}, tools::ToolUseContext};
 use std::{path::Path, collections::BTreeSet};

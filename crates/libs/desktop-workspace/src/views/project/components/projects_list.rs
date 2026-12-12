@@ -1,25 +1,3 @@
-//! 项目列表组件模块
-//!
-//! 本模块提供项目列表视图的核心 UI 组件，用于在侧边栏中显示最近打开的项目徽章按钮列表。
-//! 每个项目以圆形徽章形式展示，支持自定义图标、颜色和选中/悬停状态高亮。
-//!
-//! # 主要功能
-//!
-//! - 渲染项目徽章按钮，显示项目的首字母缩写或自定义图标
-//! - 支持项目选中状态、悬停状态和注意力提示（绿点）的可视化
-//! - 提供"打开新项目"按钮，用于添加新的项目到列表
-//! - 根据项目路径自动生成主题色和徽章标签
-//!
-//! # 组件层次
-//!
-//! ```text
-//! projects_list (可滚动列表)
-//! ├── project_badge_button (项目徽章按钮) × N
-//! │   ├── 图标容器（图片或文字）
-//! │   └── 注意力提示点（可选）
-//! └── open_project_badge_button (添加项目按钮)
-//! ```
-
 use iced::widget::image::Handle as ImageHandle;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
@@ -92,77 +70,28 @@ pub fn title_tooltip<'a, M: 'a>(
     .into()
 }
 
-/// 解析十六进制颜色字符串为 Iced Color
-///
-/// 将格式为 `#RRGGBB` 或 `RRGGBB` 的十六进制字符串转换为 `Color` 枚举值。
-/// 该函数用于解析用户配置的项目图标颜色。
-///
-/// # 参数
-///
-/// - `input`: 十六进制颜色字符串，可带或不带 `#` 前缀
-///
-/// # 返回值
-///
-/// - `Some(Color)`: 解析成功时返回对应的颜色
-/// - `None`: 输入格式无效时返回 None
-///
-/// # 示例
-///
-/// ```ignore
-/// let red = parse_hex_color("#FF0000");    // Some(Color { r: 1.0, g: 0.0, b: 0.0, ... })
-/// let green = parse_hex_color("00FF00");   // Some(Color { r: 0.0, g: 1.0, b: 0.0, ... })
-/// let invalid = parse_hex_color("GGGGGG"); // None
-/// ```
 fn parse_hex_color(input: &str) -> Option<Color> {
-    // 移除前后空白字符和 # 前缀
     let hex = input.trim().trim_start_matches('#');
-    // 十六进制颜色必须为 6 个字符（RRGGBB）
     if hex.len() != 6 {
         return None;
     }
-    // 分别解析 R、G、B 三个通道的十六进制值
     let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
     let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
     let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
     Some(Color::from_rgb8(r, g, b))
 }
 
-/// 根据图标路径创建图像句柄
-///
-/// 解析图标字符串并尝试创建 `ImageHandle`。支持 `file:///` 和 `file://` 前缀的本地文件路径，
-/// 也可以接受直接的文件系统路径。
-///
-/// # 参数
-///
-/// - `icon`: 图标路径字符串，可以是以下格式：
-///   - `file:///absolute/path/to/icon.png`
-///   - `file://relative/path/to/icon.png`
-///   - `/absolute/path/to/icon.png`
-///   - `relative/path/to/icon.png`
-///
-/// # 返回值
-///
-/// - `Some(ImageHandle)`: 路径有效且文件存在时返回图像句柄
-/// - `None`: 路径为空或文件不存在时返回 None
-///
-/// # 备注
-///
-/// 此函数仅检查文件是否存在，不验证文件是否为有效图像格式。
-/// 图像格式的有效性由 Iced 框架在渲染时处理。
 fn icon_image_handle(icon: &str) -> Option<ImageHandle> {
     let raw = icon.trim();
-    // 空字符串直接返回 None
     if raw.is_empty() {
         return None;
     }
-    // 尝试移除 file:/// 或 file:// 前缀，获取实际文件路径
     let path_str = raw.strip_prefix("file://").unwrap_or(raw);
     let path_str = path_str
         .strip_prefix("//")
         .map(|rest| format!("/{rest}"))
         .unwrap_or_else(|| path_str.to_string());
     let path = std::path::Path::new(&path_str);
-    // 仅当文件存在时才创建句柄
     if path.exists() { Some(ImageHandle::from_path(path)) } else { None }
 }
 
@@ -186,30 +115,20 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
         custom_icon,
         custom_color,
     } = project;
-    // 清理自定义图标字符串，去除首尾空白
     let custom_icon_trimmed = custom_icon.as_deref().map(str::trim).filter(|v| !v.is_empty());
-    // 如果自定义图标无法作为图片加载，则取首字符作为文字图标
     let text_icon = custom_icon_trimmed
         .filter(|v| icon_image_handle(v).is_none())
         .map(|v| v.chars().next().unwrap_or_default().to_string());
-    // 确定徽章显示的文字标签：优先使用自定义文字图标，否则使用项目名称缩写
     let label = text_icon.unwrap_or_else(|| project_badge_label(&title));
-    // 确定主题色：优先使用自定义颜色，否则根据路径自动生成
     let accent = custom_color.unwrap_or_else(|| project_accent_color(&path));
-    // 生成浅色背景（用于非自定义背景场景）
     let light_bg = lighten_color(accent);
-    // 定义徽章和按钮的尺寸常量
     let badge_size = 36.0;
     let button_size = 42.0;
     let badge_radius = 16.0;
 
-    // 判断是否存在有效的图片图标
     let has_image_icon = custom_icon.as_deref().and_then(icon_image_handle).is_some();
-    // 决定是否使用自定义背景色（仅当有自定义颜色但无图标时）
     let use_custom_bg = custom_color.is_some() && custom_icon_trimmed.is_none() && !has_image_icon;
-    // 根据上述决策选择背景色
     let badge_bg = if use_custom_bg { accent } else { light_bg };
-    // 选择文字颜色：自定义背景时使用对比色，否则使用强调色
     let badge_text = if use_custom_bg { contrast_text_color(accent) } else { accent };
 
     let badge_font = if label.is_ascii() {
@@ -218,17 +137,14 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
         iced::Font::with_name(desktop_assets::fonts::ui_font_name())
     };
 
-    // 构建徽章内容：图片或文字
     let badge_content: Element<'a, Message> =
         if let Some(handle) = custom_icon.as_deref().and_then(icon_image_handle) {
-            // 使用图片作为徽章内容，填充整个徽章区域
             Image::new(handle)
                 .content_fit(ContentFit::Fill)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into()
         } else {
-            // 使用文字作为徽章内容，居中显示
             container(
                 text(label).size(17).font(badge_font).style(move |_theme: &Theme| {
                     iced::widget::text::Style { color: Some(badge_text) }
@@ -241,11 +157,10 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
             .into()
         };
 
-    // 构建徽章容器，应用样式
     let badge = container(badge_content)
         .width(Length::Fixed(badge_size))
         .height(Length::Fixed(badge_size))
-        .clip(has_image_icon) // 图片图标需要裁剪以适应圆角
+        .clip(has_image_icon)
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center)
         .style(move |theme: &Theme| {
@@ -280,9 +195,7 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
                 };
                 Some(Background::Color(highlighted_bg))
             };
-            // 根据是否有图片图标选择不同的边框颜色策略
             let border_color = if has_image_icon {
-                // 图片图标的边框：混合强调色或背景色
                 if selected {
                     mix_color(accent, p.background.base.color, 0.22)
                 } else if is_hovered {
@@ -291,7 +204,6 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
                     mix_color(p.background.strong.color, p.background.base.color, 0.55)
                 }
             } else {
-                // 文字图标的边框：使用亮色版本
                 if selected {
                     mix_color(accent, Color::WHITE, 0.12)
                 } else if is_hovered {
@@ -331,9 +243,7 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
             }
         });
 
-    // 如果需要显示注意力提示，在徽章右上角添加绿色圆点
     let badge_content: Element<'a, Message> = if has_attention {
-        // 创建绿色注意力提示点
         let dot = container(Space::new())
             .width(Length::Fixed(8.0))
             .height(Length::Fixed(8.0))
@@ -346,14 +256,12 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
                 }
             });
 
-        // 将提示点定位到右上角
         let dot_layer = container(dot)
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .align_y(iced::alignment::Vertical::Top);
 
-        // 使用 stack 叠加徽章和提示点
         iced::widget::stack![badge, dot_layer].into()
     } else {
         badge.into()
@@ -376,7 +284,6 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
     };
     button
         .style(move |theme: &Theme, status| {
-            // 悬停状态覆盖：确保视觉反馈与 is_hovered 参数一致
             let effective_status =
                 if is_hovered { iced::widget::button::Status::Hovered } else { status };
             project_item_button_style(theme, selected, accent, effective_status)
@@ -384,26 +291,6 @@ fn project_badge_button<'a>(project: ProjectBadge, show_name: bool) -> Element<'
         .into()
 }
 
-/// 创建侧栏导航徽章按钮元素。
-///
-/// 渲染一个带文字标识和提示文案的按钮，用于触发代码模式侧栏导航。
-/// 导航按钮显示在最近项目列表之后。
-///
-/// # 返回值
-///
-/// 返回一个 `Element<Message>`，可嵌入到 Iced 布局中
-///
-/// # 视觉特性
-///
-/// - 徽章尺寸：32×32 像素（内容），按钮总尺寸 36×36 像素
-/// - 圆角半径：13 像素
-/// - 显示单字符标识，字体大小 20，粗体
-/// - 悬停时背景变亮，边框使用主题色（深色模式）或背景强调色（浅色模式）
-/// - 悬停时在右侧显示导航目标
-///
-/// # 交互行为
-///
-/// 点击按钮会触发调用方提供的导航消息
 fn navigation_badge_button<'a>(
     label: &'static str,
     tooltip: &'static str,
@@ -435,7 +322,6 @@ fn navigation_badge<'a>(
         .style(move |theme: &Theme, status| {
             let p = theme.extended_palette();
             let is_dark = super::super::badge_styles::is_dark_theme(theme);
-            // 根据主题计算悬停背景色
             let hover_bg = if is_dark {
                 p.background.weak.color
             } else {
@@ -449,19 +335,15 @@ fn navigation_badge<'a>(
                     ..Default::default()
                 };
             }
-            // 计算悬停文字颜色
             let hover_text =
                 if is_dark { p.primary.base.color } else { Color::from_rgb8(20, 20, 20) };
-            // 根据按钮状态选择颜色方案
             let (bg, btn_border_color, btn_text_color) = match status {
                 iced::widget::button::Status::Hovered => {
-                    // 悬停状态：使用悬停背景色和主题边框
                     let border =
                         if is_dark { p.primary.base.color } else { p.background.strong.color };
                     (Some(hover_bg), border, hover_text)
                 }
                 iced::widget::button::Status::Pressed => {
-                    // 按下状态：使用半透明背景
                     (
                         Some(p.background.strong.color.scale_alpha(0.5)),
                         p.background.strong.color.scale_alpha(0.85),
@@ -469,7 +351,6 @@ fn navigation_badge<'a>(
                     )
                 }
                 _ => {
-                    // 默认状态：无背景，使用亮色边框
                     (
                         Some(if is_dark {
                             p.background.base.color.scale_alpha(0.48)
@@ -661,7 +542,6 @@ fn recent_project_badge(app: &Input<'_>, index: usize, name: &str) -> ProjectBad
     }
 }
 
-/// 渲染代码模式的最近项目徽章和侧栏导航。
 pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element<'a, Message> {
 
 
@@ -717,7 +597,6 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
             .push(cron_badge_button(i18n, app.selected_action == Some(ProjectListAction::Cron)));
     }
 
-    // 包装为可滚动容器，填充可用空间
     scrollable(
         container(projects_col)
             .width(Length::Fill)

@@ -1,4 +1,3 @@
-//! Desktop composition for the application editor.
 use crate::app::{App, Message, state::AgentAppsContext};
 use desktop_apps_ui::{Connection, Notice, agent_apps::openclaw_model as domain};
 use iced::{Element, Task};

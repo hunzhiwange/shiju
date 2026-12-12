@@ -1,4 +1,3 @@
-//! Contract checks; external protocol acceptance must also be run before release.
 use std::process::Command;
 
 #[test]

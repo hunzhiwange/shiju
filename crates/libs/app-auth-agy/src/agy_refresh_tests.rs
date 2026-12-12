@@ -164,7 +164,6 @@ async fn auth6_agy_refresh_rejects_invalid_or_stale_input() {
     received.await.unwrap();
     assert_eq!(fixture.record(&b), before_b);
 
-    // A same-grant rotation changes the stored generation while OAuth is in flight.
     let mut rotated = credential("second", 2);
     rotated["token"]["refresh_token"] = second["token"]["refresh_token"].clone();
     let (route, received) =

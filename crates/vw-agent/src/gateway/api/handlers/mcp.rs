@@ -1,4 +1,3 @@
-//! Composition with the scoped MCP execution host.
 use crate::gateway::AppState;
 use axum::{extract::{Query, State}, http::HeaderMap, Json, response::IntoResponse};
 pub use gateway_mcp::server::mcp::AppToolCall;

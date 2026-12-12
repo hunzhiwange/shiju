@@ -1,5 +1,3 @@
-//! 子代理载荷、状态解析与后台跟踪的库内契约。
-
 fn new_state() -> crate::runner_types::ToolSessionState {
     crate::runner_types::ToolSessionState::default()
 }

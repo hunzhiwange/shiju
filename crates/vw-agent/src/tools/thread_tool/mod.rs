@@ -1,4 +1,3 @@
-//! 宿主类型组合及依赖真实运行时的集成测试注册。
 pub type CreateThreadTool = tool_agents::thread_tool::CreateThreadTool<super::agent_hosts::ToolAgentHost>;
 pub type SendMessageToThreadTool = tool_agents::thread_tool::SendMessageToThreadTool<super::agent_hosts::ToolAgentHost>;
 pub type ForkThreadTool = tool_agents::thread_tool::ForkThreadTool<super::agent_hosts::ToolAgentHost>;

@@ -1,4 +1,3 @@
-//! Local screen frames use the ordinary chat image path and its existing permissions.
 use super::*;
 use vw_api_voice::ScreenPayload;
 

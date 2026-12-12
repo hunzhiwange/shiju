@@ -1,4 +1,3 @@
-//! 宿主技能目录注入与文件权限检查的兼容入口。
 pub use tool_files::external_directory::{Kind, Options};
 use crate::security::SecurityPolicy;
 pub async fn assert_external_directory(security: &SecurityPolicy, target: Option<&str>, options: Option<Options>) -> Result<(), String> {

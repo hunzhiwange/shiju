@@ -46,7 +46,6 @@ fn connection(mut value: serde_json::Value) -> Result<McpConnectionDefinition, (
         _ => return Err(()),
     };
     object.insert("transport".into(), transport.into());
-    // Literal values are still subject to the gateway's credential policy.
     for key in ["env", "headers"] {
         if let Some(values) = object.get_mut(key) {
             for value in values.as_object_mut().ok_or(())?.values_mut() {

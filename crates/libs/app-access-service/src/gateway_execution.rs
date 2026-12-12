@@ -1,4 +1,3 @@
-//! Execution metadata for application routes authenticated by the ShiJu Gateway.
 use super::*;
 use vw_api_app_identity::AppId;
 
@@ -7,7 +6,6 @@ use vw_api_app_identity::AppId;
 mod native_cli;
 
 impl Host {
-    /// Resolve CLI executables in the authenticated execution host's environment.
     pub fn native_cli_search_paths(&self, app: AppId) -> Vec<PathBuf> {
         #[cfg(target_os = "macos")]
         if self.dynamic_cli_environment {

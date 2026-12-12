@@ -81,10 +81,8 @@ async fn cc_base_icon_api_add_invalid_input_does_not_write() -> anyhow::Result<(
 async fn cc_base_icon_api_add_body_limit() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     let app = router(GlobalDatabase::for_home(home.path())?);
-    // JSON whitespace permits a valid PNG request exactly at the fixed transport limit.
     let mut bytes =
         base64::engine::general_purpose::STANDARD.decode(PNG.split_once(',').unwrap().1)?;
-    // Largest base64 payload fitting the native 64 KiB data URI boundary.
     bytes.resize(((64 * 1024 - "data:image/png;base64,".len()) / 4) * 3, 0);
     let data = format!(
         "data:image/png;base64,{}",

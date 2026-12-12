@@ -1,4 +1,3 @@
-//! Provider publication boundaries on the existing host operation executor.
 use crate::apps::lifecycle::operations::Operation;
 use std::sync::{Arc, Mutex};
 use vw_api_app_aggregation::operations::*;
@@ -76,8 +75,6 @@ impl ProviderOperation {
             } else {
                 TaskStatus::Failed
             };
-            // An interrupted publication retains its existing recovery owner. Never
-            // advertise a cancelled write after the irreversible claim.
             state.phase = if published && result.is_err() {
                 ProviderOperationPhase::Settling
             } else {
@@ -88,8 +85,6 @@ impl ProviderOperation {
     }
 }
 thread_local! { static CURRENT: std::cell::RefCell<Option<ProviderOperation>> = const { std::cell::RefCell::new(None) }; }
-/// Called after planning and immediately before the first persistent mutation.
-/// The state lock orders cancellation against the irreversible publication claim.
 pub fn publication() -> Result<(), &'static str> {
     CURRENT.with(|slot| {
         if let Some(op) = slot.borrow().as_ref() {

@@ -1,6 +1,3 @@
-//! 验证设置帮助与关闭按钮、复制状态及模态层的主题样式。
-//! 复制状态按帮助内容精确匹配，避免无关帮助项错误显示成功反馈。
-
 use desktop_assets::assets::Icon;
 use iced::advanced::{layout, renderer::Headless, widget::Tree};
 #[derive(Clone)]

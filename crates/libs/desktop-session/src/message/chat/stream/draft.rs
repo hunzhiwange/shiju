@@ -65,7 +65,6 @@ pub async fn recover(
     Some(Box::new(RecoveredDraft { publication, snapshot, assistant_id, user_id }))
 }
 
-/// 发布标题只更新同项目的未命名副本，返回是否需要刷新跨域宠物标题。
 pub fn apply_published_title<'a>(
     sessions: impl Iterator<Item = &'a mut Info>,
     info: &Info,

@@ -1,5 +1,3 @@
-//! Resolve ordinary model relay credentials on the gateway execution host.
-
 use super::{
     API_KEY_METHOD_ID, ApiError, ConnectionCredential, StatusCode, environment_key,
     on_storage_thread, unsupported,
@@ -7,7 +5,6 @@ use super::{
 #[cfg(target_os = "macos")]
 use super::{MANAGED_ACCOUNT_METHOD_ID, managed_codex};
 
-/// Resolve a pay-as-you-go key for native media on the same Model Studio deployment.
 pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<String> {
     use llm_runtime::aisdk::media::{deployment_url, is_dashscope_compatible};
 
@@ -67,8 +64,6 @@ pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<St
     .ok()
 }
 
-/// Open only the exact selection projected into the model catalog. A switch,
-/// logout, or credential rotation invalidates an already running tool loop.
 pub(crate) async fn credential(
     binding: &model_transport::ConnectionRelayIdentity,
     directory: String,
@@ -259,7 +254,6 @@ pub(crate) async fn credential(
                     &registry, principal, account_id, false,
                 )?)
             }
-            // Native client grants remain owned by the official ACP/local path.
             _ => return Err(unsupported()),
         };
         Ok(match credential {

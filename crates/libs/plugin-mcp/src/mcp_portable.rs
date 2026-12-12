@@ -1,5 +1,3 @@
-//! 便携 MCP 的严格声明边界；工作目录和凭据的实际应用由运行时负责。
-
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;

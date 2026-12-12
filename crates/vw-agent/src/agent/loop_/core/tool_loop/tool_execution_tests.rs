@@ -1,4 +1,3 @@
-//! 使用真实执行、权限与 MCP 目录端口承接领域场景。
 use super::services;
 use agent_loop::host_migration_28_tests::tool_execution as scenarios;
 

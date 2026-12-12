@@ -1,4 +1,3 @@
-//! Authenticated Claude config operations, sharing the established catalog and host transaction.
 use super::*;
 use axum::{http::HeaderMap, routing::post};
 use std::path::PathBuf;
@@ -239,7 +238,6 @@ impl Host {
             true,
         )
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-        // commit recovers under its host lock; do not overwrite a pending intent with new catalog data.
         if tx.pending(AppId::Claude).map_err(|_| StatusCode::CONFLICT)?.is_some() {
             return Err(StatusCode::CONFLICT);
         }
@@ -400,7 +398,6 @@ async fn import(
                 &req.target_host_id,
                 true,
             )?;
-            // A write grant alone must not expose native configuration for import.
             crate::authorization::provider_editor_context(
                 policy.0.as_deref(),
                 &headers,

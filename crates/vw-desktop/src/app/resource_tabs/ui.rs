@@ -38,7 +38,6 @@ const TAB_CHROME_WIDTH: f32 =
 const TAB_MIN_WIDTH: f32 = TAB_CHROME_WIDTH + 12.0;
 
 fn tab_width(title: &str) -> f32 {
-    // Estimate the title's 12 px text width and leave exact ellipsis to SingleLineLabel.
     (TAB_CHROME_WIDTH + title.width() as f32 * 6.5).clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH)
 }
 

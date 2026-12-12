@@ -12,7 +12,6 @@ pub fn mention_display_path(project_path: Option<&str>, path: &str) -> String {
 }
 
 
-/// Composer text generated from a preview selection or an explicit append action.
 pub enum ContextInput<'a> {
     Position { path: &'a str, line: usize, column: usize },
     Selection { path: &'a str, start_line: usize, start_column: usize, end_line: usize, end_column: usize },

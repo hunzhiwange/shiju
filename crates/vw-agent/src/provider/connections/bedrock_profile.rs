@@ -1,5 +1,3 @@
-//! Gateway-owned AWS credentials and the Bedrock Runtime Chat Completions contract.
-
 use std::{collections::BTreeSet, path::PathBuf, process::Stdio, sync::LazyLock, time::Duration};
 
 use axum::response::{IntoResponse, Response};
@@ -358,7 +356,6 @@ async fn resolve_credentials(
         cli_output(cli, None, Some(region), &["sts", "get-caller-identity"], Some(&credentials))
             .await?;
     let caller: Caller = serde_json::from_str(&output).map_err(|_| reauth())?;
-    // Role names can be reused, and the session suffix changes on each refresh.
     let (arn, id) = if caller.arn.contains(":assumed-role/") {
         let (role, _) = caller.arn.rsplit_once('/').ok_or_else(reauth)?;
         let (id, _) = caller.user_id.split_once(':').ok_or_else(reauth)?;
@@ -372,8 +369,6 @@ async fn resolve_credentials(
     Ok((credentials, format!("{arn}:{id}")))
 }
 
-/// The regional API uses the Bedrock signing service for both control and runtime.
-/// These operations have fixed ASCII paths, and the only query is nextToken.
 fn signed_request(
     client: &reqwest::Client,
     method: HttpMethod,
@@ -602,7 +597,6 @@ pub(in crate::provider) async fn discover(
         if !page_tokens.insert(token.clone()) {
             return Err(upstream_error());
         }
-        // form_urlencoded uses '+' for spaces. SigV4 requires percent encoding.
         let query = url
             .query_pairs_mut()
             .clear()

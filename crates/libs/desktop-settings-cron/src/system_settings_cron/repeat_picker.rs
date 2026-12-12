@@ -1,4 +1,3 @@
-//! Anchored repeat menu and the selected rule's calendar choices.
 use super::{schedule, schedule_popup_style};
 use crate::message::{Message, SettingsMessage as S};
 use crate::state::{CronEditorPicker as Picker, CronEditorPickerAction as Action, CronJobDraft};

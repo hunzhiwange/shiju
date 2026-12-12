@@ -1,5 +1,3 @@
-//! Resident Responses requests using shared Chat/Anthropic encoders and scoped history.
-
 use super::responses::ChatTools;
 use axum::{body::Body, http::StatusCode};
 use serde_json::{Map, Value, json};
@@ -70,10 +68,8 @@ impl Request {
         self
     }
 
-    /// The bridge owns its wire shape even when the provider has request overrides.
     pub fn apply_wire_controls(&self, body: &mut Map<String, Value>) {
         if self.anthropic {
-            // Provider overrides cannot reintroduce a Responses/Chat wire shape.
             *body = self.chat.as_object().expect("converted Messages object").clone();
             return;
         }

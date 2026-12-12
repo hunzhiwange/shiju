@@ -1,7 +1,3 @@
-//! 聊天虚拟列表领域模型。
-//!
-//! 该模块只维护纯数据滚动状态，不依赖 Iced 或 App 状态。
-
 use super::height_index::{CHAT_VIRTUALIZATION_OVERSCAN_PX, ChatHeightIndex, ChatHeightWindow};
 
 pub const CHAT_TURN_TOP_INSET_PX: f32 = 48.0;
@@ -410,8 +406,6 @@ impl ChatVirtualizer {
     }
 
     fn refresh_render_range(&mut self) {
-        // Keep the mounted range until less than half the overscan remains.
-        // Visible indices and spacers still use current geometry on every read.
         let required = self.compute_window(CHAT_VIRTUALIZATION_OVERSCAN_PX / 2.0);
         if let Some((start, end)) = self.render_range
             && end <= self.len()

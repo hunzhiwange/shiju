@@ -19,7 +19,6 @@ fn enabled_config() -> SyscallAnomalyConfig {
     }
 }
 
-// 测试从audit日志中提取数字形式的系统调用号并转换为名称
 #[test]
 fn parse_syscall_signal_extracts_numeric_audit_syscall() {
     let line =
@@ -29,7 +28,6 @@ fn parse_syscall_signal_extracts_numeric_audit_syscall() {
     assert!(!signal.denied);
 }
 
-// 测试从seccomp日志中识别被拒绝的系统调用
 #[test]
 fn parse_syscall_signal_marks_denied_from_seccomp_line() {
     let line = "seccomp: denied syscall=openat by profile strict";
@@ -38,7 +36,6 @@ fn parse_syscall_signal_marks_denied_from_seccomp_line() {
     assert!(signal.denied);
 }
 
-// 测试提取符号名称形式(如__NR_openat)的系统调用
 #[test]
 fn parse_syscall_signal_extracts_symbolic_name() {
     let line = "seccomp denied syscall=__NR_openat profile=default";
@@ -47,7 +44,6 @@ fn parse_syscall_signal_extracts_symbolic_name() {
     assert!(signal.denied);
 }
 
-// 测试提取空格分隔的数字形式系统调用号
 #[test]
 fn parse_syscall_signal_extracts_space_separated_number() {
     let line = "seccomp blocked system call nr 59 from child";
@@ -56,7 +52,6 @@ fn parse_syscall_signal_extracts_space_separated_number() {
     assert!(signal.denied);
 }
 
-// 测试提取十六进制形式的系统调用号
 #[test]
 fn parse_syscall_signal_extracts_hex_syscall_number() {
     let line = "audit: type=1326 syscall=0x3b seccomp denied";
@@ -65,7 +60,6 @@ fn parse_syscall_signal_extracts_hex_syscall_number() {
     assert!(signal.denied);
 }
 
-// 测试检测器对不在基线中的未知系统调用发出告警
 #[test]
 fn detector_alerts_on_unknown_syscall() {
     let config = SyscallAnomalyConfig {
@@ -82,7 +76,6 @@ fn detector_alerts_on_unknown_syscall() {
     assert!(alerts.iter().any(|alert| alert.kind == SyscallAnomalyKind::UnknownSyscall));
 }
 
-// 测试检测器对系统调用拒绝率突增发出告警
 #[test]
 fn detector_alerts_on_denied_rate_spike() {
     let config = SyscallAnomalyConfig {
@@ -101,7 +94,6 @@ fn detector_alerts_on_denied_rate_spike() {
     assert!(alerts.iter().any(|alert| alert.kind == SyscallAnomalyKind::DeniedRateExceeded));
 }
 
-// 测试禁用模式下检测器不产生任何告警
 #[test]
 fn detector_respects_disabled_mode() {
     let config = SyscallAnomalyConfig { enabled: false, ..SyscallAnomalyConfig::default() };
@@ -111,7 +103,6 @@ fn detector_respects_disabled_mode() {
     assert!(alerts.is_empty());
 }
 
-// 测试告警冷却时间机制,防止重复告警
 #[test]
 fn detector_applies_alert_cooldown() {
     let config = SyscallAnomalyConfig {
@@ -143,7 +134,6 @@ fn detector_applies_alert_cooldown() {
     );
 }
 
-// 测试每分钟告警数量限制机制
 #[test]
 fn detector_limits_alerts_per_minute() {
     let config = SyscallAnomalyConfig {
@@ -162,7 +152,6 @@ fn detector_limits_alerts_per_minute() {
     assert_eq!(alerts.len(), 1, "alert budget should cap emitted alerts");
 }
 
-// 测试默认基线包含常见的已映射系统调用
 #[test]
 fn default_baseline_covers_common_mapped_syscalls() {
     let baseline = normalize_baseline(&SyscallAnomalyConfig::default().baseline_syscalls);

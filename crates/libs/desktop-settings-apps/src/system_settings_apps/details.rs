@@ -1,6 +1,5 @@
 use vw_api_app_operations::{AppActionPreviewRequest, AppActionTarget, AppLifecycleAction};
 use vw_api_app_identity::{ AppId, AppInstallationEnvironment, AppInstallationRuntimeStatus, AppInstallationSource, AppRuntimeKind};
-// Only the selected application receives configuration and lifecycle controls.
 use super::{catalog, catalog::CatalogRow, list::action, presentation::{self, Presence}, Action, ViewState};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::*;
@@ -248,7 +247,6 @@ fn action_row<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
 }
 
 
-/// Inline installation uses the same authorized preview as the details panel.
 pub(super) fn install_action<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     state: &ViewState<'a>,
     app: &CatalogRow,

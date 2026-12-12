@@ -1,5 +1,3 @@
-//! Scoped creation of MCP catalog records in the gateway database.
-
 use vw_agent_apps::mcp::catalog::McpCatalogDraft;
 use {
     vw_api_transport::id::TenantScope,
@@ -16,7 +14,6 @@ use super::{
 const CATALOG_NAMESPACE: &str = "agent_apps.mcp.catalog.v1";
 
 impl McpCatalogStore {
-    /// Save only the catalog definition in the scope already authorized by the caller.
     pub fn create(
         &self,
         authorized_scope: &McpCatalogScope,
@@ -50,7 +47,6 @@ impl McpCatalogStore {
             return Ok(());
         }
 
-        // Keep the retired revision as a fence for late cleanup reports.
         let (previous, entry) = self.load_entry(tenant, namespace, key)?;
         let StoredCatalogEntry::Deleted(deleted) = entry else {
             return Err(McpFailureCode::Conflict);

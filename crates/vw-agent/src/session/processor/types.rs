@@ -1,4 +1,3 @@
-//! Concrete bindings for the engine-owned request and turn state.
 pub type Request = session_engine::runner_types::Request<crate::approval::ApprovalManager, crate::acp::mounts::SessionSkillSources>;
 pub(crate) use session_engine::runner_types::{ResolvedRequestModel, ToolSessionState};
 pub use session_port::{

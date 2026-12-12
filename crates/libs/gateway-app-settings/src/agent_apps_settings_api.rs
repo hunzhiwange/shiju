@@ -1,4 +1,3 @@
-//! Settings and launch requests never perform local filesystem or OS actions.
 use super::GatewayAppSettingsClient;
 use serde::{Serialize, de::DeserializeOwned};
 use vw_api_app_identity::{
@@ -12,7 +11,6 @@ use vw_api_app_identity::{
     LaunchSessionStatus,
 };
 
-/// Transport, malformed responses and original gateway business errors stay distinct.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentAppsSettingsError {
     Transport(String),
@@ -32,7 +30,6 @@ impl std::fmt::Display for AgentAppsSettingsError {
 impl std::error::Error for AgentAppsSettingsError {}
 
 impl GatewayAppSettingsClient {
-    /// Read preferences on the selected execution host.
     pub async fn agent_apps_preferences(
         &self,
         host: &str,
@@ -46,7 +43,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Update one preferences domain without restarting applications.
     pub async fn agent_apps_preferences_update(
         &self,
         host: &str,
@@ -61,7 +57,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Read using the independently granted application credential.
     pub async fn agent_apps_preferences_authorized(
         &self,
         host: &str,
@@ -76,7 +71,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Save one domain with no retries or implicit restart.
     pub async fn agent_apps_preferences_update_authorized(
         &self,
         host: &str,
@@ -92,8 +86,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Launch once on the execution host. Paths and argv remain opaque to this client.
-    /// Provider/account identities are resolved by the gateway; unsupported selections stay errors.
     pub async fn agent_apps_launch(
         &self,
         host: &str,
@@ -120,7 +112,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Launch the selected instance with the separately granted application credential.
     pub async fn agent_apps_launch_authorized(
         &self,
         host: &str,
@@ -136,7 +127,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Sanitized identities from the selected host's tenant-owned stores.
     pub async fn agent_apps_launch_identities(
         &self,
         host: &str,
@@ -186,7 +176,6 @@ impl GatewayAppSettingsClient {
         )
         .await
     }
-    /// Read status without ever replaying the launch POST.
     pub async fn agent_apps_launch_session(
         &self,
         host: &str,
@@ -228,7 +217,6 @@ impl GatewayAppSettingsClient {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // This existing transport disables redirects and retry, including on ambiguous writes.
             let mut request = self.transport.dynamic_host_client()
                 .request(method, format!("{}/v1/agent-apps/{resource}", self.transport.endpoint().base_url()))
                 .query(&[("targetHostId", host)]);

@@ -1,5 +1,3 @@
-//! 文件树选择独立于编辑器预览；修饰键释放不会清空选择。
-
 use std::collections::{BTreeSet, HashSet};
 
 use super::model::FileTreeNode;
@@ -16,7 +14,6 @@ impl FileTreeSelection {
         self.project.as_deref() == Some(project) && self.paths.contains(path)
     }
 
-    /// 移动后保留选择与连选锚点，且只更新原项目内的路径。
     pub fn relocate(&mut self, project: &str, source: &str, target: &str) {
         if self.project.as_deref() != Some(project) {
             return;
@@ -50,7 +47,6 @@ impl FileTreeSelection {
         if self.project.as_deref() != Some(project) {
             *self = Self { project: Some(project.to_string()), ..Self::default() };
         }
-        // 根节点可以独立选中，但不能随普通节点一起参与批量操作。
         self.paths.retain(|path| path != project && visible.contains(path));
         if path == project {
             self.paths.clear();
@@ -84,7 +80,6 @@ impl FileTreeSelection {
     }
 }
 
-/// 顺序与列表渲染一致：目录、展开的子节点、文件；折叠节点不参与连选。
 pub fn visible_paths(
     tree: &FileTreeNode,
     root: &str,

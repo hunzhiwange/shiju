@@ -1,5 +1,3 @@
-//! 项目任务快捷操作目录，独立于任务调度存储。
-
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io;

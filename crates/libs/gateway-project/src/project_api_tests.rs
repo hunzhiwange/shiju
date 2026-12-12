@@ -88,7 +88,6 @@ async fn project_list_serializes_all_query_fields() {
     assert!(recorded.path.contains("cursor=cur"));
     assert!(recorded.path.contains("limit=25"));
     assert!(recorded.path.contains("query=demo"));
-    // 状态被序列化为去掉引号的字符串形式。
     assert!(recorded.path.contains("status=indexing"));
     assert_eq!(recorded.header(PLATFORM_ID_HEADER), Some("10000"));
     assert_eq!(recorded.header(COMPANY_ID_HEADER), Some("100000000"));

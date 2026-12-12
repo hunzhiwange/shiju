@@ -1,7 +1,3 @@
-//! VibeWindow 自更新功能。
-//!
-//! 负责从发布源获取最新版本并执行本地替换安装。
-
 use anyhow::{Context, Result, bail};
 use std::env;
 #[cfg(not(target_arch = "wasm32"))]
@@ -51,7 +47,6 @@ struct GithubAsset {
     digest: Option<String>,
 }
 
-/// The exact portable CLI artifact for this build's platform, from a stable ShiJu release.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub struct ShijuCliRelease {
@@ -79,7 +74,6 @@ impl ShijuCliRelease {
         Ok((stage, binary))
     }
 
-    /// Exercise the official updater on a standalone copy in a caller-owned private temp directory.
     #[cfg(unix)]
     pub async fn update_isolated_copy(
         &self,
@@ -174,17 +168,14 @@ struct CustomAsset {
     binary_name: Option<String>,
 }
 
-/// 获取远端发布源声明的最新版本号。
 pub async fn fetch_latest_version() -> Result<String> {
     Ok(fetch_release_manifest().await?.version)
 }
 
-/// 执行桌面端应用内自更新。
 pub async fn desktop_self_update() -> Result<String> {
     desktop_self_update_with_progress(|_| {}).await
 }
 
-/// 执行桌面端应用内自更新，并在下载阶段报告进度。
 pub async fn desktop_self_update_with_progress<F>(on_progress: F) -> Result<String>
 where
     F: FnMut(UpdateProgress) + Send,
@@ -498,7 +489,6 @@ fn normalize_version(value: &str) -> &str {
     value.trim().trim_start_matches('v')
 }
 
-/// 检查当前版本是否存在可更新版本。
 pub async fn check_for_update() -> Result<Option<String>> {
     let release = fetch_release_manifest().await?;
     let latest_version = normalize_version(&release.version);
@@ -510,7 +500,6 @@ pub async fn check_for_update() -> Result<Option<String>> {
     }
 }
 
-/// 为 CLI 场景执行检查或自更新流程。
 pub async fn self_update(force: bool, check_only: bool) -> Result<()> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -566,7 +555,6 @@ pub async fn self_update(force: bool, check_only: bool) -> Result<()> {
     }
 }
 
-/// Official CLI command. `check_only` never stages or writes an executable.
 #[cfg(target_arch = "wasm32")]
 pub async fn official_cli_self_update(_check_only: bool) -> Result<()> {
     bail!("WebAssembly 暂未支持 CLI 自更新。")

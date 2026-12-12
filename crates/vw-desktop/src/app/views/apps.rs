@@ -1,5 +1,3 @@
-//! 应用中心视图组合。弹窗激活时阻断底层标题栏与磁贴交互。
-
 use crate::app::{App, Message};
 use iced::Element;
 

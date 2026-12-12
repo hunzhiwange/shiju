@@ -1,9 +1,3 @@
-//! 会话生命周期、分支、重置和元数据 API。
-//!
-//! 本模块实现桌面网关的会话列表、状态、创建、更新、删除、fork、reset、diff、
-//! summarize 和标题生成入口。涉及项目目录的操作都会进入实例上下文，跨实例查询则
-//! 只在未显式指定目录的兼容路径上使用。
-
 use std::collections::HashMap;
 
 use axum::Json;
@@ -55,15 +49,6 @@ async fn refresh_task_session_summaries(
     }
 }
 
-/// 列出 UI 会话。
-///
-/// # 参数
-///
-/// * `query` - 目录、根会话、更新时间、搜索和数量限制过滤条件。
-///
-/// # 返回值
-///
-/// 返回过滤后的会话信息列表。
 pub async fn ui_session_list<H: SessionHost>(
     Query(query): Query<UiSessionListQuery>,
     _headers: HeaderMap,
@@ -106,15 +91,6 @@ pub async fn ui_session_list<H: SessionHost>(
     Ok(Json(sessions))
 }
 
-/// 获取 UI 会话状态表。
-///
-/// # 参数
-///
-/// * `query` - 可选目录过滤。
-///
-/// # 返回值
-///
-/// 返回会话 id 到运行状态的映射；没有运行态记录的会话补为 `Idle`。
 pub async fn ui_session_status<H: SessionHost>(
     Query(query): Query<InstanceQuery>,
     _headers: HeaderMap,
@@ -138,21 +114,6 @@ pub async fn ui_session_status<H: SessionHost>(
     Ok(Json(map))
 }
 
-/// 获取单个会话信息。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `query` - 可选实例目录。
-/// * `headers` - 可携带实例目录 header。
-///
-/// # 返回值
-///
-/// 返回会话元信息。
-///
-/// # 错误处理
-///
-/// 显式目录请求只在该实例内查询；未显式目录时使用兼容的全局查询，找不到时返回 404。
 pub async fn ui_session_get<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -172,7 +133,6 @@ pub async fn ui_session_get<H: SessionHost>(
     Ok(Json(session))
 }
 
-/// 保存当前会话的权限选择。
 pub async fn session_full_access_put<H: SessionHost>(
     path: Path<String>,
     query: Query<InstanceQuery>,
@@ -191,17 +151,6 @@ pub async fn session_full_access_put<H: SessionHost>(
     .map_err(|error| ApiError::internal(error.to_string()))
 }
 
-/// 创建一个 UI 会话。
-///
-/// # 参数
-///
-/// * `query` - 目标实例目录。
-/// * `headers` - 可携带实例目录 header。
-/// * `body` - 可选创建参数和权限规则。
-///
-/// # 返回值
-///
-/// 返回新建会话信息。
 pub async fn ui_session_create<H: SessionHost>(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
@@ -227,16 +176,6 @@ pub async fn ui_session_create<H: SessionHost>(
     Ok(Json(created.info))
 }
 
-/// 更新会话标题或归档时间。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `body` - patch 字段。
-///
-/// # 返回值
-///
-/// 返回更新后的会话信息。
 pub async fn ui_session_patch<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -252,7 +191,6 @@ pub async fn ui_session_patch<H: SessionHost>(
             session.title = title;
         }
         if let Some(archived) = archived {
-            // `0` 作为清除归档时间的协议值，避免为 patch 语义再增加额外字段。
             if archived == 0 {
                 session.time.archived = None;
             } else {
@@ -283,16 +221,6 @@ pub async fn ui_session_patch<H: SessionHost>(
     Ok(Json(updated))
 }
 
-/// 删除一个会话并清理相关查询引擎缓存。
-///
-/// # 参数
-///
-/// * `state` - 网关状态，用于失效查询引擎。
-/// * `session_id` - 目标会话 id。
-///
-/// # 返回值
-///
-/// 删除成功时返回 `true`。
 pub async fn ui_session_delete<H: SessionHost>(
     State(state): State<H::State>,
     Path(session_id): Path<String>,
@@ -323,15 +251,6 @@ pub async fn ui_session_delete<H: SessionHost>(
     Ok(Json(true))
 }
 
-/// 获取会话子分支。
-///
-/// # 参数
-///
-/// * `session_id` - 父会话 id。
-///
-/// # 返回值
-///
-/// 返回子会话列表。
 pub async fn session_children<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -350,15 +269,6 @@ pub async fn session_children<H: SessionHost>(
     Ok(Json(children))
 }
 
-/// 获取会话 TODO 列表。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-///
-/// # 返回值
-///
-/// 返回该会话保存的 TODO 项。
 pub async fn session_todo_get<H: crate::message_host::MessageHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -373,16 +283,6 @@ pub async fn session_todo_get<H: crate::message_host::MessageHost>(
     Ok(Json(todos))
 }
 
-/// 覆盖保存会话 TODO 列表。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `body` - 完整 TODO 列表。
-///
-/// # 返回值
-///
-/// 保存成功时返回 `true`。
 pub async fn session_todo_put<H: crate::message_host::MessageHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -403,17 +303,6 @@ pub async fn session_todo_put<H: crate::message_host::MessageHost>(
     Ok(Json(true))
 }
 
-/// 从现有会话创建分支。
-///
-/// # 参数
-///
-/// * `state` - 网关状态，用于复制查询引擎上下文。
-/// * `session_id` - 源会话 id。
-/// * `body` - 可选截止消息 id。
-///
-/// # 返回值
-///
-/// 返回新分支会话信息。
 pub async fn session_fork<H: SessionHost>(
     State(state): State<H::State>,
     Path(session_id): Path<String>,
@@ -433,7 +322,6 @@ pub async fn session_fork<H: SessionHost>(
         }
         let directory = has_explicit_directory(&query, &headers).then_some(dir);
         let target = body.target.unwrap_or(GatewaySessionForkTarget::SameDirectory);
-        // A disconnected HTTP client must not cancel the operation between writes and cleanup.
         let result = tokio::spawn(H::with_tenant_scope(
             tenant.clone(),
             fork_before_turn::<H>(tenant, directory, session_id, boundary, target),
@@ -462,17 +350,6 @@ pub async fn session_fork<H: SessionHost>(
     Ok(Json(result))
 }
 
-/// 将会话历史截断到指定消息。
-///
-/// # 参数
-///
-/// * `state` - 网关状态，用于失效查询引擎缓存。
-/// * `session_id` - 目标会话 id。
-/// * `body` - 重置目标消息。
-///
-/// # 返回值
-///
-/// 返回重置后的会话信息。
 pub async fn session_reset<H: SessionHost>(
     State(state): State<H::State>,
     Path(session_id): Path<String>,
@@ -482,7 +359,6 @@ pub async fn session_reset<H: SessionHost>(
 ) -> Result<Json<session::Info>, ApiError> {
     let tenant = H::current_tenant_scope();
     let dir = H::resolve_directory(&query, &headers);
-    // Complete both stores under the same prompt lock even if the client disconnects.
     let result = tokio::spawn(async move {
         H::with_tenant_instance(tenant.clone(), dir, move || {
             Box::pin(async move {
@@ -548,16 +424,6 @@ pub async fn session_reset<H: SessionHost>(
     Ok(Json(result))
 }
 
-/// 获取会话相对指定消息的文件差异。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `query` - 目录与可选消息 id。
-///
-/// # 返回值
-///
-/// 返回文件 diff 列表。
 pub async fn session_diff<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<GatewaySessionDiffQuery>,
@@ -575,16 +441,6 @@ pub async fn session_diff<H: SessionHost>(
     Ok(Json(diffs))
 }
 
-/// 对指定用户消息之前的会话历史执行手动压缩。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `body` - 目标消息 id。
-///
-/// # 返回值
-///
-/// 返回值表示是否真的替换了历史；无法生成摘要时返回可诊断错误，且保留原历史。
 pub async fn session_summarize<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -612,16 +468,6 @@ pub async fn session_summarize<H: SessionHost>(
     .map(Json)
 }
 
-/// 根据内容生成会话标题。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `body` - 旧客户端的兼容请求及可选模型信息。
-///
-/// # 返回值
-///
-/// 返回生成的标题。
 pub async fn session_title_generate<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<InstanceQuery>,
@@ -662,7 +508,6 @@ pub async fn session_title_generate<H: SessionHost>(
                 return Ok(Json(GatewaySessionTitleGenerateResponse { title }));
             }
 
-            // Legacy sessions must prove a successful native turn before invoking a model.
             let history = message::messages(&session_id, None)
                 .await
                 .map_err(|error| ApiError::internal(error.to_string()))?;

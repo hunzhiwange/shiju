@@ -1,5 +1,3 @@
-//! Runtime Cookie behavior tests.
-
 use super::*;
 
 #[test]

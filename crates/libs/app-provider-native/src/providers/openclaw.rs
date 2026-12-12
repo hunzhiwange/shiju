@@ -1,4 +1,3 @@
-//! Incremental OpenClaw JSON5 edits; shared transactions own publication.
 use super::live::{
     patch_json5::{JsonPatch, object_value},
     write_guard::WriteError,
@@ -90,7 +89,6 @@ pub fn state(pre: Option<&[u8]>) -> Result<OpenClawState, WriteError> {
             .map(str::to_string),
     })
 }
-// Keep comments within an edited declaration by applying only differing leaves.
 fn declaration_patch(
     patch: &mut JsonPatch,
     path: Vec<String>,
@@ -117,7 +115,6 @@ fn declaration_patch(
         patch.set.push((path, desired.clone()));
     }
 }
-/// Only one membership node or primary/fallback leaves can change.
 pub fn patch(
     pre: Option<&[u8]>,
     id: &str,
@@ -180,7 +177,6 @@ pub fn patch(
     }
     patch.apply(pre).map_err(|_| WriteError::InvalidResource)
 }
-/// Read-only, fixed authorized HOME; JSON5 is decoded by the shared configuration parser.
 pub fn read(home: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     app_auth::providers::catalog::read_file(home, &[".openclaw", "openclaw.json"])
         .map_err(|_| WriteError::InvalidResource)
@@ -204,13 +200,11 @@ impl OpenClawFiles {
             .map_err(|_| WriteError::InvalidResource)?;
         {
             let name = c".openclaw";
-            // SAFETY: fixed single child of the retained authorized directory.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),

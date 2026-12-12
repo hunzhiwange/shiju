@@ -1,6 +1,3 @@
-//! 测试 PostgreSQL 调度表结构、约束和迁移幂等性。
-//! 系统目录检查表、索引和约束均存在，重复初始化不得改变已有数据。
-
 use anyhow::Result;
 
 use super::{initialize_schema, reject_unsupported_schema};

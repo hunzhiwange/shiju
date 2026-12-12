@@ -1,8 +1,3 @@
-//! 验证性能指标的内存快照与 JSONL 捕获输出。
-//!
-//! 性能指标是进程全局状态，这些测试通过互斥锁串行化访问，确保计数器、仪表、
-//! timing 和捕获文件的断言不会被并发用例互相影响。
-
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,16 +10,13 @@ use vw_acp::{
     reset_perf_metrics, set_perf_gauge, start_perf_timer,
 };
 
-/// 生成唯一捕获文件路径，避免性能指标 JSONL 输出覆盖其它测试运行。
 fn unique_capture_file() -> std::path::PathBuf {
     let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     std::env::temp_dir().join(format!("vw-acp-perf-metrics-{unique}.jsonl"))
 }
 
-/// 串行化全局性能指标状态的测试访问。
 static PERF_TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-/// 验证计数器、仪表和 timing 快照会按约定收集并四舍五入到毫秒精度。
 #[tokio::test]
 async fn perf_metrics_collect_and_round_snapshot_values() {
     let _guard = PERF_TEST_LOCK.lock().await;
@@ -48,7 +40,6 @@ async fn perf_metrics_collect_and_round_snapshot_values() {
     assert_eq!(format_perf_metric("db", 3.4567), "db=3.457ms");
 }
 
-/// 验证捕获器会写出 checkpoint 与 flush 两类 JSONL 记录，并递增 sequence。
 #[test]
 fn perf_metrics_capture_writes_checkpoint_and_flush_records() {
     let _guard = PERF_TEST_LOCK.blocking_lock();

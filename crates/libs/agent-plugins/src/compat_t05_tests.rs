@@ -147,7 +147,6 @@ fn codex_plugin_compat_t05_rejects_absolute_and_windows_spelling_on_every_host()
             "./\\server\\share\\logo.svg",
             ".//logo.svg",
         ] {
-            // These are ordinary filenames on POSIX. Rejection must not rely on their absence.
             #[cfg(unix)]
             {
                 let file = root.join(path.strip_prefix("./").unwrap().trim_start_matches('/'));

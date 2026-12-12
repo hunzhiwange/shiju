@@ -1,10 +1,8 @@
-//! 分能力授权；查询/刷新不触发系统授权。
 use anyhow::{Result, bail};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
     Microphone,
-    /// Local file/PCM transcription; independent of microphone capture.
     SpeechRecognition,
     InputMonitoring,
     Accessibility,
@@ -42,7 +40,6 @@ impl VoiceCapability {
     }
 }
 
-/// 唯一可替代边界是系统权限；不在构造或查询时请求权限。
 pub trait PermissionBackend {
     fn query(&self, permission: Permission) -> PermissionStatus;
     fn request(&self, permission: Permission) -> Result<()>;
@@ -56,11 +53,9 @@ impl<B: PermissionBackend> VoicePermissions<B> {
     pub fn new(backend: B) -> Self {
         Self { backend }
     }
-    /// 返回应用或窗口重新获得焦点时调用，永远重新查询 OS。
     pub fn refresh(&self, permission: Permission) -> PermissionStatus {
         self.backend.query(permission)
     }
-    /// 仅响应用户明确的授权动作；返回值不代表异步授权完成。
     pub fn request_from_user_action(&self, permission: Permission) -> Result<()> {
         match self.refresh(permission) {
             PermissionStatus::Granted => Ok(()),
@@ -72,8 +67,6 @@ impl<B: PermissionBackend> VoicePermissions<B> {
             }
         }
     }
-    /// Wait on a worker thread, never the UI thread. Re-query the OS rather
-    /// than treating submission of an asynchronous request as authorization.
     pub fn wait_from_user_action(
         &self,
         permission: Permission,
@@ -114,7 +107,6 @@ impl<B: PermissionBackend> VoicePermissions<B> {
     pub fn open_settings_from_user_action(&self, permission: Permission) -> Result<()> {
         self.backend.open_settings(permission)
     }
-    /// 在启动能力之前重新查询；只有 granted 可以执行操作。
     pub fn start<T>(
         &self,
         capability: VoiceCapability,
@@ -129,7 +121,6 @@ impl<B: PermissionBackend> VoicePermissions<B> {
     }
 }
 
-/// 不缓存系统权限；用户从系统设置返回后用 refresh 重新查询。
 pub struct SystemPermissions;
 
 #[cfg(target_os = "macos")]

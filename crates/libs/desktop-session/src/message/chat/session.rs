@@ -1,4 +1,3 @@
-//! 会话请求内容与持久化消息边界。
 use std::path::Path;
 use desktop_chat_tools::state::ShijuSkillSelection;
 use desktop_settings_agents::state::MAIN_AGENT_KEY;
@@ -131,7 +130,6 @@ fn latest_persisted_user_message_id(messages: &[agent_message::WithParts]) -> Op
 #[path = "session_tests.rs"]
 mod session_tests;
 
-/// 恢复网关历史对应的本地消息边界，不访问桌面状态。
 pub async fn recover_reset_message_ids(
     client: vw_gateway_client::GatewayClient,
     session_id: &str,
@@ -147,7 +145,6 @@ pub async fn recover_reset_message_ids(
     Ok(session.message_ids.into_iter().skip(start).collect())
 }
 
-/// 使用宿主注入的认证客户端压缩会话，保持最新用户边界选择规则。
 pub async fn summarize_session(
     client: vw_gateway_client::GatewayClient,
     session_id: &str,
@@ -165,7 +162,6 @@ pub async fn summarize_session(
     ).await
 }
 
-/// 项目身份解析期间保留的首次发送内容。
 #[derive(Debug, Clone)]
 pub struct PendingSessionSend {
     pub item: super::request::QueueItem,
@@ -222,7 +218,6 @@ pub fn gateway_endpoint(host: &str, port: u16) -> (String, u16) {
     (host.to_string(), port)
 }
 
-/// 为已接受的请求追加用户消息与助手占位，返回宿主需刷新的索引。
 pub fn append_request_messages(
     chat: &mut Vec<session_ui_types::ChatMessage>,
     message_ids: &mut Vec<Option<String>>,

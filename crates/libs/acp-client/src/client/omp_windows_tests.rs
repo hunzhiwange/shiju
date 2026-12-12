@@ -33,7 +33,6 @@ async fn windows_omp_actor_runs_normal_initialize_session_and_prompt_then_joins_
                     std::future::pending::<io::Result<()>>().await
                 };
                 tokio::select! { result = protocol => result?, _ = revoked => {} }
-                // Cleanup is asynchronous; a drop or signal alone cannot satisfy close().
                 tokio::task::yield_now().await;
                 cleaned.store(true, Ordering::SeqCst);
                 Ok(())

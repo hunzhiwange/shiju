@@ -572,7 +572,6 @@ async fn model_protocol_019_timeout_and_inflight_cancellation() {
             if cancel_inflight {
                 server_cancel.cancel();
             } else {
-                // Advance only after the real HTTP request reaches the boundary.
                 tokio::time::pause();
                 tokio::time::advance(super::TIMEOUT + Duration::from_secs(1)).await;
             }

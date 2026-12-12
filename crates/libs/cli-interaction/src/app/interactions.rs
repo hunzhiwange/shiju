@@ -1,5 +1,3 @@
-//! 运行审批与交互同步。
-
 use super::{
     GatewayV3Bridge,
     InteractionSnapshot,
@@ -148,7 +146,6 @@ impl V3GatewayApp {
         push_runner_error(self, message);
     }
 
-    /// 以会话确认、权限、提问的顺序重建安全 overlay；没有请求时才清除。
     pub(crate) fn show_next_interaction(&mut self) {
         let confirmation = self.state.overlays.stack.iter().rev().find_map(|overlay| {
             let UiOverlay::Confirm(confirmation) = overlay else {

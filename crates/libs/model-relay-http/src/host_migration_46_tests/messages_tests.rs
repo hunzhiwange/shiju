@@ -140,8 +140,6 @@ mod http {
         .await
         .unwrap();
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        // The fixed Claude SDK beta resource uses this exact query, including
-        // ordinary text/tool requests. It does not authorize routing overrides.
         let url = format!("http://{}/v1/messages?beta=true", server.address());
         for query in ["beta=false", "beta=true&model=other", "beta=true&beta=true"] {
             let rejected = client.post(format!("http://{}/v1/messages?{query}",server.address()))
@@ -224,7 +222,6 @@ mod http {
             assert_eq!(response.json::<Value>().await.unwrap()["type"], "error");
         }
         assert_eq!(received.lock().len(), 2);
-        // Capability from another tenant/session cannot be replayed against this listener.
         let mut other = binding.identity().clone();
         other.tenant = vw_api_transport::TenantScope::new("other", "tenant").unwrap();
         let other = RelayBinding::new(other, Duration::from_secs(60)).unwrap();
@@ -251,7 +248,6 @@ mod http {
         let response =
             client.post(&url).bearer_auth(binding.bearer_token()).json(&body).send().await.unwrap();
         assert_eq!(response.json::<Value>().await.unwrap()["stop_reason"], "max_tokens");
-        // A subprocess probes the real relay socket; no supplier CLI support is claimed here.
         use tokio::io::AsyncWriteExt;
         let mut child=tokio::process::Command::new("python3").arg("-c").arg("import sys,json,urllib.request; v=json.load(sys.stdin); r=urllib.request.urlopen(urllib.request.Request(v['url'],data=json.dumps(v['body']).encode(),headers={'Authorization':'Bearer '+v['token'],'Content-Type':'application/json'})); print(json.load(r)['model'])").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         child
@@ -295,7 +291,6 @@ mod http {
         assert!(!native_wire.contains("wire-model"));
         assert!(native_wire.contains("message_stop"));
         body.as_object_mut().unwrap().remove("metadata");
-        // Restore the nonthinking fixture after exercising native signed thinking.
         agent_config::runtime::update_project_for_tenant(&tenant,&root,json!({"providers":{"relay-messages":{"api":format!("http://{address}/custom/v9/chat/completions"),"adapter":"openai","models":{"selected":{"reasoning":false}}}}})).await.unwrap();
         body["messages"] = json!([{"role":"user","content":"wait"}]);
         body["stream"] = true.into();

@@ -1,7 +1,6 @@
 pub mod types;
 pub mod system_settings_auth;
 use types::*;
-/// Local account interactions; `U` carries messages from injected usage cards.
 #[derive(Clone)]
 pub enum Event<U = ()> {
     Usage(U),
@@ -71,7 +70,6 @@ pub enum LinkAction {
     Copy,
 }
 
-/// Borrowed account fields used by the view; no global application access.
 pub struct State<'a> {
     pub rows: &'a Option<Vec<ServiceAccounts>>,
     pub form: &'a Option<Connection>,

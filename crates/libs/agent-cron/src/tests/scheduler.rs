@@ -1,4 +1,3 @@
-//! 调度领域既有测试；真实宿主集成留在 vw-agent。
 use agent_config::runtime::Config;
 use agent_security::{SecurityPolicy, ShellRedirectPolicy};
 use crate::{CronJob, DeliveryConfig, JobType, Schedule, SessionTarget};
@@ -67,12 +66,6 @@ async fn schedule_change_notification_interrupts_poll_wait() {
         .expect("schedule change notification should wake scheduler scan wait");
 }
 
-/// 测试 Shell 命令成功执行
-///
-/// 验证基本的命令执行功能：
-/// - 命令能够正常执行并返回成功状态
-/// - 输出中包含预期的内容
-/// - 状态码为 0（成功退出）
 #[tokio::test]
 async fn run_job_command_success() {
     let tmp = TempDir::new().unwrap();
@@ -117,12 +110,6 @@ async fn run_job_command_reports_spawn_error_for_missing_working_directory() {
     assert!(output.starts_with("spawn error:"));
 }
 
-/// 测试命令执行超时
-///
-/// 验证命令超时机制：
-/// - 长时间运行的命令会被强制终止
-/// - 返回超时错误标识
-/// - 输出中包含超时消息
 #[tokio::test]
 async fn run_job_command_times_out() {
     let tmp = TempDir::new().unwrap();
@@ -137,12 +124,6 @@ async fn run_job_command_times_out() {
     assert!(output.contains("job timed out after"));
 }
 
-/// 测试阻止未授权命令执行
-///
-/// 验证命令白名单机制：
-/// - 只有在 allowed_commands 列表中的命令才能执行
-/// - 未授权命令会被安全策略阻止
-/// - 输出中包含明确的阻止原因
 #[tokio::test]
 async fn run_job_command_blocks_disallowed_command() {
     let tmp = TempDir::new().unwrap();
@@ -157,12 +138,6 @@ async fn run_job_command_blocks_disallowed_command() {
     assert!(output.contains("command not allowed"));
 }
 
-/// 测试阻止禁止路径参数
-///
-/// 验证路径安全检查：
-/// - 系统关键路径（如 /etc/passwd）被禁止访问
-/// - 安全策略会检测命令参数中的路径
-/// - 返回明确的禁止路径错误
 #[tokio::test]
 async fn run_job_command_blocks_forbidden_path_argument() {
     let tmp = TempDir::new().unwrap();
@@ -178,11 +153,6 @@ async fn run_job_command_blocks_forbidden_path_argument() {
     assert!(output.contains("/etc/passwd"));
 }
 
-/// 测试阻止选项赋值形式的禁止路径参数
-///
-/// 验证路径安全检查能够识别 --option=value 形式的路径参数：
-/// - 检测长选项赋值中的路径（如 --file=/etc/passwd）
-/// - 阻止通过选项绕过路径安全检查的尝试
 #[tokio::test]
 async fn run_job_command_blocks_forbidden_option_assignment_path_argument() {
     let tmp = TempDir::new().unwrap();
@@ -198,11 +168,6 @@ async fn run_job_command_blocks_forbidden_option_assignment_path_argument() {
     assert!(output.contains("/etc/passwd"));
 }
 
-/// 测试阻止短选项紧连形式的禁止路径参数
-///
-/// 验证路径安全检查能够识别 -ovalue 形式的路径参数：
-/// - 检测短选项紧连值中的路径（如 -f/etc/passwd）
-/// - 阻止通过短选项格式绕过路径检查的尝试
 #[tokio::test]
 async fn run_job_command_blocks_forbidden_short_option_attached_path_argument() {
     let tmp = TempDir::new().unwrap();
@@ -218,11 +183,6 @@ async fn run_job_command_blocks_forbidden_short_option_attached_path_argument() 
     assert!(output.contains("/etc/passwd"));
 }
 
-/// 测试阻止波浪号用户路径参数
-///
-/// 验证路径安全检查能够识别用户主目录路径：
-/// - 检测 ~user 形式的路径（如 ~root/.ssh/id_rsa）
-/// - 防止通过波浪号语法访问其他用户的文件
 #[tokio::test]
 async fn run_job_command_blocks_tilde_user_path_argument() {
     let tmp = TempDir::new().unwrap();
@@ -239,11 +199,6 @@ async fn run_job_command_blocks_tilde_user_path_argument() {
     assert!(output.contains("~root/.ssh/id_rsa"));
 }
 
-/// 测试阻止输入重定向绕过
-///
-/// 验证 shell 重定向安全策略：
-/// - 输入重定向（<）被视为 shell 特性而被阻止
-/// - 防止通过重定向语法绕过路径安全检查
 #[tokio::test]
 async fn run_job_command_blocks_input_redirection_path_bypass() {
     let tmp = TempDir::new().unwrap();
@@ -258,12 +213,6 @@ async fn run_job_command_blocks_input_redirection_path_bypass() {
     assert!(output.contains("command not allowed"));
 }
 
-/// 测试 Strip 重定向策略标准化常见 stderr 重定向
-///
-/// 验证 ShellRedirectPolicy::Strip 策略：
-/// - 该策略会移除命令中的重定向语法
-/// - 移除后命令仍能正常执行
-/// - 常见的 2>&1 重定向会被正确处理
 #[tokio::test]
 async fn run_job_command_strip_policy_normalizes_common_stderr_redirects() {
     let tmp = TempDir::new().unwrap();
@@ -295,11 +244,6 @@ async fn run_job_command_allow_policy_executes_file_redirect() {
     assert_eq!(tokio::fs::read_to_string(output_path).await.unwrap(), "redirected");
 }
 
-/// 测试只读模式阻止命令执行
-///
-/// 验证 AutonomyLevel::ReadOnly 安全级别：
-/// - 在只读模式下，所有命令执行都会被阻止
-/// - 返回明确的只读模式错误信息
 #[tokio::test]
 async fn run_job_command_blocks_readonly_mode() {
     let tmp = TempDir::new().unwrap();

@@ -1,9 +1,6 @@
-//! 沙箱自动放行策略，负责在受限沙箱中识别安全的只读命令。
-
 use crate::shell::ast::ParsedCommand;
 use crate::shell::readonly::check_readonly_constraints;
 
-/// SandboxAutoAllow 结构体保存当前模块对外暴露的数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxAutoAllow {
     auto_allow_in_sandbox: Vec<&'static str>,
@@ -23,12 +20,10 @@ impl Default for SandboxAutoAllow {
 }
 
 impl SandboxAutoAllow {
-    /// 执行 with_excluded_commands 操作，并返回调用方需要的结果。
     pub fn with_excluded_commands(excluded_commands: Vec<String>) -> Self {
         Self { excluded_commands, ..Self::default() }
     }
 
-    /// 执行 should_auto_allow 操作，并返回调用方需要的结果。
     pub fn should_auto_allow(&self, cmd: &ParsedCommand, in_sandbox: bool) -> bool {
         if !in_sandbox {
             return false;

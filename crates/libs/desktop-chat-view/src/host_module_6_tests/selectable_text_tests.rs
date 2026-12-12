@@ -73,7 +73,6 @@ fn selectable_text_reads_markdown_block_editor_selection() {
     app.chat_markdown_block_editors
         .insert(block_key, text_editor::Content::with_text("markdown 块文本"));
 
-    // 未选中时不应捕获到文本。
     assert_eq!(selected_chat_text_for_message(&app, 0), None);
 
     app.chat_markdown_block_editors

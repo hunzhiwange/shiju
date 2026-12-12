@@ -1,5 +1,3 @@
-//! 系统设置中 gateway 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{
     HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help,
@@ -36,7 +34,6 @@ fn paired_token_list_max_height(token_count: usize) -> f32 {
         + row_spacing_count as f32 * GATEWAY_PAIRED_TOKEN_ROW_SPACING
 }
 
-/// 本页实际使用的只读输入；状态由网络领域拥有。
 #[derive(Clone, Copy)]
 pub struct View<'a> {
     pub gateway_settings: &'a GatewaySettingsState,
@@ -648,7 +645,6 @@ fn view_overlays<'a>(app: View<'a>, dialog: Element<'a, Message>) -> Element<'a,
 #[path = "system_settings_gateway_tests.rs"]
 mod system_settings_gateway_tests;
 
-/// 返回覆盖层；宿主在已有页面上组合，页面消息无需反向映射。
 pub fn overlay<'a>(app: View<'a>) -> Option<Element<'a, Message>> {
     let s = app.gateway_settings;
     if !(s.pending_service_command_confirmation.is_some()

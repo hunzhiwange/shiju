@@ -1,4 +1,3 @@
-//! Host usage scan operations, maintenance jobs and revision subscriptions.
 #[derive(Debug, Clone)]
 pub struct GatewayUsageScanClient {
     transport: gateway_http::GatewayTransport,

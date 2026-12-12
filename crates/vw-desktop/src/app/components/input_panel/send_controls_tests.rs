@@ -1,4 +1,3 @@
-//! 宿主仅保留会话工具页签的消息装配契约。
 #[test]
 fn bottom_bar_maps_session_tabs_to_host_actions() {
     let source = include_str!("mod.rs");

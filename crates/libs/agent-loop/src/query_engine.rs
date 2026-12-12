@@ -1,13 +1,3 @@
-// 会话级查询引擎。
-//
-// 该模块参考 Claude Code 的 QueryEngine 分层，将“运行时装配”和“多轮消息提交”
-// 从 `runner` 中拆开：
-// - `QueryEngine::new` 负责一次性组装 provider、工具、记忆、系统提示
-// - `QueryEngine::submit_message` 负责向既有历史追加用户消息并执行单轮工具循环
-//
-// 这样可以在不改动底层 `core` 工具循环语义的前提下，为后续接入历史压缩、预算、
-// 任务编排和会话持久化提供稳定挂点。
-
 use agent_config::runtime::Config;
 use agent_memory::Memory;
 use agent_observability::{Observer, ObserverEvent};
@@ -27,10 +17,6 @@ use agent_loop::core::tool_loop::track_confirmed_tool_history;
 
 use agent_loop::instructions::build_shell_policy_instructions;
 
-/// 会话级查询引擎。
-///
-/// 该结构体持有一轮会话内可复用的运行时依赖，并维护消息历史，
-/// 以便调用方按 Claude Code 的方式持续提交多条用户消息。
 #[derive(Debug, Clone, Default)]
 pub struct QueryEngineUsage {
     pub input_tokens: i64,
@@ -113,8 +99,6 @@ impl RecordingObserver {
         Self { inner, state: Mutex::new(RecordingObserverState::default()) }
     }
 
-    // SessionLlmProvider delegates real attempts to Gateway/aisdk. These totals
-    // are UI snapshots only; the lower request bridge owns ledger observations.
     fn usage_snapshot(&self) -> QueryEngineUsage {
         self.state.lock().expect("recording observer state poisoned").usage.clone()
     }
@@ -177,12 +161,10 @@ impl Observer for RecordingObserver {
 }
 
 impl<H: QueryEngineHost> QueryEngine<H> {
-    /// 从配置构建一个可复用的会话级引擎。
     pub async fn new(config: Config, session_id: &str) -> Result<Self> {
         Self::new_with_provider(config, session_id, None).await
     }
 
-    /// 从配置构建引擎，并可复用调用方已经解析好的 provider。
     pub async fn new_with_provider(
         config: Config,
         session_id: &str,
@@ -191,7 +173,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         Self::new_with_provider_and_hook_runtime(config, session_id, provider_override, None).await
     }
 
-    /// 从配置构建引擎，并复用网关持有的可热替换钩子运行时。
     pub async fn new_with_provider_and_hook_runtime(
         config: Config,
         session_id: &str,
@@ -299,7 +280,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         })
     }
 
-    /// 提交一条用户消息并在当前会话历史上执行一次 agent 轮次。
     pub async fn submit_message(&mut self, message: &str) -> Result<String> {
         let context = match self.skill_session.as_ref() {
             Some(skills) => Box::pin(skills.project_context()).await?,
@@ -400,12 +380,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         Ok(context)
     }
 
-    /// 返回当前会话已成功提交的轮次数。
     pub fn turn_count(&self) -> usize {
         self.turn_count
     }
 
-    /// 返回当前会话累计的 LLM 使用量与已消耗预算快照。
     pub fn session_state(&self) -> QueryEngineSessionState {
         let non_system_messages = self.non_system_message_count();
         QueryEngineSessionState {
@@ -422,12 +400,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         }
     }
 
-    /// 导出当前会话历史快照，供 session fork 等上层生命周期管理复用。
     pub fn history_snapshot(&self) -> Vec<ChatMessage> {
         self.history.clone()
     }
 
-    /// 导出当前引擎快照，供 session fork 等生命周期管理复用。
     pub fn snapshot(&self) -> QueryEngineSnapshot {
         QueryEngineSnapshot {
             history: self.history.clone(),
@@ -436,12 +412,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         }
     }
 
-    /// 用外部提供的历史覆盖当前会话历史。
     pub fn replace_history(&mut self, history: Vec<ChatMessage>) {
         self.history = history;
     }
 
-    /// 用已有引擎快照恢复会话态，供 fork 后的子引擎继承父会话进度。
     pub fn restore_snapshot(&mut self, snapshot: QueryEngineSnapshot) {
         self.history = snapshot.history;
         self.turn_count = snapshot.turn_count;

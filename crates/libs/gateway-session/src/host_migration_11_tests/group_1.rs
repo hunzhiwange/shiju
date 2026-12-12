@@ -288,7 +288,6 @@ fn stream_payload_for_non_done_event_handles_step_start_post_tool_round_and_done
     assert!(done.is_none());
 }
 
-// 请求选项按显式参数、代理默认值和后端能力合并，显式选择始终拥有最高优先级。
 #[test]
 fn merge_gateway_request_options_forwards_allowed_tools_to_acp() {
     let options = merge_gateway_request_options(

@@ -1,5 +1,3 @@
-//! 查询分类的开关、匹配方式、长度约束和优先级契约。
-
 use super::*;
 
 #[allow(dead_code)]
@@ -8,12 +6,10 @@ mod cases {
 
     use config_routing::{ClassificationRule, QueryClassificationConfig};
 
-    /// 构建分类测试配置。
     fn make_config(enabled: bool, rules: Vec<ClassificationRule>) -> QueryClassificationConfig {
         QueryClassificationConfig { enabled, rules }
     }
 
-    /// 禁用时，即使规则命中也不返回分类。
     #[test]
     fn disabled_returns_none() {
         let config = make_config(
@@ -27,14 +23,12 @@ mod cases {
         assert_eq!(classify(&config, "hello"), None);
     }
 
-    /// 启用但无规则时返回 None。
     #[test]
     fn empty_rules_returns_none() {
         let config = make_config(true, vec![]);
         assert_eq!(classify(&config, "hello"), None);
     }
 
-    /// 关键词匹配忽略输入大小写。
     #[test]
     fn keyword_match_case_insensitive() {
         let config = make_config(
@@ -48,7 +42,6 @@ mod cases {
         assert_eq!(classify(&config, "HELLO world"), Some("fast".into()));
     }
 
-    /// 模式按区分大小写的子串匹配，与关键词匹配不同。
     #[test]
     fn pattern_match_case_sensitive() {
         let config = make_config(
@@ -63,7 +56,6 @@ mod cases {
         assert_eq!(classify(&config, "FN MAIN()"), None);
     }
 
-    /// 最小和最大长度约束均可排除已命中的关键词。
     #[test]
     fn length_constraints() {
         let config = make_config(
@@ -94,7 +86,6 @@ mod cases {
         );
     }
 
-    /// 多条规则命中时选择优先级数值最大的规则。
     #[test]
     fn priority_ordering() {
         let config = make_config(
@@ -117,7 +108,6 @@ mod cases {
         assert_eq!(classify(&config, "write some code"), Some("code".into()));
     }
 
-    /// 无匹配时返回 None，不提供默认分类。
     #[test]
     fn no_match_returns_none() {
         let config = make_config(
@@ -131,7 +121,6 @@ mod cases {
         assert_eq!(classify(&config, "something completely different"), None);
     }
 
-    /// 决策同时暴露选中规则的提示和优先级。
     #[test]
     fn classify_with_decision_exposes_priority_of_matched_rule() {
         let config = make_config(

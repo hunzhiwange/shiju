@@ -1,4 +1,3 @@
-//! Scripted stream fixtures for the runner tests.
 use super as runner;
 use llm_runtime as llm;
 use session_port::ui_types as models;
@@ -65,7 +64,7 @@ pub(super) fn collect_events_with_delta_consumer(
     (result, deltas, *abort_rx.borrow_and_update())
 }
 
-#[allow(dead_code)] // Used by library first-delta contracts.
+#[allow(dead_code)]
 pub(super) fn observe_first_delta_before_stream_continues(
     first_event: llm::StreamEvent,
     remaining_events: impl IntoIterator<Item = llm::StreamEvent>,

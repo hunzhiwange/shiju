@@ -1,4 +1,3 @@
-//! Read-only Hermes state.db history, resolved on the selected execution host.
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
@@ -10,7 +9,6 @@ const SQLITE_SCAN_LIMIT: usize = 500;
 const TITLE_MAX_CHARS: usize = 80;
 const CONTENT_JSON_PREFIX: &str = "\u{0}json:";
 
-/// The cap is explicit so directory callers can disclose incomplete discovery.
 pub struct SessionScan {
     pub sessions: Vec<SessionMeta>,
     pub sqlite_truncated: bool,
@@ -29,7 +27,6 @@ fn open_database(root: &Path) -> Result<Option<Connection>, String> {
         .map(Some).map_err(|_| "Cannot open Hermes database".into())
 }
 
-/// SQLite wins over JSONL for the same native ID. No WSL subprocess is used.
 pub fn scan_sessions(root: &Path, identity: &ExternalSessionIdentity) -> Result<SessionScan, String> {
     if identity.provider != SessionProvider::Hermes { return Err("Expected Hermes identity".into()); }
     let mut sessions = Vec::new();
@@ -84,8 +81,6 @@ fn first_user_messages(conn: &Connection) -> HashMap<String, String> {
     edge_messages(conn, "MIN", "role = 'user'")
 }
 
-/// Last displayable user / assistant message of each listed session: what the
-/// list shows after "Last:", same as the other apps' session lists.
 fn last_messages(conn: &Connection) -> HashMap<String, String> {
     edge_messages(
         conn,
@@ -125,10 +120,6 @@ fn edge_messages(conn: &Connection, pick: &str, role_filter: &str) -> HashMap<St
         .collect()
 }
 
-/// Rows Hermes itself shows in a transcript: live rows plus rows archived by
-/// context compression (`compacted = 1`), but not rows hidden by
-/// undo/rewind/regenerate (`active = 0, compacted = 0`). Older stores predate
-/// these columns and show everything.
 fn display_filter(columns: &[String]) -> &'static str {
     let has = |name: &str| columns.iter().any(|c| c == name);
     match (has("active"), has("compacted")) {
@@ -138,7 +129,6 @@ fn display_filter(columns: &[String]) -> &'static str {
     }
 }
 
-/// Undo `SessionDB._encode_content`: structured content becomes its text parts.
 fn decode_content(raw: &str) -> String {
     match raw.strip_prefix(CONTENT_JSON_PREFIX) {
         Some(json) => match serde_json::from_str::<Value>(json) {
@@ -165,11 +155,9 @@ fn get_table_columns(conn: &Connection, table: &str) -> Vec<String> {
     rows.flatten().collect()
 }
 
-/// Convert a SQLite row to a JSON Value using known column names.
 fn row_to_json(row: &rusqlite::Row, columns: &[String]) -> Value {
     let mut map = serde_json::Map::new();
     for (i, col) in columns.iter().enumerate() {
-        // Try string first, then integer, then float, then null
         if let Ok(val) = row.get::<_, String>(i) {
             map.insert(col.clone(), Value::String(val));
         } else if let Ok(val) = row.get::<_, i64>(i) {
@@ -204,14 +192,10 @@ struct MessageRow {
     tool_name: Option<String>,
     active: i64,
     display_metadata: Option<String>,
-    /// 助手的推理文本（较新的 Hermes 才有该列，待核实）
     reasoning: Option<String>,
 }
 
 impl MessageRow {
-    /// Hermes' display identity (`SessionDB._display_dedupe_key`): compression
-    /// re-inserts protected head/tail rows with their original timestamp, so
-    /// the archived original and the live copy are the same message.
     fn dedupe_key(&self) -> DedupeKey {
         (
             self.role.clone(),
@@ -223,14 +207,11 @@ impl MessageRow {
         )
     }
 
-    /// Rows the model reads but nobody typed as one message (micro-compaction
-    /// merges) carry `display_metadata.model_only`; their sources stay visible.
     fn is_model_only(&self) -> bool {
         let Some(raw) = self.display_metadata.as_deref() else {
             return false;
         };
         let mut meta: Value = Value::String(raw.to_string());
-        // Pre-guard rows are double-encoded.
         for _ in 0..2 {
             if let Value::String(s) = &meta {
                 meta = match serde_json::from_str(s) {
@@ -260,8 +241,6 @@ fn load_messages_from_conn(
             format!("NULL AS {name}")
         }
     };
-    // Insertion order, as Hermes reads it: timestamps can regress (clock skew,
-    // compaction re-inserting rows with their original time).
     let query = format!(
         "SELECT id, role, content, {timestamp}, {tool_call_id}, {tool_calls}, {tool_name}, \
                 {active}, {display_metadata}, {reasoning} \
@@ -304,8 +283,6 @@ fn load_messages_from_conn(
 fn messages_from_rows(
     rows: impl IntoIterator<Item = MessageRow>,
 ) -> Result<Vec<SessionMessage>, String> {
-    // Collapse duplicates the way Hermes' display projection does: keep the
-    // first position, show the most live copy.
     let mut order: Vec<MessageRow> = Vec::new();
     let mut index: HashMap<DedupeKey, usize> = HashMap::new();
     for row in rows {
@@ -332,9 +309,7 @@ fn messages_from_rows(
         let raw_content = row.content.as_deref().unwrap_or_default();
         let text = decode_content(raw_content);
         let blocks = match row.role.as_str() {
-            // 工具输出：按 tool_call_id 配对；Hermes 不记录成败 → Unknown
             "tool" => {
-                // 结构化编码（`\0json:` 前缀）的内容取整列没有意义，只给预览
                 let plain = !raw_content.starts_with(CONTENT_JSON_PREFIX);
                 vec![tool_result_block(
                     row.tool_call_id.clone().unwrap_or_default(),
@@ -343,7 +318,6 @@ fn messages_from_rows(
                     || plain.then(|| messages_cell(row.id, "content", String::new())),
                 )]
             }
-            // 助手：推理 → 正文 → tool_calls（OpenAI 形状）
             "assistant" => {
                 let mut blocks = Vec::new();
                 if let Some(reasoning) = row.reasoning.as_deref().filter(|r| !r.trim().is_empty()) {
@@ -378,7 +352,6 @@ fn messages_from_rows(
     Ok(messages)
 }
 
-/// `messages` 表某行某列的引用（`content::sqlite_allowed` 白名单内的列）
 fn messages_cell(id: i64, column: &str, pointer: String) -> ContentRef {
     ContentRef::Sqlite {
         table: "messages".into(),
@@ -388,7 +361,6 @@ fn messages_cell(id: i64, column: &str, pointer: String) -> ContentRef {
     }
 }
 
-/// Hermes stores timestamps as Unix epoch seconds (REAL).
 fn timestamp_secs_to_ms(secs: f64) -> Option<i64> {
     (secs.is_finite() && secs > 0.0).then(|| (secs * 1000.0).round() as i64)
 }

@@ -1,12 +1,8 @@
-//! OpenClaw workspace wire types. These names do not grant filesystem access;
-//! the execution host must still enforce authorization and regular-file boundaries.
-
 use std::{fmt, str::FromStr};
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-/// The complete workspace file whitelist; wire values are case sensitive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum WorkspaceFilename {
     #[serde(rename = "AGENTS.md")]
@@ -60,8 +56,6 @@ impl FromStr for WorkspaceFilename {
     }
 }
 
-/// A single YYYY-MM-DD.md filename, with a valid Gregorian date (years 0001–9999).
-/// The private value ensures both Rust constructors and serde enforce the boundary.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct DailyMemoryFilename(String);
@@ -123,8 +117,6 @@ pub enum WorkspaceDirectory {
     Memory,
 }
 
-/// `None` is a missing file (JSON null); `Some("")` is an existing empty file.
-/// IO failures and permission denials must use the API error path, never null.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct WorkspaceFileContent(pub Option<String>);
@@ -139,10 +131,8 @@ pub struct WorkspaceWriteRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DailyMemoryFileInfo {
     pub filename: DailyMemoryFilename,
-    /// YYYY-MM-DD, matching filename.date().
     pub date: String,
     pub size_bytes: u64,
-    /// Whole seconds since the Unix epoch, not milliseconds.
     pub modified_at: u64,
     pub preview: String,
 }
@@ -153,7 +143,6 @@ pub struct DailyMemorySearchResult {
     pub filename: DailyMemoryFilename,
     pub date: String,
     pub size_bytes: u64,
-    /// Whole seconds since the Unix epoch, not milliseconds.
     pub modified_at: u64,
     pub snippet: String,
     pub match_count: u64,

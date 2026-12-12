@@ -1,4 +1,3 @@
-//! Markdown body orchestration over a borrowed local render snapshot.
 use super::markdown::*;
 use super::markdown_links::LinkTarget;
 use super::markdown_rich::{Inline, MarkdownTable};
@@ -45,7 +44,6 @@ pub fn inline_spans<'a, M>(
 use iced::widget::rich_text;
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::{Color, Font};
-/// 渲染单个 Markdown 块为可划选元素。
 fn markdown_block_view<'a, M: SelectionMessage + 'static>(
     view: &MarkdownView<'a, M>,
     msg_idx: usize,
@@ -118,7 +116,6 @@ fn markdown_block_view<'a, M: SelectionMessage + 'static>(
     )
 }
 
-/// 保留相邻普通块的连续选区，代码块、表格和链接块使用独立视图。
 pub fn markdown_body_view<'a, M: SelectionMessage + 'static>(
     view: &MarkdownView<'a, M>,
     msg_idx: usize,

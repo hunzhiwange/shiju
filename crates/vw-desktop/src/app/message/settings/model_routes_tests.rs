@@ -1,5 +1,3 @@
-// 验证模型路由行的规范化、必填校验与错误定位。
-
 use super::*;
 use crate::app::App;
 use crate::app::state::ModelRoute;
@@ -175,8 +173,6 @@ fn route_and_classification_edits_coalesce_without_blocking() {
         assert_eq!(first_patch.as_object().unwrap().len(), 3);
         assert_eq!(first_patch["query_classification"].as_object().unwrap().len(), 2);
 
-        // The first PATCH remains behind the HTTP gate while the next batch and
-        // tab refresh are processed. Invalid drafts never replace valid snapshots.
         let started = Instant::now();
         let _ = query_classification::update(
             &mut app,
@@ -220,7 +216,6 @@ fn route_and_classification_edits_coalesce_without_blocking() {
         assert_eq!(app.model_routes_settings.routes[0].priority_input, "invalid");
         assert!(requests.try_recv().is_err(), "failed save must not retry indefinitely");
 
-        // Explicit refresh retries the saved valid snapshot, retaining invalid UI text.
         let retry = run(
             &runtime,
             update(&mut app, SettingsMessage::ModelRoutes(ModelRoutesMessage::Refresh)),
@@ -231,7 +226,6 @@ fn route_and_classification_edits_coalesce_without_blocking() {
         let _ = finish(&runtime, retry, &mut app);
         assert_eq!(app.query_classification_settings.rules[0].category, "");
 
-        // Read back via the real gateway client, including unrelated configuration.
         let mut persisted = json!({
             "model_routes": first_patch["model_routes"],
             "app_ui": {"system_settings": {"model_routes": first_patch["app_ui"]["system_settings"]["model_routes"], "terminal_font_size": 19}},

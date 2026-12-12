@@ -1,5 +1,3 @@
-// 验证提供商摘要的排序、连接判定与展示信息生成。
-
 use super::*;
 use std::collections::HashMap;
 use model_types::{

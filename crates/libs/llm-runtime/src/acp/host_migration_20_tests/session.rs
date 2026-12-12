@@ -1,5 +1,3 @@
-//! 验证 ACP 会话创建、复用、配置更新与错误恢复。
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -95,7 +93,6 @@ fn cache_key_is_stable_and_includes_behavioral_inputs() {
 }
 
 #[test]
-// 环境映射插入顺序不属于会话行为，不能导致缓存键漂移。
 fn cache_key_is_stable_across_environment_insertion_order() {
     let mut first = acp_config("agent");
     first.env.insert("B".to_string(), "2".to_string());
@@ -182,7 +179,6 @@ async fn close_cached_client_removes_matching_unshared_entry() {
 }
 
 #[tokio::test]
-// 共享客户端仍被其他请求持有时不能提前关闭。
 async fn close_cached_client_keeps_entry_while_another_request_shares_it() {
     let _guard = CACHE_LOCK.lock().await;
     ACP_CLIENT_CACHE.lock().clear();

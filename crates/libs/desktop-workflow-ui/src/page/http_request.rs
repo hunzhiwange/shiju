@@ -1,5 +1,3 @@
-//! HTTP 请求节点的安全可视化编辑面板。
-
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
 pub(super) fn build_http_request_section<'a>(

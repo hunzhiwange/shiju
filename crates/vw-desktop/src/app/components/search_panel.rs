@@ -1,4 +1,3 @@
-//! 搜索领域与桌面数据、翻译及全局消息的适配。
 use crate::app::{App, Message};
 use desktop_search::components::search_panel::{self as panel, ViewData};
 pub(crate) use desktop_search::components::search_panel::{input_id, reset_scroll, reveal_result};

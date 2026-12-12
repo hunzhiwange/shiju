@@ -1,7 +1,3 @@
-//! 配置 I/O 兼容性归一化测试。
-//!
-//! 这些测试覆盖旧配置别名到当前字段名的迁移行为，确保用户升级后不会因为历史键名而丢失 ACP 配置。
-
 use super::config_io::{
     extract_config_payload, merge_config_payload, normalize_legacy_alias_conflicts,
     normalize_top_level_table_aliases, parse_config_contents, read_config_root_json,
@@ -9,7 +5,6 @@ use super::config_io::{
 };
 
 #[test]
-/// JSON payload 缺少 `acp` 时，应将旧 `acp2` 字段迁移过去。
 fn normalize_json_acp2_moves_to_acp_when_acp_missing() {
     let mut payload = serde_json::json!({
         "acp2": {
@@ -26,7 +21,6 @@ fn normalize_json_acp2_moves_to_acp_when_acp_missing() {
 }
 
 #[test]
-/// JSON payload 同时存在新旧字段时，应丢弃旧 `acp2`，避免覆盖新配置。
 fn normalize_json_acp2_is_dropped_when_acp_exists() {
     let mut payload = serde_json::json!({
         "acp": {},
@@ -60,7 +54,6 @@ fn normalize_json_acp_is_unchanged_when_legacy_key_is_absent() {
 }
 
 #[test]
-/// TOML 顶层 `[acp2]` 表在没有 `[acp]` 时应迁移为 `[acp]`。
 fn normalize_toml_acp2_moves_to_acp_when_acp_missing() {
     let mut raw = toml::from_str::<toml::Value>(
         r#"

@@ -1,6 +1,3 @@
-// 宿主保留关闭清理、配置持久化和更新任务投影；窗口关闭请求分类已迁入 desktop-navigation。
-// 验证窗口关闭请求、关停幂等性与设置标签刷新。
-
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());

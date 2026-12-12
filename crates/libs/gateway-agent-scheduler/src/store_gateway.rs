@@ -1,5 +1,3 @@
-//! Agent Scheduler API 路由。
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -166,7 +164,6 @@ impl<H: GatewayExecutorHost> Default for StoreBackedAgentSchedulerGateway<H> {
 }
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
-    /// Keep dispatch and refill alive after an Agent tool's turn runtime exits.
     pub fn with_background_runtime(mut self, runtime: tokio::runtime::Handle) -> Self {
         self.background_runtime = Some(runtime);
         self
@@ -264,7 +261,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
 }
 
 impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
-    /// Wakes persisted task schedules and queues independently of connected clients.
     pub async fn run_automatic_dispatch(&self) {
         let mut clock = tokio::time::interval(std::time::Duration::from_secs(5));
         clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -877,7 +873,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         Ok(started)
     }
 
-    // Box the callback future since a refill can schedule another local run.
     fn refill_after_local_run(
         &self,
         context: AgentSchedulerContext,

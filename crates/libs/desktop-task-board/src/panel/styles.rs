@@ -1,5 +1,3 @@
-//! 任务看板面板样式集合，统一维护按钮、弹层和容器的视觉规则。
-
 use iced::widget::{container, text, text_editor, text_input};
 use iced::{Border, Theme};
 

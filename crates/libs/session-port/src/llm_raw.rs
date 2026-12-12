@@ -1,10 +1,7 @@
-//! 会话 LLM 原始记录的增量表示与无损重建。
-
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// 同一助手轮次共享、只保存一次的原始请求上下文。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LlmRawTurnContext {
     pub turn_id: String,
@@ -17,7 +14,6 @@ pub struct LlmRawTurnContext {
     pub initial_message_sources: Vec<Value>,
 }
 
-/// 同一助手轮次内一次 LLM 调用相对上一调用的差量。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LlmRawRound {
     pub turn_id: String,
@@ -34,7 +30,6 @@ pub struct LlmRawRound {
     pub output: Value,
 }
 
-/// 一个助手轮次的共享上下文和逐次 LLM 调用差量。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LlmRawArtifact {
     pub context: LlmRawTurnContext,
@@ -42,7 +37,6 @@ pub struct LlmRawArtifact {
 }
 
 impl LlmRawArtifact {
-    /// 从既有完整 raw JSON 构造增量工件。
     pub fn from_full_raw_rounds(turn_id: impl Into<String>, raw_rounds: &[Value]) -> Result<Self> {
         let Some(first_raw) = raw_rounds.first() else {
             bail!("LLM raw artifact requires at least one round");
@@ -105,7 +99,6 @@ impl LlmRawArtifact {
         Ok(Self { context, rounds })
     }
 
-    /// 按步骤重建兼容既有读取端的完整 raw JSON。
     pub fn reconstruct_round(&self, step_index: u32) -> Result<Value> {
         let mut messages = self.context.initial_provider_messages.clone();
         let mut message_sources = self.context.initial_message_sources.clone();

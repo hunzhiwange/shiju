@@ -432,7 +432,6 @@ pub fn editor_card<'a>(i18n: desktop_i18n::I18n, sort: &'a str, category: &'a st
     container(card).padding(12).into()
 }
 
-/// Provider-owned modal precedence and close guards, shared by host and view tests.
 pub fn local_card<'a, L, P, D, O, M, U>(
     state: &'a crate::state::list::ListState<L, P, D, O, M, U>,
     help: super::help::Help<'_>,

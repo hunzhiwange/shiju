@@ -1,4 +1,3 @@
-//! ACP 输入投影与桌面消息接线。
 use crate::app::{App, Message, i18n::I18n, message::ChatMessage};
 use iced::Element;
 use desktop_chat_input::input_panel::acp_options as shared;

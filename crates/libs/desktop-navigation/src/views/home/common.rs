@@ -1,7 +1,3 @@
-//! 首页视图模块，负责项目入口、最近项目和常用工具入口的界面组合。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use iced::widget::image::Handle as ImageHandle;
 use iced::widget::svg::Svg;
 use iced::widget::{Image, button, container, text};
@@ -192,7 +188,6 @@ pub fn project_avatar<'a, Message: Clone + 'a>(
     let use_custom_bg = custom_color.is_some() && custom_icon_trimmed.is_some() && !has_image_icon;
     let badge_bg = if use_custom_bg { accent } else { light_bg };
     let badge_text = if use_custom_bg { contrast_text_color(accent) } else { accent };
-    // Keep compact sidebar labels legible and leave room for full-width glyphs.
     let label_size = (size * 0.36).max(16.0).min(size * 0.72).round();
     let badge_font = if label.is_ascii() { home_emphasis_font() } else { home_cjk_emphasis_font() };
 

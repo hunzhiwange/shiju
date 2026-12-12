@@ -1,4 +1,3 @@
-//! 新工作流配置经桌面投影及调度快照后保持交接规则。
 use super::*;
 use vw_api_task_lifecycle::*;
 

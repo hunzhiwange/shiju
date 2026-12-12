@@ -1,5 +1,3 @@
-//! 覆盖知识库工具消息处理的本地状态转换与参数校验。
-
 use super::{
     KnowledgeToolMessage, build_batch_document_action_request, build_document_patch_request,
     document_status_from_index_job, import_batch_success_message, import_request_from_file,
@@ -874,20 +872,17 @@ fn document_status_filter_hides_archived_by_default_and_supports_multi_select() 
     app.knowledge.documents = vec![document("doc-completed", "ds"), disabled, archived];
     app.knowledge.document_page_size = 10;
 
-    // 默认隐藏归档文档。
     assert_eq!(
         app.knowledge.filtered_document_ids(),
         vec!["doc-completed".to_string(), "doc-disabled".to_string()]
     );
 
-    // 显式选中归档后才显示，且仅显示该状态。
     let _ = update(
         &mut app,
         KnowledgeToolMessage::ToggleDocumentStatusFilter(KnowledgeDocumentStatus::Archived),
     );
     assert_eq!(app.knowledge.filtered_document_ids(), vec!["doc-archived".to_string()]);
 
-    // 多选：再加上停用状态。
     let _ = update(
         &mut app,
         KnowledgeToolMessage::ToggleDocumentStatusFilter(KnowledgeDocumentStatus::Disabled),
@@ -897,7 +892,6 @@ fn document_status_filter_hides_archived_by_default_and_supports_multi_select() 
         vec!["doc-disabled".to_string(), "doc-archived".to_string()]
     );
 
-    // 清除筛选回到默认（隐藏归档）。
     let _ = update(&mut app, KnowledgeToolMessage::ClearDocumentStatusFilter);
     assert_eq!(
         app.knowledge.filtered_document_ids(),

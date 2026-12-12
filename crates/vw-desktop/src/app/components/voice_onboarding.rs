@@ -1,4 +1,3 @@
-//! Explicit setup only: opening this modal never captures focus or requests permission.
 use crate::app::voice::permissions::{PermissionStatus};
 use crate::app::{
     App, Message,

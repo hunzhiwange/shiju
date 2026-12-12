@@ -1,5 +1,3 @@
-//! 启动配置回填的宿主装配：保留编辑保护、身份检查与跨领域应用顺序。
-
 use super::*;
 
 pub(super) use desktop_settings_providers::app_init::settings::{build_embedding_routes_settings, build_model_routes_settings};
@@ -49,7 +47,6 @@ pub(super) fn apply_bootstrap_agent_config(
     full_agent_cfg: &config_aggregate::Config,
     gateway: &config_gateway::GatewayConfig,
 ) {
-    // Control state is read through its authenticated API, never inferred from config.
     #[cfg(not(target_arch = "wasm32"))]
     app.computer_control_settings.reset_for_endpoint(&crate::app::gateway_client_endpoint());
     let gateway_cfg_result = Ok(gateway.clone());

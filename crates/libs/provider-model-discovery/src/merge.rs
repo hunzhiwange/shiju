@@ -1,5 +1,3 @@
-//! 远端模型与静态目录的合并。
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use model_types::{ApiInfo, Info, Model, ModelCost, ModelCostCache, ModelLimit, default_adapter};
 use serde_json::{Map, Value};
@@ -11,7 +9,6 @@ mod shiju_metadata;
 
 const SHIJU_API_BASE: &str = "https://router.shiju.cloud/v1";
 
-/// 选择配置 API 基址；未配置时仅接受唯一明确的兼容模型部署。
 pub fn resolve_api_base(provider: &Info, configured_api: Option<&str>) -> Option<String> {
     if let Some(api) = configured_api {
         let api = api.trim().trim_end_matches('/');
@@ -26,11 +23,9 @@ pub fn resolve_api_base(provider: &Info, configured_api: Option<&str>) -> Option
         .map(|model| model.api.url.trim().trim_end_matches('/'))
         .filter(|url| !url.is_empty())
         .collect();
-    // Multiple model deployments are not a provider-wide discovery authorization.
     (candidates.len() == 1).then(|| candidates.first().unwrap().to_string())
 }
 
-/// 合并远端模型；显式配置状态优先，静态元数据保持不变。
 pub fn merge_remote_models(
     provider: &mut Info,
     api_base: &str,
@@ -79,8 +74,6 @@ fn merge_remote_model_ids(
         if provider.id == "shiju"
             && let Some(metadata) = provider_model_catalog::shiju_model_metadata(catalog, &remote_id)
         {
-            // Only model metadata crosses providers. Routing, credentials, prices,
-            // headers and provider-specific request options stay on Shiju.
             let raw_provider = provider_model_catalog::Provider {
                 protocols: None,
                 npm: None,
@@ -113,7 +106,6 @@ fn existing_model_id<'a>(provider: &'a Info, remote_id: &str) -> Option<&'a str>
     })
 }
 
-/// 发现并合并单个 provider；无真实凭据或 API 基址时直接跳过。
 pub async fn discover_and_merge_provider(
     provider: &mut Info,
     configured_api: Option<&str>,
@@ -128,7 +120,6 @@ pub async fn discover_and_merge_provider(
     if provider.models.values().any(|model| {
         !matches!(model.api.adapter.as_str(), "openai-compatible" | "openai-responses")
     }) {
-        // Dedicated authentication and SDK discovery paths must not receive guessed Bearer requests.
         return Ok(0);
     }
     let Some(api_base) = resolve_api_base(provider, configured_api) else {
@@ -159,7 +150,6 @@ pub(crate) fn merge_shiju_models(
     for entry in entries {
         let id = model_id(entry.id.as_deref())
             .ok_or_else(|| DiscoveryError::new("invalid_response"))?;
-        // Conflicting rows still establish an ID, but supply no metadata.
         unique.entry(id).and_modify(|entry| *entry = None).or_insert(Some(entry));
     }
     let previous_count = provider.models.len();

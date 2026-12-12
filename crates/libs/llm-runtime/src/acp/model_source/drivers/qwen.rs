@@ -151,8 +151,6 @@ fn configure_private(
     Ok(())
 }
 
-/// Installation identity includes the Node executable, absolute JS entry and
-/// fixed base arguments. Never infer it from node.exe or a script basename.
 #[cfg(windows)]
 fn verify_windows_arguments(command: &str, args: &[String]) -> anyhow::Result<()> {
     acp_agent_registry::verify_windows_acp_installation("qwen", command, args)
@@ -171,7 +169,6 @@ fn windows_history_directory(profile: &AcpLaunchProfile) -> anyhow::Result<std::
         .ok_or_else(|| anyhow::anyhow!("missing Qwen persistent state root"))?;
     let _guard = config_runtime_paths::windows_private_dir::DirectoryGuard::open(root)?;
     let identity = profile.binding.identity();
-    // Relay/model rotation must not discard history, nor share it across tenants.
     let session = hex::encode(Sha256::digest(serde_json::to_vec(&json!({
         "tenant": identity.tenant, "user": identity.tenant.user_id(),
         "project": identity.project, "session": identity.session,
@@ -222,7 +219,6 @@ fn prepare_runtime_directory(runtime: &std::path::Path) -> anyhow::Result<()> {
 fn administrator_settings_path() -> &'static std::path::Path {
     #[cfg(target_os = "macos")]
     let path = "/Library/Application Support/QwenCode/settings.json";
-    // Qwen 0.26.7 uses this literal path, independently of ProgramData overrides.
     #[cfg(windows)]
     let path = r"C:\ProgramData\qwen-code\settings.json";
     #[cfg(not(any(target_os = "macos", windows)))]

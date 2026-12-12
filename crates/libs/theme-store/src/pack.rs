@@ -1,5 +1,3 @@
-//! `.vwtheme`（ZIP）主题包导出、校验与本地安装。
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Cursor, Read, Write};
@@ -16,7 +14,6 @@ use theme_model::ThemeDefinition;
 const THEME_JSON: &str = "theme.json";
 const MAX_THEME_PACK_BYTES: u64 = 32 * 1024 * 1024;
 
-/// 将主题目录导出为扁平 `.vwtheme` ZIP，仅包含定义与定义引用的现存图片。
 pub fn export_theme_dir_to_pack(
     theme_dir: impl AsRef<Path>,
     pack_path: impl AsRef<Path>,
@@ -45,7 +42,6 @@ pub fn export_theme_dir_to_pack(
     write_theme_pack(&definition, &canonical_json, Some(theme_dir), pack_path)
 }
 
-/// 将不含图片资源的主题定义直接导出为 `.vwtheme`。
 pub fn export_theme_definition_to_pack(
     definition: &ThemeDefinition,
     pack_path: impl AsRef<Path>,
@@ -105,7 +101,6 @@ fn write_theme_pack(
     Ok(())
 }
 
-/// 校验 `.vwtheme` ZIP，并以不覆盖已有主题的方式安装到 `ThemeStore`。
 pub fn import_theme_pack_into_store(
     pack_path: impl AsRef<Path>,
     store: &ThemeStore,

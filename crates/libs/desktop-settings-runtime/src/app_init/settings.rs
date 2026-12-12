@@ -1,5 +1,3 @@
-//! 从已加载配置构造本领域设置；不执行网络或宿主操作。
-
 pub fn build_query_classification_settings(
     full_agent_cfg: &config_aggregate::Config,
 ) -> crate::state::QueryClassificationSettingsState {

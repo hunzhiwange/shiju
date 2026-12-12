@@ -1,4 +1,3 @@
-//! Windows execution-host adapter. Call only with freshly authorized host material.
 use super::request::LaunchMaterial;
 use app_catalog::wsl::{WslShell, WslTarget, parse_target};
 use base64::Engine;
@@ -65,7 +64,6 @@ pub(super) fn terminal_commands(
         let program = linux_path(program, &checked.distro)?;
         let cwd = linux_path(cwd, &checked.distro)?;
         let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-        // Use POSIX sh for the inner command even when the login shell is fish.
         let mut inner = format!(
             "cd {} && test -f {} && test -x {} && exec {}",
             quote(&cwd),
@@ -80,10 +78,8 @@ pub(super) fn terminal_commands(
 
         let (shell, flag) = match checked.shell {
             WslShell::Explicit { shell, flag } => (shell, flag),
-            // Auto resolves deterministically to sh inside this distro, never a host shell.
             WslShell::Auto { flag } => ("sh".into(), flag.unwrap_or("-c".into())),
         };
-        // fish uses different single-quote escaping; pass the inner script as argv via sh.
         let inner_arg = if shell == "fish" {
             format!("'{}'", inner.replace('\\', "\\\\").replace('\'', "\\'"))
         } else {
@@ -104,8 +100,6 @@ pub(super) fn terminal_commands(
         if !absolute(program) || !absolute(cwd) {
             return Err("Windows launch requires absolute local paths".into());
         }
-        // PowerShell literals preserve Unicode; cmd metacharacters in batch arguments
-        // cannot be safely forwarded through its implicit batch parser.
         if (program.to_ascii_lowercase().ends_with(".cmd")
             || program.to_ascii_lowercase().ends_with(".bat"))
             && std::iter::once(program)
@@ -157,8 +151,6 @@ pub(super) fn terminal_commands(
     Ok(commands)
 }
 
-/// Fresh authorization and WSL filesystem observation belong to the host caller.
-/// Success means terminal handoff, not successful application execution.
 pub fn launch_windows_terminal(
     preferred: Option<&str>,
     target: Option<&WslTarget>,
@@ -181,7 +173,7 @@ pub(super) fn execute_commands(commands: Vec<WindowsCommand>) -> Result<(), Stri
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            process.creation_flags(0x00000010); // CREATE_NEW_CONSOLE
+            process.creation_flags(0x00000010);
         }
         if let Ok(mut child) = process.spawn() {
             std::thread::spawn(move || {

@@ -44,8 +44,6 @@ def extract_component(archive_path, runtime, component, inputs):
 
     def copy(source, name):
         target = runtime.joinpath(*PurePosixPath(members[name]).parts)
-        # Caller owns a newly created private staging tree. Exclusive files also
-        # reject overlap with the primary archive or any earlier component.
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open('xb') as output:
             shutil.copyfileobj(source, output)

@@ -1,4 +1,3 @@
-//! Stable column keys match the reference. Only deviations from defaults are saved.
 use std::{collections::BTreeMap, path::PathBuf};
 
 use desktop_assets::assets::{Icon, get_icon};

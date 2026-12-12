@@ -1,5 +1,3 @@
-//! 处理公共技能市场的检索、详情、安装与批量操作消息。
-
 use gateway_skill_market::{
     SkillMarketCategoryDto,
     SkillMarketCoordinateDto,
@@ -46,7 +44,6 @@ const MARKET_PAGE_SIZE: u32 = 24;
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-/// 公共技能市场的用户输入、加载结果与安装操作消息。
 pub enum PublicSkillMessage {
     LoadSources,
     SourcesLoaded {
@@ -153,7 +150,6 @@ pub enum PublicSkillMessage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 归约器产生的网关请求描述；实际异步执行与状态变更保持分离。
 pub enum PublicRequest {
     Sources {
         generation: u64,
@@ -220,7 +216,6 @@ pub enum PublicRequest {
     },
 }
 
-/// 归约公共市场消息，并批量派发其产生的网关请求。
 pub fn update(app: &mut SkillUpdate<'_>, message: PublicSkillMessage) -> Task<Message> {
     if matches!(message, PublicSkillMessage::SelectExpertForChat) {
         let skill_id = match selectable_expert_skill(&app.expert_hub.public_market, app.project_path.as_deref(), app.has_project_chat) {
@@ -489,7 +484,6 @@ pub fn selectable_expert_skill(state: &PublicSkillMarketState, project_path: Opt
     }
 }
 
-/// 进入公共市场时刷新安装目录，并按需加载来源与当前页。
 pub fn ensure_loaded(app: &mut SkillUpdate<'_>) -> Task<Message> {
     let sources =
         if matches!(app.expert_hub.public_market.sources, LoadState::Idle | LoadState::Error(_)) {

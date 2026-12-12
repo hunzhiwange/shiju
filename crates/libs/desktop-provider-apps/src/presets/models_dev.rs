@@ -1,4 +1,3 @@
-//! Populate existing application forms from the gateway's public catalog projection.
 use super::{Availability, Preset, desktop, edit, entries, fill_codex, fill_grok};
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_edit::catalog::{ModelDevPresetModel, ModelDevProviderPreset};

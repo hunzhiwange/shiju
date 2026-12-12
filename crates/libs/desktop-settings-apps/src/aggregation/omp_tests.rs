@@ -156,7 +156,6 @@ use vw_api_app_aggregation::OmpDirectoryState;
         server.join().unwrap();
         assert_eq!(form.declaration.text().trim_end(), raw);
         assert_eq!(form.id, "one");
-        // Retry remains an explicit user action, with the original revision.
         assert_eq!(form.write(&query, false).unwrap().1.expected_revision, "r1");
     }
     form.declaration = iced::widget::text_editor::Content::with_text("models: [");

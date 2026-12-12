@@ -1,4 +1,3 @@
-//! 使用真实 ACP JSON-RPC 内存连接验证控制响应，供应商权限能力另行验收。
 use super::*;
 
 fn capabilities(id: &str) -> crate::SessionCapabilities {
@@ -297,8 +296,6 @@ async fn acp_full_access_protocol_stale_notifications_cannot_retarget_session() 
                 ))
                 .await
                 .unwrap();
-            // A request on the same ordered stream ensures the preceding notification
-            // was consumed before inspecting the callback state.
             fixture
                 .client
                 .confirmed_config_control(

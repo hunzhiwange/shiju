@@ -1,5 +1,3 @@
-//! Agent Scheduler 任务调度领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewaySchedulerClient {
     transport: gateway_http::GatewayTransport,

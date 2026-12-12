@@ -1,5 +1,3 @@
-// 覆盖公开环境标志辅助函数、动态默认值与静态标志读取。
-
 use super::{env_string, number, truthy, vibewindow_client, vibewindow_config_dir};
 use std::sync::Mutex;
 
@@ -37,7 +35,6 @@ impl Drop for EnvGuard {
     }
 }
 
-// 这些用例会修改进程级环境变量，因此通过共享锁与守卫避免并发污染并恢复原值。
 #[test]
 fn env_string_reads_present_values_and_missing_as_none() {
     let _lock = env_lock();

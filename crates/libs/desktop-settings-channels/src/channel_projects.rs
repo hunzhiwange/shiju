@@ -1,4 +1,3 @@
-//! 通道实例默认项目候选及请求生命周期。
 use super::ChannelsSettingsState;
 
 impl ChannelsSettingsState {

@@ -1,4 +1,3 @@
-//! MCP process directories and package/data isolation through actual discovery and transport.
 use crate::PluginDiscoveryOptions;
 use super::merge_enabled_plugin_mcp_servers;
 use super::with_server_peer;

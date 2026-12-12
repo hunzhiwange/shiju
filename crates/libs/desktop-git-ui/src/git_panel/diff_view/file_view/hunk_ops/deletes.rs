@@ -1,7 +1,3 @@
-//! Git diff 局部渲染辅助。
-//!
-//! 本模块负责 diff 行、行号、选区、上下文菜单和配色的局部组合。
-
 use iced::widget::{MouseArea, container, row, text};
 use iced::{Color, Element, Length};
 
@@ -22,38 +18,22 @@ use super::super::super::{
 use super::super::diff_line_select_button;
 use crate::git_panel::diff_view::DiffRenderCtx;
 
-/// 渲染 delete ops 对应的 diff 行、工具卡片或控件内容。
 pub fn render_delete_ops(
     app: &DiffViewState<'_>,
-    // render_ctx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     render_ctx: &DiffRenderCtx<'_>,
-    // file 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     file: &str,
-    // old_index 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     old_index: usize,
-    // old_len 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     old_len: usize,
-    // _new_index 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _new_index: usize,
-    // old_lines 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     old_lines: &[&str],
-    // lang 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     lang: Lang,
-    // effective_theme 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     effective_theme: DiffTheme,
-    // del_line_bg 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     del_line_bg: Color,
-    // del_word_bg 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     del_word_bg: Color,
-    // _hover_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _hover_color: Color,
-    // _hover_mix 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _hover_mix: f32,
-    // _hover_tint 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _hover_tint: Color,
-    // _has_selection 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _has_selection: bool,
-    // _is_modified 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     _is_modified: bool,
 ) -> Vec<Element<'static, Message>> {
     let mut elems = Vec::new();
@@ -72,7 +52,6 @@ pub fn render_delete_ops(
             effective_theme,
             diff_highlight_enabled(app),
             &[],
-            // Color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Color::TRANSPARENT,
             del_word_bg,
         );
@@ -158,7 +137,6 @@ pub fn render_delete_ops(
                 file,
                 Some((old_idx, true)),
                 content,
-                // LineNumberTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 LineNumberTone::Delete,
             );
             let left_num_area = diff_line_number_with_background(left_num_area, del_line_bg);
@@ -189,7 +167,6 @@ pub fn render_delete_ops(
                 )
                 .padding([0, 2])
                 .into(),
-                // DiffSplitPaneTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 DiffSplitPaneTone::Empty,
                 hovered_or_selected,
             );
@@ -198,7 +175,6 @@ pub fn render_delete_ops(
                 container(diff_split_row([left_part, diff_split_divider(), right_part]))
                     .width(Length::Fill)
                     .into(),
-                // DiffSplitPaneTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 DiffSplitPaneTone::Delete,
                 hovered_or_selected,
             );

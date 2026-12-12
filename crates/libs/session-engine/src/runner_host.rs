@@ -1,4 +1,3 @@
-//! Concrete IO ports used by the runner. No callback owns a turn or model round.
 use crate::{
     processor_events::StreamEvent,
     runner::Request,

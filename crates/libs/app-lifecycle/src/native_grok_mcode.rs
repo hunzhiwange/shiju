@@ -1,10 +1,6 @@
-//! Fixed native recipes consumed by the authorized host executor.
 use super::native_primary::{InstallCommand, InstallEnvironment};
 use vw_api_app_identity::{AppId};
 
-/// Official installers carry their own runtime where needed (MiniMax bundles
-/// Node). Do not gate the native attempt on the system Node version. Only a
-/// failed native attempt enters the reviewed npm fallback.
 pub fn install_command(
     app: AppId,
     environment: InstallEnvironment,
@@ -12,9 +8,6 @@ pub fn install_command(
     recipe(app, environment, None)
 }
 
-/// Reinstall the discovered MiniMax script installation in place. Never use
-/// `mcode update`: with non-TTY streams it can exit successfully without updating.
-/// No global npm fallback is allowed for an anchored installation.
 pub fn mcode_update_command(
     environment: InstallEnvironment,
     install_root: &str,
@@ -55,9 +48,6 @@ fn recipe(
             let prefix = root
                 .map(|root| format!("$env:MCODE_INSTALL_DIR = '{}'; ", root.replace('\'', "''")))
                 .unwrap_or_default();
-            // Structured -Command argv bypasses cmd parsing. Terminating download
-            // errors and installer native exit codes both reach the fallback.
-            // Isolate installer `exit` in a child so it cannot skip our fallback.
             let failure = if root.is_some() {
                 "exit 1".to_owned()
             } else {

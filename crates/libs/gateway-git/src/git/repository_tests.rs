@@ -84,7 +84,6 @@ fn gateway_remote_publish_fetch_pull_and_divergence_use_git2_only() {
     remote::sync(path, GitRemoteAction::Pull).unwrap();
     assert_eq!(local.head().unwrap().target(), Some(advance));
     assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "remote update\n");
-    // 未提交内容必须完整保留。
     std::fs::write(local_path.join("note.txt"), "未提交\n").unwrap();
     assert!(remote::sync(path, GitRemoteAction::Pull).is_err());
     assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "未提交\n");

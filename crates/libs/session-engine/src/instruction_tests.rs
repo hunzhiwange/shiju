@@ -1,5 +1,3 @@
-//! 指令来源与项目路径边界测试。
-
 use super::*;
 use std::ffi::OsString;
 use agent_project::instance;
@@ -59,7 +57,6 @@ async fn resolve_relative_warns_to_empty_when_project_config_is_disabled_without
 }
 
 #[tokio::test]
-// 项目配置关闭时，相对路径仍被约束在配置目录内。
 async fn resolve_relative_when_project_config_is_disabled_stays_inside_config_dir() {
     let _guard = ENV_LOCK.lock().await;
     let config_dir = tempfile::tempdir().expect("config dir");
@@ -225,7 +222,6 @@ async fn project_agents_keeps_skill_paths_as_plain_agents_content() {
 }
 
 #[tokio::test]
-// 项目指令中的技能引用只保留文本语义，不在此阶段隐式加载技能正文。
 async fn project_agents_does_not_preload_referenced_skill_instructions() {
     let _guard = ENV_LOCK.lock().await;
     let selected = tempfile::tempdir().expect("selected project");
@@ -323,7 +319,6 @@ async fn project_agents_does_not_synthesize_skill_blocks() {
 }
 
 #[tokio::test]
-// 目标路径先做项目根边界检查，拒绝从外部目录加载指令。
 async fn resolve_rejects_target_outside_project_root() {
     let _guard = ENV_LOCK.lock().await;
     let project = tempfile::tempdir().expect("project dir");

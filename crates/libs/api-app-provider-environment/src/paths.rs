@@ -1,4 +1,3 @@
-//! Authorized execution-host path metadata; never a file-write command.
 use vw_api_app_identity::AppId;
 use serde::{Deserialize, Serialize};
 
@@ -6,7 +5,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderPathsRequest {
     pub target_host_id: String,
-    /// Directory override, interpreted on the execution host within its authorized HOME.
     #[serde(default)]
     pub directory_override: Option<String>,
 }

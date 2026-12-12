@@ -1,4 +1,3 @@
-//! 终端领域的项目实例组合适配。
 pub use agent_pty::{event, CreateInput, Error, Info, Size, Status, UpdateInput};
 use agent_pty::{State, host::{BoxFuture, PtyHost}};
 use crate::project::instance;

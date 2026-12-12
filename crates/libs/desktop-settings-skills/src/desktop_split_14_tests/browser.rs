@@ -1,8 +1,3 @@
-//! 验证技能浏览器的目录作用域、路径契约、搜索样式和详情状态。
-//!
-//! 覆盖全局与项目技能的作用域判定和路径展示。
-
-// 保留计划任务 819 的既定覆盖面。
 const SOURCE: &str = concat!(
     include_str!("../browser.rs"),
     include_str!("../browser_discovery.rs"),

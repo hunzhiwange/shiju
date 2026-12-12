@@ -1,5 +1,3 @@
-//! 安全下载、校验并安装识矩技能包到受支持的目标目录。
-
 #[cfg(not(target_arch = "wasm32"))]
 use super::SkillDownloadUrl;
 use desktop_account::SecretSkey;
@@ -32,14 +30,12 @@ pub use gateway_skill_market::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-/// 一个安装目标及其全局或项目范围选择。
 pub struct SkillInstallSelection {
     pub target: SkillInstallTarget,
     pub scope: SkillInstallScope,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 已解析并校验到受支持根目录内的安装目的地。
 pub struct ResolvedSkillDestination {
     pub target: SkillInstallTarget,
     pub scope: SkillInstallScope,
@@ -50,79 +46,67 @@ pub struct ResolvedSkillDestination {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 单目标安装完成后的路径与版本信息。
 pub struct ShijuInstallReport {
     pub installed_dir: PathBuf,
     pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 多目标安装中单个选择的成功结果。
 pub struct ShijuInstallItem {
     pub destination: ResolvedSkillDestination,
     pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 多目标安装的逐项成功结果。
 pub struct ShijuMultiInstallReport {
     pub installs: Vec<ShijuInstallItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 已存在识矩安装的根目录与可选版本。
 pub struct ShijuInstallation {
     pub installed_dir: PathBuf,
     pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 指定目标选择对应的已安装状态。
 pub struct ShijuTargetInstallation {
     pub destination: ResolvedSkillDestination,
     pub installation: Option<ShijuInstallation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 所有目标的安装探测结果。
 pub struct ShijuInstallationsReport {
     pub targets: Vec<ShijuTargetInstallation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 单个目标卸载的结果。
 pub struct ShijuTargetUninstall {
     pub destination: ResolvedSkillDestination,
     pub removed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 多目标卸载的逐项报告。
 pub struct ShijuUninstallReport {
     pub targets: Vec<ShijuTargetUninstall>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 密钥同步是写入新值还是发现技能尚未安装。
 pub enum ShijuKeySyncOutcome {
     Updated,
     SkillNotInstalled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 单个安装目标的密钥同步结果。
 pub struct ShijuTargetKeySync {
     pub destination: ResolvedSkillDestination,
     pub outcome: ShijuKeySyncOutcome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 多目标密钥同步的逐项报告。
 pub struct ShijuKeySyncReport {
     pub targets: Vec<ShijuTargetKeySync>,
 }
 
-/// 将目标选择解析到允许的根目录，并拒绝缺少项目路径的项目范围。
 pub fn resolve_skill_destinations(
     home: &Path,
     project_root: Option<&Path>,
@@ -202,7 +186,6 @@ pub async fn uninstall_shiju_package() -> Result<bool> {
         .context(super::SkillHubError::localized("识矩技能卸载任务异常终止", vec![]))?
 }
 
-/// 比较纯数字点分版本；格式无效时保守地判定为不可升级。
 pub fn version_is_newer(current: &str, latest: &str) -> bool {
     let Some(current) = numeric_version(current) else {
         return false;
@@ -320,7 +303,6 @@ pub(super) fn install_shiju_archive_at_home(
     })
 }
 
-/// 预检全部目标后提交安装；提交失败会回滚已替换的目标。
 pub fn install_shiju_archive_for_targets(
     archive_path: &Path,
     home: &Path,
@@ -392,7 +374,6 @@ pub(super) fn shiju_installation_at_home(home: &Path) -> Result<Option<ShijuInst
     Ok(report.targets.into_iter().next().and_then(|target| target.installation))
 }
 
-/// 探测每个目标的现有安装状态。
 pub fn shiju_installations_for_targets(
     home: &Path,
     project_root: Option<&Path>,
@@ -455,7 +436,6 @@ pub(super) fn uninstall_shiju_at_home(home: &Path) -> Result<bool> {
     Ok(report.targets.iter().any(|target| target.removed))
 }
 
-/// 将目标移入备份后统一提交卸载，失败时恢复已移动内容。
 pub fn uninstall_shiju_for_targets(
     home: &Path,
     project_root: Option<&Path>,
@@ -514,7 +494,6 @@ pub(super) fn sync_shiju_key_at_home(
         .map_or(ShijuKeySyncOutcome::SkillNotInstalled, |target| target.outcome))
 }
 
-/// 更新多个目标的 `.env` 密钥；失败时回滚已提交的文件。
 pub fn sync_shiju_key_for_targets(
     home: &Path,
     project_root: Option<&Path>,
@@ -681,7 +660,6 @@ fn update_shiju_env(existing: &str, skey: &str) -> String {
     updated
 }
 
-// 仅允许 skills 目录链接到当前安装范围内，工具配置目录仍不得为链接。
 fn resolve_skills_root_link(
     destination: &ResolvedSkillDestination,
     path: &Path,
@@ -891,7 +869,6 @@ fn ensure_replaceable_target(target: &Path) -> Result<()> {
 }
 
 fn extract_archive(archive_path: &Path, destination: &Path) -> Result<()> {
-    // 解压同时限制条目数、路径与累计体积，避免路径穿越和压缩炸弹。
     let metadata = fs::metadata(archive_path)
         .context(super::SkillHubError::localized("无法读取识矩技能安装包", vec![]))?;
     if metadata.len() > MAX_ARCHIVE_BYTES {

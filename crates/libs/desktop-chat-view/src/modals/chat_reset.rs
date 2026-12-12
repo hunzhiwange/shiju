@@ -1,8 +1,3 @@
-//! 渲染聊天消息重置确认对话框。
-//!
-//! 本模块只负责让重置路径显式可见，具体历史截断与网关同步由聊天消息处理层执行。
-
-
 #[derive(Debug, Clone)]
 pub enum Event { CloseResetMenu, ResetSessionToMessage { msg_idx: usize } }
 

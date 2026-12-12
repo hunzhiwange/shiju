@@ -1,4 +1,3 @@
-//! 将文件管理器事件和网关读取绑定到当前 Git 检出目录。
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::Duration;
@@ -233,7 +232,6 @@ impl State {
         self.interaction.cancel_inline_edit();
         self.interaction.file_tree_pending_delete = None;
 
-        // The next activation will refresh listings whose replies used the old epoch.
         if !self.loading.is_empty() {
             self.loaded.remove("");
             self.loading.clear();
@@ -863,7 +861,6 @@ pub(super) fn refresh_remote_changes(state: &mut Workbench) -> Task<Message> {
 
 fn refresh_changes_after_edit(state: &mut Workbench) -> Task<Message> {
     let changes = if state.git.git_changed_files_loading {
-        // An in-flight snapshot may predate the file operation.
         state.files.changes_refresh_pending = true;
         Task::none()
     } else if state.local() {

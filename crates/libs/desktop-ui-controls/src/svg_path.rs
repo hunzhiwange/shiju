@@ -1,5 +1,3 @@
-//! 解析 SVG 路径数据，并构造可缩放或适配边界的 Iced 画布路径。
-
 use iced::{
     Point, Radians, Size,
     widget::canvas::{
@@ -9,7 +7,6 @@ use iced::{
 };
 use std::f32::consts::PI;
 
-/// 按给定原点和缩放构造路径；空几何数据返回 `None`。
 pub fn build_svg_path(geometry: &str, origin: Point, scale: f32) -> Option<Path> {
     if geometry.trim().is_empty() {
         return None;
@@ -21,7 +18,6 @@ pub fn build_svg_path(geometry: &str, origin: Point, scale: f32) -> Option<Path>
     }))
 }
 
-/// 等比缩放路径并居中放入目标矩形；无有效边界时返回 `None`。
 pub fn build_svg_path_fit(geometry: &str, box_origin: Point, box_size: Size) -> Option<Path> {
     let (min_x, min_y, max_x, max_y) = svg_path_bounds(geometry)?;
     let geom_w = (max_x - min_x).max(0.0);
@@ -95,7 +91,6 @@ impl<'a> SvgPathParser<'a> {
         let mut has_dot = false;
         let mut has_digits = false;
 
-        // Check for leading dot
         if let Some(c) = self.current_char
             && c == '.'
         {
@@ -114,11 +109,8 @@ impl<'a> SvgPathParser<'a> {
                 num_str.push(c);
                 self.advance();
             } else if c == '.' && has_dot {
-                // Second dot starts a new number, stop here
                 break;
             } else if c == 'e' || c == 'E' {
-                // Scientific notation support could be added here
-                // For now, simplified
                 break;
             } else {
                 break;
@@ -126,7 +118,6 @@ impl<'a> SvgPathParser<'a> {
         }
 
         if !has_digits && !has_dot {
-            // If only sign, it's invalid
             return None;
         }
 
@@ -156,18 +147,6 @@ fn build_path_from_parser(
     let mut last_cmd = 'M';
     let mut first_cmd = true;
 
-    // We loop trying to get a command.
-    // If no command, we reuse last_cmd (if implicit).
-    // But how to detect implicit?
-    // Usually: Read command. Loop reading arguments for that command until failure.
-
-    // Better structure:
-    // Loop:
-    //   Peek for command letter.
-    //   If letter found -> update last_cmd.
-    //   If no letter -> use last_cmd (if valid for repetition).
-    //   If no letter and no args -> break.
-
     loop {
         parser.skip_whitespace();
         let cmd = if let Some(c) = parser.current_char {
@@ -176,12 +155,9 @@ fn build_path_from_parser(
                 last_cmd = c;
                 c
             } else {
-                // Implicit repetition
                 if first_cmd {
-                    // Cannot have implicit command at start
                     break;
                 }
-                // If last command was M/m, implicit is L/l
                 if last_cmd == 'M' {
                     last_cmd = 'L';
                 }
@@ -382,7 +358,6 @@ fn build_path_from_parser(
                 current = (nx, ny);
             }
             _ => {
-                // Unknown command, skip or break
                 break;
             }
         }

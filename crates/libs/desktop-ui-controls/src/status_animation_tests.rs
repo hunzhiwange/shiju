@@ -1,6 +1,3 @@
-//! 验证状态动画的帧推进、颜色选择与停止条件。
-//! 时间边界和不可动画状态用于确认动画不会持续产生无效更新。
-
 use super::status_animation::{
     ACTIVITY_ANIMATION_INTERVAL_MS, STATUS_SPINNER_FRAMES, spinner_frame,
 };
@@ -69,7 +66,6 @@ async fn session_spinner_renders_around_the_row_center() {
             top = top.min(first);
             bottom = bottom.max(painted_rows.next_back().unwrap_or(first));
         }
-        // The animation rotates around a fixed center, so check the union of all frames.
         assert!(
             (top + bottom).abs_diff(RENDER_SIZE - 1) <= 1,
             "size {size}, rows {top}..={bottom}"

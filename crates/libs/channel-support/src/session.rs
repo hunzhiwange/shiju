@@ -1,4 +1,3 @@
-//! 通道会话绑定与所有权存储；执行动作经具体会话操作端口提供。
 use crate::scope::{ChannelMessageScope, ChannelMessageSnapshot, ChannelChatScope};
 use crate::routing::ChannelRouteSelection;
 use std::{collections::HashMap, path::Path, sync::{Mutex, OnceLock}, future::Future, pin::Pin};
@@ -16,7 +15,6 @@ pub fn sender_session_store() -> &'static Mutex<HashMap<ChannelMessageScope, Str
     static STORE: OnceLock<Mutex<HashMap<ChannelMessageScope, String>>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
-/// 所有权只随新建登记；作用域键哈希避免把外部聊天 ID 当作文件路径。
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct ChannelSessionOwnership {
     pub scope: String,
@@ -140,7 +138,6 @@ pub async fn create_channel_session(
         )
         .await
         {
-            // 登记失败的孤立新会话不可恢复；旧绑定未动。
             host.discard(snapshot, info).await.context("failed to discard unowned channel reservation")?;
             return Err(err.into());
         }

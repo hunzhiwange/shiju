@@ -1,8 +1,3 @@
-// 宿主契约：核对路由消息、活动视图、项目列表、缓存与保存 hook 的跨域投影。
-//! 验证聊天流终止、会话目录解析、缓存恢复和计划运行生命周期。
-//!
-//! 缓存会话与网关历史故意制造标识不一致，加载逻辑必须选择一致来源并立即刷新终止增量。
-
 use crate::app::models::{ChatMessage as ModelChatMessage, ChatRole};
 
 fn chat_message(role: ChatRole, content: &str) -> ModelChatMessage {

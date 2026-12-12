@@ -1,4 +1,3 @@
-//! 内置工作流目录与稳定状态定义。
 use super::{StatusRole, TaskStatusDefinition, DEFAULT_TASK_WORKFLOW_ID, TaskWorkflowDefinition};
 use crate::models::TaskStatus;
 
@@ -11,12 +10,6 @@ use customer_support::CUSTOMER_SUPPORT_WORKFLOW;
 mod recruiting;
 use recruiting::RECRUITING_WORKFLOW;
 
-/// 默认工作流的有序状态定义。
-///
-/// 顺序、key、label 与 `TaskStatus` 现有契约完全一致；`next` 保留现有
-/// `Pool -> Pending -> Running -> CodeComplete ->
-/// PrSubmitted -> Completed -> Archived` 主路径，以及 `Failed -> Pending` 重试分支与
-/// `Paused` 末端。自动执行候选排除终态、暂停态。
 const DEV_LIFECYCLE_STATUSES: &[TaskStatusDefinition] = &[
     TaskStatusDefinition {
         status: TaskStatus::Pool,
@@ -149,17 +142,14 @@ const BUILTIN_TASK_WORKFLOWS: &[&TaskWorkflowDefinition] = &[
     &RECRUITING_WORKFLOW,
 ];
 
-/// 返回默认任务工作流定义。
 pub fn default_task_workflow() -> &'static TaskWorkflowDefinition {
     &GENERIC_TASK_WORKFLOW
 }
 
-/// 返回所有内置任务工作流定义。
 pub fn builtin_task_workflows() -> &'static [&'static TaskWorkflowDefinition] {
     BUILTIN_TASK_WORKFLOWS
 }
 
-/// 返回内置枚举的完整稳定目录，供 `TaskStatus::all` 委托；不随项目默认流程缩减。
 pub fn default_task_workflow_statuses() -> &'static [TaskStatusDefinition] {
     DEV_LIFECYCLE_STATUSES
 }

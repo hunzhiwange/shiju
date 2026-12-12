@@ -1,4 +1,3 @@
-//! State and native runtime assertions; Shell is a desktop-owned test input.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 enum Shell {
     #[default]
@@ -512,15 +511,12 @@ fn close_terminal_defers_drop_until_reap_to_avoid_iced_term_channel_panic() {
     assert!(state.add_terminal(Some(tmp.path().to_path_buf())));
     assert_eq!(state.tabs.len(), 2);
 
-    // Keep a live subscription stream (same as App::subscription) while closing.
     let subscription = state.tabs[0].term.subscription();
     let closed_id = state.tabs[0].id;
     assert!(state.close_terminal(closed_id));
     assert!(state.has_retired());
     assert!(state.tabs.iter().all(|tab| tab.id != closed_id));
 
-    // Dropping the subscription future first mirrors iced cancelling recipes on
-    // rebuild; only then is it safe to drop the retired Terminal.
     drop(subscription);
     state.reap_retired();
     assert!(!state.has_retired());

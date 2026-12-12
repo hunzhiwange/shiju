@@ -1,4 +1,3 @@
-//! 真实项目存储上的通道作用域策略。
 use super::routing::context;
 use super::session::channel_message;
 use crate::{runtime_state::ChannelRuntimeContext, scope::*, routing::get_route_selection};

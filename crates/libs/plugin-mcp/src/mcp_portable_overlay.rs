@@ -1,5 +1,3 @@
-//! Codex 便携包只允许旧版独立 overlay 添加本地环境引用，不替换服务器或传输。
-
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -8,7 +6,6 @@ use std::path::Path;
 
 use plugin_types::{PluginMcpServers, PluginManifest, PluginPath};
 
-/// 宿主提供已有的组件路径审计与旧版清单解析。
 pub trait OverlayHost {
     fn resolve_component_path(&self, root: &Path, field: &str, raw: &str) -> Result<PluginPath>;
     fn parse_legacy_manifest(&self, root: &Path, path: &Path, bytes: &[u8]) -> Result<PluginManifest>;
@@ -64,7 +61,6 @@ pub fn apply_env_overlay(host: &dyn OverlayHost, root: &Path, outcome: &mut Plug
         }
     };
     let overlay = parse_legacy_mcp(value, "portable MCP overlay")?;
-    // Rejected overlay entries cannot supply environment references. Valid siblings remain usable.
     for declaration in overlay.servers {
         let PluginMcpDeclaration::Legacy { name, config } = declaration else { continue };
         if !config.contains_key("command") {

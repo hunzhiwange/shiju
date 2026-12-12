@@ -1,4 +1,3 @@
-//! Git 面板、仓库、提交和差异编辑的完整局部状态。
 use crate::{
     DiffTheme,
     git_panel::{

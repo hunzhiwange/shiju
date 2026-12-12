@@ -1,4 +1,3 @@
-//! CPAL boundary. Stream remains on its owner thread; callbacks never do IO.
 use super::capture::{CaptureBackend, CaptureError, CaptureSink, InputDevice, PcmConverter};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::time::Duration;
@@ -25,7 +24,6 @@ impl CaptureBackend for NativeCapture {
     type Stream = cpal::Stream;
     fn open(self, device_id: Option<String>, sink: CaptureSink) -> Result<Self::Stream> {
         let host = cpal::default_host();
-        // Resolve default to a concrete enumerated device so route changes cannot follow it.
         let selected = match device_id {
             Some(id) => id,
             None => host
@@ -86,7 +84,6 @@ where
         .map_err(map_error)
 }
 
-/// Same typed conversion used by the hardware callback and physical-boundary tests.
 pub(super) fn ingest<T>(converter: &mut PcmConverter, data: &[T], channels: usize)
 where
     T: cpal::SizedSample,

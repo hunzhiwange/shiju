@@ -155,8 +155,6 @@ async fn acp_model_source_kilocode_subprocess_routes_primary_and_helper_to_priva
     );
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     configure(&mut profile, &endpoint).unwrap();
-    // A protocol consumer exercises the generated file/environment boundary; the
-    // separately recorded real CLI acceptance proves native interpretation.
     let child = tokio::process::Command::new("python3").args(["-c", r#"
 import json, os, urllib.request
 config = json.load(open(os.environ['KILO_CONFIG']))

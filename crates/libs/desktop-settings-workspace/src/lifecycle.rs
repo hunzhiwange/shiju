@@ -1,4 +1,3 @@
-//! Effects requiring desktop toast or cross-domain project navigation.
 pub enum Effect {
     Reveal(String),
     CopyPath(String),

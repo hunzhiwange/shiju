@@ -1,5 +1,3 @@
-//! 为系统设置建立稳定的搜索条目、拼音匹配与页面跳转目标。
-
 use crate::app::App;
 use crate::app::components::system_settings::SystemTab;
 
@@ -11,14 +9,12 @@ pub type SystemSettingsSearchEntry =
         SystemSettingsSearchTarget,
     >;
 
-/// 按标签、关键词、上级路径的命中顺序显示可跳转的设置页。
 pub(super) fn search_results(app: &App, query: &str) -> Vec<SystemSettingsSearchEntry> {
     desktop_settings_shell::search::search_results(catalog(app), query)
 }
 
 pub(super) use desktop_settings_shell::search::navigation_label;
 
-/// 根据当前应用可到达的设置页面构建搜索目录。
 pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     use crate::app::components::{
         system_settings_agents, system_settings_autonomy, system_settings_channels,

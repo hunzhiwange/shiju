@@ -1,7 +1,3 @@
-//! ACP 客户端内部状态类型。
-//!
-//! 这些类型只服务于 `client/*` 子模块，不构成 crate 公共 API。
-
 use super::*;
 
 #[derive(Debug)]
@@ -91,10 +87,6 @@ pub(super) struct AcpEventClient {
     pub(super) cancelling_session_ids: Arc<Mutex<HashSet<String>>>,
 }
 
-/// 已启动 ACP 代理进程的基础句柄集合。
-///
-/// `child` 保留子进程控制权，`stderr_task` 异步收集标准错误输出，用于进程
-/// 初始化或会话创建失败时补充诊断上下文。
 pub(crate) struct ProcessHandles {
     pub(super) child: AgentChild,
     pub(super) stderr_task: Option<tokio::task::JoinHandle<String>>,
@@ -114,7 +106,6 @@ pub(super) struct AcpClientActorState {
     pub(super) claude_confirmed_session: Option<String>,
     pub(super) codex_runtime_verified: bool,
     pub(super) codex_confirmed_session: Option<String>,
-    // Acknowledged iFlow control intent, separate from protocol mode readback.
     pub(super) iflow_acknowledged_mode: Option<(String, String)>,
     pub(super) pending_controls: HashMap<(String, String), String>,
 }
@@ -229,10 +220,6 @@ pub(super) struct ChildExitSummary {
 }
 
 #[derive(Default)]
-/// 已结束代理进程的收尾结果。
-///
-/// 该结构将退出状态和 stderr 输出分开保存，便于调用方按错误类型决定是否
-/// 将进程上下文合并到用户可见错误里。
 pub(crate) struct FinalizedChild {
     pub(super) summary: ChildExitSummary,
     pub(super) stderr_output: String,

@@ -1,4 +1,3 @@
-//! Native conversion and credential isolation through real scoped catalog storage.
 use axum::http::StatusCode;
 
 #[tokio::test]

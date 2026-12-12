@@ -1,10 +1,8 @@
-/// 关闭代码语法高亮后解析公共内容，避免未知语言导致渲染失败。
 pub fn parse_public_markdown(content: &str) -> Vec<iced::widget::markdown::Item> {
     let content = markdown_without_code_highlighting(content);
     iced::widget::markdown::parse(&content).collect()
 }
 
-/// 保留围栏代码内容，但移除开头语言标识以禁用语法高亮。
 pub(super) fn markdown_without_code_highlighting(content: &str) -> String {
     let mut normalized = String::with_capacity(content.len());
     let mut open_fence = None;

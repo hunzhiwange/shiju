@@ -1,8 +1,3 @@
-//! `SkillTool` 的聚焦单元测试。
-//!
-//! 这里覆盖参数解析、工具元数据、安全策略拒绝和同步/异步桥接等无需真实技能目录、
-//! 用户交互或外部进程的确定性行为。
-
 use super::{SkillTool, block_on};
 use crate::app::agent::config;
 use crate::app::agent::security::{AutonomyLevel, SecurityPolicy};

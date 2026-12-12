@@ -1,5 +1,3 @@
-// 验证可靠性重试参数的安全边界与退避不变量。
-
 use super::*;
 use crate::state::ReliabilitySettingsState;
 

@@ -1,5 +1,3 @@
-//! 工作流应用编辑器视图测试模块，覆盖创建、编辑和 UUID 展示分支。
-
 use super::*;
 use desktop_workflow_model::{WorkflowAppMeta, WorkflowDocument};
 use desktop_workflow_state::state::{
@@ -197,8 +195,6 @@ fn editor_draft(mode: WorkflowAppEditorMode) -> WorkflowAppEditorDraft {
     }
 }
 
-// These construction tests use local workflow messages. Selectable-help rendering
-// remains covered by the host's combined dialog rendering tests.
 fn build_app_editor_modal(
     i18n: desktop_i18n::I18n,
     state: &WorkflowState,

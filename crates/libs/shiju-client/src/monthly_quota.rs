@@ -1,5 +1,3 @@
-//! 读取员工登录 Key 对应的月度模型额度。
-
 use std::time::Duration;
 
 use serde::Deserialize;

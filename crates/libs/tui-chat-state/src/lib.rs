@@ -1,5 +1,3 @@
-//! Local queued-input and activity state for the chat surface.
-
 mod input_queue;
 mod status_state;
 

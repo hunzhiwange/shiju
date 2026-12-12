@@ -1,4 +1,3 @@
-//! Terminal view assembly and local message mapping.
 use crate::app::{App, Message};
 use crate::app::message::ViewMessage;
 #[cfg(not(target_arch = "wasm32"))]

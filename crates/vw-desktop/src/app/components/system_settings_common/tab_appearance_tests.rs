@@ -1,4 +1,3 @@
-//! Host contracts: isolated gateway resources and App-to-domain rendering projection.
 use crate::app::components::system_settings_general;
 use crate::app::message::SettingsMessage;
 use crate::app::state::GeneralSettingsTab;

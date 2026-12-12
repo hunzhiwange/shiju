@@ -291,7 +291,6 @@ async fn aggregation_t48_rejects_unbound_and_unsafe_native_targets() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
     std::fs::remove_file(f.dir.path().join(".pi/agent/models.json")).unwrap();
-    // A genuinely unused transaction owner is not claimed by a read.
     let fresh = f.dir.path().join("fresh");
     std::fs::create_dir(&fresh).unwrap();
     std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o700)).unwrap();

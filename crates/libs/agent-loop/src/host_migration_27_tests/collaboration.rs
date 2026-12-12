@@ -1,4 +1,3 @@
-//! Budget and cancellation use the real coordinator; host tenant delivery stays native.
 use super::host::DomainHost;
 use crate::core::errors::ToolLoopCancelled;
 use tokio_util::sync::CancellationToken;
@@ -9,7 +8,6 @@ async fn agcollab_channel_cancellation_and_budget_reject_unfinished_children() {
     let mut services = super::services::services();
     services.cancel_descendants = |session, children| session_engine::child_agent::coordinator::global_child_agent_coordinator().cancel_descendants(session, children);
     services.descendant_snapshots = |session, children| session_engine::child_agent::coordinator::global_child_agent_coordinator().descendant_snapshots(session, children);
-    // Both cases must fail before waiting or consuming any model events.
     services.wait_for_descendants = |_, _, _| Box::pin(async { panic!("negative collaboration case unexpectedly waited") });
     services.deliver_model_events = |_, _| panic!("negative collaboration case unexpectedly delivered events");
     for cancelled in [false, true] {

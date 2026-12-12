@@ -14,7 +14,6 @@ pub(super) enum Activity {
 }
 
 impl Activity {
-    // OSC 7501's root summarizes all tabs. Per-session updates and clears have an id.
     pub(super) fn report(&mut self, payload: &str) {
         let mut app = "";
         let mut state = "";
@@ -37,8 +36,6 @@ impl Activity {
     }
 
     pub(super) fn status(&mut self, size: PtySize, replay: &VecDeque<u8>) -> Option<ProgramStatus> {
-        // Only a queried OpenCode PTY without native reports needs a screen.
-        // Bootstrap it once, then follow redraws even when the pane is hidden.
         if matches!(self, Self::Pending) && !replay.is_empty() && supported_size(size) {
             let mut parser = vt100::Parser::new(size.rows, size.cols, 0);
             let (first, second) = replay.as_slices();
@@ -77,7 +74,6 @@ impl Activity {
     }
 }
 
-// Terminal dimensions come from the client. Never allocate an unbounded grid.
 fn supported_size(size: PtySize) -> bool {
     (1..=256).contains(&size.rows) && (2..=512).contains(&size.cols)
 }
@@ -97,7 +93,6 @@ fn screen_status(screen: &vt100::Screen) -> Option<ProgramStatus> {
         return Some(ProgramStatus::Blocked);
     }
 
-    // Restrict busy hints to the live footer. Replies and prompts can quote them.
     let spinner = footer.chars().take_while(|&ch| matches!(ch, '■' | '⬝')).count() >= 4;
     if spinner
         || footer.contains("esc to interrupt")

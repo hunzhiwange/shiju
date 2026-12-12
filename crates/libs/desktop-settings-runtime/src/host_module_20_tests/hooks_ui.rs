@@ -1,4 +1,3 @@
-//! Headless layout, screenshots and message regressions for observability and hooks.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::fixture::*;

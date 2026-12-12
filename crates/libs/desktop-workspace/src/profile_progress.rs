@@ -1,4 +1,3 @@
-//! Operation receipts are correlated with the original submission, never the latest group result.
 use super::{Identity, Event, apply::Event as ApplyEvent};
 
 use iced::Task;
@@ -6,7 +5,6 @@ use super::Update;
 use gateway_project_profile::{GatewayProjectProfileClient, ProjectProfileApiScope};
 use vw_api_project_profiles::*;
 
-/// Required executor envelope. Until this is supplied, fail closed with an unknown outcome.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Receipt {

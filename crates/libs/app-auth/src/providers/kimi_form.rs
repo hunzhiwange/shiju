@@ -1,4 +1,3 @@
-//! Desktop projection of a single Kimi declaration. Opaque values stay on the executor.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -34,7 +33,6 @@ fn catalog_view(row: &Value) -> Result<KimiFormView, WriteError> {
                 }
                 let declaration =
                     toml::to_string(&public).map_err(|_| WriteError::InvalidResource)?;
-                // Compare only the public view. Never fingerprint secret values for the client.
                 let baseline = serde_json::to_vec(&(&fields, &public, has_saved_key))
                     .map_err(|_| WriteError::InvalidResource)?;
                 let revision = URL_SAFE_NO_PAD.encode(Sha256::digest(baseline));
@@ -188,7 +186,6 @@ fn restore(value: &mut Value, before: Option<&Value>, path: &[&str]) -> Result<b
                 kept |= restore(value, before.and_then(|node| node.get(key)), &child)?;
             }
         }
-        // Opaque arrays are projected as a unit and cannot contain moved markers.
         Value::Array(values) => {
             for value in values {
                 restore(value, None, path)?;

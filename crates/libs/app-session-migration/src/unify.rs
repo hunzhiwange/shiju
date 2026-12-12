@@ -1,6 +1,3 @@
-//! Official-history unification on the authorized execution host.
-//! The caller owns native-writer lifecycle exclusion across this entire operation,
-//! including retries and ledger access. Never hold an AppWriteGuard when calling.
 use super::{rollout, state_db};
 use app_config_write::write_guard::prepare_private_child;
 use app_config_paths::open_beneath;
@@ -22,9 +19,6 @@ use {
     vw_api_transport::id::ProjectScope,
 };
 
-/// Executor-resolved binding, never constructed from client paths. A generation
-/// directory is private, precreated by the authorized maintenance owner, unique
-/// per enable cycle, and retained for retries. New cycles use new directories.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenerationBinding {
     pub scope: ProjectScope,
@@ -36,9 +30,7 @@ pub struct GenerationBinding {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BackupEntry {
     pub source: PathBuf,
-    /// Original physical bytes, including compressed rollout representation.
     pub image: String,
-    /// None explicitly means WAL absent. Restore must delete a later WAL and SHM.
     pub wal: Option<String>,
     pub state_database: bool,
 }
@@ -56,7 +48,6 @@ pub struct BackupGeneration {
     meta: GenerationMeta,
 }
 impl BackupGeneration {
-    /// Read metadata without publishing or changing any backup files.
     pub fn inspect(path: &Path, binding: &GenerationBinding) -> io::Result<Option<GenerationMeta>> {
         let root = open(&binding.codex_root, true)?;
         if !root.metadata()?.is_dir() || std::fs::canonicalize(&binding.codex_root)? != binding.codex_root {
@@ -77,8 +68,6 @@ impl BackupGeneration {
         &self.meta
     }
 
-    /// The existing directory must be executor-owned and private. Every open is
-    /// no-follow; retain its descriptor so publication cannot follow a replacement.
     pub fn open(path: &Path, binding: GenerationBinding) -> io::Result<Self> {
         let root = open(&binding.codex_root, true)?;
         if std::fs::canonicalize(&binding.codex_root)? != binding.codex_root
@@ -93,7 +82,6 @@ impl BackupGeneration {
         if permissions.uid() != unsafe { libc::geteuid() } || permissions.mode() & 0o077 != 0 {
             return Err(invalid());
         }
-        // Read through the retained directory, not the original pathname.
         let existing = read_child(&directory, "meta.json", 8 * 1024 * 1024)?;
         let meta = match existing {
             Some(bytes) => {
@@ -106,7 +94,6 @@ impl BackupGeneration {
             None => GenerationMeta { version: 1, binding, complete: false, entries: Vec::new() },
         };
         let generation = Self { directory, meta };
-        // The binding is durable before any history mutation, even an empty run.
         generation.persist()?;
         Ok(generation)
     }
@@ -139,8 +126,6 @@ impl BackupGeneration {
             if entry.state_database != database {
                 return Err(invalid());
             }
-            // Never overwrite the original on a partial retry. Verify referenced
-            // blobs still exist and match their content address before proceeding.
             self.verify_image(&entry.image)?;
             if let Some(wal) = &entry.wal {
                 self.verify_image(wal)?;
@@ -192,11 +177,6 @@ pub struct UnifyOutcome {
     pub skipped_reason: Option<&'static str>,
 }
 
-/// Inputs are executor snapshots of the authorized instance. `identities` must
-/// contain the complete freshly scanned scoped history, including SQLite-only
-/// threads. Database paths come from codex_state_db_paths and host authorization.
-/// Settings/config publication remains owned by ProviderTransactions; this code
-/// never creates a parallel configuration store or changes the user's switches.
 #[allow(clippy::too_many_arguments)]
 pub fn migrate(
     registry: &SourceRegistry,
@@ -233,9 +213,6 @@ pub fn migrate(
     )
 }
 
-/// Shared retryable custom-bucket migration for official unification and trusted
-/// third-party templates. IDs must be collected by provider_refs from scoped
-/// executor-loaded provider records, never accepted from a maintenance request.
 #[allow(clippy::too_many_arguments)]
 pub fn migrate_buckets(
     registry: &SourceRegistry,
@@ -251,7 +228,6 @@ pub fn migrate_buckets(
     }
     let binding = &generation.meta.binding;
     let mut threads = BTreeSet::new();
-    // Preflight the entire authorized input before the first mutation.
     for identity in identities {
         if identity.provider != SessionProvider::Codex
             || identity.scope != binding.scope
@@ -294,8 +270,6 @@ pub fn migrate_buckets(
             })?;
         advanced();
     }
-    // Caller must serialize switch changes with lifecycle exclusion. False keeps
-    // the generation resumable and never records a successful completion.
     if still_enabled()? {
         generation.meta.complete = true;
         if let Err(error) = generation.persist() {
@@ -320,7 +294,6 @@ fn write_child(directory: &File, name: &str, bytes: &[u8]) -> io::Result<()> {
 fn read_child(directory: &File, name: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let name = std::ffi::CString::new(name).map_err(|_| invalid())?;
-    // SAFETY: owned descriptor and a fixed or validated direct child name.
     let fd = unsafe {
         libc::openat(
             directory.as_raw_fd(),
@@ -332,7 +305,6 @@ fn read_child(directory: &File, name: &str, limit: u64) -> io::Result<Option<Vec
         let error = io::Error::last_os_error();
         return if error.kind() == io::ErrorKind::NotFound { Ok(None) } else { Err(error) };
     }
-    // SAFETY: openat returned a uniquely owned descriptor.
     let file = unsafe { File::from_raw_fd(fd) };
     if !file.metadata()?.is_file() {
         return Err(invalid());

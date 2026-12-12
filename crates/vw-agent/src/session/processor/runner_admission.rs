@@ -1,4 +1,3 @@
-//! Construct native turn instances and their guards; the runner owns turn policy.
 use super::*;
 
 pub(super) fn admit_context(

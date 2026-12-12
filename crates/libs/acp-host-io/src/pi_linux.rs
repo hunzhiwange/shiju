@@ -1,5 +1,3 @@
-//! Explicit model-only Pi candidate. Public discovery/support remains gated.
-//! Supplier ACP and Pi RPC run in one offline sandbox, connected by a Worker.
 use crate::isolated_stdio::{
     IsolatedStdio, PrivateStdioRelay, RestrictedStdioPaths, spawn_restricted_stdio,
 };
@@ -14,8 +12,6 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-/// Owns the child, private relay and a fresh copy of every runtime/config input.
-/// This is an implementation/probe entry, not a production capability grant.
 pub struct PiLinuxCandidate {
     process: IsolatedStdio,
     relay: Option<PrivateStdioRelay>,
@@ -36,8 +32,6 @@ impl PiLinuxCandidate {
     }
 }
 
-/// The host must supply only its request-scoped relay bearer, never provider credentials.
-/// No host workspace, skills, MCP servers or external tools are exposed.
 pub fn spawn_candidate(
     runtime: &Path,
     upstream: SocketAddrV4,
@@ -142,7 +136,6 @@ struct RuntimeFile {
 }
 
 fn regular(path: &Path) -> io::Result<File> {
-    // Walk canonical ancestors; no redirects, special files or shared hardlinks.
     if !path.is_absolute() || path.canonicalize()? != path {
         return Err(invalid("Redirected Pi runtime input"));
     }
@@ -227,8 +220,6 @@ fn stage_runtime(source: &Path, destination: &Path, expected: &str) -> io::Resul
             return Err(invalid("Pi runtime payload checksum mismatch"));
         }
     }
-    // Only the measured copy is mounted. Unexpected source files are never
-    // imported, and changes to the source after copying cannot affect the child.
     Ok(())
 }
 

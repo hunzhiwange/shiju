@@ -1,5 +1,3 @@
-// 覆盖会话 API 公共错误映射、目录解析与租户实例上下文。
-
 use super::*;
 use crate::app::agent::gateway::instance::InstanceQuery;
 use crate::app::agent::project;
@@ -21,8 +19,6 @@ fn ensure_test_home() {
     });
 }
 
-// 查询参数优先于目录请求头，空值和非 UTF-8 请求头均不能建立隐式作用域。
-// 错误用例固定失败发生在持久化之前，避免跨会话或跨作用域修改已有数据。
 #[test]
 fn resolve_scope_from_query_returns_scope_for_directory_query() {
     let temp_dir = tempfile::tempdir().expect("temp dir");

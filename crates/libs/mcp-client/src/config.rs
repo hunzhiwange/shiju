@@ -1,5 +1,3 @@
-//! Merge global server declarations and explicit management overrides.
-
 use std::collections::HashSet;
 use serde_json::Value;
 use crate::server_name;

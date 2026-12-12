@@ -1,4 +1,3 @@
-//! Execution decisions with explicit transport, timer and notification effects.
 use desktop_task_model::{Task, TaskStatus, task_workflow_by_id};
 use crate::message::TaskBoardMessage;
 use vw_api_agent_scheduler::{AgentSchedulerCommandKindDto, AgentSchedulerWakeResponse};
@@ -47,7 +46,6 @@ pub fn update(
 ) -> Vec<ExecutionEffect> {
     match message {
         TaskBoardMessage::ExecutionTick => {
-        // Logs are flushed by the host before borrowing this domain state.
 
         if !app.automatic_dispatch_enabled {
             return vec![];

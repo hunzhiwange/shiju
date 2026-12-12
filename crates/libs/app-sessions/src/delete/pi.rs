@@ -1,12 +1,7 @@
-//! Pi JSONL deletion on the authorized execution host.
 use std::{fs, io};
 use crate::{cache::TranscriptCache, providers::pi::verify_pi_session_id, source::{SourceRegistry, ValidatedSource}};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires gateway authorization and explicit confirmation. The caller holds
-/// its application lifecycle guard throughout; activity is queried from trusted
-/// host runtime state and errors fail closed. Native Pi deletes only the file:
-/// fork/subagent trees and artifacts may belong to other sessions and remain.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,

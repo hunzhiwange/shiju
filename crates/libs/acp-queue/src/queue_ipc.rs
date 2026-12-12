@@ -1,11 +1,3 @@
-//! 客户端与队列所有者之间的 IPC 请求入口。
-//!
-//! 本模块提供前台 CLI 与后台队列所有者通信的统一入口函数，
-//! 负责构造请求、建立连接、发送命令并读取返回消息。
-//!
-//! 典型调用包括提交 prompt、取消当前任务、切换会话模式、切换模型，
-//! 以及更新运行中的配置选项。
-
 use std::fmt::Display;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};

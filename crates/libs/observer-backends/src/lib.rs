@@ -1,5 +1,3 @@
-//! 日志、组合、空操作及详细输出观测后端。
-
 pub mod log;
 pub mod multi;
 pub mod noop;

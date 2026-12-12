@@ -1,4 +1,3 @@
-//! ACP session protocol and bound mount/model state. Host owns native runtime actions.
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}};
 use async_trait::async_trait;
 use agent_client_protocol::McpServer;
@@ -15,7 +14,6 @@ pub struct PreparedMounts<H: Host> {
     pub mcp_catalog: Vec<acp_types::McpCatalogMount>,
 }
 
-/// Strong native handles are retained by the protocol state without copying registries.
 #[async_trait]
 pub trait Host: Send + Sync + Sized + 'static {
     type Tools: Clone + Send + Sync;
@@ -43,7 +41,6 @@ pub struct BoundSession<H: Host> {
     pub model: Arc<tokio::sync::Mutex<String>>,
 }
 
-/// VibeWindow 原生会话和提示运行时的 ACP 后端。
 pub struct VibeWindowBackend<H: Host> {
     host: H,
     tenant: TenantScope,
@@ -52,7 +49,6 @@ pub struct VibeWindowBackend<H: Host> {
 
 impl<H: Host> VibeWindowBackend<H> {
     pub fn new(tenant: TenantScope) -> Self where H: Default { Self::with_host(tenant, H::default()) }
-    /// 创建绑定固定租户作用域的 ACP 后端。
     pub fn with_host(tenant: TenantScope, host: H) -> Self {
         Self { host, tenant, sessions: Mutex::new(HashMap::new()) }
     }
@@ -159,7 +155,6 @@ fn message_text(parts: &[message::Part]) -> String {
 }
 
 pub fn backend_history(mut history: Vec<message::WithParts>) -> Vec<BackendHistoryEntry> {
-    // 原生存储按新到旧返回；同毫秒内依靠单调递增消息 ID 恢复因果顺序。
     history.sort_by(|left, right| {
         message_time(&left.info)
             .cmp(&message_time(&right.info))
@@ -233,8 +228,6 @@ impl<H: Host> SessionBackend for VibeWindowBackend<H> {
             managed,
         )
         .await?;
-        // Invocation checkpoints are bound to the committed revision. Failed writes
-        // retain both the previous mounts and their replayable checkpoint generation.
         self.host.save_mounts(&bound.scope, &id, &prepared).await?;
         prepared.response.revision = revision;
         let mut sessions = self.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

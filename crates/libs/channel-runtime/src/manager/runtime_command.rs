@@ -1,10 +1,5 @@
-//! 非 CLI 通道运行时命令的解析与分类。
-//!
-//! 本模块把聊天消息中的斜杠命令转换为明确枚举，供处理层统一执行。
-
 use super::*;
 
-/// 通道运行时可识别的控制命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChannelRuntimeCommand {
     Help(String),
@@ -16,15 +11,10 @@ pub enum ChannelRuntimeCommand {
     ListProjects,
     ShowProject,
     SelectProject(String),
-    /// 展示可用 provider。
     ShowProviders,
-    /// 切换当前会话 provider。
     SetProvider(String),
-    /// 展示当前模型。
     ShowModel,
-    /// 切换当前模型。
     SetModel(String),
-    /// 开启新会话并清理当前上下文。
     NewSession,
     ClearSession,
     ListSessions,
@@ -35,29 +25,18 @@ pub enum ChannelRuntimeCommand {
     ForkSession(String),
     CompactSession(String),
     ResetSession(String),
-    /// 进入或处理任务模式。
     TaskMode,
-    /// 请求一次性允许所有工具/命令。
     RequestAllToolsOnce,
-    /// 为单个工具创建待确认授权请求。
     RequestToolApproval(String),
-    /// 确认待授权请求并可能持久化。
     ConfirmToolApproval(String),
-    /// 允许当前待审批请求，仅作用于本次调用。
     ApprovePendingRequest(String),
-    /// 拒绝当前待审批请求。
     DenyToolApproval(String),
-    /// 列出当前作用域内待处理授权。
     ListPendingApprovals,
-    /// 直接批准单个工具。
     ApproveTool(String),
-    /// 撤销单个工具的批准。
     UnapproveTool(String),
-    /// 列出现有授权配置与运行时状态。
     ListApprovals,
 }
 
-/// 先用帮助目录校验参数，再转换为显式命令；所有斜杠错误均被消费。
 pub fn parse_runtime_command(
     _channel_name: &str,
     content: &str,
@@ -125,26 +104,12 @@ pub fn parse_runtime_command(
     })
 }
 
-/// 判断字符串是否可作为运行时命令尾部 token。
-///
-/// 参数：`value` 是候选 token。
-///
-/// 返回值：非空且只包含受限 ASCII 字符时返回 `true`。
-///
-/// 错误处理：该函数不产生错误。
 pub fn is_runtime_token(value: &str) -> bool {
     let token = value.trim();
     !token.is_empty()
         && token.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | ':'))
 }
 
-/// 生成人类可读的授权目标标签。
-///
-/// 参数：`tool_name` 是工具名或内部一次性全工具 token。
-///
-/// 返回值：用于回复消息的显示名称。
-///
-/// 错误处理：该函数不产生错误。
 pub fn approval_target_label(tool_name: &str) -> String {
     if tool_name == APPROVAL_ALL_TOOLS_ONCE_TOKEN {
         "all tools/commands (one-time bypass token)".to_string()
@@ -153,13 +118,6 @@ pub fn approval_target_label(tool_name: &str) -> String {
     }
 }
 
-/// 判断命令是否属于授权管理范围。
-///
-/// 参数：`command` 是已解析的运行时命令。
-///
-/// 返回值：授权创建、确认、拒绝、撤销或列表命令返回 `true`。
-///
-/// 错误处理：该函数不产生错误。
 pub fn is_approval_management_command(command: &ChannelRuntimeCommand) -> bool {
     matches!(
         command,

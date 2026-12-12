@@ -1,4 +1,3 @@
-/// parsed_cmd 全是 read → Read；全是 read/search/list（探索类）→ Search；含 unknown → `None`
 use super::*;
 
 pub(crate) fn kind_from_parsed_cmds(types: &[&str]) -> Option<ToolKind> {
@@ -17,7 +16,6 @@ pub(crate) fn kind_from_parsed_cmds(types: &[&str]) -> Option<ToolKind> {
     }
 }
 
-/// web_search_call / WebSearch / Extension 的 `action` → 标题（query、queries、url）
 pub(crate) fn web_action_title(action: &Value) -> String {
     let str_field = |key: &str| {
         action
@@ -45,15 +43,10 @@ pub(crate) fn web_action_title(action: &Value) -> String {
     }
 }
 
-// ─── 命令文本 ─────────────────────────────────────────────────────────────
-
-/// 去掉 `file://` 前缀
 pub(crate) fn strip_file_url(path: &str) -> &str {
     path.strip_prefix("file://").unwrap_or(path)
 }
 
-/// CommandExecution.command / exec_command.cmd：数组形式的 `[zsh, -lc, script]`
-/// 取 script，其余以空格拼接；字符串形式去掉 shell 包装前缀。
 pub(crate) fn command_from_value(value: &Value) -> String {
     match value {
         Value::String(cmd) => unwrap_shell_string(cmd).to_string(),
@@ -84,7 +77,6 @@ fn unwrap_shell_string(cmd: &str) -> &str {
         && matches!(flag, "-lc" | "-c")
     {
         let rest = rest.trim();
-        // 去掉整体包裹的引号
         for quote in ['\'', '"'] {
             if let Some(inner) = rest.strip_prefix(quote).and_then(|r| r.strip_suffix(quote)) {
                 return inner;
@@ -95,17 +87,14 @@ fn unwrap_shell_string(cmd: &str) -> &str {
     cmd
 }
 
-/// exec JS 里 `exec_command({cmd:"…"})` 的命令（D12：先正则取 cmd）
 static EXEC_CMD_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"exec_command\(\s*\{\s*"?cmd"?\s*:\s*("(?:[^"\\]|\\.)*")"#).unwrap()
 });
 static EXEC_WORKDIR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""?workdir"?\s*:\s*("(?:[^"\\]|\\.)*")"#).unwrap());
-/// exec JS 里直接调用的 MCP 工具：`tools.mcp__server__tool(`
 static EXEC_MCP_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"tools\.(mcp__[A-Za-z0-9_\-]+)\s*\(").unwrap());
 
-/// JS 字串字面量（双引号）→ 文本；JSON 解不了时按 JS 的 `\'` 再试，最后退回去引号原文。
 fn decode_js_string(literal: &str) -> String {
     if let Ok(text) = serde_json::from_str::<String>(literal) {
         return text;
@@ -116,12 +105,10 @@ fn decode_js_string(literal: &str) -> String {
     literal.trim_matches('"').to_string()
 }
 
-/// exec JS 源里能静态识别出的信息
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct ExecScript {
     pub cmds: Vec<String>,
     pub workdir: Option<String>,
-    /// `(server, tool)`
     pub mcp: Option<(String, String)>,
 }
 
@@ -140,7 +127,6 @@ pub(crate) fn parse_exec_script(input: &str) -> ExecScript {
     ExecScript { cmds, workdir, mcp }
 }
 
-/// 两段命令是否是同一条（空白归一后相等，或较长者以较短者开头）
 pub(crate) fn same_command(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let (a, b) = (norm(a), norm(b));
@@ -150,7 +136,6 @@ pub(crate) fn same_command(a: &str, b: &str) -> bool {
     a == b || a.starts_with(&b) || b.starts_with(&a)
 }
 
-/// exec 调用的标题：一条命令取其首行；多条命令首条加 `…`；都没有时退回 JS 源首行（D12）。
 pub(crate) fn exec_title(script: &ExecScript, input: &str) -> (ToolKind, String) {
     match script.cmds.as_slice() {
         [] => match &script.mcp {
@@ -168,22 +153,14 @@ pub(crate) fn exec_title(script: &ExecScript, input: &str) -> (ToolKind, String)
     }
 }
 
-// ─── 工具输出头 ───────────────────────────────────────────────────────────
-
-/// 输出头里提取的信息与正文
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct OutputHeader<'t> {
     pub body: &'t str,
     pub exit_code: Option<i32>,
     pub duration_ms: Option<u64>,
-    /// `Script failed` 之类
     pub failed: bool,
 }
 
-/// 去掉 `Script completed\nWall time X seconds\nOutput:\n`、
-/// `Chunk ID…\nWall time: X seconds\nProcess exited with code N\n…Output:\n`、
-/// `Exit code: N\nWall time: X seconds\nOutput:\n` 这类输出头。
-/// 只有前几行全部是已知头字段、且以 `Output:` 行结束时才剥离。
 pub(crate) fn strip_output_header(text: &str) -> OutputHeader<'_> {
     let mut header = OutputHeader {
         body: text,
@@ -236,7 +213,6 @@ pub(crate) fn strip_output_header(text: &str) -> OutputHeader<'_> {
     }
 }
 
-/// 旧版 shell 输出：`{"output":"…","metadata":{"exit_code":0,"duration_seconds":0.1}}`
 pub(crate) fn parse_legacy_shell_output(text: &str) -> Option<(String, Option<i32>, Option<u64>)> {
     if !text.trim_start().starts_with("{\"output\"") {
         return None;
@@ -261,5 +237,3 @@ pub(crate) fn parse_legacy_shell_output(text: &str) -> Option<(String, Option<i3
             .map(|s| (s * 1000.0).round() as u64),
     ))
 }
-
-// ─── diff ────────────────────────────────────────────────────────────────

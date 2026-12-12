@@ -1,5 +1,3 @@
-//! Existing-node fixtures cover common Dify fields and preserve vendor extensions.
-
 use super::*;
 
 #[test]

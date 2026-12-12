@@ -1,4 +1,3 @@
-//! Current jobs own their scroll viewport so batch actions remain visible.
 use super::*;
 use crate::message::{ListMessage as Action, SettingsMessage as S};
 use crate::state::{

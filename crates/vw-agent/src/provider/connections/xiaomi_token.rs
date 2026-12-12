@@ -1,4 +1,3 @@
-//! Catalog grants for the selected Xiaomi MiMo Token Plan region.
 use agent_provider::model_catalog::AuthorizedModels;
 use axum::http::{HeaderMap, HeaderValue};
 use model_transport::xiaomi_token::{accepts_key, region};

@@ -1,4 +1,3 @@
-//! Git route composition with the existing project-instance host adapter.
 use std::{future::Future, pin::Pin, sync::Arc};
 use crate::gateway::{ApiError, instance::with_instance};
 

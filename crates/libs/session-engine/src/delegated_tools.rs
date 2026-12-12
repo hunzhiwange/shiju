@@ -1,4 +1,3 @@
-//! Trusted capability policy resolution and tool composition.
 use tool_types::Tool;
 use config_agent::DelegateAgentConfig;
 use crate::capability_policy::resolve_skill_capabilities;

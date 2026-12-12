@@ -1,4 +1,3 @@
-//! Authorized native catalog import, with no activation or client-supplied paths.
 use super::*;
 use axum::{http::HeaderMap, routing::post};
 use std::path::PathBuf;
@@ -26,7 +25,6 @@ async fn import(
         return StatusCode::BAD_REQUEST.into_response();
     };
     let result = tokio::task::spawn_blocking(move || {
-        // Require both capabilities before storage or native configuration is opened.
         let (home, _) = crate::authorization::provider_editor_context(
             policy.0.as_deref(),
             &headers,

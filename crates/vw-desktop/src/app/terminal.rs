@@ -1,4 +1,3 @@
-//! Desktop Shell selection and local terminal authorization adapter.
 pub use desktop_terminal::{
     TerminalTheme, build_palette, truncate_string_to_limit, truncate_terminal_content,
 };
@@ -141,7 +140,6 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
 }
 
 
-/// Open a local directory without interpreting it as shell code or an `open` option.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_local_directory(path: &str) -> std::io::Result<()> {
     if !crate::app::config::gateway_client_endpoint().is_loopback() {

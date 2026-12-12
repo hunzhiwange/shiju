@@ -1,4 +1,3 @@
-//! Instance/tenant assembly and compatibility imports for shared contracts.
 use axum::http::HeaderMap;
 use vw_api_transport::TenantScope;
 use crate::gateway::{ApiError, instance::{InstanceQuery, with_instance}};

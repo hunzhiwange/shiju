@@ -55,7 +55,6 @@ fn codex_plugin_compat_t57_switches_version_at_turn_boundary() {
     assert_eq!(discovery.enabled[0].manifest.version.as_deref(), Some("1"));
     done_rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
     worker.join().unwrap();
-    // Persistent MCP/context clones contain data only; they must not keep a lifecycle lease.
     drop(context);
     let next = capture(&c);
     let next_context = next.data.clone();

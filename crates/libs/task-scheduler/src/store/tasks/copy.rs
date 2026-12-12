@@ -29,7 +29,6 @@ use super::{
     upsert_meta, write_related_task_metadata,
 };
 
-// Attachment ids are local to each task and are referenced directly by its description.
 pub(in crate::store) const COPY_ATTACHMENTS: &str = "
     INSERT INTO scheduler_task_attachments (
         platform_id, company_id, project_id, task_id, id, name, size_bytes, content, created_at_ms

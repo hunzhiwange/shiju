@@ -121,7 +121,6 @@ pub(super) async fn gated_refresh(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
             reply.len(),
         ).as_bytes()).await.unwrap();
-        // Keep listening until the waiters finish so any second request is observable.
         let _ = listener.accept().await.unwrap();
         panic!("a second alpha refresh reached the HTTP server");
     });
@@ -453,7 +452,6 @@ async fn auth6_codex_rotation_rejects_invalid_or_stale_input() {
         seen.await.unwrap();
         let fixture = root.path().join("outside-rotation");
         std::fs::write(&fixture, next.to_string()).unwrap();
-        // Emulate a process that already has access to the file and ignores the advisory lease.
         assert!(
             std::process::Command::new("find")
                 .arg(root.path().join(".managed-v1"))

@@ -1,5 +1,3 @@
-//! Read-only queries over canonical ledger records. Authorization is bound by the
-//! caller's project and host, never by query parameters. Archived detail is absent.
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -34,7 +32,6 @@ fn storage(_: rusqlite::Error) -> UsageLogsError {
 pub struct UsageLogDetail {
     pub record: UsageRecord,
     pub status_code: Option<u16>,
-    /// Fixed public message from the failure enum; no upstream body is returned.
     pub error_message: Option<String>,
 }
 
@@ -42,18 +39,14 @@ pub struct UsageLogDetail {
 pub struct UsageSourceDistribution {
     pub app: String,
     pub kind: UsageSourceKind,
-    /// Canonical requests associated with this source, not identity/event count.
     pub counts: UsageRequestCounts,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UsageLogResult {
     pub page: UsagePage<UsageLogDetail>,
-    /// Counts and distribution cover all matched records before pagination.
     pub counts: UsageRequestCounts,
-    /// Multi-source canonical records may appear in more than one group.
     pub sources: Vec<UsageSourceDistribution>,
-    /// Distinct HTTP codes under the other filters, before pagination.
     pub status_codes: Vec<u16>,
 }
 
@@ -78,9 +71,6 @@ fn digest(value: &impl Serialize) -> Result<String, UsageLogsError> {
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
-/// Shared effective filter for totals, rows and source distribution. The ledger
-/// already stores canonical requests; suspected duplicates remain visible until
-/// evidence-based reconciliation. Source predicates must match the same source.
 pub fn effective_usage_log_filter(
     record: &UsageRecord,
     filter: &UsageFilter,
@@ -121,9 +111,6 @@ fn count(counts: &mut UsageRequestCounts, record: &UsageRecord) {
     counts.unknown_cost_requests += u64::from(record.cost.source == UsageCostSource::Unknown);
 }
 
-/// The caller resolves the authenticated host and scope before invoking this API.
-/// One SQLite read snapshot keeps count, detail, revision and distribution aligned.
-/// Stable ordering is start time descending, then canonical ID descending.
 pub fn query_usage_logs(
     connection: &Connection,
     scope: &ProjectScope,
@@ -135,7 +122,6 @@ pub fn query_usage_logs(
     query_usage_logs_inner(connection, scope, host, query, time_zone, now, None)
 }
 
-/// Numbered pages use the same filtered snapshot and ordering as cursor pagination.
 pub fn query_usage_log_page(
     connection: &Connection,
     scope: &ProjectScope,
@@ -174,7 +160,6 @@ fn query_usage_logs_inner(
         .map_err(|_| UsageLogsError::InvalidInput)?;
     let range = match &cursor {
         Some(cursor) if cursor.binding == binding => {
-            // A cursor may freeze a live range, but cannot introduce invalid bounds.
             let frozen = match cursor.range.start_unix_seconds {
                 Some(start) => UsageRange::Absolute {
                     start_unix_seconds: start,
@@ -252,7 +237,6 @@ fn query_usage_logs_inner(
     let offset = page.map_or(0, |page| {
         let limit = u64::from(limit);
         let last_page = counts.total_requests.div_ceil(limit).max(1);
-        // Clamp after counting the filtered snapshot, in case rows changed since the request.
         ((page.min(last_page) - 1) * limit) as usize
     });
     let mut remaining = records.into_iter().skip(offset).filter(|v| cursor.as_ref().is_none_or(|cursor| {
@@ -273,8 +257,6 @@ fn query_usage_logs_inner(
     })
 }
 
-/// Missing and out-of-scope IDs both return None. Never queries source file paths
-/// or the stored free-form error column, and does not backfill/mutate on reads.
 pub fn get_usage_log_detail(
     connection: &Connection,
     scope: &ProjectScope,

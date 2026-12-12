@@ -1,5 +1,3 @@
-//! 代码模式和工作模式共用的工作区资源面板。
-
 use std::path::Path;
 
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
@@ -519,7 +517,6 @@ impl<Message> Widget<Message, Theme, Renderer> for ResourceHeader<'_, Message> {
     ) -> layout::Node {
         let inline =
             self.layouts[0].as_widget_mut().layout(&mut tree.children[0], renderer, limits);
-        // The inline row gives its middle, fill-width tab strip whatever the other widgets leave.
         if inline.children()[1].size().width >= self.min_strip_width {
             self.active = 0;
             inline

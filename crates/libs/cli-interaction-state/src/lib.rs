@@ -1,20 +1,3 @@
-//! TUI 的统一状态容器。
-//!
-//! 本模块负责承接 Phase 2 里的状态层闭环，不直接处理 terminal I/O、gateway 请求
-//! 或 renderer 绘制细节。这里收口三类稳定职责：
-//! - `TuiState`：messages、scroll、status、tasks、prompt、overlays、session metadata
-//! - snapshot 边界：`ChatSession` 与内部状态之间的双向转换
-//! - reducer/selectors 的共享数据结构与辅助方法
-//!
-//! 当前实现刻意保持保守：
-//! - `calls` 仍作为持久化边界上的原始 JSON 保留，不在此 slice 里强行解释
-//! - `message_ids` 与 `think_timing` 通过 session metadata 一并保留，避免 round-trip
-//!   时丢失共享层已有信息
-//! - 当前 runtime pipeline 已覆盖 delta/step/terminal，并把 delta 中约定俗成的
-//!   tool/thinking transport 片段规整为独立 `UiMessage`
-//! - question/todo 之外的更高阶 grouped/collapsed 视图仍留给后续 slice，不在这里
-//!   过早引入 renderer 专用状态
-
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -74,10 +57,6 @@ pub use reducer::{
     TuiAction, TuiTerminalUpdate, TuiToolCallUpdate, TuiToolResultUpdate, reduce_tui_state,
 };
 pub use runtime_pipeline::apply_runtime_event;
-/// 滚动窗口的最小状态。
-///
-/// 当前滚动状态保留“消息索引锚点”，同时记录 viewport 行高与宽度，
-/// 让 selectors 能按真实 wrap/height cache 推导稳定窗口。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiScrollState {
     pub top_message: usize,
@@ -106,7 +85,6 @@ impl Default for TuiScrollState {
 }
 
 impl TuiScrollState {
-    /// 将滚动位置对齐到 grouped transcript 的稳定锚点上。
     pub(crate) fn clamp_to_anchors(&mut self, anchors: &[usize]) {
         if anchors.is_empty() {
             self.top_message = 0;
@@ -119,7 +97,6 @@ impl TuiScrollState {
         self.refresh_sticky_from_anchors(anchors, anchor_index);
     }
 
-    /// 让滚动位置对齐到最后一个 grouped transcript 锚点。
     pub(crate) fn snap_to_tail_anchors(&mut self, anchors: &[usize]) {
         if let Some(anchor) = anchors.last().copied() {
             self.top_message = anchor;
@@ -157,9 +134,6 @@ fn anchor_index_for_message(anchors: &[usize], message_index: usize) -> usize {
     anchors.iter().rposition(|anchor| *anchor <= message_index).unwrap_or_default()
 }
 
-/// 状态线的基础输入。
-///
-/// 这里不直接存放渲染后的文案，只保留后续 status selector 会稳定消费的源数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiStatusState {
     pub session_title: String,
@@ -183,24 +157,14 @@ impl Default for TuiStatusState {
     }
 }
 
-/// question/todo 相关的任务状态。
-///
-/// Phase 2 先让状态层直接承接已经在 overlay 模型中定义好的内部镜像类型，
-/// 后续 reducer/renderer 可直接复用，不需要再次接触共享层原始载荷。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TuiTaskState {
     pub pending_questions: Vec<UiQuestionOverlay>,
-    /// 当前 Workflow pause 的本地 typed question ID；不包含恢复 token。
     pub workflow_pause_request_id: Option<String>,
     pub todo_overlay: Option<UiTodoOverlay>,
     pub sync_error: Option<String>,
 }
 
-/// 单条持久化消息在内部状态里的附属元数据。
-///
-/// `UiMessage` 本身更偏向渲染模型，这里保留共享快照 round-trip 所需的补充信息：
-/// - `raw_message_id`：与 `ChatSession.message_ids` 对齐的原始 ID
-/// - `think_timing`：当前共享快照仍挂在 assistant 文本消息上的时间片数据
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TuiPersistedMessage {
     pub raw_message_id: Option<String>,
@@ -292,7 +256,6 @@ fn serialize_tool_result_message(message: &UiToolResult) -> String {
     format!("tool {}\n{}\n", message.tool_name, payload)
 }
 
-/// 会话预览的内部镜像结构。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiSessionPreview {
     pub id: String,
@@ -330,7 +293,6 @@ impl From<&ChatSessionMeta> for TuiSessionPreview {
 }
 
 impl TuiSessionPreview {
-    /// 从完整快照推导一份轻量预览。
     pub fn from_chat_session(session: &ChatSession) -> Self {
         Self {
             id: session.id.clone(),
@@ -345,7 +307,6 @@ impl TuiSessionPreview {
     }
 }
 
-/// 当前会话的持久化元信息。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TuiSessionState {
     pub fork_execution_started: Option<bool>,
@@ -355,14 +316,12 @@ pub struct TuiSessionState {
     pub created_ms: u64,
     pub updated_ms: u64,
     pub scope: Option<String>,
-    /// session_ui snapshot 对应的持久化文件路径，不是当前 workspace root。
     pub path: Option<PathBuf>,
     pub preview: Option<TuiSessionPreview>,
     pub persisted_calls: Vec<Value>,
     pub persisted_messages: Vec<TuiPersistedMessage>,
 }
 
-/// 当前工作区与本地项目上下文的内部镜像。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TuiProjectContextState {
     pub workspace_root: Option<PathBuf>,
@@ -371,10 +330,6 @@ pub struct TuiProjectContextState {
     pub memory_evidence: Option<UiMemoryEntry>,
 }
 
-/// TUI 可消费的轻量模型目录项。
-///
-/// 这里不直接复用 provider resolver 的完整模型结构，避免把配置态与 UI suggestion
-/// 表面强耦合在一起。当前只保留 slash command 选择模型所需的最小字段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiModelCatalogEntry {
     pub provider_id: String,
@@ -386,10 +341,6 @@ pub struct TuiModelCatalogEntry {
 impl TuiModelCatalogEntry {
 }
 
-/// runtime pipeline 在一次流式 turn 内部维护的瞬时状态。
-///
-/// 这些字段不会进入 snapshot，也不会跨 turn 保留；
-/// 它们仅用于把 transport 层分块文本稳定规整为 `UiMessage`。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TuiRuntimeState {
     pub active_plan_run_request_id: Option<String>,
@@ -401,7 +352,6 @@ pub struct TuiRuntimeState {
     pub last_event_time_ms: Option<u64>,
 }
 
-/// TUI 的顶层状态容器。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TuiState {
     pub messages: Vec<UiMessage>,
@@ -432,12 +382,6 @@ pub struct TuiState {
 }
 
 impl TuiState {
-    /// 从共享层 `ChatSession` 快照恢复出内部状态。
-    ///
-    /// 当前恢复策略遵循“持久化两层化”：
-    /// - 文本消息进入 `UiMessage`
-    /// - `message_ids`/`think_timing`/`calls` 保存在 session metadata，供 round-trip 使用
-    /// - `steps` 转成 `UiMessage::Step`，为后续 grouped/collapsed 渲染铺底
     pub fn from_chat_session(session: &ChatSession) -> Self {
         let mut state = Self::default();
         let active_terminal = terminal_from_snapshot(session);
@@ -564,16 +508,6 @@ impl TuiState {
         state
     }
 
-    /// 将内部状态重新压回共享层 `ChatSession` 快照。
-    ///
-    /// 当前回写共享层已经稳定定义的持久化交集：
-    /// - user/assistant/system/tool 文本消息
-    /// - `message_ids` 与 `think_timing`
-    /// - 原始 `calls` JSON
-    /// - step 统计信息
-    ///
-    /// 其他更细粒度的 thinking/tool-call UI 消息会继续留在内部状态里，等待后续子任务
-    /// 决定持久化策略。
     pub fn to_chat_session(&self) -> ChatSession {
         let mut messages = Vec::new();
         let mut message_ids = Vec::new();
@@ -598,10 +532,6 @@ impl TuiState {
             }
 
             if let UiMessage::Step(step) = message {
-                // `ChatSessionStep.index` 在 sqlite 中是 `(session_id, step_index)` 主键的一部分。
-                // 但 TUI live runtime 的 step 编号会在每个 turn 内从 1 重新开始，所以这里要在
-                // 序列化阶段把整段 transcript 里的 step 重新编号成 session 内唯一序号，避免
-                // 多 turn 持久化时因为重复 step_index 导致整笔事务回滚。
                 let mut snapshot_step = snapshot_step_from_ui_step(step);
                 snapshot_step.index =
                     u32::try_from(steps.len().saturating_add(1)).unwrap_or(u32::MAX);
@@ -621,7 +551,6 @@ impl TuiState {
         }
     }
 
-    /// 向状态尾部追加一条新消息，并同步 session preview。
     pub fn append_message(&mut self, mut message: UiMessage) {
         attach_session_id(self.session.session_id.as_deref(), &mut message);
 
@@ -637,28 +566,20 @@ impl TuiState {
         self.clamp_scroll();
     }
 
-    /// 基于当前消息序列刷新可搜索文本缓存。
     pub(crate) fn refresh_search_index(&mut self) {
         self.search_index.rebuild(&self.messages);
     }
 
-    /// 只刷新一条消息对应的 searchable text cache entry。
     pub(crate) fn refresh_search_index_for_message(&mut self, message_index: usize) {
         self.search_index.refresh_message(&self.messages, message_index);
     }
 
-    /// 基于当前消息序列刷新 grouped transcript 投影视图缓存。
-    ///
-    /// 当前缓存只收口顶层 transcript item 边界与消息锚点，
-    /// 为 S4-2a 的 virtual window 与 scroll anchor 提供统一输入，
-    /// 后续 wrap/height cache 会在此基础上继续扩展。
     pub(crate) fn refresh_transcript_projection(&mut self) {
         self.transcript = derive_transcript_projection_cache(&self.messages);
         self.transcript_layout.reconcile_projection(&self.messages, &self.transcript);
         self.refresh_transcript_layout_for_current_width();
     }
 
-    /// 为当前 viewport width 预热对应的 transcript layout bucket。
     pub(crate) fn refresh_transcript_layout_for_current_width(&mut self) {
         let content_width = self.scroll.viewport_width;
         self.transcript_layout.rebuild_width(
@@ -669,12 +590,10 @@ impl TuiState {
         );
     }
 
-    /// 只刷新一条消息所属 transcript item 的 wrap/height cache。
     pub(crate) fn refresh_transcript_layout_for_message(&mut self, message_index: usize) {
         self.transcript_layout.refresh_message(&self.messages, &self.transcript, message_index);
     }
 
-    /// 依据当前消息与会话元信息刷新预览数据。
     pub(crate) fn refresh_session_preview(&mut self) {
         let Some(session_id) = self.session.session_id.as_ref() else {
             self.session.preview = None;
@@ -694,7 +613,6 @@ impl TuiState {
         });
     }
 
-    /// 将滚动位置钳制到当前消息数量允许的范围内。
     pub(crate) fn clamp_scroll(&mut self) {
         let anchors = self.transcript.anchors();
         if self.scroll.follow_tail {

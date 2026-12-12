@@ -1,5 +1,3 @@
-//! 系统设置中 embedding routes 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::{
     danger_action_btn_style, primary_action_btn_style, rounded_action_btn_style,
     settings_divider, settings_error_banner, settings_group_card,
@@ -61,7 +59,6 @@ fn template_button(
         .into()
 }
 
-/// 构建记忆配置中的嵌入路由页签。
 pub fn embedded_view<'a>(s: &'a EmbeddingRoutesSettingsState, style: ViewStyle<'_>) -> Element<'a, Message> {
 
     let header = row![

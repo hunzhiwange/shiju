@@ -1,4 +1,3 @@
-//! Read-only marketplace metadata; reading never installs or authenticates a package.
 use plugin_types::PluginIdentity;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -71,7 +70,6 @@ struct RawEntry {
     #[serde(flatten)]
     metadata: serde_json::Map<String, Value>,
 }
-/// Load the first supported layout, or an explicitly selected supported manifest.
 pub fn load_plugin_marketplace(input: &Path) -> Result<PluginMarketplace> {
     let (root, manifest) = if input.is_dir() {
         let root = fs::canonicalize(input)?;
@@ -291,7 +289,6 @@ fn resolve(root: &Path, manifest: &Path, value: &Value) -> Result<MarketplaceSou
     }
 }
 
-/// A named local catalog, kept outside all original packages.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarketplaceRegistration {
@@ -304,7 +301,6 @@ struct Registrations {
     schema_version: u32,
     marketplaces: Vec<MarketplaceRegistration>,
 }
-/// Read registered local catalogs. This does not fetch remote data or install a package.
 pub fn list_plugin_marketplaces(config_dir: &Path) -> Result<Vec<MarketplaceRegistration>> {
     let path = config_dir.join("plugin-marketplaces.json");
     let metadata = match fs::symlink_metadata(&path) {
@@ -328,7 +324,6 @@ pub fn list_plugin_marketplaces(config_dir: &Path) -> Result<Vec<MarketplaceRegi
     }
     Ok(state.marketplaces)
 }
-/// Register an existing local catalog; Git/npm entries within it use their audited factories.
 pub fn add_plugin_marketplace(config_dir: &Path, source: &Path) -> Result<MarketplaceRegistration> {
     use std::io::Write;
     let root = source.canonicalize().context("marketplace requires an existing local catalog")?;
@@ -366,7 +361,6 @@ pub fn add_plugin_marketplace(config_dir: &Path, source: &Path) -> Result<Market
     super::installed_state::sync_dir(config_dir)?;
     Ok(MarketplaceRegistration { name: marketplace.name, root })
 }
-/// Read the current catalog at a previously registered root, preserving its exact identity.
 pub fn read_registered_marketplace(config_dir: &Path, name: &str) -> Result<PluginMarketplace> {
     let entry = list_plugin_marketplaces(config_dir)?
         .into_iter()

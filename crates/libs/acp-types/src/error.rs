@@ -1,5 +1,3 @@
-//! 基础 ACP 错误类型定义。
-
 #[derive(Debug, thiserror::Error)]
 pub enum AcpError {
     #[error("acp command is empty")]

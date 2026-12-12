@@ -1,5 +1,3 @@
-//! Host-internal resolution of a scoped Gemini access token.
-
 use super::{
     credential_file::{AccountCredential, CredentialFileStore, GeminiCredential},
     credential_lease::{refresh_publication_error, refresh_publication_lease},
@@ -21,7 +19,6 @@ fn valid_token(token: &str) -> bool {
 }
 const DEFAULT_LIFETIME_SECONDS: i64 = 3_600;
 
-/// Scope supplied by the authenticated host owner, never request headers.
 #[derive(Clone, Copy)]
 pub struct GeminiScope<'a> {
     pub tenant: &'a TenantScope,
@@ -38,7 +35,6 @@ impl GeminiRefresh {
         Ok(Self { oauth: GeminiOAuth::new()? })
     }
 
-    /// Resolve a managed account's access token for use on the authorized host.
     pub async fn access_token(
         &self,
         credentials: &CredentialFileStore,

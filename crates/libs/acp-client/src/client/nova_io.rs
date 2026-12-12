@@ -1,4 +1,3 @@
-//! Normalize Nova 1.1.65 permission callbacks and unsuccessful turn outcomes.
 use super::*;
 
 pub(super) struct NovaReader<R> {

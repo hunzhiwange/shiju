@@ -1,5 +1,3 @@
-//! WebView 初始化脚本生成。
-
 use std::path::Path;
 
 pub fn build_init_script(
@@ -34,7 +32,6 @@ pub fn build_init_script(
                 const effectiveTarget = target || document.querySelector('base[target]')?.target;
                 if (effectiveTarget?.toLowerCase() !== '_blank') return;
 
-                // Keep the browser's default link activation and only change its destination frame.
                 link.setAttribute('target', '_self');
                 setTimeout(() => {{
                     if (link.getAttribute('target') !== '_self') return;

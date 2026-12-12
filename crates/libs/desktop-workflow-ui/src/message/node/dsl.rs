@@ -1,4 +1,3 @@
-//! Raw DSL editor actions and clipboard/focus effects.
 use super::*;
 use desktop_ui_controls::text_editor_context_menu::{
     focus_editor_task, paste_action, paste_task, selection_copy_task, selection_cut_task,

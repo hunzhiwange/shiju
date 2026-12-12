@@ -1,5 +1,3 @@
-//! Authorized, bounded streaming probe using the production protocol observer.
-
 use std::time::Duration;
 
 use reqwest::{StatusCode, header};
@@ -38,8 +36,6 @@ pub struct StreamProbe {
 }
 
 impl StreamProbe {
-    /// Use an owner already authorized for diagnostics on this execution host.
-    /// Call on a blocking thread. Only provider and model identities are accepted.
     pub fn prepare(
         database: &GlobalDatabase,
         accounts: &AuthAccountStore,
@@ -52,7 +48,6 @@ impl StreamProbe {
         Ok(Self { target })
     }
 
-    /// Run within the diagnostic job's permit and cancellation scope.
     pub async fn run(
         self,
         accounts: &AuthAccountStore,
@@ -183,7 +178,6 @@ async fn read_stream(
     let mut last = started;
     let mut max_gap = None;
     loop {
-        // Keepalives and metadata do not extend either event deadline.
         let deadline = last + EVENT_TIMEOUT;
         if Instant::now() >= deadline {
             return Err(DiagnosticFailureCode::Timeout);

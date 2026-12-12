@@ -1,4 +1,3 @@
-//! 权限请求管理路由模块
 #![cfg(not(target_arch = "wasm32"))]
 
 use axum::Json;

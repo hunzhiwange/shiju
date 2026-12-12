@@ -1,5 +1,3 @@
-//! 桌面活动端点与作用域装配测试。
-
 #[test]
 fn gateway_client_binds_configured_endpoint_without_network_access() {
     let client =

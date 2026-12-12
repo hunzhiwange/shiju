@@ -1,5 +1,3 @@
-//! 文件视图的数据解析与列表裁剪。
-
 use std::collections::HashMap;
 use std::path::Path;
 

@@ -1,4 +1,3 @@
-//! OpenClaw defaults publication under the shared provider transaction.
 pub use app_openclaw_config_rules::defaults::*;
 use app_provider_native::providers::{
     live::{commit::{AppState, ProviderTransactions}, write_guard::WriteError},
@@ -6,7 +5,6 @@ use app_provider_native::providers::{
 };
 use vw_api_transport::id::TenantScope;
 
-/// Snapshot, preparation and publication share the provider/model physical lock.
 pub fn set_agents_defaults(
     files: &mut OpenClawFiles,
     tx: &ProviderTransactions,

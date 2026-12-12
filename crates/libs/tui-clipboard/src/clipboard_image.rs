@@ -1,12 +1,9 @@
-//! 系统剪贴板图片到 TUI 内存附件的窄边界。
-
 use std::io::Write;
 
 use image::{ColorType, ImageEncoder, codecs::png::PngEncoder};
 
 use tui_contracts::event::{V3Attachment, V3AttachmentKind};
 
-// Keep both decoded pixels and encoded attachments within the existing 5 MiB boundary.
 const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 
 pub fn is_image_paste_key(event: crossterm::event::KeyEvent) -> bool {
@@ -63,7 +60,6 @@ fn encode_rgba_as_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, S
 #[path = "clipboard_image_tests.rs"]
 mod tests;
 
-// Enforce the output limit while encoding, before a PNG allocation can grow past it.
 struct BoundedPngWriter<'a>(&'a mut Vec<u8>);
 
 impl Write for BoundedPngWriter<'_> {
@@ -84,8 +80,6 @@ impl Write for BoundedPngWriter<'_> {
 #[path = "terminal_req_03_tests.rs"]
 mod terminal_req_03_tests;
 
-/// Recognize a single existing image path without evaluating shell syntax.
-/// Reading the file and enforcing workspace permissions remain request-boundary work.
 pub fn image_path_attachment(pasted: &str) -> Option<V3Attachment> {
     let path = normalize_pasted_path(pasted)?;
     if !path.is_file() {
@@ -110,7 +104,6 @@ pub fn image_path_attachment(pasted: &str) -> Option<V3Attachment> {
 }
 
 fn normalize_pasted_path(pasted: &str) -> Option<std::path::PathBuf> {
-    // Reject before trimming: even trailing newlines belong to text pastes.
     if pasted.chars().any(char::is_control) {
         return None;
     }
@@ -153,8 +146,6 @@ fn normalize_pasted_path(pasted: &str) -> Option<std::path::PathBuf> {
     if value.is_empty() {
         return None;
     }
-    // Windows separators are literal; POSIX escaping only unescapes a following
-    // space, quote or backslash. No variables, substitutions or expansion run.
     let windows = cfg!(windows);
     let mut normalized = String::new();
     let mut chars = value.chars();

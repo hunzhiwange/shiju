@@ -1,10 +1,7 @@
-// 本文件验证 Lark 与飞书配置元数据、默认值及群聊回复辅助规则。
-
 use super::lark::{FeishuConfig};
 use crate::traits::ChannelConfig;
 
 #[test]
-// 两种平台外形相近，但元数据须独立以选择正确端点。
 fn feishu_metadata_are_distinct() {
     assert_eq!(FeishuConfig::name(), "Feishu");
     assert_eq!(FeishuConfig::desc(), "Feishu Bot");

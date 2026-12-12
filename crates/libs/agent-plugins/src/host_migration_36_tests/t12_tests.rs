@@ -1,5 +1,3 @@
-//! Agent declarations are exercised through the real plugin skill loader.
-
 use agent_config::runtime::Config;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

@@ -1,4 +1,3 @@
-//! Desktop mapping for local Web installation events.
 pub use desktop_web_install::{Event, State};
 
 use crate::app::message::ViewMessage;

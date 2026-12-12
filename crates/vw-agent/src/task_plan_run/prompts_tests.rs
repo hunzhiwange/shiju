@@ -1,4 +1,3 @@
-//! 真实宿主递归策略接线契约。
 #[test]
 fn execution_prompt_preserves_outer_task_and_allows_internal_orchestration() {
     let plan_abs = std::path::Path::new("/tmp/runtime-home/plan/task-orchestration");

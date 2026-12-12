@@ -1,5 +1,3 @@
-//! 工具栏 HTML、脚本与共享图标引用。
-
 const ARROW_LEFT_ICON: &str = include_str!("../../../../assets/icons/bootstrap/arrow-left.svg");
 const ARROW_RIGHT_ICON: &str = include_str!("../../../../assets/icons/bootstrap/arrow-right.svg");
 const RELOAD_ICON: &str = include_str!("../../../../assets/icons/bootstrap/arrow-clockwise.svg");
@@ -200,7 +198,6 @@ pub fn toolbar_address_script(address: &str) -> Result<String, serde_json::Error
     Ok(format!("window.VibeWindowToolbar?.setAddress({address});"))
 }
 
-/// Refresh visible controls without reloading the page or replacing the address.
 pub fn toolbar_locale_script(
     locale: config_ui::DesktopLocale,
 ) -> Result<String, serde_json::Error> {

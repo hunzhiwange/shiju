@@ -1,4 +1,3 @@
-//! 预览标签菜单的桌面消息映射。
 use crate::app::{Message, message::PreviewMessage};
 use desktop_editor::components::preview_panel::tabs;
 

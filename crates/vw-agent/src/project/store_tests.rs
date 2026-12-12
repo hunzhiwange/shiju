@@ -1,4 +1,3 @@
-//! 项目与调度存储的外键集成测试。
 use anyhow::Result;
 use agent_project::store::ProjectStore;
 use project_types::{Info, TimeInfo, Vcs, Icon, Commands};
@@ -9,7 +8,6 @@ use crate::agent_scheduler::store::AgentSchedulerStore;
 use crate::global_database::GlobalDatabase;
 
 #[test]
-// 调度记录仍引用项目时拒绝删除，用来锁定数据库外键边界。
 fn project_store_restricts_delete_while_scheduler_rows_exist() -> Result<()> {
     let temp_dir = tempfile::tempdir()?;
     let database_path = temp_dir.path().join("global").join("_index.sqlite3");

@@ -1,5 +1,3 @@
-//! 文件编辑器标签栏。空间不足时，右侧下拉列出其余打开的文件。
-
 use std::{collections::HashMap, fmt};
 
 use desktop_assets::assets::Icon;
@@ -197,7 +195,6 @@ pub(super) fn visible_tab_widths(
         remaining -= control_space;
     }
 
-    // 为当前文件预留位置，切换隐藏文件后可直接看到对应标签。
     let mut visible = vec![None; widths.len()];
     if let Some(active) = active {
         let width = widths[active].min(remaining - TAB_SPACING);

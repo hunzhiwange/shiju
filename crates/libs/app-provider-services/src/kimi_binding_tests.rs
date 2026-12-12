@@ -154,7 +154,6 @@ async fn provider_kimi_binding_commits_and_survives_ordinary_edits() {
     let f = Fixture::new();
     let scope = f.scope();
     f.register(scope, ACCOUNT, "fixture", AuthRegion::Global);
-    // A managed account exists, but an older host state has no explicit binding.
     assert_eq!(f.binding(scope), Ok(None));
     assert_eq!(
         f.store.use_kimi_account_binding(scope, &f.root, f.target()).await,
@@ -263,7 +262,6 @@ async fn provider_kimi_binding_recovers_publication_and_preserves_external_edits
         let scope = f.scope();
         f.register(scope, ACCOUNT, "fixture", AuthRegion::Global);
         let state = f.root.join("provider-live/aG9zdA/kimi.state.json");
-        // Older states must deserialize without a binding.
         fs::write(&state, r#"{"pointer":null,"mode":null,"mode_tenant":null}"#).unwrap();
         fs::set_permissions(&state, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(f.binding(scope), Ok(None));

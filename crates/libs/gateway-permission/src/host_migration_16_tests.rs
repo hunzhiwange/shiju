@@ -1,4 +1,3 @@
-//! Approval mapping, resolution and persistence use the real approval/config services.
 use super::*;
 use agent_config::runtime_schema as schema;
 use agent_config::runtime::AutonomyConfig;

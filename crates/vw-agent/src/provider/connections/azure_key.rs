@@ -1,5 +1,3 @@
-//! Resource-bound gateway API keys for Azure OpenAI and Microsoft Foundry.
-
 use std::collections::{BTreeSet, HashMap};
 
 use model_protocols::{
@@ -210,7 +208,6 @@ pub(in crate::provider) async fn discover(
         };
         let first = grants.model_ids.insert(model_id.clone());
         if !first {
-            // Routing must never depend on the order of conflicting inventory rows.
             return None;
         }
         let url = url.to_string();

@@ -1,4 +1,3 @@
-//! Shared local HTTP fixture for authentication and usage unit tests.
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener, task::JoinHandle};
 pub async fn oauth_server(
     status: &str,

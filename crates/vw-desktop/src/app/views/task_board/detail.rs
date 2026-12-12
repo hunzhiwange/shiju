@@ -530,7 +530,6 @@ pub(super) fn activity_author<'a>(app: &'a App, i18n: I18n, id: &'a str) -> &'a 
                     &gateway_endpoint::GatewayEndpoint::new(&server.host, server.port),
                 )
         }) {
-            // The gateway stores the local principal. The desktop account supplies its display name.
             return profile.name();
         }
     }
@@ -1092,7 +1091,6 @@ pub(super) fn with_field_modal<'a>(
         return stack![settings_inactive_view(base), time_tracking::modal(app, i18n, task, editor)]
             .into();
     }
-    // Keep the detail page in the same stack slot when the time tracking modal opens.
     let base = stack![base].into();
     if let Some(draft) = &state.prompt_draft
         && state.editor.is_none()

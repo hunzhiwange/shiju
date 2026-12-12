@@ -73,8 +73,6 @@ fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::R
         }),
         "conflicting Gemini model or authentication environment"
     );
-    // Retain administrator policies. Never replace an existing routing policy
-    // with a session override or silently borrow its account.
     #[cfg(target_os = "macos")]
     let system = std::path::Path::new("/Library/Application Support/GeminiCli/settings.json");
     #[cfg(not(target_os = "macos"))]
@@ -99,8 +97,6 @@ fn configure_native(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::R
     anyhow::ensure!(security.is_object(), "Gemini system security settings cannot be verified");
     security["auth"] = json!({"selectedType":"gateway"});
     settings["model"] = json!({"name":profile.model_alias});
-    // Native 0.66.0 resolves this last override for main, helper and compression
-    // requests, without changing tool permissions or executing any tools here.
     settings["modelConfigs"] = json!({"aliases":{}, "customAliases":{}, "overrides":[{"match":{},"modelConfig":{"model":profile.model_alias}}], "customOverrides":[]});
     let advanced = settings.as_object_mut().unwrap().entry("advanced").or_insert(json!({}));
     anyhow::ensure!(advanced.is_object(), "Gemini system advanced settings cannot be verified");

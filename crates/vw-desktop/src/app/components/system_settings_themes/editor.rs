@@ -1,4 +1,3 @@
-//! Theme editor host adapter.
 #[cfg(test)]
 pub(crate) fn existing_custom_ids(app: &App, exclude: Option<&str>) -> Vec<String> { domain::existing_custom_ids(&super::inputs(app), exclude) }
 #[cfg(test)]

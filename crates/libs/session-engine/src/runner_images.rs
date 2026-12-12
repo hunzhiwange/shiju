@@ -1,4 +1,3 @@
-//! Session runner implementation; instantiated with the concrete IO host.
 use super::*;
 
 pub fn build_image_turn_context_for_request<H: RunnerHost>(
@@ -14,9 +13,6 @@ pub fn build_image_turn_context_for_request<H: RunnerHost>(
     use agent_multimodal::{contains_image_markers, parse_image_markers};
     use model_types::ChatMessage;
 
-    // OCR itself is routed through the local gateway. Its nested request still
-    // contains the image marker, so it must reach the configured vision model
-    // without entering this preprocessing path again.
     if req.options.get(DISABLE_OCR_OPTION).and_then(Value::as_bool) == Some(true) {
         return Ok(None);
     }
@@ -45,7 +41,6 @@ pub fn build_image_turn_context_for_request<H: RunnerHost>(
         return Ok(None);
     }
 
-    // ACP 在协商后的 prompt 能力边界校验图片，不查询普通供应商模型目录。
     if is_acp_request(&req.options) {
         return Ok(None);
     }
@@ -66,7 +61,6 @@ pub fn build_image_turn_context_for_request<H: RunnerHost>(
         return Err("图片识别已取消".to_string());
     }
 
-    // 当前轮用户内容：非 resume 时取最后一条 user；resume 时全部按历史处理。
     let (history_messages, current_user_content) = if resume_history_only {
         (history, None)
     } else {

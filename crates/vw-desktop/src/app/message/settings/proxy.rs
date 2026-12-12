@@ -1,4 +1,3 @@
-//! 网络设置领域效果的宿主适配。
 use crate::app::{App, Message};
 use iced::Task;
 use super::messages::*;

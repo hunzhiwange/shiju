@@ -1,5 +1,3 @@
-//! Execution API boundary. Native observations and writes must be supplied by
-//! their domain owners before captured compositions can be previewed or applied.
 use super::*;
 use axum::{extract::Path, routing::{get, post}};
 use vw_api_project_profiles::ProjectProfileId;
@@ -81,8 +79,6 @@ async fn run(
             .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_project"))?;
         vw_agent_apps::providers::validate_identity(&context.target_host_id)
             .map_err(|_| (StatusCode::BAD_REQUEST, "invalid_host"))?;
-        // Reload policy on every request, including result and cancellation. A
-        // previously authorized operation ID can never act as a capability.
         let executor = if matches!(&action, Action::Apply(..) | Action::Cancel(_)) {
             (policy.1.maintenance)(
                 policy.0.as_deref(), &headers, &project, &context.target_host_id)
@@ -92,8 +88,6 @@ async fn run(
         }.map_err(|status| (status, "profile_access_denied"))?;
         if let Action::Operation(id) | Action::Cancel(id) = &action {
             if id.trim().is_empty() { return Err((StatusCode::BAD_REQUEST, "invalid_operation")); }
-            // No operation is admitted until native execution is wired. Never
-            // adopt another subsystem's operation IDs or acknowledge fake cancel.
             return Err((StatusCode::NOT_FOUND, "profile_operation_not_found"));
         }
         let store = ProjectProfileStore::new(
@@ -103,7 +97,6 @@ async fn run(
             let scope = vw_agent_apps::project_profiles::snapshot::SnapshotScope {
                 project: &project, target_host_id: &executor, group: context.scope,
             };
-            // Verify physical slot ownership even for read-only requests.
             op.current(&project, &executor, context.scope)?;
             match &action {
                 Action::Result => Ok(Ok(serde_json::json!({"result": op.application_result(&scope)?}))),
@@ -113,8 +106,6 @@ async fn run(
                         return Ok(Err((StatusCode::NOT_FOUND, "profile_not_found")));
                     };
                     if profile.version != *version { return Ok(Err((StatusCode::CONFLICT, "profile_version_conflict"))); }
-                    // No default PreviewState: an empty observation falsely
-                    // classifies valid references as missing. No selected write.
                     Ok(Err((StatusCode::SERVICE_UNAVAILABLE, if matches!(&action, Action::Preview(..)) {
                         "profile_observation_unavailable"
                     } else { "profile_execution_unavailable" })))

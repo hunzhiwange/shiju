@@ -1,39 +1,13 @@
-//! 为 TUI 启动和恢复执行短时、尽力而为的终端响应探测。
-//!
-//! Crossterm 公共辅助会等待两秒，本模块改用调用方截止时间；优先复制 stdio，必要时回退
-//! 到控制终端，缺少响应返回 `None`。探测只在事件流未启动或暂停时运行，并通过 Crossterm
-//! 解析器重放已消费字节，保留交错的用户输入。
-//! Short, best-effort terminal response probes for TUI startup and resume.
-//!
-//! Crossterm's public helpers wait up to two seconds for terminal responses. That is too long for
-//! TUI startup and resume, where unsupported terminals should simply fall back to conservative
-//! defaults.
-//! This module sends the same kinds of optional terminal queries with a caller-provided deadline,
-//! prefers duplicated stdio handles, falls back to the controlling terminal path when stdio is
-//! unavailable, and reports `None` when a response is unavailable.
-//!
-//! Probes run only while the crossterm event stream is absent or paused. Startup replays consumed
-//! terminal bytes through crossterm's parser so interleaved user input remains available after the
-//! probe completes.
-
 use std::time::Duration;
 
 #[cfg(unix)]
 mod startup_replay;
 
-/// 每组启动探测的默认墙钟时间预算。
-/// Default wall-clock budget for each startup probe group.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_millis(100);
 
-/// OSC 10 和 OSC 11 报告的终端默认前景色和背景色。
-/// Default terminal foreground and background colors reported by OSC 10 and OSC 11.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct DefaultColors {
-    /// 以 8 位 RGB 元组表示的默认前景色。
-    /// Default foreground color as an 8-bit RGB tuple.
     pub fg: (u8, u8, u8),
-    /// 以 8 位 RGB 元组表示的默认背景色。
-    /// Default background color as an 8-bit RGB tuple.
     pub bg: (u8, u8, u8),
 }
 
@@ -55,14 +29,10 @@ mod imp {
     use crossterm::event::KeyboardEnhancementFlags;
     use ratatui::layout::Position;
 
-    /// 超过此大小的粘贴留在终端队列中，由正常事件读取器处理。
-    /// Leave larger pastes in the terminal queue for the normal event reader.
     const MAX_TERMINAL_PROBE_BYTES: usize = 1024;
     const MAX_STARTUP_PROBE_BYTES: usize = 64 * 1024;
     const MAX_TERMINAL_CSI_BYTES: usize = 64;
 
-    /// TUI 一次性启动终端探测的结果。
-    /// Results from the TUI's one-shot startup terminal probe.
     #[derive(Debug, Clone, Copy, Eq, PartialEq)]
     pub struct StartupProbe {
         pub cursor_position: Option<Position>,
@@ -70,23 +40,12 @@ mod imp {
         pub keyboard_enhancement_supported: Option<bool>,
     }
 
-    /// 启动探测是否应查询增强键盘支持。
-    /// Whether the startup probe should query keyboard enhancement support.
     #[derive(Clone, Copy, Eq, PartialEq)]
     pub enum StartupKeyboardEnhancementProbe {
         Query,
         Skip,
     }
 
-    /// 探测独占终端输入时使用的临时句柄；优先复制 stdin/stdout，重定向环境中回退 `/dev/tty`。
-    /// 只有 reader 切换为非阻塞，析构时恢复原文件状态标志。
-    /// Temporary terminal handle used while a probe owns terminal input.
-    ///
-    /// The preferred path is duplicated stdin/stdout, because terminal replies are delivered to the
-    /// same input stream crossterm reads from. Some embedded or redirected environments expose a
-    /// controlling terminal without terminal stdio; in that case the handle falls back to
-    /// `/dev/tty`. Only the reader is switched to nonblocking mode, and its original file status
-    /// flags are restored when the handle is dropped.
     struct Tty {
         reader: File,
         writer: File,
@@ -94,14 +53,6 @@ mod imp {
     }
 
     impl Tty {
-        /// 为终端探测打开相互独立的 reader 和 writer，避免 reader 非阻塞使写入也产生 `WouldBlock`；
-        /// stdio 不可用但仍有控制终端时回退 `/dev/tty`。
-        /// Opens an isolated reader and writer for terminal probes.
-        ///
-        /// The reader and writer must be separate file descriptions so switching the reader into
-        /// nonblocking mode does not also make writes fail with `WouldBlock` under terminal
-        /// backpressure. Falling back to `/dev/tty` keeps embedded or redirected environments
-        /// usable when they still expose a controlling terminal.
         fn open() -> io::Result<Self> {
             let stdio_reader = dup_file(libc::STDIN_FILENO);
             let stdio_writer = dup_file(libc::STDOUT_FILENO);
@@ -209,7 +160,7 @@ mod imp {
                     .as_millis()
                     .min(libc::c_int::MAX as u128) as libc::c_int;
                 let result = unsafe {
-                    libc::poll(&mut fd, /*nfds*/ 1, timeout_ms)
+                    libc::poll(&mut fd, 1, timeout_ms)
                 };
                 if result > 0 {
                     return Ok((fd.revents & libc::POLLIN) != 0);
@@ -232,8 +183,6 @@ mod imp {
         }
     }
 
-    /// 复制进程 stdio 描述符，使探测清理只拥有副本。
-    /// Duplicates a process stdio descriptor so probe cleanup owns only the duplicate.
     fn dup_file(fd: libc::c_int) -> io::Result<File> {
         let duplicated = unsafe { libc::dup(fd) };
         if duplicated == -1 {
@@ -242,14 +191,6 @@ mod imp {
         Ok(unsafe { File::from_raw_fd(duplicated) })
     }
 
-    /// 在共享截止时间内查询 OSC 10/11 默认色；前景和背景必须成对可用，缺任一则返回 `Ok(None)`。
-    /// 两条查询先发送再读取，使支持终端拥有完整窗口，不支持终端也只等待一次。
-    /// Queries OSC 10 and OSC 11 default colors under one shared deadline.
-    ///
-    /// Foreground and background are only useful as a pair for palette calculations, so a missing
-    /// response from either slot returns `Ok(None)`. Both queries are sent before reading so a
-    /// terminal that supports palette replies gets the full bounded window to return both values,
-    /// while unsupported terminals still pay one bounded wait instead of one wait per slot.
     pub fn default_colors(timeout: Duration) -> io::Result<Option<DefaultColors>> {
         let mut tty = Tty::open()?;
         tty.write_all(b"\x1B]10;?\x1B\\\x1B]11;?\x1B\\")?;
@@ -259,24 +200,12 @@ mod imp {
         Ok(Some(colors))
     }
 
-    /// 正常输入轮询暂停时查询光标位置；复用启动解析器以吸收恢复前的焦点报告，
-    /// 避免焦点或光标响应泄漏到输入框。
-    /// Queries the terminal cursor position while normal input polling is paused.
-    ///
-    /// Resume can emit a focus report immediately before the cursor-position response. Reusing
-    /// the startup parser lets the probe find the response without leaking either sequence into
-    /// the composer.
     pub fn cursor_position(timeout: Duration) -> io::Result<Option<Position>> {
         let mut tty = Tty::open()?;
         tty.write_all(b"\x1B[6n")?;
         read_until(&mut tty, timeout, parse_cursor_position)
     }
 
-    /// 在共享截止时间内执行 TUI 启动所需的可选终端查询，并重放期间读取的按键、括号粘贴及半截序列。
-    /// Runs the optional terminal queries needed during TUI startup under one shared deadline.
-    ///
-    /// Bytes read while waiting for terminal responses are replayed through crossterm's event
-    /// parser so keys, bracketed paste, and incomplete sequences survive the startup probe.
     pub fn startup(
         timeout: Duration,
         keyboard_probe: StartupKeyboardEnhancementProbe,
@@ -297,13 +226,6 @@ mod imp {
         result
     }
 
-    /// 读取可用终端字节，直到解析器识别探测响应或超时；缓冲可能包含无关输入且本函数不重放，
-    /// 因此只能在正常轮询前或暂停期间的短暂独占窗口调用。
-    /// Reads available terminal bytes until `parse` recognizes a probe response or time expires.
-    ///
-    /// The accumulated buffer may include unrelated terminal input. This helper intentionally does
-    /// not try to replay those bytes, so callers must use it only during short, exclusive probe
-    /// windows before normal crossterm input polling begins or while that polling is paused.
     fn read_until<T>(
         tty: &mut Tty,
         timeout: Duration,
@@ -436,16 +358,6 @@ mod imp {
         None
     }
 
-    /// 增强键盘探测的解析状态；无键盘标志的主设备属性响应立即记为不支持，
-    /// 收到支持标志后仍应在截止时间内排空可能到达的 PDA 回退，避免泄漏到事件流。
-    /// Parser state for the keyboard enhancement probe.
-    ///
-    /// `UnsupportedFallback` records that a primary-device-attributes response arrived without
-    /// keyboard flags. Startup treats that as unsupported immediately, matching crossterm's
-    /// previous behavior and avoiding a fixed delay in terminals without the keyboard protocol.
-    /// `Supported` records that keyboard flags arrived, but the caller should still drain the PDA
-    /// fallback response if it arrives before the deadline so those bytes do not leak into the
-    /// normal event stream.
     #[derive(Debug, Clone, Copy, Eq, PartialEq)]
     enum KeyboardProbeState {
         Pending,
@@ -541,13 +453,6 @@ mod imp {
     use windows_sys::Win32::System::Console::GetStdHandle;
     use windows_sys::Win32::System::Console::STD_OUTPUT_HANDLE;
 
-    /// 从控制台屏幕缓冲读取默认色而不消费输入；Windows OSC 响应与按键共用输入队列，
-    /// 启动时直接读取会丢失预输入，因此使用不读队列的控制台颜色回退。
-    /// Reads default colors from the console screen buffer without consuming terminal input.
-    ///
-    /// OSC replies share the console input queue with user keystrokes on Windows. Reading them
-    /// directly during startup can discard composer typeahead, so use the non-reading console
-    /// color fallback instead.
     pub fn default_colors(_timeout: Duration) -> io::Result<Option<DefaultColors>> {
         let Ok(output) = std_handle(STD_OUTPUT_HANDLE) else {
             return Ok(None);
@@ -567,10 +472,6 @@ mod imp {
     fn decode_console_default_colors(attributes: u16, color_table: &[u32; 16]) -> DefaultColors {
         let fg_index = (attributes & 0x0f) as usize;
         let bg_index = ((attributes >> 4) & 0x0f) as usize;
-        // `COMMON_LVB_REVERSE_VIDEO` 只改变单元渲染；此探测寻找用于调色板混合的配置默认色，
-        // 因而保持属性中的前景/背景索引不变。
-        // COMMON_LVB_REVERSE_VIDEO changes how cells render, but this probe is discovering the
-        // configured default colors for palette blending. Keep the attribute fg/bg indices as-is.
         DefaultColors {
             fg: decode_color_ref(color_table[fg_index]),
             bg: decode_color_ref(color_table[bg_index]),
@@ -611,8 +512,8 @@ fn parse_osc_color(buffer: &[u8], slot: u8) -> Option<(u8, u8, u8)> {
 
 #[cfg(any(unix, test))]
 fn parse_default_colors(buffer: &[u8]) -> Option<DefaultColors> {
-    let fg = parse_osc_color(buffer, /*slot*/ 10)?;
-    let bg = parse_osc_color(buffer, /*slot*/ 11)?;
+    let fg = parse_osc_color(buffer, 10)?;
+    let bg = parse_osc_color(buffer, 11)?;
     Some(DefaultColors { fg, bg })
 }
 

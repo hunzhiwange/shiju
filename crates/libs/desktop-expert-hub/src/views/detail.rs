@@ -1,5 +1,3 @@
-//! 构建识矩技能详情、版本选择与安装操作界面。
-
 const SCROLLBAR_WIDTH: u32 = 4;
 use super::workspace::Message;
 use super::{ViewInput, skill_content, styles};
@@ -16,7 +14,6 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Font, Length, Theme};
 use std::cmp::Ordering;
 
-/// 构造关闭技能详情并返回列表的消息。
 pub fn close_message() -> Message {
     Message::SkillHub(SkillHubMessage::CloseSkillDetail)
 }
@@ -84,7 +81,6 @@ fn field(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 版本行可执行的升级、回滚或切换动作。
 pub enum VersionRowAction {
     Current,
     Change { label: &'static str, action: SkillVersionAction },
@@ -124,7 +120,6 @@ fn compare_numeric_versions(left: &str, right: &str) -> Option<Ordering> {
     )
 }
 
-/// 根据当前版本、目标版本与服务端状态决定版本行动作。
 pub fn version_action_spec(
     installed_version: &str,
     version: &SkillVersion,
@@ -664,7 +659,6 @@ fn status_view(
     .into()
 }
 
-/// 按详情加载状态构建技能详情、错误或登录提示界面。
 pub fn view<'a>(app: &ViewInput<'a>, last_copied_code_hash: Option<u64>) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let Some(state) = &app.expert_hub.detail else {

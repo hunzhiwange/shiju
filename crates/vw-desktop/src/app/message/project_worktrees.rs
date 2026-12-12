@@ -1,4 +1,3 @@
-//! Project management worktree events and gateway effects.
 mod managed;
 mod cleanup;
 

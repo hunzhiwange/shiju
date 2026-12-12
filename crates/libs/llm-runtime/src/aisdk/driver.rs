@@ -1,7 +1,3 @@
-//! AI SDK 模型解析与流式请求驱动。
-//!
-//! 非 WASM 平台在此把统一会话请求转换为供应商模型调用，并归一化错误与输出。
-
 #[cfg(not(target_arch = "wasm32"))]
 use aisdk::core::DynamicModel;
 #[cfg(not(target_arch = "wasm32"))]
@@ -69,7 +65,6 @@ pub fn log_build_failed(
     Error::Api(assistant_error)
 }
 
-/// Check the selected catalog row before message conversion or image preparation.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn validate_catalog_request(
     model: &provider::Model,
@@ -137,9 +132,6 @@ fn unsupported_input(input: &provider::CapabilityIO, content: &Value) -> Option<
     })
 }
 
-/// 解析提供方模型并分派 AI SDK 流式请求。
-///
-/// 模型构建和流处理错误会转换为统一助手错误，同时避免在日志中输出认证令牌。
 #[cfg(not(target_arch = "wasm32"))]
 #[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
 pub async fn dispatch_stream_request(

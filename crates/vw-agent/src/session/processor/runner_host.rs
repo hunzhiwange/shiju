@@ -1,4 +1,3 @@
-//! Native instances and scoped IO used by the session engine.
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::types::{Request, ResolvedRequestModel, StreamEvent};
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -18,7 +17,6 @@ use std::{
 pub(crate) struct AgentRunnerHost;
 #[path = "runner_admission.rs"]
 mod admission;
-// RunnerPrompt is implemented beside its SystemPrompt owner.
 impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
     type CtxHost = crate::tools::context::AgentContextHost;
     type ImageExtractor = crate::multimodal::ocr::SessionImageTextExtractor;
@@ -27,7 +25,6 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
     }
     type Admission = (
         plugin_hooks::hook_async::AsyncHookTurn,
-        // Close the transient hook session while the plugin snapshot is still active.
         Option<admission::TransientHookSession>,
         crate::plugins::session_snapshot::PluginTurnSnapshot,
     );

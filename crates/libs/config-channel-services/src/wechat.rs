@@ -1,5 +1,3 @@
-//! 微信 iLink 机器人通道配置。
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +10,6 @@ pub struct WeChatConfig {
     pub base_url: String,
 }
 
-/// 命名微信通道实例。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WeChatInstanceConfig {
     pub id: String,

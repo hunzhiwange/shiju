@@ -1,7 +1,3 @@
-//! # Workflow 画布状态操作
-//!
-//! 该模块处理画布平移缩放、拖拽、连线创建、删除以及撤销重做等交互状态变更。
-
 use super::*;
 
 impl WorkflowState {

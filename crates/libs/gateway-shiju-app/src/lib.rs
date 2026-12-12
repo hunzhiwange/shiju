@@ -1,4 +1,3 @@
-//! 识矩应用目录、安装状态、密钥绑定与启动传输契约。
 #[derive(Debug, Clone)]
 pub struct GatewayShijuAppClient {
     transport: gateway_http::GatewayTransport,

@@ -1,5 +1,3 @@
-//! Native defaults integration coverage in the host.
-
 #[test]
 fn agent_native_defaults_mcp_selection_reaches_registered_tools_with_session_isolation() {
     let runtime = tokio::runtime::Runtime::new().unwrap();

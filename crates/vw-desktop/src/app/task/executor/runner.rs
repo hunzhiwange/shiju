@@ -1,4 +1,3 @@
-//! 桌面网关配置与工作区生命周期适配。
 use super::*;
 pub async fn execute_task_merge_async(
     task: Task,

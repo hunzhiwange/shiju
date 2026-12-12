@@ -1,7 +1,3 @@
-//! 定时任务网关接口及其传输对象。
-//!
-//! 除当前增删改查路由外，本模块还保留旧网关变更接口的有限回退，以兼容版本滚动升级。
-
 use serde::{Deserialize, Serialize};
 pub use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_chat_identity::ReasoningEffortDto;
@@ -84,7 +80,6 @@ pub struct CronRunDto {
     pub duration_ms: Option<i64>,
 }
 
-/// 汇总记录独立于旧单任务 DTO，未知 status 保留原值。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct CronHistoryRunDto {
     pub id: Option<i64>,
@@ -111,7 +106,6 @@ pub struct CronRunsResponse {
     pub runs: Vec<CronRunDto>,
 }
 
-/// Write-only group webhook credential for a single scheduled task.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct CronWebhookInput(String);
@@ -318,7 +312,6 @@ pub struct CronUpdateRequest {
     pub enabled: Option<bool>,
 }
 
-// Missing preserves a window boundary; explicit null clears it.
 fn cron_window_field<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<String>>, D::Error> {

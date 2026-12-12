@@ -1,12 +1,3 @@
-//! Terminal-specific row caps for resize reflow.
-//! 针对不同终端设置尺寸变化重排时的行数上限。
-//!
-//! 本模块保留复制来源的保守默认值，不依赖 Codex 配置或终端探测 crate。
-//! VibeWindow 可显式覆盖；`Auto` 只读取稳定的环境标识。
-//! This preserves the copied conservative defaults without depending on Codex configuration or
-//! terminal-detection crates. VibeWindow supplies an explicit override when it has one; `Auto`
-//! uses stable environment probes only.
-
 const FALLBACK_MAX_ROWS: usize = 10_000;
 const VSCODE_MAX_ROWS: usize = 1_000;
 const WINDOWS_TERMINAL_MAX_ROWS: usize = 9_001;
@@ -15,7 +6,6 @@ const ALACRITTY_MAX_ROWS: usize = 10_000;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ResizeReflowCap {
-    /// 按检测到的终端选择保守上限。
     #[default]
     Auto,
     Disabled,
@@ -50,7 +40,6 @@ fn resize_reflow_max_rows_for(cap: ResizeReflowCap, terminal: TerminalKind) -> O
 }
 
 fn detected_terminal_kind() -> TerminalKind {
-    // VS Code 注入标识优先，因为其内部终端也可能暴露其他通用环境变量。
     if std::env::var_os("VSCODE_INJECTION").is_some()
         || std::env::var_os("TERM_PROGRAM").as_deref() == Some("vscode".as_ref())
     {

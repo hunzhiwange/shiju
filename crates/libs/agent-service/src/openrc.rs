@@ -1,9 +1,3 @@
-//! OpenRC 服务安装与运行目录准备。
-//!
-//! 本模块负责以 root 安装系统级 OpenRC 服务，创建受限的 `vibewindow` 系统用户，
-//! 迁移现有运行状态，并确保配置、工作区与日志目录由服务用户拥有且可写。这里的
-//! 权限检查直接影响守护进程的最小权限运行边界。
-
 use agent_config::runtime::Config;
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -13,21 +7,16 @@ use std::process::Command;
 use super::common::run_checked;
 
 #[cfg(unix)]
-/// 判断当前进程是否以 root 身份运行。
 pub(super) fn is_root() -> bool {
     current_uid() == Some(0)
 }
 
 #[cfg(not(unix))]
-/// 非 Unix 平台不支持 OpenRC root 检测，始终返回 `false`。
 pub(super) fn is_root() -> bool {
     false
 }
 
 #[cfg(unix)]
-/// 读取当前 Unix 用户 ID。
-///
-/// 返回 `None` 表示 `id -u` 不可用、执行失败或输出无法解析。
 pub(super) fn current_uid() -> Option<u32> {
     let output = Command::new("id").arg("-u").output().ok()?;
     if !output.status.success() {
@@ -37,10 +26,6 @@ pub(super) fn current_uid() -> Option<u32> {
     String::from_utf8_lossy(&output.stdout).trim().parse::<u32>().ok()
 }
 
-/// 校验现有 `vibewindow` 系统用户是否满足最小权限要求。
-///
-/// 如果用户存在但 UID、shell 或 home 不符合预期，会返回错误或警告。这里不自动修复
-/// 异常用户，避免静默接管可能属于人工维护的账号。
 fn check_vibewindow_user() -> Result<()> {
     let output = Command::new("getent").args(["passwd", "vibewindow"]).output();
     let is_alpine = Path::new("/etc/alpine-release").exists();
@@ -62,7 +47,6 @@ fn check_vibewindow_user() -> Result<()> {
     }
 }
 
-/// 校验一条 passwd 记录中的 OpenRC 服务用户安全属性。
 fn validate_vibewindow_user_entry(passwd_entry: &str, del_cmd: &str, add_cmd: &str) -> Result<()> {
     let parts: Vec<&str> = passwd_entry.split(':').collect();
     if parts.len() >= 7 {
@@ -103,10 +87,6 @@ fn validate_vibewindow_user_entry(passwd_entry: &str, del_cmd: &str, add_cmd: &s
     Ok(())
 }
 
-/// 确保 `vibewindow` 系统用户存在。
-///
-/// Alpine 与常见 Linux 发行版使用不同的用户管理命令。本函数按平台创建系统用户，
-/// 并在用户已存在时复用 `check_vibewindow_user` 做安全校验。
 fn ensure_vibewindow_user() -> Result<()> {
     let output = Command::new("getent").args(["passwd", "vibewindow"]).output();
     if let Ok(output) = output
@@ -158,9 +138,6 @@ fn ensure_vibewindow_user() -> Result<()> {
 }
 
 #[cfg(unix)]
-/// 将单个路径的所有者改为 `vibewindow:vibewindow`。
-///
-/// 返回错误表示 `chown` 无法执行或系统拒绝修改所有者。
 fn chown_to_vibewindow(path: &Path) -> Result<()> {
     let output = Command::new("chown")
         .args(["vibewindow:vibewindow", &path.to_string_lossy()])
@@ -179,15 +156,11 @@ fn chown_to_vibewindow(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-/// 非 Unix 平台的占位实现。
 fn chown_to_vibewindow(_path: &Path) -> Result<()> {
     Ok(())
 }
 
 #[cfg(unix)]
-/// 递归将路径所有者改为 `vibewindow:vibewindow`。
-///
-/// 仅用于安装时准备配置目录，确保服务用户能读取既有配置和状态文件。
 fn chown_recursive_to_vibewindow(path: &Path) -> Result<()> {
     let output = Command::new("chown")
         .args(["-R", "vibewindow:vibewindow", &path.to_string_lossy()])
@@ -207,15 +180,10 @@ fn chown_recursive_to_vibewindow(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-/// 非 Unix 平台的占位实现。
 fn chown_recursive_to_vibewindow(_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 递归复制目录内容，但不覆盖目标已有文件。
-///
-/// `source` 是来源目录，`target` 是目标目录。返回错误表示目录读取、目标创建或文件
-/// 复制失败。跳过已有文件可以保留安装目录中已经由管理员调整过的配置。
 fn copy_dir_recursive(source: &Path, target: &Path) -> Result<()> {
     fs::create_dir_all(target)
         .with_context(|| format!("Failed to create directory {}", target.display()))?;
@@ -249,10 +217,6 @@ fn copy_dir_recursive(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 解析触发 sudo 的原始用户配置目录。
-///
-/// 优先使用 `SUDO_USER` 的 home 目录，回退到当前 `HOME`。返回 `None` 表示无法可靠
-/// 定位用户配置目录。
 fn resolve_invoking_user_config_dir() -> Option<PathBuf> {
     let sudo_user = std::env::var("SUDO_USER")
         .ok()
@@ -272,15 +236,10 @@ fn resolve_invoking_user_config_dir() -> Option<PathBuf> {
     std::env::var("HOME").ok().map(PathBuf::from).map(config_runtime_paths::home_config_dir)
 }
 
-/// 在首次安装 OpenRC 时迁移已有运行状态。
-///
-/// 如果目标配置已存在则直接复用；如果原用户目录存在 `vibewindow.json`，则复制整套
-/// 配置目录到系统配置目录。复制不会覆盖目标已有文件。
 fn migrate_openrc_runtime_state_if_needed(config_dir: &Path) -> Result<()> {
     migrate_openrc_runtime_state_with(config_dir, resolve_invoking_user_config_dir)
 }
 
-/// 使用惰性解析的来源目录迁移 OpenRC 运行状态。
 fn migrate_openrc_runtime_state_with<F>(config_dir: &Path, resolve_source_dir: F) -> Result<()>
 where
     F: FnOnce() -> Option<PathBuf>,
@@ -306,18 +265,11 @@ where
 }
 
 #[cfg(unix)]
-/// 将字符串转成 POSIX shell 单引号安全形式。
-///
-/// 返回值可安全嵌入 `sh -c` 命令，用于包含空格或单引号的路径。
 pub(crate) fn shell_single_quote(raw: &str) -> String {
     format!("'{}'", raw.replace('\'', "'\"'\"'"))
 }
 
 #[cfg(unix)]
-/// 构造以 `vibewindow` 用户身份执行的目录可写性探测命令。
-///
-/// `path` 是待检查路径，`has_runuser` 指示系统是否可用 `runuser`。返回程序名与参数
-/// 列表；调用方负责执行并检查退出状态。
 pub(crate) fn build_openrc_writability_probe_command(
     path: &Path,
     has_runuser: bool,
@@ -350,10 +302,6 @@ pub(crate) fn build_openrc_writability_probe_command(
 }
 
 #[cfg(unix)]
-/// 验证 OpenRC 运行用户是否能写入指定路径。
-///
-/// 该检查在安装阶段执行，避免服务安装成功但启动后因目录权限不足而失败。失败时会
-/// 返回包含修复建议的错误。
 fn ensure_openrc_runtime_path_writable(path: &Path) -> Result<()> {
     let has_runuser = which::which("runuser").is_ok();
     let (program, args) = build_openrc_writability_probe_command(path, has_runuser);
@@ -377,7 +325,6 @@ fn ensure_openrc_runtime_path_writable(path: &Path) -> Result<()> {
 }
 
 #[cfg(unix)]
-/// 验证 OpenRC 服务所需运行目录均可写。
 fn ensure_openrc_runtime_dirs_writable(
     config_dir: &Path,
     workspace_dir: &Path,
@@ -390,7 +337,6 @@ fn ensure_openrc_runtime_dirs_writable(
 }
 
 #[cfg(not(unix))]
-/// 非 Unix 平台的占位实现。
 fn ensure_openrc_runtime_dirs_writable(
     _config_dir: &Path,
     _workspace_dir: &Path,
@@ -399,10 +345,6 @@ fn ensure_openrc_runtime_dirs_writable(
     Ok(())
 }
 
-/// 当服务二进制位于用户 home 中时给出部署警告。
-///
-/// 系统级 OpenRC 服务通常应使用稳定的全局路径，避免用户目录权限、清理或移动导致
-/// 服务无法启动。
 fn warn_if_binary_in_home(exe_path: &Path) {
     if binary_path_appears_in_home(exe_path) {
         eprintln!(
@@ -415,16 +357,11 @@ fn warn_if_binary_in_home(exe_path: &Path) {
     }
 }
 
-/// 判断服务二进制路径是否位于不稳定的用户目录中。
 fn binary_path_appears_in_home(exe_path: &Path) -> bool {
     let path_str = exe_path.to_string_lossy();
     path_str.contains("/home/") || path_str.contains(".cargo/bin")
 }
 
-/// 生成 OpenRC init 脚本文本。
-///
-/// `exe_path` 是服务可执行文件路径，`config_dir` 是系统配置目录。返回值包含以
-/// `vibewindow:vibewindow` 身份运行的 OpenRC 脚本内容。
 pub(super) fn generate_openrc_script(exe_path: &Path, config_dir: &Path) -> String {
     format!(
         r#"#!/sbin/openrc-run
@@ -451,18 +388,10 @@ depend() {{
     )
 }
 
-/// 解析 OpenRC 服务应使用的可执行文件路径。
-///
-/// 使用当前执行 service install 的本地 CLI，避免选中另一份旧版可执行文件。
 fn resolve_openrc_executable() -> Result<PathBuf> {
     std::env::current_exe().context("Failed to resolve current executable")
 }
 
-/// 安装 Linux OpenRC 服务。
-///
-/// `config` 当前只用于保持服务安装接口一致。函数必须以 root 运行；它会创建系统
-/// 用户、准备配置/工作区/日志目录、写入 `/etc/init.d/vibewindow` 并加入 default
-/// runlevel。任何关键文件系统或权限步骤失败都会返回错误。
 pub(super) fn install_linux_openrc(config: &Config) -> Result<()> {
     if !is_root() {
         bail!(
@@ -540,8 +469,6 @@ pub(super) fn install_linux_openrc(config: &Config) -> Result<()> {
         }
     }
 
-    // 配置目录中可能包含迁移而来的状态文件；递归修正所有者能保证守护进程以
-    // 低权限用户启动后仍可读取自己的配置，同时避免继续依赖 root 权限。
     chown_recursive_to_vibewindow(config_dir)?;
 
     let created_log_dir = !log_dir.exists();

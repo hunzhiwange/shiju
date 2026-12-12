@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
 
-/// Desktop interface language, independent of the editor language.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, Default, PartialEq, Eq)]
 pub enum DesktopLocale {
     #[default]

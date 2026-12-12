@@ -1,5 +1,3 @@
-//! 会话访问意图与可证明的权限能力。供应商选项未经固定版本验证时只报告降级。
-
 use agent_client_protocol::{SessionConfigOption, SessionModeState};
 
 use acp_types::PermissionMode;
@@ -21,7 +19,6 @@ pub mod qoder;
 pub mod qwen;
 pub mod vibe;
 
-/// 原生权限与客户端回调是不同的执行边界。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FullAccessSupport {
     Native,
@@ -30,7 +27,6 @@ pub enum FullAccessSupport {
     Unavailable,
 }
 
-/// 可用于 UI 和协议同步的非敏感原因，不包含供应商自由文本。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessPolicyReason {
     NotRequested,
@@ -41,7 +37,6 @@ pub enum AccessPolicyReason {
     UnverifiedControls,
 }
 
-/// 只读判定结果；不能通过该结果启用供应商权限。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccessPolicy {
     pub full_access_requested: bool,
@@ -66,8 +61,6 @@ impl AccessPolicy {
                 (FullAccessSupport::Partial, AccessPolicyReason::ReadApprovalOnly)
             }
             (PermissionMode::ApproveAll, true) => {
-                // 通用解析不识别供应商权限语义，公布的选项本身不是验证证据。
-                // 后端适配须另外核对运行时身份和当前会话协议回读，才可报告 Native。
                 let has_controls = modes.is_some_and(|state| !state.available_modes.is_empty())
                     || config_options.is_some_and(|options| !options.is_empty());
                 let reason = if has_controls {

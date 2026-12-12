@@ -1,4 +1,3 @@
-//! Cross-domain screen sharing dispatch.
 use super::{Event, end_conversation};
 use crate::app::{App, Message};
 #[cfg(test)]

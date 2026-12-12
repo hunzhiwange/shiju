@@ -1,4 +1,3 @@
-//! Resident Responses request differences; the session converter remains strict.
 use super::responses::{self, ChatTools};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -44,7 +43,6 @@ pub fn convert(mut body: Value) -> Result<(Value, ChatTools), StatusCode> {
                 }
                 Some("reasoning") => {}
                 _ => {
-                    // Never put a user turn inside an unfinished parallel tool round.
                     if !pending.is_empty()
                         && item["role"] == "assistant"
                         && item["content"].as_str().is_some_and(|text| {

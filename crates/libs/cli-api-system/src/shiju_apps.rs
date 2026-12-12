@@ -1,5 +1,3 @@
-//! SHIJU 账号登录与应用管理命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};

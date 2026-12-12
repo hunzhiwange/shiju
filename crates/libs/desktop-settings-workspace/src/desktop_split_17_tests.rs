@@ -1,4 +1,3 @@
-//! Project list shape uses only the domain view and explicit presentation callbacks.
 use crate::system_settings_projects::{self as domain, Event, ViewState};
 use iced::{Element, advanced::widget::Tree};
 

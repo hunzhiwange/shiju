@@ -1,4 +1,3 @@
-//! Host contract: permission failure disables the setting and preserves existing feedback.
 use super::message::{GeneralSettingsMessage, SettingsMessage};
 use super::{App, Message};
 #[test]

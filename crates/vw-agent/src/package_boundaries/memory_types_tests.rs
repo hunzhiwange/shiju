@@ -1,5 +1,3 @@
-//! 验证旧入口与独立记忆契约包的类型身份及空实现行为。
-
 use crate::memory::{Memory, MemoryCategory, NoneMemory};
 use crate::memory::embeddings::NoopEmbedding;
 

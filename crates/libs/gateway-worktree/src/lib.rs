@@ -1,4 +1,3 @@
-//! Tenant/project-scoped facade over the existing worktree lifecycle services.
 #![cfg(not(target_arch = "wasm32"))]
 use gateway_types::ApiError;
 use worktree_core::management;
@@ -9,7 +8,6 @@ use axum::{
 };
 use std::{future::Future, path::PathBuf, pin::Pin};
 
-/// Host project authorization and tenant configuration, using the existing errors.
 pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 #[derive(Clone, Copy)]
 pub struct WorktreeHost {
@@ -115,15 +113,12 @@ async fn cleanup_status(
 ) -> Result<Json<worktree_core::cleanup::FlowStatus>, ApiError> {
     let (scope, _primary) = (host.context)(tenant, project).await?;
     let mut report = worktree_core::cleanup::flow_status(&scope).await.map_err(error)?;
-    // Read the host's saved plan without competing with an in-flight removal.
     if !(host.settings)(&scope).await?.auto_cleanup_enabled {
         report.proposal = Default::default();
     }
     Ok(Json(report))
 }
 
-/// Compose project resolution and saved worktree settings using their domain owners.
-/// The caller installs the application's process/session protection host first.
 pub fn project_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     router(WorktreeHost { context, settings })
 }

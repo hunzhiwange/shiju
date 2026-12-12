@@ -258,7 +258,6 @@ class SigitAcceptance(unittest.TestCase):
         self.responses.put(release)
         self.send({'jsonrpc': '2.0', 'id': 5, 'method': 'session/prompt', 'params': {
             'sessionId': self.session, 'prompt': [{'type': 'text', 'text': 'cancel fixture'}]}})
-        # Wait until the native process reaches the external model boundary.
         for _ in range(200):
             if len(self.requests) >= 3:
                 break

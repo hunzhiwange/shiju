@@ -114,7 +114,6 @@ impl MediaEndpoint {
                 Err(_) => MediaFailure::Upstream,
             },
         };
-        // DashScope accepts cancellation while a task is still queued.
         let cancel_url = append_path(&status_url, ["cancel"])?;
         let request = client.post(cancel_url).bearer_auth(&self.bearer).send();
         let _ = tokio::time::timeout(Duration::from_secs(5), request).await;
@@ -163,7 +162,6 @@ async fn read_task(
 }
 
 pub(super) fn is_video_result_origin(url: &Url) -> bool {
-    // Exact service-managed buckets documented for Model Studio video outputs.
     url.scheme() == "https"
         && url.port().is_none()
         && matches!(

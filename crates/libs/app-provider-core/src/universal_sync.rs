@@ -1,4 +1,3 @@
-//! Universal synchronization selection and identity rules.
 use app_provider_validation::validate_identity;
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_edit::universal_sync::{UniversalSyncError, UniversalSyncRequest};

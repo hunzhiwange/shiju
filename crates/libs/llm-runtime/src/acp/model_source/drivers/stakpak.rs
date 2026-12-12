@@ -1,4 +1,3 @@
-//! Bind the reviewed native Stakpak catalog to the request-owned Chat relay.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use serde_json::json;
 use std::{collections::HashMap, path::Path};
@@ -53,8 +52,6 @@ pub fn configure(
         serde_json::to_string(url.join("v1")?.as_str())?,
         serde_json::to_string(profile.binding.bearer_token())?,
     );
-    // The pinned compatible provider reads the OpenAI catalog from a local cache.
-    // Its sole entry selects our private transport and the exact relay model ID.
     let model = &profile.model_alias;
     let catalog = json!({
         "fetched_at": 0,

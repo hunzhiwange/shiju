@@ -1,4 +1,3 @@
-// 多模态处理设置资源上限，并在未配置 OCR 时优先复用模型视觉能力。
 #[test]
 fn multimodal_config_defaults_and_effective_limits_are_safe() {
     let config = super::MultimodalConfig::default();

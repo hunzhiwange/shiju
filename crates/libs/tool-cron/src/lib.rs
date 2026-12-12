@@ -1,5 +1,3 @@
-//! 定时任务工具；存储由 agent-cron 持有，执行由宿主显式注入。
-
 pub mod cron_add;
 pub mod cron_list;
 mod cron_preview;

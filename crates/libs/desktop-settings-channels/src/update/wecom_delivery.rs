@@ -1,4 +1,3 @@
-//! Transactional connection editor for WeCom smart bots.
 use crate::messages::ChannelsMessage;
 use crate::state::ChannelsSettingsState;
 use super::{Effect as Message, Services, ToastKind};
@@ -333,7 +332,6 @@ pub fn update(app: &mut ChannelsSettingsState, services: &Services, message: Cha
                 Err(_) => {
                     let draft = app.wecom_delivery.as_mut().unwrap();
                     draft.saving = false;
-                    // The API can return credential-bearing URLs. Do not display its raw payload.
                     draft.error = Some("保存失败，请检查网关连接与配置后重试".into());
                     return super::error_toast("保存失败，请检查网关连接与配置后重试".into());
                 }

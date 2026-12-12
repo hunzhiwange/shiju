@@ -1,4 +1,3 @@
-//! 内置工作流只提供状态目录及有序步骤，负责人需要按项目配置。
 use vw_api_task_lifecycle::{
     TaskLifecycleStatusCategoryDto as Category, TaskLifecycleStatusDto, TaskLifecycleStepDto,
     TaskLifecycleStepHandoffDto, TaskLifecycleWorkflowDto,

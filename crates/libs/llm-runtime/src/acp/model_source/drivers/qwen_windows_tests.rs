@@ -132,7 +132,6 @@ fn windows_qwen_history_separates_authenticated_users_and_preserves_model_rotati
 
 #[test]
 fn windows_qwen_private_configuration_binds_main_and_auxiliary_model() {
-    // Exercise private configuration after the separate installation gate.
     let root = private_root();
     let mut launch = profile(root.path(), "project", 0);
     super::configure_private(

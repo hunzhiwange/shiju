@@ -115,7 +115,6 @@ async fn task_pool_recovery_collector_waits_for_producer_shutdown() {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     tx.send(serde_json::json!({"type":"chat.done"})).unwrap();
     let mut collection = Box::pin(collect_scheduler_gateway_chat_stream_payloads(rx, |_| {}));
-    // A ready terminal alone must not complete the scheduler collector.
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(20), &mut collection).await.is_err()
     );

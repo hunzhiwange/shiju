@@ -1,4 +1,3 @@
-//! Authorized provider processes; temporary profiles or a persistent Agy profile lease.
 use super::request::LaunchMaterial;
 use app_provider_validation::validate_profile;
 use std::{
@@ -10,7 +9,6 @@ use std::{
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_identity::{AppId};
 
-/// Not serializable or Debug: argv/environment must never become API responses or logs.
 pub struct ProviderLaunch {
     pub(crate) program: PathBuf,
     pub(crate) cwd: PathBuf,
@@ -25,15 +23,11 @@ pub struct ProviderLaunch {
     pub(crate) agy_account: Option<std::fs::File>,
 }
 impl ProviderLaunch {
-    /// Execution-host only. Keep this owner alive through terminal reap so its
-    /// provider and account leases outlive the credential-bearing child.
     #[cfg(target_os = "macos")]
     pub fn apply_resume_credentials(&self, command: &mut Command) -> Result<(), String> {
         if let Some(lease) = &self.agy {
             lease.validate().map_err(|_| "Agy profile changed before resume")?;
         }
-        // A provider may only supply credentials for its own native data directory.
-        // Never replace a selected session's directory with a provider default.
         let selected = command.get_args().filter_map(|a| a.to_str())
             .find_map(|a| a.strip_prefix("--gemini_dir="))
             .ok_or("Agy resume directory missing")?;
@@ -54,14 +48,11 @@ impl ProviderLaunch {
         self.agy_account = Some(lease);
     }
 
-    /// Retain configuration until child exit; Agy sessions persist, temporary profiles are removed.
-    /// Returns only a fixed error, never child output (which may contain credentials).
     pub fn run(self) -> Result<(), String> {
         self.run_with(|command| {
             command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
         })
     }
-    /// Trusted execution-host transport retains this owner until CLI reap and cleanup.
     pub fn run_with(
         self,
         execute: impl FnOnce(&mut Command) -> std::io::Result<std::process::ExitStatus>,
@@ -72,7 +63,6 @@ impl ProviderLaunch {
         }
         let mut command = Command::new(&self.program);
         command.args(&self.args).current_dir(&self.cwd).env_clear();
-        // Preserve OS essentials only. Never inherit host API keys, runtime hooks or provider selectors.
         for name in [
             "PATH",
             "HOME",
@@ -97,7 +87,6 @@ impl ProviderLaunch {
         let result = execute(&mut command);
         #[cfg(target_os = "macos")]
         drop((self.agy_account, self.agy_catalog));
-        // The private profile must outlive the process, even though it is not read here.
         if let Some(private) = self.private {
             private.close().map_err(|_| "private provider configuration cleanup failed")?;
         }
@@ -164,7 +153,6 @@ pub fn prepare_provider_launch(
     {
         return Err("invalid provider launch arguments".into());
     }
-    // A project override could select another provider despite a private user profile.
     for ancestor in material.cwd.ancestors() {
         let conflict = match app {
             AppId::Codex => ancestor.join(".codex/config.toml").exists(),
@@ -222,7 +210,6 @@ pub fn prepare_provider_launch(
             ]);
         }
         Codex => {
-            // JSON quoted strings are valid TOML basic strings after control characters are rejected.
             let quote = |s: &str| serde_json::to_string(s).expect("string serialization");
             let config = format!(
                 "model = {}\nmodel_provider = \"shiju_session\"\n[model_providers.shiju_session]\nname = \"Single process provider\"\nbase_url = {}\nenv_key = \"SHIJU_PROVIDER_API_KEY\"\nwire_api = \"responses\"\n",
@@ -248,7 +235,6 @@ pub fn prepare_provider_launch(
             ]);
         }
         Omp => {
-            // JSON is valid YAML; keep credentials out of configuration and argv.
             write_private(
                 &private.path().join("models.yml"),
                 &serde_json::json!({"providers":{"shiju_session":{
@@ -279,7 +265,6 @@ pub fn prepare_provider_launch(
                 ("SHIJU_PROVIDER_API_KEY", profile.api_key.clone()),
             ]);
         }
-        // validate_profile rejects every unimplemented capability individually before creating files.
         _ => return Err("application provider session capability is not implemented".into()),
     }
     if material.skip_permissions {

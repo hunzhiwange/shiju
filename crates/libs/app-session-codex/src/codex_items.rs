@@ -1,13 +1,3 @@
-//! Codex rollout 解析的底层零件：
-//!
-//! - 借用式反序列化类型：大行（9MB 的 `custom_tool_call_output`、10MB 的 `compacted`）
-//!   只解析用得到的字段，base64 图片等不带转义的长字串直接借用行缓冲，不拷贝。
-//! - `event_msg.item_completed` 结构化项（CommandExecution / FileChange / McpToolCall /
-//!   ImageView / WebSearch / Extension）转成 [`ItemRecord`]，由 `codex.rs` 的状态机
-//!   挂到对应的工具调用上。
-//! - 工具输出头（`Script completed` / `Wall time` / `Process exited with code` …）、
-//!   apply_patch 与 unified diff 的增删统计、data URL 图片引用。
-
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::LazyLock;
@@ -29,19 +19,10 @@ use app_session_core::blocks::{
 };
 use app_session_core::pi_jsonl::JsonlSpan;
 
-// ─── 行位置与 ContentRef ─────────────────────────────────────────────────
-
-/// RFC 6901：`~` → `~0`，`/` → `~1`
 pub(super) fn escape_pointer_token(token: &str) -> String {
     token.replace('~', "~0").replace('/', "~1")
 }
 
-// ─── 借用式反序列化 ───────────────────────────────────────────────────────
-
-/// 字符串字段：没有转义时借用行缓冲，有转义时才分配。
-///
-/// serde 只对字段类型恰好是 `Cow<str>` 的情况做借用特判，`Option<Cow<str>>`
-/// 会退化成总是拷贝；包一层自定义 visitor 才能让 `Option<Str>` 也借用。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Str<'a>(pub Cow<'a, str>);
 
@@ -77,7 +58,6 @@ pub(super) fn opt_str<'s>(value: &'s Option<Str<'_>>) -> Option<&'s str> {
     value.as_ref().map(Str::as_str)
 }
 
-/// 内容数组里的一项：`input_text` / `output_text` / `input_image` / MCP `image` …
 #[derive(Debug, Deserialize)]
 pub(super) struct ContentItem<'a> {
     #[serde(rename = "type", default, borrow)]
@@ -86,7 +66,6 @@ pub(super) struct ContentItem<'a> {
     pub text: Option<Str<'a>>,
     #[serde(default, borrow)]
     pub image_url: Option<Str<'a>>,
-    /// MCP 结果里的 base64 图片
     #[serde(default, borrow)]
     pub data: Option<Str<'a>>,
     #[serde(rename = "mimeType", default, borrow)]
@@ -99,7 +78,6 @@ impl ContentItem<'_> {
     }
 }
 
-/// `content` / `output` 字段：字符串，或内容项数组。
 #[derive(Debug)]
 pub(super) enum Contents<'a> {
     Text(Str<'a>),
@@ -137,7 +115,6 @@ impl<'de: 'a, 'a> Deserialize<'de> for Contents<'a> {
                 Ok(Contents::Items(items))
             }
             fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                // 未知形状：整体跳过
                 while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
                 Ok(Contents::Items(Vec::new()))
             }
@@ -147,8 +124,6 @@ impl<'de: 'a, 'a> Deserialize<'de> for Contents<'a> {
 }
 
 impl Contents<'_> {
-    /// 所有文本项（`input_text` / `output_text` / `text` / `summary_text` …）的
-    /// `(下标, 文本)`；字符串形式时下标为 `None`。
     pub fn texts(&self) -> Vec<(Option<usize>, &str)> {
         match self {
             Contents::Text(text) => vec![(None, text.as_str())],
@@ -161,7 +136,6 @@ impl Contents<'_> {
         }
     }
 
-    /// 文本项以 `sep` 拼接（跳过空白项）
     pub fn joined_text(&self, sep: &str) -> String {
         self.texts()
             .into_iter()
@@ -171,8 +145,6 @@ impl Contents<'_> {
             .join(sep)
     }
 
-    /// 文本全文的 JSON Pointer：只有一项时指向该项，否则指向整个字段
-    /// （P2 取全文时需把内容项数组的 `text` 拼起来）。
     pub fn text_pointer(&self, field: &str) -> String {
         let texts = self.texts();
         match texts.as_slice() {
@@ -181,8 +153,6 @@ impl Contents<'_> {
         }
     }
 }
-
-// ─── item_completed ──────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ItemDuration {
@@ -212,14 +182,12 @@ pub(super) struct McpResult<'a> {
     pub is_error: Option<bool>,
 }
 
-/// `event_msg.item_completed.item`：只声明各类型用得到的字段，其余跳过不分配。
 #[derive(Debug, Deserialize)]
 pub(super) struct RawItem<'a> {
     #[serde(rename = "type", borrow)]
     pub ty: Str<'a>,
     #[serde(default, borrow)]
     pub id: Option<Str<'a>>,
-    // CommandExecution
     #[serde(default)]
     pub command: Option<Value>,
     #[serde(default, borrow)]
@@ -236,10 +204,8 @@ pub(super) struct RawItem<'a> {
     pub aggregated_output: Option<Str<'a>>,
     #[serde(default, borrow)]
     pub source: Option<Str<'a>>,
-    // FileChange
     #[serde(default)]
     pub changes: Option<serde_json::Map<String, Value>>,
-    // McpToolCall
     #[serde(default, borrow)]
     pub server: Option<Str<'a>>,
     #[serde(default, borrow)]
@@ -248,22 +214,18 @@ pub(super) struct RawItem<'a> {
     pub arguments: Option<Value>,
     #[serde(default, borrow)]
     pub result: Option<McpResult<'a>>,
-    // ImageView
     #[serde(default, borrow)]
     pub path: Option<Str<'a>>,
-    // WebSearch / Extension
     #[serde(default, borrow)]
     pub kind: Option<Str<'a>>,
     #[serde(default, borrow)]
     pub query: Option<Str<'a>>,
     #[serde(default)]
     pub action: Option<Value>,
-    // AgentMessage
     #[serde(default, borrow)]
     pub phase: Option<Str<'a>>,
 }
 
-/// 结构化项归一后的记录，挂到工具调用上或单独成消息。
 #[derive(Debug, Clone)]
 pub(super) enum ItemRecord {
     Command(CommandInfo),
@@ -276,7 +238,6 @@ pub(super) enum ItemRecord {
 #[derive(Debug, Clone)]
 pub(super) struct CommandInfo {
     pub id: String,
-    /// 去掉 `/bin/zsh -lc` 包装后的命令
     pub command: String,
     pub cwd: Option<String>,
     pub kind: ToolKind,
@@ -285,7 +246,6 @@ pub(super) struct CommandInfo {
     pub duration_ms: Option<u64>,
     pub output: Preview,
     pub output_ref: Option<ContentRef>,
-    /// `aggregated_output` 前 200 字符，用于按输出内容兜底配对
     pub output_head: String,
     pub by_user: bool,
 }
@@ -318,7 +278,6 @@ pub(super) struct WebInfo {
     pub input: String,
 }
 
-/// Codex 的 status 字串 → [`ToolStatus`]
 pub(super) fn status_from_str(status: &str) -> ToolStatus {
     match status {
         "completed" | "success" | "succeeded" => ToolStatus::Success,

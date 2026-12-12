@@ -1,9 +1,6 @@
-//! In-memory ownership of opaque response and item references.
-
 use crate::RelayIdentity;
 use http::StatusCode;
 
-/// The session relay identity owns the upstream references it creates.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ReferenceScope(pub RelayIdentity);
 
@@ -14,7 +11,6 @@ struct Reference {
     upstream: String,
     item: bool,
 }
-/// No Debug/Serialize: this is transient provider state, never persisted as session history.
 #[derive(Default)]
 pub struct References(parking_lot::Mutex<Vec<Reference>>);
 impl References {

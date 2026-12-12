@@ -44,7 +44,6 @@ fn routing_refresh_and_shutdown_preserve_newer_edits_after_failed_save() {
             .unwrap();
         let load = run(&runtime, refresh(&mut app));
         assert!(requests.recv_timeout(TIMEOUT).unwrap().starts_with("GET /v1/global/config "));
-        // A newer draft arriving while refresh waits must survive the stale GET result.
         app.model_routes_settings.routes = vec![ModelRoute {
             pattern: "code".into(),
             provider: "local".into(),
@@ -59,7 +58,6 @@ fn routing_refresh_and_shutdown_preserve_newer_edits_after_failed_save() {
         let _ = finish(&runtime, load, &mut app);
         assert_eq!(app.model_routes_settings.routes[0].model, "new");
 
-        // Shutdown flushes pending snapshots without waiting for the debounce timer.
         let (flush, mut idle) = flush(&mut app);
         let first = run(&runtime, flush);
         assert!(!*idle.as_mut().unwrap().borrow_and_update());
@@ -76,7 +74,6 @@ fn routing_refresh_and_shutdown_preserve_newer_edits_after_failed_save() {
         let _ = save_due(&mut app, revision);
         responses.send(None).unwrap();
         let failed = finish(&runtime, first, &mut app);
-        // The failure task batches a toast timeout with the next save; collect its save output.
         let mut actions = iced_runtime::task::into_stream(failed).unwrap();
         let second = runtime.spawn(async move {
             while let Some(action) = actions.next().await {

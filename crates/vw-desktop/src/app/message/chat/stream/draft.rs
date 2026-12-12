@@ -1,5 +1,3 @@
-//! Reconcile desktop drafts with the gateway's first-response publication.
-
 use super::ChatMessage;
 use crate::app::{App, Message, models};
 use iced::Task;

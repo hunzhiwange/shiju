@@ -1,12 +1,3 @@
-//! Daemon 模块单元测试
-//!
-//! 本模块包含守护进程（daemon）核心功能的测试用例，覆盖以下方面：
-//! - 状态文件路径计算
-//! - 关闭信号处理
-//! - 优雅关闭机制
-//! - 组件监督器
-//! - 受监督通道检测
-
 use super::*;
 
 #[allow(dead_code)]
@@ -19,73 +10,35 @@ mod cases {
     use tempfile::TempDir;
     use config_channel_services::{WeChatConfig, WeComConfig};
 
-    /// 创建用于测试的配置对象
-    ///
-    /// # 参数
-    ///
-    /// - `tmp`: 临时目录引用，用于创建测试工作区
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置好的 `Config` 实例，包含：
-    /// - 临时工作区目录
-    /// - 临时配置文件路径
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// let tmp = TempDir::new().unwrap();
-    /// let config = test_config(&tmp);
-    /// // config.workspace_dir 和 config.config_path 都指向 tmp 内的路径
-    /// ```
     fn test_config(tmp: &TempDir) -> Config {
         let config = Config {
             workspace_dir: tmp.path().join("workspace"),
             config_path: tmp.path().join("vibewindow.json"),
             ..Config::default()
         };
-        // 确保工作区目录存在
         std::fs::create_dir_all(&config.workspace_dir).unwrap();
         config
     }
 
-    /// 测试状态文件路径应使用配置目录
-    ///
-    /// 验证 `state_file_path` 函数返回的路径是否正确指向配置目录下的
-    /// `daemon_state.json` 文件
     #[test]
     fn state_file_path_uses_config_directory() {
         let tmp = TempDir::new().unwrap();
         let config = test_config(&tmp);
 
         let path = state_file_path(&config);
-        // 状态文件应该在配置文件的同一目录下，命名为 daemon_state.json
         assert_eq!(path, tmp.path().join("daemon_state.json"));
     }
 
-    /// 测试 Ctrl+C 关闭原因应提及 SIGINT
-    ///
-    /// 验证 `shutdown_reason` 函数对 `ShutdownSignal::CtrlC` 的处理
-    /// 返回包含 "SIGINT" 的描述字符串
     #[test]
     fn shutdown_reason_for_ctrl_c_mentions_sigint() {
         assert_eq!(shutdown_reason(ShutdownSignal::CtrlC), "shutdown requested (SIGINT)");
     }
 
-    /// 测试 SIGTERM 关闭原因应提及 SIGTERM
-    ///
-    /// 验证 `shutdown_reason` 函数对 `ShutdownSignal::SigTerm` 的处理
-    /// 返回包含 "SIGTERM" 的描述字符串
     #[test]
     fn shutdown_reason_for_sigterm_mentions_sigterm() {
         assert_eq!(shutdown_reason(ShutdownSignal::SigTerm), "shutdown requested (SIGTERM)");
     }
 
-    /// 测试关闭提示应匹配平台信号支持
-    ///
-    /// 验证 `shutdown_hint` 函数根据不同操作系统返回正确的关闭提示：
-    /// - Unix 系统：支持 Ctrl+C 和 SIGTERM
-    /// - 非 Unix 系统：仅支持 Ctrl+C
     #[test]
     fn shutdown_hint_matches_platform_signal_support() {
         #[cfg(unix)]
@@ -95,18 +48,13 @@ mod cases {
         assert_eq!(shutdown_hint(), "Ctrl+C to stop");
     }
 
-    /// 测试关闭时不应中止已完成的句柄
-    ///
-    /// 验证 `shutdown_handles` 函数在任务已完成时不会中止任何句柄。
     #[tokio::test]
     async fn shutdown_keeps_completed_handles_finished() {
-        // 创建一个立即完成的任务
         let finished = tokio::spawn(async {});
         while !finished.is_finished() {
             tokio::task::yield_now().await;
         }
         let stopped = shutdown_handles(vec![finished]).await;
-        // 不应中止任何句柄
         assert_eq!(stopped, 0);
     }
 
@@ -132,76 +80,50 @@ mod cases {
         assert_eq!(stopped, 1);
     }
 
-    /// 测试关闭时应中止卡住的句柄
-    ///
-    /// 验证 `shutdown_handles` 函数会停止未完成句柄，防止无限期阻塞。
     #[tokio::test]
     async fn shutdown_stops_stuck_handles_without_delay() {
-        // 创建一个永远不会完成的任务（需 30 秒）
         let never_finishes = tokio::spawn(async {
             tokio::time::sleep(Duration::from_secs(30)).await;
         });
         let started = tokio::time::Instant::now();
         let stopped = shutdown_handles(vec![never_finishes]).await;
 
-        // 应停止 1 个句柄
         assert_eq!(stopped, 1);
-        // 验证关闭不应无限期阻塞（应在 2 秒内完成）
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "shutdown should not block indefinitely"
         );
     }
 
-    /// 测试监督器应在失败时标记错误并重启
-    ///
-    /// 验证 `spawn_component_supervisor` 函数在组件失败时：
-    /// - 将组件状态标记为 "error"
-    /// - 增加重启计数
-    /// - 记录最后错误信息
     #[tokio::test]
     async fn supervisor_marks_error_and_restart_on_failure() {
-        // 启动一个会立即失败（bail）的组件监督器
         let handle = spawn_component_supervisor("daemon-test-fail", 1, 1, || async {
             anyhow::bail!("boom")
         });
 
-        // 等待组件执行并记录状态
         tokio::time::sleep(Duration::from_millis(50)).await;
         handle.abort();
         let _ = handle.await;
 
-        // 检查健康快照中的组件状态
         let snapshot = agent_health::snapshot_json();
         let component = &snapshot["components"]["daemon-test-fail"];
         assert_eq!(component["status"], "error");
-        // 重启计数应至少为 1
         assert!(component["restart_count"].as_u64().unwrap_or(0) >= 1);
-        // 错误信息应包含 "boom"
         assert!(component["last_error"].as_str().unwrap_or("").contains("boom"));
     }
 
-    /// 测试监督器应将意外退出标记为错误
-    ///
-    /// 验证 `spawn_component_supervisor` 函数在组件意外成功退出（Ok(())）
-    /// 时也会将其标记为错误状态，因为守护组件应该持续运行
     #[tokio::test]
     async fn supervisor_marks_unexpected_exit_as_error() {
-        // 启动一个会立即成功退出的组件监督器
         let handle = spawn_component_supervisor("daemon-test-exit", 1, 1, || async { Ok(()) });
 
-        // 等待组件执行并记录状态
         tokio::time::sleep(Duration::from_millis(50)).await;
         handle.abort();
         let _ = handle.await;
 
-        // 检查健康快照中的组件状态
         let snapshot = agent_health::snapshot_json();
         let component = &snapshot["components"]["daemon-test-exit"];
         assert_eq!(component["status"], "error");
-        // 重启计数应至少为 1
         assert!(component["restart_count"].as_u64().unwrap_or(0) >= 1);
-        // 错误信息应包含 "component exited unexpectedly"
         assert!(
             component["last_error"]
                 .as_str()
@@ -210,10 +132,6 @@ mod cases {
         );
     }
 
-    /// 测试检测无受监督通道
-    ///
-    /// 验证默认配置下 `has_supervised_channels` 返回 false，
-    /// 因为没有配置任何通道
     #[test]
     fn detects_no_supervised_channels() {
         let config = Config::default();
@@ -262,13 +180,9 @@ mod cases {
         assert!(!has_supervised_channels(&config));
     }
 
-    /// 测试检测钉钉为受监督通道
-    ///
-    /// 验证配置钉钉通道后 `has_supervised_channels` 返回 true
     #[test]
     fn detects_dingtalk_as_supervised_channel() {
         let mut config = Config::default();
-        // 配置钉钉通道（仅需必填字段）
         config.channels_config.dingtalk = Some(agent_config::schema::DingTalkConfig {
             client_id: "client_id".into(),
             client_secret: "client_secret".into(),
@@ -277,13 +191,9 @@ mod cases {
         assert!(has_supervised_channels(&config));
     }
 
-    /// 测试检测 QQ 为受监督通道
-    ///
-    /// 验证配置 QQ 通道后 `has_supervised_channels` 返回 true
     #[test]
     fn detects_qq_as_supervised_channel() {
         let mut config = Config::default();
-        // 配置 QQ 通道（仅需必填字段）
         config.channels_config.qq = Some(agent_config::schema::QQConfig {
             app_id: "app-id".into(),
             app_secret: "app-secret".into(),

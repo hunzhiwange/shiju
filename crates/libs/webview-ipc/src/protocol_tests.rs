@@ -1,5 +1,3 @@
-//! Process control protocol behavior tests.
-
 use super::*;
 
 #[test]

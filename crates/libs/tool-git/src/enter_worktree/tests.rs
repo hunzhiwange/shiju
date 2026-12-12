@@ -1,7 +1,3 @@
-//! 进入 worktree 工具的集成测试。
-//!
-//! 测试会创建临时 Git 仓库，确保工具使用真实 worktree 绑定，而不是仅更新内存状态。
-
 use super::EnterWorktreeTool;
 use agent_project::instance;
 use crate::app::agent::tools::Tool;
@@ -12,7 +8,6 @@ use std::sync::Arc;
 use tempfile::TempDir;
 
 fn init_git_repo(dir: &TempDir) {
-    // worktree 只能从有提交的仓库创建，因此测试夹具显式初始化一次提交。
     let status = Command::new("git")
         .args(["init", "-b", "main"])
         .current_dir(dir.path())

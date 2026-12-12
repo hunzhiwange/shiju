@@ -1,8 +1,3 @@
-//! 聊天输入处理模块。
-//!
-//! 保留 `chat::input` 作为外部入口，并将文件搜索、工具详情、任务模式、
-//! 右键菜单和只读编辑器交互拆分到独立子模块，避免单文件继续膨胀。
-
 mod clipboard;
 mod context_menus;
 mod editor_actions;
@@ -124,8 +119,6 @@ pub(crate) fn employee_commands_available(app: &App) -> bool {
     })
 }
 
-/// Composer edits do not change the transcript or its visible window. Keep them
-/// out of transcript chunk preparation, even while the streaming tail is dirty.
 pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     if matches!(message, ChatMessage::SelectComputerControl) {
@@ -549,7 +542,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             {
                 return Task::none();
             }
-            // A follow-up must not re-arm the request or enable follow mode.
             iced::widget::operation::snap_to(
                 app.chat_view.chat_scroll_id.clone(),
                 iced::widget::scrollable::RelativeOffset { x: Some(0.0), y: Some(1.0) },
@@ -664,8 +656,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             desktop_session::message::chat::input::interactions::toggle_tool_file(
                 &mut app.chat_view.chat_tool_file_expanded, msg_idx, tool_idx, &path,
             );
-            // 展开/收起内联 diff 会显著改变消息高度，需与 ToggleThink 一样重测，
-            // 否则虚拟列表 spacer 仍按旧高度计算，表现为大片空白。
             app.chat_view.chat_message_measured_heights.remove(&msg_idx);
             if app.chat_view.chat_auto_scroll {
                 app.refine_chat_message_estimated_heights(msg_idx, msg_idx.saturating_add(1));

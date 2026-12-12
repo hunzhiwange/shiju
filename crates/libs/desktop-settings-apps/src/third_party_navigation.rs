@@ -1,7 +1,3 @@
-//! In-memory navigation for the third-party management area.
-//!
-//! Composition supplies the current catalog fields; this module owns neither
-//! domain data nor credentials. Domain handlers still enforce operation support.
 use desktop_provider_apps::AgentAppsContext;
 use vw_api_app_identity::AppId;
 
@@ -38,7 +34,6 @@ pub enum Page {
     Resource(ResourcePage),
 }
 
-/// Identifies results that may still be shown after asynchronous work finishes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
     pub context: AgentAppsContext,
@@ -89,9 +84,6 @@ impl State {
         self.selected_app
     }
 
-    /// Call with AppsCatalogState fields before rendering or handling navigation.
-    /// Host/account/project changes discard selection; catalog refreshes preserve
-    /// it only while the application remains registered in the current catalog.
     pub fn sync_catalog(
         &mut self,
         context: Option<&AgentAppsContext>,
@@ -130,8 +122,6 @@ impl State {
         if !rows.iter().any(|row| row.entry.id == app) {
             return Err(NavigationError::AppUnavailable);
         }
-        // Match the existing application-specific composition. Installation
-        // presence is deliberately not used as evidence of domain support.
         let supported = match page {
             AppPage::Workspace => app == AppId::OpenClaw,
             AppPage::Memory => matches!(app, AppId::OpenClaw | AppId::Hermes),
@@ -172,7 +162,6 @@ impl State {
         })
     }
 
-    /// A result from an earlier app, host, tenant, project or visit is stale.
     pub fn accepts(&self, scope: &Scope) -> bool {
         self.scope().as_ref() == Some(scope)
     }

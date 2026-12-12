@@ -1,4 +1,3 @@
-//! 原解析类型与新历史构建规则的绑定。
 use super::super::parsing::ParsedToolCall;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub use agent_loop::core::history::{autosave_memory_key, build_native_assistant_history};

@@ -358,8 +358,6 @@ fn archived_chats_delete_routes_cleanup_only_after_success() {
     }
     assert!(app.session_state.session_runtime_states.contains_key("other"));
 
-    // If the failure refresh also fails, a retry may report only the root:
-    // reconcile the previously committed child against a new complete snapshot.
     let current = Identity::from_endpoint(&crate::app::gateway_client_endpoint());
     let root = info("b", "p", "Retry root", 10);
     let mut child = info("nested", "p", "Partial child", 9);

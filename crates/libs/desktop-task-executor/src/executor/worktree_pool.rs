@@ -1,10 +1,5 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
-//! 任务执行器的 worktree_pool.rs 子模块。
-//!
-//! 桌面端不再持有任务池 worktree 槽位租约真相；本模块只保留普通 worktree
-//! 管理仍需要的路径识别、git worktree 列表解析和稳定命名工具。
-
 use super::process_utils::normalize_path;
 use super::state::WorktreeEntry;
 use std::path::{Path, PathBuf};

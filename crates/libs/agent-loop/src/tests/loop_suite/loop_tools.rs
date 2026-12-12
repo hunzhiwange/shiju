@@ -1,9 +1,3 @@
-//! # 工具调用循环测试模块
-//!
-//! 本模块保留 `run_tool_call_loop` 相关测试辅助结构，并按职责将具体测试
-//! 拆分到多个独立子文件，降低单文件复杂度。
-
-// 由 vw-agent 的测试入口绑定真实宿主适配；不在领域库中注册此模块。
 use super::*;
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};

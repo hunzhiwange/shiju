@@ -1,8 +1,3 @@
-//! VibeWindow 跨前后端、网关、桌面端与代理运行时的 API 类型兼容重导出。
-//!
-//! API 边界类型应保持可序列化、易跨语言消费，不承载隐式业务逻辑；
-//! ID 使用新类型包装，降低字符串误用风险。
-
 pub mod acp_model_source;
 pub mod acp_session;
 pub mod agent_apps;

@@ -1,7 +1,3 @@
-//! toolset 安全上下文测试。
-//!
-//! 验证 full-access 放开当前工具执行的完整安全策略。
-
 use crate::security::security_for_tool_context;
 use agent_config::runtime_schema::Config;
 use agent_security::ShellRedirectPolicy;

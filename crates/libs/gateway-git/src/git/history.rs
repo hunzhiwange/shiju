@@ -1,4 +1,3 @@
-//! 网关内置 Git 库实现：提交对象读取，不访问客户端文件系统。
 use vw_api_git::{
     GitHistoryCommitDto as HistoryCommit, GitHistoryDetailDto as HistoryDetail,
     GitHistoryFileDto as HistoryFile, GitRepositoryDto as RepositorySnapshot,
@@ -151,7 +150,6 @@ enum BlobPair {
     Notice(String),
 }
 
-// Git 对象来自选中提交及其第一父提交，不访问当前工作区或索引。
 fn read_blob_pair(
     repo: &git2::Repository,
     delta: &git2::DiffDelta<'_>,

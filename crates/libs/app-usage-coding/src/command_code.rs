@@ -1,5 +1,3 @@
-//! Command Code credit balances and quota windows from the fixed control plane.
-
 use chrono::{DateTime, SecondsFormat};
 use reqwest::{
     Client, ClientBuilder, StatusCode, Url,
@@ -34,12 +32,9 @@ use UsageQueryErrorCode::*;
 pub struct CommandCodeUsage {
     pub balance: UsageQueryResult,
     pub coding_plan: UsageQueryResult,
-    /// Additional errors for individual windows or the monthly summary.
     pub window_errors: Vec<UsageQueryError>,
 }
 
-/// Queries the same control plane for the Claude and Codex inference bases.
-/// The caller authorizes access to api.commandcode.ai and resolves the credential.
 pub async fn query_command_code(
     base_url: &str,
     api_key: &str,
@@ -208,7 +203,6 @@ impl ControlPlane<'_> {
         }
 
         let monthly = match (subscription, &balance) {
-            // A failed lookup cannot establish the period for a monthly summary.
             (Err(code), _) => Err(error(code, "Command Code subscription query failed")),
             (_, Err(failure)) => Err(failure.clone()),
             (Ok((data, since)), Ok((_, pool_remaining))) => {

@@ -1,5 +1,3 @@
-//! 知识库远程命令。
-
 use gateway_knowledge::GatewayKnowledgeClient;
 use std::io::{Read, Write};
 
@@ -19,34 +17,27 @@ use cli_api_core::output;
 
 #[derive(Subcommand, Debug)]
 pub enum KnowledgeCommands {
-    /// 查询知识库运行状态。
     Status,
-    /// 查询或测试嵌入配置。
     Embedding {
         #[command(subcommand)]
         command: EmbeddingCommands,
     },
-    /// 管理知识数据集。
     Dataset {
         #[command(subcommand)]
         command: DatasetCommands,
     },
-    /// 管理知识文档。
     Document {
         #[command(subcommand)]
         command: DocumentCommands,
     },
-    /// 查询异步索引任务。
     Job {
         #[arg(value_parser = required)]
         job_id: String,
     },
-    /// 执行知识检索。
     Retrieve {
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 执行有成本的检索测试。
     RetrievalTest {
         #[arg(long, value_parser = required)]
         input: String,

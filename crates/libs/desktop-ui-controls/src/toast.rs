@@ -1,5 +1,3 @@
-//! 应用内短消息提示的状态模型与渲染控件。
-
 use desktop_assets::assets::{self, Icon};
 use crate::system_settings_common::{
     danger_action_btn_style, rounded_action_btn_style, settings_close_button, settings_modal_card,
@@ -220,7 +218,6 @@ pub fn view<Message: Clone + 'static>(
                 .style(rounded_action_btn_style)
                 .on_press(message),
         );
-        // Fix the card width so the row reserves space for the button before laying out text.
         Length::Fixed(TOAST_MAX_WIDTH)
     } else {
         Length::Shrink
@@ -234,7 +231,6 @@ pub fn view<Message: Clone + 'static>(
         .into()
 }
 
-/// 将询问弹窗和提示上下排布，使长提示不会盖住弹窗按钮。
 pub fn modal_with_feedback<'a, Message: Clone + 'a>(
     card: Container<'a, Message>,
     feedback: Option<Element<'a, Message>>,
@@ -248,19 +244,6 @@ pub fn modal_with_feedback<'a, Message: Clone + 'a>(
     container(content).padding(12)
 }
 
-/// 构建通用确认弹层。
-///
-/// # 参数
-///
-/// 调用方提供标题、正文、按钮文案和确认/取消消息；本组件只负责渲染通用确认 UI。
-///
-/// # 返回值
-///
-/// 返回一个覆盖全屏的模态确认弹层，可作为任意页面的顶层 layer 复用。
-///
-/// # 错误处理
-///
-/// 本函数不执行业务操作；确认或取消后的错误由调用方消息处理。
 pub fn confirm_dialog<'a, Message: Clone + 'static>(
     title: impl Into<String>,
     body: impl Into<String>,
@@ -320,11 +303,8 @@ pub fn localized_toast_message(source: &str, arguments: Vec<desktop_i18n::format
     (fallback, message)
 }
 
-/// Owned domain state held by the desktop host.
 pub struct State {
-    /// 当前显示的轻量提示
     pub active_toast: Option<Toast>,
-    /// 下一个轻量提示 ID
     pub next_toast_id: usize,
 }
 impl State {
@@ -339,7 +319,6 @@ impl Default for State {
     }
 }
 
-/// Supplemental OS failures must not replace the user's current business feedback.
 pub fn show_supplemental_error(active: &mut Option<Toast>, next_id: &mut usize, error: String) -> Option<usize> {
     if active.is_some() { return None; }
     Some(show_toast(active, next_id, ToastKind::Error, error))

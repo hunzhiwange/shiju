@@ -1,5 +1,4 @@
 use vw_api_app_operations::{AppActionPreview, AppActionPreviewRequest, AppOperationPhase, AppOperationStatus};
-// Desktop interaction state; plans, preflight and execution belong to the gateway.
 use vw_api_task::TaskStatus;
 
 #[derive(Clone, Debug, Default)]
@@ -11,7 +10,6 @@ pub struct LifecycleState {
     pub operation: Option<AppOperationStatus>,
     pub busy: bool,
     pub uncertain: bool,
-    /// A cancellation request is in flight or has been acknowledged; only SDK status ends it.
     pub cancel_requested: bool,
     pub error: Option<String>,
     pub generation: u64,
@@ -44,7 +42,6 @@ impl LifecycleState {
     }
 }
 
-/// A fixed, explicitly confirmed selection; never recompute candidates while running.
 #[derive(Clone, Debug, Default)]
 pub struct BatchUpgrade {
     pub items: Vec<vw_api_app_identity::AppInstallation>,

@@ -1,4 +1,3 @@
-//! 输入建议状态及编辑转换。系统焦点、索引刷新和滚动由宿主承接。
 use desktop_session::message::chat::input::{
     file_search::{
         FileSearchIndex, FileSearchResult, active_file_search_query, normalize_file_search_query,
@@ -128,7 +127,6 @@ impl State {
     }
 }
 
-/// 插入选中的路径并将光标移动到文尾。
 pub fn select_file(editor: &mut text_editor::Content, project_root: Option<&str>, path: &str) {
     use desktop_editor::components::input_mention_highlighter::file_mention;
     use desktop_session::message::chat::input::file_search::replace_or_append_file_mention;
@@ -216,7 +214,6 @@ pub fn candidates(
     SlashPaletteCandidates { skills, tools, mcps, models, acps: input.acps }
 }
 
-/// 快捷选择产生的跨域操作；执行权仍归对应领域。
 pub enum SelectionEffect {
     Model(String),
     Agent(Option<String>),
@@ -251,7 +248,6 @@ impl State {
     }
 
     pub fn schedule_file_search(&mut self, now: Instant) -> Option<Duration> {
-        // A single timer follows the latest deadline as the user continues editing.
         self.file_search_deadline
             .replace(now + FILE_SEARCH_DEBOUNCE)
             .is_none()

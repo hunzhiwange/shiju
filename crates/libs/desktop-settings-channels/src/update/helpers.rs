@@ -1,5 +1,3 @@
-//! 处理渠道设置子模块的状态变更、字段转换和持久化。
-
 use super::parse_comma_or_newline_list;
 use config_channel_types::{GroupReplyConfig, GroupReplyMode};
 use config_channel_services::{DingTalkConfig, FeishuConfig, LarkReceiveMode, QQReceiveMode};
@@ -31,7 +29,6 @@ pub(super) fn default_dingtalk_config() -> DingTalkConfig {
 #[path = "helpers_tests.rs"]
 mod helpers_tests;
 
-/// 返回 `None` 表示输入为空或当前状态不需要生成后续值。
 pub(super) fn trim_to_option(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }

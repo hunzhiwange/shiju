@@ -1,4 +1,3 @@
-//! Git 面板的协议类型和界面状态；不执行仓库操作。
 use std::collections::HashMap;
 
 pub use vw_api_git::{
@@ -55,7 +54,6 @@ pub struct RepositoryState {
     pub(crate) copy_request: u64,
     pub(crate) copied_hashes: HashMap<(String, HistoryCopyKind), u64>,
     pub error: Option<desktop_i18n::workflow::Feedback>,
-    // 独立于视图刷新，切换仓库时仍保留正在执行的操作锁。
     pub remote_busy: bool,
     pub remote_action: Option<RemoteAction>,
     pub remote_animation_frame: u16,

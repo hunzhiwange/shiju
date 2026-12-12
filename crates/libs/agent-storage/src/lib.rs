@@ -1,9 +1,3 @@
-//! Agent 运行时的轻量 JSON 存储层。
-//!
-//! 非 WASM 平台会把按 key 分层的数据写入本地 `storage` 目录，并通过读写锁
-//! 保护同一路径的并发访问。WASM 平台显式提供空实现或 NotFound 错误，避免
-//! 伪装支持不可用的本地文件系统能力。
-
 use agent_paths as global;
 use agent_async::lock;
 use agent_log as log;
@@ -121,19 +115,6 @@ fn map_io_error(e: std::io::Error, path: &Path) -> Error {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 删除指定 key 对应的 JSON 文件。
-///
-/// # 参数
-///
-/// - `key`: 分层 key，每个片段映射为一级路径，最终文件扩展名为 `.json`。
-///
-/// # 返回值
-///
-/// 删除成功或文件原本不存在时返回 `Ok(())`。
-///
-/// # 错误
-///
-/// 除 NotFound 外的文件系统错误会被映射为 `Error::Io`。
 pub async fn remove(key: &[&str]) -> Result<(), Error> {
     let dir = state().await.dir.clone();
     let target = target_path(&dir, key);
@@ -147,20 +128,11 @@ pub async fn remove(key: &[&str]) -> Result<(), Error> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台的删除占位实现。
-///
-/// 本地存储不可用，因此删除操作保持幂等成功。
 pub async fn remove(_key: &[&str]) -> Result<(), Error> {
     Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 读取指定 key 的 JSON 并反序列化为目标类型。
-///
-/// # 错误
-///
-/// 文件不存在返回 `Error::NotFound`；读取失败返回 `Error::Io`；
-/// JSON 解析失败返回 `Error::Json`。
 pub async fn read<T: DeserializeOwned>(key: &[&str]) -> Result<T, Error> {
     let dir = state().await.dir.clone();
     let target = target_path(&dir, key);
@@ -171,21 +143,11 @@ pub async fn read<T: DeserializeOwned>(key: &[&str]) -> Result<T, Error> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台的读取占位实现。
-///
-/// 明确返回 NotFound，避免调用方误以为本地持久化可用。
 pub async fn read<T: DeserializeOwned>(_key: &[&str]) -> Result<T, Error> {
     Err(Error::NotFound(NotFoundError { message: "Not supported on WASM".to_string() }))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 将可序列化内容写入指定 key。
-///
-/// 写入前会创建父目录，并对目标路径加写锁。
-///
-/// # 错误
-///
-/// 目录创建、JSON 序列化或文件写入失败时返回对应错误。
 pub async fn write<T: Serialize>(key: &[&str], content: &T) -> Result<(), Error> {
     let dir = state().await.dir.clone();
     let target = target_path(&dir, key);
@@ -199,8 +161,6 @@ pub async fn write<T: Serialize>(key: &[&str], content: &T) -> Result<(), Error>
     Ok(())
 }
 
-/// Prepare a synchronous reader for a record published only by `write_atomic`.
-/// The returned reader sees either the previous or the committed generation.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn atomic_reader<T: DeserializeOwned>(key: &[&str]) -> impl Fn() -> Result<T, Error> + use<T> {
     let target = target_path(&state().await.dir, key);
@@ -210,7 +170,6 @@ pub async fn atomic_reader<T: DeserializeOwned>(key: &[&str]) -> impl Fn() -> Re
     }
 }
 
-/// Publish a complete JSON record with a same-directory atomic rename.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn write_atomic<T: Serialize>(key: &[&str], content: &T) -> Result<(), Error> {
     let dir = state().await.dir.clone();
@@ -238,28 +197,11 @@ pub async fn write_atomic<T: Serialize>(_key: &[&str], _content: &T) -> Result<(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台的写入占位实现。
-///
-/// 当前不持久化数据，调用方需要通过平台能力另行保存。
 pub async fn write<T: Serialize>(_key: &[&str], _content: &T) -> Result<(), Error> {
     Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 原子地读取、修改并写回指定 key 的 JSON 内容。
-///
-/// # 参数
-///
-/// - `key`: 要更新的分层 key。
-/// - `f`: 在内存中修改反序列化值的闭包。
-///
-/// # 返回值
-///
-/// 返回写回后的值。
-///
-/// # 错误
-///
-/// 文件不存在、解析失败、序列化失败或写回失败时返回错误。
 pub async fn update<T: DeserializeOwned + Serialize>(
     key: &[&str],
     f: impl FnOnce(&mut T),
@@ -280,9 +222,6 @@ pub async fn update<T: DeserializeOwned + Serialize>(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台的更新占位实现。
-///
-/// 明确返回 NotFound，避免隐藏本地存储缺失。
 pub async fn update<T: DeserializeOwned + Serialize>(
     _key: &[&str],
     _f: impl FnOnce(&mut T),
@@ -291,19 +230,6 @@ pub async fn update<T: DeserializeOwned + Serialize>(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 列出指定前缀下的所有 JSON key。
-///
-/// # 参数
-///
-/// - `prefix`: 要枚举的 key 前缀。
-///
-/// # 返回值
-///
-/// 返回排序后的完整 key 列表，文件扩展名会从最后一段中移除。
-///
-/// # 错误
-///
-/// 阻塞枚举任务 join 失败时返回 `Error::Join`。
 pub async fn list(prefix: &[&str]) -> Result<Vec<Vec<String>>, Error> {
     list_impl(prefix, false).await
 }
@@ -381,9 +307,6 @@ pub async fn list_strict(_prefix: &[&str]) -> Result<Vec<Vec<String>>, Error> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台的列表占位实现。
-///
-/// 返回空列表，表示没有可枚举的本地 JSON 存储。
 pub async fn list(_prefix: &[&str]) -> Result<Vec<Vec<String>>, Error> {
     Ok(Vec::new())
 }
@@ -417,8 +340,6 @@ fn migration_0_blocking(storage_dir: &Path) -> Result<(), Error> {
         let mut project_id = project_name.clone();
 
         if project_id != "global" {
-            // 旧版项目目录名不一定稳定；通过会话消息中的 worktree 找到 Git 根提交，
-            // 用根提交作为迁移后的项目 ID，避免同一仓库换路径后生成多个项目。
             let message_root = full_project_dir.join("storage").join("session").join("message");
             if !message_root.is_dir() {
                 continue;

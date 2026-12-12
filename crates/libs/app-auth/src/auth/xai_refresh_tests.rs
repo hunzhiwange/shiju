@@ -40,7 +40,6 @@ pub(super) fn seed(
     id: &str,
     expires_at: i64,
 ) {
-    // The batch 19 credential shape, also used for an already installed account.
     let credential = serde_json::from_value(json!({
         "access_token": format!("access-{id}"),
         "refresh_token": format!("refresh-{id}"),
@@ -117,7 +116,6 @@ async fn exchange(
     let request = timeout(Duration::from_secs(5), posted).await.unwrap().unwrap();
     let (headers, body) = request.split_once("\r\n\r\n").unwrap();
     assert!(headers.starts_with("POST /oauth2/token HTTP/1.1\r\n"));
-    // The final header has no trailing CRLF after splitting off the body.
     assert!(headers.lines().any(|line| line == "user-agent: cc-switch-xai-oauth"));
     assert!(headers.lines().any(|line| line == "content-type: application/x-www-form-urlencoded"));
     assert_eq!(

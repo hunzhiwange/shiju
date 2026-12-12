@@ -1,4 +1,3 @@
-//! Desktop mapping for the provider-owned routing persistence queue.
 use super::messages::{ModelRoutesMessage, SettingsMessage};
 use crate::app::config::gateway_client_endpoint;
 use crate::app::{App, Message};

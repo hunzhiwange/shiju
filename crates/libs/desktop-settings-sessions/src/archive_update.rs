@@ -1,4 +1,3 @@
-//! Archive lifecycle decisions; shell effects reconcile other domains.
 use crate::archived_chats::*;
 use iced::Task;
 use session_info::Info;

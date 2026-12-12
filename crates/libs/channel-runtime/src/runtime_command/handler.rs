@@ -1,8 +1,3 @@
-//! 运行时命令的执行入口。
-//!
-//! 本模块在通道消息进入模型前拦截控制命令，并发送响应。审批管理使用明确的斜杠命令，
-//! 入站消息遵循通道自身的访问控制。
-
 use super::*;
 use super::approval_commands::{
     handle_approve_pending_request, handle_approve_tool, handle_confirm_tool_approval,
@@ -30,16 +25,6 @@ async fn send_runtime_command_response(
     }
 }
 
-/// 如消息是运行时命令则执行它，并返回是否已消费该消息。
-///
-/// 参数：
-/// - `ctx`：通道运行时上下文。
-/// - `msg`：入站通道消息。
-/// - `target_channel`：用于回复的通道实例，缺失时命令会被静默消费。
-///
-/// 返回值：消息被运行时命令或任务模式处理时返回 `true`；应继续进入模型时返回 `false`。
-///
-/// 错误处理：各子处理器把结果格式化为用户回复；发送失败只记录警告，避免监听循环中断。
 pub async fn handle_runtime_command_if_needed(
     host: &dyn crate::command_host::CommandHost,
     ctx: &ChannelRuntimeContext,

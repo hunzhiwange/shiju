@@ -1,4 +1,3 @@
-//! System prompt policy composition; rendering and environment logic live in session-engine.
 use crate::provider::provider;
 pub(crate) use session_engine::system_prompt::{RuntimePromptModes, UNIFIED_PROMPT_MARKER};
 pub fn render_unified_prompt_with_modes(model_id: &str, working_directory: &str, available_tool_ids: &[String], runtime_modes: RuntimePromptModes) -> String { session_engine::system::render_unified_prompt_with_modes(model_id, working_directory, available_tool_ids, runtime_modes, crate::agent::prompt::multi_agent::recursive_orchestration_policy()) }

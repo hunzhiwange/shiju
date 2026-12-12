@@ -1,4 +1,3 @@
-//! User-owned MCP form replies. Never synthesize authorization from model output.
 use agent_question as question;
 use rmcp::model::{
     CreateElicitationRequestParam, CreateElicitationResult, ElicitationAction, ErrorData,
@@ -44,7 +43,6 @@ pub fn validate(schema: &Value, content: &Value) -> Result<(), ErrorData> {
                         "uri" => url::Url::parse(text).is_ok(),
                         "date" => chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok(),
                         "date-time" => chrono::DateTime::parse_from_rfc3339(text).is_ok(),
-                        // Conservative mailbox syntax; ambiguous/quoted addresses fail closed.
                         "email" => text.split_once('@').is_some_and(|(local, domain)| {
                             !local.is_empty()
                                 && !local.starts_with('.')

@@ -588,8 +588,6 @@ fn check_gap_help(
     let open = capture(&mut ui, renderer, &app.app_theme, size, &format!("{prefix}-open"), away);
     assert!(idle != open, "{title}: pinned help must remain visible");
     if size.width == 960 {
-        // At this width the card fits to the right of the trigger. Copy the
-        // rendered card text through its menu without touching the system clipboard.
         let body = iced::Point::new(icon.x + 29.0, icon.y + 5.0);
         assert!(
             send(

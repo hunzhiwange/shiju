@@ -211,7 +211,6 @@ async fn cc04_pi_disabled_edits_metadata_and_import_preserve_external_changes() 
     assert_eq!(f.client.pi_state(&f.target(), TOKEN).await.unwrap().members, vec!["other"]);
     f.client.pi_provider_add("one", &f.target(), TOKEN).await.unwrap();
     let mut native = json!({"future":true,"providers":{"other":{"models":[]}}});
-    // Native Pi changed credentials after the catalog was saved.
     native["providers"]["one"] = json!({"apiKey":"fake-rotated-outside","future":{"keep":true}});
     std::fs::write(f.file(), native.to_string()).unwrap();
     let before = f.bytes();

@@ -1,4 +1,3 @@
-//! Exercise native shell construction and the shared Windows process host together.
 use super::*;
 use agent_runtime::native::test_support::*;
 use runtime_types::RuntimeAdapter;
@@ -14,8 +13,6 @@ fn run_command(
     owner: &ShellProcessScope,
     mut command: tokio::process::Command,
 ) -> ShellProcessSnapshot {
-    // Match the real tool path: inheriting the parent environment would hide
-    // missing SYSTEMROOT/USERPROFILE and PowerShell startup failures.
     command.env("VW_SHELL_TEST_API_TOKEN", "must-not-leak");
     crate::tools::shell::apply_allowed_shell_environment(
         &mut command,
@@ -133,8 +130,6 @@ fn shell_process_windows_git_bash_executes_general_commands() {
         eprintln!("Git Bash is not installed; skipping this shell variant");
         return;
     };
-    // The system32 bash executable launches WSL, whose remote processes are
-    // outside the native Windows process tree. Match native runtime detection.
     if is_windows_wsl_bash_launcher(&program) {
         eprintln!("Only the WSL launcher is available; skipping native Bash");
         return;

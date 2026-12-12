@@ -1,4 +1,3 @@
-//! 通知领域与桌面任务映射。
 use crate::app::{App, Message};
 use iced::Task;
 pub use desktop_navigation::message::notification::NotificationMessage;

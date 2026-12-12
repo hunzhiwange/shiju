@@ -1,5 +1,3 @@
-//! Protocol and authentication primitives for one explicitly selected generation target.
-
 use axum::http::{StatusCode, header};
 use reqwest::Url;
 use vw_agent_apps::providers::validation;
@@ -13,7 +11,6 @@ use model_types::ApiInfo;
 
 pub use model_protocols::ModelProtocol as GenerationProtocol;
 
-/// Transport operations for the shared protocol identity.
 pub trait GenerationTransport {
     fn url(self, endpoint: &str, model: &str, full_url: bool) -> Result<Url, StatusCode>;
     fn headers(self, credential: &str, messages_bearer: bool) -> Option<header::HeaderMap>;
@@ -79,7 +76,6 @@ impl GenerationTransport for GenerationProtocol {
     }
 }
 
-/// Authentication belongs to the selected endpoint, never to a source protocol.
 pub fn endpoint_headers(
     endpoint: &model_protocols::ProtocolEndpoint,
     credential: &str,
@@ -120,8 +116,6 @@ pub fn endpoint_headers(
     Ok(headers)
 }
 
-/// Convert a bounded text-only probe through the production relay converters.
-/// Callers still select and authorize the exact upstream before dispatch.
 pub fn text_probe_request(
     source: GenerationProtocol,
     target: GenerationProtocol,
@@ -143,7 +137,6 @@ pub fn text_probe_request(
     }
 }
 
-/// Validate the converted client response as well as the upstream response.
 pub fn text_probe_response(
     source: GenerationProtocol,
     target: GenerationProtocol,

@@ -1,5 +1,3 @@
-//! 本地插件安装及启用、停用、移除等生命周期文件操作。
-
 use anyhow::{Context, Result, bail};
 #[cfg(test)]
 use std::cell::RefCell;
@@ -28,15 +26,10 @@ type PostCopyObserver = Box<dyn FnOnce(&Path)>;
 
 pub use plugin_types::PluginInstallResult;
 
-/// Install a plugin package from a local directory source.
-/// 从本地目录安全复制并安装插件。
-///
-/// 在同文件系统暂存并审计原包与包外来源记录，完成后禁止覆盖地发布。
 pub fn install_plugin_from_source(source: &str, plugins_dir: &Path) -> Result<PluginInstallResult> {
     install_plugin(source, plugins_dir, None)
 }
 
-/// 从已物化的市场包安装，市场归属与原包清单分开保存。
 pub fn install_plugin_from_marketplace(
     source: &str,
     plugins_dir: &Path,
@@ -45,7 +38,6 @@ pub fn install_plugin_from_marketplace(
     install_plugin(source, plugins_dir, Some(marketplace))
 }
 
-/// Install a normalized marketplace entry without changing its package.
 pub fn install_plugin_marketplace_entry(
     entry: &super::MarketplaceEntry,
     plugins_dir: &Path,
@@ -164,8 +156,6 @@ pub(crate) fn set_next_post_copy_audit_result_for_test(result: Result<PluginMani
     });
 }
 
-/// Enable or disable an installed plugin by toggling its marker file.
-/// 写入或移除禁用标记以切换已安装插件状态。
 pub fn set_plugin_enabled(plugins_dir: &Path, name: &str, enabled: bool, close_plugin: &dyn Fn(&Path)) -> Result<()> {
     let _guard = plugin_install::installed_state::lock(plugins_dir, crate::load_plugin_manifest)?;
     let plugin_dir = plugin_dir_for_name(plugins_dir, name)?;
@@ -201,8 +191,6 @@ pub fn set_plugin_enabled(plugins_dir: &Path, name: &str, enabled: bool, close_p
     Ok(())
 }
 
-/// Remove an installed plugin and its disabled marker.
-/// 删除经过名称与目录归属校验的已安装插件。
 pub fn remove_installed_plugin(plugins_dir: &Path, name: &str, close_plugin: &dyn Fn(&Path)) -> Result<()> {
     if crate::is_builtin_plugin(name) {
         bail!("Built-in plugin cannot be deleted: {name}");
@@ -233,7 +221,6 @@ pub fn remove_installed_plugin(plugins_dir: &Path, name: &str, close_plugin: &dy
     Ok(())
 }
 
-/// 返回插件禁用标记的稳定路径。
 pub(crate) fn disabled_marker_path(plugins_dir: &Path, name: &str) -> PathBuf {
     plugins_dir.join(format!("{name}{DISABLED_MARKER_SUFFIX}"))
 }
@@ -359,7 +346,6 @@ pub(crate) fn copy_dir_recursive_secure_for_test(src: &Path, dest: &Path) -> Res
     copy_dir_recursive_secure(src, dest)
 }
 
-/// Publish a previously audited package while retaining its original external provenance.
 pub fn publish_materialized_install(
     prepared: &PluginInstallResult,
     destination: &Path,

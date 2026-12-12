@@ -158,7 +158,6 @@ async fn cc_apps_desktop_catalog_state_sdk_fourteen_concurrent_ordered_and_parti
                 (200, r#"{"installations":[]}"#.into())
             };
             pending.push((stream, status, body));
-            // Hold the first wave until all six requests arrive, then reply backwards.
             if (1..6).contains(&index) {
                 continue;
             }

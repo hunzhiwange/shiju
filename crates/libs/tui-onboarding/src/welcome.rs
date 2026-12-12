@@ -1,6 +1,3 @@
-//! Product-only adaptation of the copied Codex welcome widget.
-//! 从复制的 Codex 欢迎控件中提取出的纯产品展示版本。
-
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::prelude::Widget;
@@ -15,8 +12,6 @@ const MIN_ANIMATION_HEIGHT: u16 = 37;
 const MIN_ANIMATION_WIDTH: u16 = 60;
 const GENERIC_WELCOME_FRAME: &str = include_str!("../frames/default/frame_1.txt");
 
-/// Welcome copy shown before a VibeWindow session is rendered.
-/// VibeWindow 会话开始渲染前展示的欢迎内容。
 #[derive(Clone, Copy, Debug)]
 pub struct WelcomeWidget {
     animations_enabled: bool,
@@ -43,7 +38,6 @@ impl WelcomeWidget {
 
 impl WidgetRef for &WelcomeWidget {
     fn render_ref(&self, area: Rect, buf: &mut Buffer) {
-        // 仅在尺寸足够且动画开启时显示字符画，小窗口始终保留核心欢迎文案。
         Clear.render(area, buf);
         let mut lines = Vec::new();
         if self.animations_enabled

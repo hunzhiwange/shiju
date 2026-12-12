@@ -61,7 +61,6 @@ fn selected_command_is_never_silently_ignored() {
 #[test]
 fn command_catalog_exposes_stable_ids_and_disabled_reasons() {
     let items = command_palette_items();
-    // Stable IDs are routing keys; new commands may be inserted in the palette.
     for (id, route) in [
         ("help", CommandRoute::Help),
         ("status", CommandRoute::Status),

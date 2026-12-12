@@ -1,10 +1,7 @@
-//! The gateway opens Finder on its authorized execution host.
 use super::{GatewayWorkspaceMemoryClient, WorkspaceMemoryError, WorkspaceMemoryScope};
 use vw_api_workspace_memory::{WorkspaceDirectory, WorkspaceOpenDirectoryRequest};
 
 impl GatewayWorkspaceMemoryClient {
-    /// Create/open a fixed directory on the target executor. Dropping this future
-    /// stops waiting; it cannot undo a host action already accepted by the server.
     pub async fn open_workspace_directory(
         &self, scope: &WorkspaceMemoryScope, subdir: WorkspaceDirectory, token: &str,
     ) -> Result<(), WorkspaceMemoryError> {

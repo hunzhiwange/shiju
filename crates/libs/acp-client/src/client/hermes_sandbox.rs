@@ -1,4 +1,3 @@
-//! Read-only Darwin launch for the reviewed Hermes session-model runtime.
 use super::*;
 use std::path::{Path, PathBuf};
 

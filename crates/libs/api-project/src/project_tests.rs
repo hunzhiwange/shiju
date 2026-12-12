@@ -1,5 +1,3 @@
-//! 验证项目请求默认值、Git 状态载荷及租户作用域约束。
-
 use vw_api_transport::id::ProjectId;
 use crate::project::{
     ListProjectsRequest, ProjectGitStateDto, ProjectScopeDto, ProjectStatus, TenantScopeDto,
@@ -7,7 +5,6 @@ use crate::project::{
 };
 use serde_json::json;
 
-// 列表和更新请求保持稀疏，项目状态及 Git 统计使用稳定线协议。
 #[test]
 fn project_requests_default_optional_fields() {
     let list: ListProjectsRequest = serde_json::from_value(json!({})).expect("valid list");
@@ -53,7 +50,6 @@ fn project_registration_dates_are_optional_calendar_days() {
     );
 }
 
-// DTO 构造器只拒绝空作用域标识，不对有效标识施加额外字符限制。
 #[test]
 fn project_scope_dtos_reject_empty_tenant_ids() {
     assert!(TenantScopeDto::new("", "company-a").is_err());

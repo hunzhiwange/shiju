@@ -2,7 +2,6 @@ use vw_api_transport::common::TimestampMs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Agent 能力类型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentCapabilityKindDto {
@@ -14,7 +13,6 @@ pub enum AgentCapabilityKindDto {
     Tool,
 }
 
-/// Agent 能力声明。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentCapabilityDto {
     pub kind: AgentCapabilityKindDto,
@@ -23,7 +21,6 @@ pub struct AgentCapabilityDto {
     pub metadata: Value,
 }
 
-/// 资源 lease 状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentResourceLeaseStatusDto {
@@ -33,7 +30,6 @@ pub enum AgentResourceLeaseStatusDto {
     Revoked,
 }
 
-/// Agent Scheduler 资源 lease。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentResourceLeaseDto {
     pub id: String,

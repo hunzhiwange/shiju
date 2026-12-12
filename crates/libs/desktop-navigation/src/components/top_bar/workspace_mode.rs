@@ -1,5 +1,3 @@
-//! 顶部代码/工作界面模式选择器。
-
 use iced::widget::text::LineHeight;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Element, Font, Length, Theme};

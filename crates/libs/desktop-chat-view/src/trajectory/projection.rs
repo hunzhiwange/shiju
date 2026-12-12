@@ -1,5 +1,3 @@
-//! 原始步骤 JSON 到轨迹领域模型的纯投影。
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
@@ -584,7 +582,6 @@ impl<'raw> ProjectionBuilder<'raw> {
     }
 }
 
-/// 将当前会话的步骤与原始载荷转换为稳定的只读轨迹模型。
 pub fn project_trajectory<K: ProjectionRawKey>(
     steps: &[ChatSessionStep],
     step_llm_raw: &HashMap<K, Value>,

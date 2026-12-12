@@ -1,5 +1,3 @@
-//! 安全沙箱选择与策略控制，复用独立基础库的唯一类型所有者。
-
 mod redact;
 pub use redact::redact;
 pub use pairing::PairingGuard;

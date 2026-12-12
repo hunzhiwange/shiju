@@ -1,8 +1,6 @@
-//! 已审计插件钩子的共享数据契约。
 use anyhow::{Result, bail};
 use std::path::PathBuf;
 
-/// 运行时支持的插件钩子生命周期事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PluginHookEvent {
     BeforeToolCall,
@@ -23,7 +21,6 @@ pub enum PluginHookEvent {
 }
 
 impl PluginHookEvent {
-    /// 返回清单与信任摘要使用的稳定事件标识。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::PermissionRequest => "permission_request",
@@ -45,7 +42,6 @@ impl PluginHookEvent {
     }
 }
 
-/// 插件钩子声明的执行模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PluginHookMode {
     Blocking,
@@ -62,7 +58,6 @@ impl PluginHookMode {
         }
     }
 
-    /// 返回清单使用的稳定模式标识。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Blocking => "blocking",
@@ -70,7 +65,6 @@ impl PluginHookMode {
     }
 }
 
-/// 已通过模式解析与静态路径审计的钩子声明。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginHook {
     pub event: PluginHookEvent,

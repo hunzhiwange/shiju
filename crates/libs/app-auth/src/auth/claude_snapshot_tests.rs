@@ -17,8 +17,6 @@ use {
     vw_api_transport::id::TenantScope,
 };
 
-// Map the default slot to a unique directory-derived service, so the real macOS
-// adapter never reads or writes the user's live Claude entry.
 pub(super) struct Keychain {
     pub(super) live: PathBuf,
     pub(super) target: PathBuf,
@@ -186,8 +184,6 @@ fn auth6_claude_switch_rejects_invalid_or_stale_input() {
     assert!(!host.has_journal().unwrap());
     drop(host);
 
-    // Both entries individually fit the adapter's stdin limit. The merged
-    // live entry is too large and the real adapter must reject it.
     f.target("target", &"t".repeat(1000));
     let host = LoginHost::open(f.home.path()).unwrap();
     assert_eq!(

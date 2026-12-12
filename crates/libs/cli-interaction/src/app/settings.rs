@@ -1,5 +1,3 @@
-//! 设置面板与校验。
-
 use super::{
     GatewayV3Bridge,
     PermissionMode,

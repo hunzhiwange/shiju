@@ -55,7 +55,6 @@ fn config_view_renders_running_success_and_error_states() {
     );
 }
 
-/// value_label converts each JSON Value variant to the expected display string.
 #[test]
 fn config_view_renders_denied_state() {
     let app = App::new().0;
@@ -64,7 +63,6 @@ fn config_view_renders_denied_state() {
     assert!(tool_config_view(&app.files().card, 0, 0, visible).is_some());
 }
 
-/// tool_config_view shows different titles for running with/without value.
 #[test]
 fn config_view_title_changes_with_running_input() {
     let app = App::new().0;
@@ -78,7 +76,6 @@ fn config_view_title_changes_with_running_input() {
     assert!(tool_config_view(&app.files().card, 0, 0, without_value).is_some());
 }
 
-/// tool_config_view renders a fallback summary for a successful get.
 #[test]
 fn config_view_renders_fallback_summary_for_get() {
     let app = App::new().0;
@@ -94,7 +91,6 @@ fn config_view_renders_fallback_summary_for_get() {
     assert!(tool_config_view(&app.files().card, 0, 0, &visible).is_some());
 }
 
-/// tool_config_view renders set success with previous_value and new_value.
 #[test]
 fn config_view_renders_set_with_old_and_new_values() {
     let app = App::new().0;
@@ -103,7 +99,6 @@ fn config_view_renders_set_with_old_and_new_values() {
     assert!(tool_config_view(&app.files().card, 0, 0, visible).is_some());
 }
 
-/// tool_config_view renders get with object value (config overview).
 #[test]
 fn config_view_renders_get_object_overview() {
     let app = App::new().0;
@@ -112,7 +107,6 @@ fn config_view_renders_get_object_overview() {
     assert!(tool_config_view(&app.files().card, 0, 0, visible).is_some());
 }
 
-/// tool_config_view renders error without explicit error field, falling back to tool_error_text.
 #[test]
 fn config_view_falls_back_to_tool_error_text() {
     let app = App::new().0;

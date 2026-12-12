@@ -1,5 +1,3 @@
-// 验证设置列表解析、提供商连接判定与同步保存包装。
-
 use super::*;
 use model_types::{Info, ProviderSource};
 

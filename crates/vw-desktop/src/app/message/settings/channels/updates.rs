@@ -42,7 +42,6 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             }
         };
     }
-    // Delivery updates must mutate the draft before loading execution candidates.
     let delivery = desktop_settings_channels::update::updates::delivery_event(
         &app.channels_settings,
         &message,

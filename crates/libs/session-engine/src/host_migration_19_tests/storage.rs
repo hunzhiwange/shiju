@@ -1,4 +1,3 @@
-//! Real metadata/message storage; unrelated external tool capabilities fail explicitly.
 use std::{path::{Path, PathBuf}, sync::Arc};
 use serde_json::Value;
 use tool_context::{host::ContextHost, context::ToolUseContext, PermissionDecision};
@@ -77,7 +76,6 @@ impl crate::child_agent::run::ChildHost for Host {
         _: &str, _: &str, _: session_port::child_agent::ChildAgentTerminalState,
         _: &str, _: (String, String),
     ) -> anyhow::Result<()> {
-        // UI publication is a separate host boundary, covered by the retained gateway tests.
         Ok(())
     }
 }

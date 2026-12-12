@@ -1,4 +1,3 @@
-//! 为公共技能详情提供市场状态和项目上下文。
 use super::{Message, ViewInput as WorkspaceInput};
 use crate::views::public_skill_detail as domain;
 use iced::Element;

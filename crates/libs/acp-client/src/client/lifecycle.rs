@@ -1,8 +1,3 @@
-//! ACP actor 生命周期状态记录。
-//!
-//! 本模块只维护 actor 句柄、可复用会话 id 和代理进程生命周期快照，避免这些
-//! 状态更新散落在 actor 调度逻辑中。
-
 use super::*;
 use acp_lifecycle::AgentLifecycleExit;
 
@@ -21,7 +16,6 @@ impl AcpClient {
         state.codex_confirmed_session = None;
     }
 
-    /// 判断指定会话是否正被当前 actor 运行时复用。
     pub fn has_reusable_session(&self, session_id: &str) -> bool {
         self.actor_state
             .lock()
@@ -30,7 +24,6 @@ impl AcpClient {
             .is_some_and(|active_session_id| active_session_id == session_id)
     }
 
-    /// Return advertised capabilities only while this actor owns the live session.
     pub fn session_capabilities(&self, session_id: &str) -> Option<crate::SessionCapabilities> {
         let state = self.actor_state.lock();
         if state.lifecycle.pid.is_none() || state.reusable_session_id.as_deref() != Some(session_id)
@@ -40,7 +33,6 @@ impl AcpClient {
         state.session_capabilities.as_ref().filter(|info| info.session_id == session_id).cloned()
     }
 
-    /// Read current policy and control readiness without starting a process or sending RPCs.
     pub fn session_access_policy(&self, session_id: &str) -> Result<crate::AccessPolicy, AcpError> {
         self.ensure_session_controls_ready(session_id)?;
         let info = self
@@ -53,13 +45,11 @@ impl AcpClient {
         &self.agent_name
     }
 
-    /// Non-secret runtime version from the current initialize handshake.
     pub fn agent_version(&self) -> Option<String> {
         let state = self.actor_state.lock();
         state.lifecycle.pid.and(state.agent_version.clone())
     }
 
-    /// 获取当前代理进程生命周期快照。
     pub fn get_agent_lifecycle_snapshot(&self) -> AgentLifecycleSnapshot {
         self.actor_state.lock().lifecycle.clone()
     }
@@ -100,7 +90,6 @@ impl AcpClient {
     }
 }
 
-/// Sanitized outcome of an explicit initialize-only connection probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionDiagnostic {
     StartupFailed,
@@ -133,8 +122,6 @@ impl acp::Client for DiagnosticClient {
 }
 
 impl AcpClient {
-    /// Probe initialization without authentication, sessions or client capabilities.
-    /// Cancellation requests cleanup; dropping the waiter also requests cleanup.
     pub async fn diagnose_connection(
         &self,
         cancellation: tokio_util::sync::CancellationToken,
@@ -142,7 +129,6 @@ impl AcpClient {
         Self::run_diagnostic(DiagnosticTarget::Command(self.config.clone()), cancellation).await
     }
 
-    /// Probe only the built-in, verified Corust installation through private LPAC stdio.
     #[cfg(windows)]
     pub async fn diagnose_isolated_windows_corust(
         cancellation: tokio_util::sync::CancellationToken,
@@ -180,7 +166,6 @@ impl AcpClient {
                     let _ = tx.send(ConnectionDiagnostic::StartupFailed);
                     return;
                 };
-                // Diagnostic spawning directs stderr to the null device.
                 debug_assert!(stderr_task.is_none());
                 let targets = process_cleanup_targets(child.id());
                 let result = initialize_probe(

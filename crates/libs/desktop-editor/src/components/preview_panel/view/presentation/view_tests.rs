@@ -1,24 +1,16 @@
-//! view_tests.rs 测试模块。
-//!
-//! 这些测试固定相邻解析器、视图辅助函数或状态计算的行为，防止后续 UI 重排时破坏边界契约。
-
 use std::path::Path;
 
-/// 重新导出 use super::{BadgeTone, preview_breadcrumb_segments}，让上层模块通过稳定路径访问。
 use super::preview_breadcrumb_segments;
 #[cfg(not(target_arch = "wasm32"))]
 use super::BadgeTone;
-/// 重新导出 use iced::Theme，让上层模块通过稳定路径访问。
 use iced::Theme;
 
-/// 重新导出 use super::{，让上层模块通过稳定路径访问。
 #[cfg(not(target_arch = "wasm32"))]
 use super::{
     active_preview_lsp_badge_colors, active_preview_lsp_badge_dot_color,
     active_preview_lsp_badge_state,
 };
 
-/// 验证 preview breadcrumb segments use relative path inside project 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn preview_breadcrumb_segments_use_relative_path_inside_project() {
     let segments =
@@ -27,7 +19,6 @@ fn preview_breadcrumb_segments_use_relative_path_inside_project() {
     assert_eq!(segments, vec!["src".to_string(), "main.rs".to_string()]);
 }
 
-/// 验证 preview breadcrumb segments fall back to absolute path outside project 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn preview_breadcrumb_segments_fall_back_to_absolute_path_outside_project() {
     let segments =
@@ -36,7 +27,6 @@ fn preview_breadcrumb_segments_fall_back_to_absolute_path_outside_project() {
     assert_eq!(segments, vec!["/tmp/other/notes/todo.md".to_string()]);
 }
 
-/// 验证 active preview lsp badge state keeps label short for ready server 这一行为，确保对应解析或视图契约稳定。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_keeps_label_short_for_ready_server() {
@@ -46,7 +36,6 @@ fn active_preview_lsp_badge_state_keeps_label_short_for_ready_server() {
     assert_eq!(tone, BadgeTone::Ready);
 }
 
-/// 验证 active preview lsp badge state marks syncing servers with working tone 这一行为，确保对应解析或视图契约稳定。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_marks_syncing_servers_with_working_tone() {
@@ -56,7 +45,6 @@ fn active_preview_lsp_badge_state_marks_syncing_servers_with_working_tone() {
     assert_eq!(tone, BadgeTone::Working);
 }
 
-/// 验证 active preview lsp badge state uses lsp label for unavailable language service 这一行为，确保对应解析或视图契约稳定。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_uses_lsp_label_for_unavailable_language_service() {
@@ -66,7 +54,6 @@ fn active_preview_lsp_badge_state_uses_lsp_label_for_unavailable_language_servic
     assert_eq!(tone, BadgeTone::Error);
 }
 
-/// 验证 active preview lsp badge state marks plain text without language service 这一行为，确保对应解析或视图契约稳定。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_state_marks_plain_text_without_language_service() {
@@ -76,7 +63,6 @@ fn active_preview_lsp_badge_state_marks_plain_text_without_language_service() {
     assert_eq!(tone, BadgeTone::Neutral);
 }
 
-/// 验证 active preview lsp badge uses editor theme palette 这一行为，确保对应解析或视图契约稳定。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_uses_editor_theme_palette() {
@@ -90,7 +76,6 @@ fn active_preview_lsp_badge_uses_editor_theme_palette() {
     assert_eq!(border_color, palette.success.base.color.scale_alpha(0.32));
 }
 
-/// 验证 active preview lsp badge dot uses editor theme palette 这一行为，确保对应解析或视图契约稳定。
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn active_preview_lsp_badge_dot_uses_editor_theme_palette() {

@@ -1,8 +1,3 @@
-//! 组织桌面应用初始化阶段的 settings_builders.rs 逻辑。
-//! 本模块把启动输入、配置加载和初始状态装配拆开，便于定位启动失败路径。
-
-/// 模块内可见函数，执行 build_channels_settings 对应的应用流程。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn build_channels_settings(
     channels_cfg: &config_channels::ChannelsConfig,
 ) -> crate::state::ChannelsSettingsState {

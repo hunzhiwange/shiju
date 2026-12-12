@@ -1,9 +1,7 @@
-//! Host-issued app bindings retain the exact session tool and approval context.
 use std::sync::Arc;
 use tool_types::ToolCallResult;
 use tokio_util::sync::CancellationToken;
 
-/// Session-owned execution retained without exposing application runtime types.
 pub trait AppContext: Send + Sync {
     fn session(&self) -> &str;
     fn root(&self) -> Option<&str>;

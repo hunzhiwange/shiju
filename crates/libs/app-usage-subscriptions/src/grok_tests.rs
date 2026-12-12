@@ -95,7 +95,6 @@ fn frame(flags: u8, payload: &[u8]) -> Vec<u8> {
 }
 
 fn grpc_usage() -> Vec<u8> {
-    // config { credit_usage_percent: 12.5 }
     frame(0, &[0x0a, 0x05, 0x0d, 0, 0, 0x48, 0x41])
 }
 

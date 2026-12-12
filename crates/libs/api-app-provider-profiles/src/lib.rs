@@ -1,4 +1,3 @@
-//! Application provider model and desktop profile contracts.
 pub mod agy;
 #[cfg(test)]
 mod agy_tests;

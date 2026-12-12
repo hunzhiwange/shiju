@@ -24,7 +24,6 @@ fn openclaw_health_reports_without_mutation_missing_valid_and_malformed() {
         assert!(scan_openclaw_health_from_value(&json!({"tools":{"profile":profile},
             "agents":{"defaults":{"timeoutSeconds":30}}, "env":{"vars":{}, "shellEnv":{}}})).is_empty());
     }
-    // The source diagnoses unsupported strings only, not absent/non-string profiles.
     assert!(scan_openclaw_health_from_value(&json!({"tools":{"profile":42}})).is_empty());
     assert!(scan_openclaw_health_from_bytes(Some(b"{ // comment\n \"env\": {}, }" )).is_empty());
     for source in [b"".as_slice(), b"{\"token\":\"private-token\",", b"[]"] {

@@ -9,14 +9,11 @@ pub(crate) fn diff_summary(files: Vec<DiffFile>, full: Option<ContentRef>) -> Di
     }
 }
 
-/// apply_patch 的输出表明补丁没有落盘：校验失败（`apply_patch verification failed: …`，
-/// 模型写坏的补丁）或被用户拒绝。这类输出没有退出码，不认出来会按成功显示。
 pub(crate) fn apply_patch_rejected(output: &str) -> bool {
     let output = output.trim_start();
     output.starts_with("apply_patch verification failed") || output.starts_with("patch rejected")
 }
 
-/// apply_patch 文本（`*** Begin Patch` 格式）→ 文件列表与增删行数
 pub(crate) fn parse_apply_patch(patch: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     for line in patch.lines() {
@@ -55,7 +52,6 @@ pub(crate) fn parse_apply_patch(patch: &str) -> Vec<DiffFile> {
             if line.starts_with('+') {
                 file.added += 1;
             } else if line.starts_with('-') && file.op != DiffOp::Add {
-                // 新增文件只有 `+` 行；`-` 开头的是写坏补丁里漏了前缀的正文
                 file.removed += 1;
             }
         }
@@ -63,7 +59,6 @@ pub(crate) fn parse_apply_patch(patch: &str) -> Vec<DiffFile> {
     files
 }
 
-/// 文件改动的 kind：全是新增 → Write，其余 Edit
 pub(crate) fn diff_kind(diff: &DiffSummary) -> ToolKind {
     if !diff.files.is_empty() && diff.files.iter().all(|f| f.op == DiffOp::Add) {
         ToolKind::Write
@@ -72,7 +67,6 @@ pub(crate) fn diff_kind(diff: &DiffSummary) -> ToolKind {
     }
 }
 
-/// 文件改动的标题：单文件为路径，多文件为 `首个路径 等 N 个文件`
 pub(crate) fn diff_title(diff: &DiffSummary) -> String {
     match diff.files.as_slice() {
         [] => String::new(),
@@ -81,9 +75,6 @@ pub(crate) fn diff_title(diff: &DiffSummary) -> String {
     }
 }
 
-// ─── 图片 ────────────────────────────────────────────────────────────────
-
-/// `data:image/png;base64,…` → 内联图片引用；不是 data URL 时：本地路径 → LocalFile，其余忽略。
 pub(crate) fn image_from_url(url: &str, span: JsonlSpan, pointer: String) -> Option<ImageRef> {
     if let Some(rest) = url.strip_prefix("data:") {
         let (meta, data) = rest.split_once(',')?;
@@ -103,7 +94,6 @@ pub(crate) fn image_from_url(url: &str, span: JsonlSpan, pointer: String) -> Opt
     None
 }
 
-/// 本地图片文件引用；大小取自文件元数据（文件已不存在时为 0）
 pub(crate) fn local_image(path: &str) -> ImageRef {
     let ext = path
         .rsplit('.')
@@ -129,9 +119,6 @@ pub(crate) fn local_image(path: &str) -> ImageRef {
     }
 }
 
-// ─── block 构造 ───────────────────────────────────────────────────────────
-
-/// 工具调用块的公共部分
 pub(crate) struct CallSpec<'s> {
     pub id: String,
     pub raw_name: String,
@@ -140,14 +127,12 @@ pub(crate) struct CallSpec<'s> {
     pub detail: Option<String>,
     pub server: Option<String>,
     pub input: &'s str,
-    /// 参数全文的引用（预览省略原文时保留）
     pub input_ref: Option<ContentRef>,
     pub diff: Option<DiffSummary>,
     pub by_user: bool,
 }
 
 impl<'s> CallSpec<'s> {
-    /// 只填必需字段的调用，其余字段按需用 `..` 覆盖
     pub fn new(
         id: String,
         raw_name: impl Into<String>,
@@ -172,7 +157,6 @@ impl<'s> CallSpec<'s> {
     pub fn into_block(self) -> SessionBlock {
         let input = preview_chars(self.input, INPUT_PREVIEW_CHARS);
         let preview_len = saturating_u32(input.text.chars().count());
-        // 预览会省略末尾换行，即使其余字符都能完整显示。导出按字符数判断是否需要回读原文。
         let input_full = self.input_ref.filter(|_| input.total_len > preview_len);
         let input_total_len = if input_full.is_none() && !input.truncated {
             preview_len
@@ -195,7 +179,6 @@ impl<'s> CallSpec<'s> {
     }
 }
 
-/// 工具结果块
 pub(crate) struct ResultSpec {
     pub call_id: String,
     pub status: ToolStatus,
@@ -207,7 +190,6 @@ pub(crate) struct ResultSpec {
 }
 
 impl ResultSpec {
-    /// 没有输出的结果
     pub fn empty(call_id: String, status: ToolStatus) -> Self {
         Self {
             call_id,
@@ -239,7 +221,6 @@ impl ResultSpec {
 }
 
 impl CommandInfo {
-    /// 单独成块的 CommandExecution 工具调用（没有对应 exec 时）
     pub fn call_spec(&self) -> CallSpec<'_> {
         CallSpec {
             detail: self.cwd.clone(),

@@ -1,5 +1,3 @@
-//! 验证 SQLite 旧入口的类型身份及真实数据库持久化。
-
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn memory_sqlite_production_boundary() {

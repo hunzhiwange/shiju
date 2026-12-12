@@ -1,4 +1,3 @@
-//! Compose plugin skills with the active tenant turn selection.
 use agent_config::runtime::Config;
 use agent_skills::{Skill, types::SkillLoadMode};
 use std::path::Path;

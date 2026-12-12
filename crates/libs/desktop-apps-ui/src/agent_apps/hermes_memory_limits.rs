@@ -1,4 +1,3 @@
-//! Backend-owned budgets and switches, scoped to the existing memory page.
 use super::hermes_memory::{self, Scope};
 use crate::{Notice, error as notify_error, success};
 use desktop_ui_controls::system_settings_common::*;

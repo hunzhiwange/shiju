@@ -1,4 +1,3 @@
-//! Model-specific thinking controls: never equate numeric budgets with effort.
 use model_types as provider;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -71,7 +70,6 @@ pub fn configure(
                 .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
             body["reasoning_effort"] = effort.into();
         }
-        // A numeric thinking budget is not equivalent to an effort setting.
         _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
     }
     Ok(())
@@ -80,7 +78,6 @@ pub fn configure(
 pub fn configure_disabled(body: &mut serde_json::Value, model: &provider::Model) {
     use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 
-    // Apply an explicitly disabled mode only where the deployment can express it.
     if super::endpoint_urls::official_deepseek_messages_url(&model.api).is_some() {
         body["thinking"] = serde_json::json!({"type": "disabled"});
         return;

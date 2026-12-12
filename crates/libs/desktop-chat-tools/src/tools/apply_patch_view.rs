@@ -1,7 +1,5 @@
 use crate::tool_text_support::{ToolTextTarget, selected_chat_text_for_target, tool_text_editor};
 use super::tool_permission::tool_permission_target_summary;
-// 渲染 apply_patch 工具结果。
-// 视图将补丁摘要、文件列表和差异预览组合呈现，帮助用户审查自动修改。
 
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
@@ -36,9 +34,6 @@ use crate::card_style::{
     simplified_block_style, simplified_code_block_style, truncate_chars, truncate_lines_middle,
 };
 
-/// 执行 tool_apply_patch_view 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
     app: &CardInput<'a>,
     msg_idx: usize,

@@ -1,4 +1,3 @@
-//! Selection and confirmation only: all destructive work goes through the authorized SDK.
 use super::{message, Scope};
 use desktop_ui_controls::system_settings_common::*;
 use super::Event as Message;
@@ -55,7 +54,6 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
             if let Some(page) = &mut state.page {
                 page.sessions.retain(|session| !removed.contains(&session.identity));
                 page.total = page.total.saturating_sub(removed.len());
-                // Counts belong to the old catalog snapshot; refresh will rebuild them.
                 page.groups.clear();
                 state.app_counts = None;
                 if !removed.is_empty() { page.next_cursor = None; }
@@ -124,7 +122,6 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
         Event::Confirm => {
             if state.busy || state.deletion.pending.is_empty() { return Task::none(); }
             let requested: Vec<_> = state.deletion.pending.iter().map(|session| session.identity.clone()).collect();
-            // Retain single-item failures in selection as well as batch failures.
             state.deletion.selecting = true;
             for session in state.deletion.pending.clone() {
                 if !state.deletion.selected.iter().any(|old| old.identity == session.identity) {
@@ -135,12 +132,11 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
             let token = connection.token.clone();
             return Task::perform(async move {
                 let mut outcomes = Vec::new();
-                // The batch endpoint accepts at most 200 identities per request.
                 for chunk in requested.chunks(200) {
                     let requests: Vec<_> = chunk.iter().cloned().map(|identity| DeleteSessionRequest { identity }).collect();
                     match gateway_external_session::GatewayExternalSessionClient::new(client.transport().clone()).external_sessions_delete(&requests, &token).await {
                         Ok(mut batch) => outcomes.append(&mut batch),
-                        Err(_) => break, // Missing outcomes remain unconfirmed and selected.
+                        Err(_) => break,
                     }
                 }
                 msg(Event::Finished(scope, requested, Ok(outcomes)))

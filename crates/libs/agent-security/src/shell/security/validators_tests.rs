@@ -1,7 +1,3 @@
-//! shell 安全 validator 流水线的回归测试。
-//!
-//! 覆盖每个 validator 的代表性阻断/警告场景，确保新增规则不会无意削弱已有安全边界。
-
 use super::SecurityPipeline;
 use super::injection::has_blocking_injection;
 use super::obfuscation::has_blocking_obfuscation;

@@ -1,6 +1,3 @@
-//! 知识库视图测试，覆盖数据集、文档、分块、检索配置和各类弹窗组件。
-//! 标签格式、分页边界与明暗主题状态需同时反映网关能力和当前编辑草稿。
-
 use crate::message::knowledge_tool::{self, KnowledgeToolMessage};
 use crate::state::{
     KnowledgeCreateDatasetTab, KnowledgeDatasetEmbeddingSelection, KnowledgeFileImportDraft,
@@ -1215,7 +1212,6 @@ fn small_element_helpers_build_without_panicking() {
 
 const FORM_LOCALES: [DesktopLocale; 3] =
     [DesktopLocale::SimplifiedChinese, DesktopLocale::TraditionalChinese, DesktopLocale::English];
-// Centered layer → card → column, for the modal without its optional backdrop view.
 const MODAL_CONTENT: &[usize] = &[1, 0, 0];
 
 struct FormUi<'a> {
@@ -1319,7 +1315,6 @@ impl<'a> FormUi<'a> {
         assert!(menu.x >= 0.0 && menu.x + menu.width <= self.size.width as f32);
         assert!(menu.y >= 0.0 && menu.y + menu.height <= self.size.height as f32);
 
-        // The checkmark occupies the trailing 16px slot of the selected 36px row.
         let mark_x = (menu.x + menu.width) as usize - 25;
         let mark_y = menu.y as usize + 18 + selected_index * 38;
         let pixel = |x: usize, y: usize| {
@@ -1448,7 +1443,6 @@ async fn knowledge_form_controls_use_shared_embedding_and_page_size_select() {
             for width in [420, 960] {
                 let mut modal =
                     FormUi::new(build_create_dataset_modal(app.input(), None), &mut renderer, width);
-                // Panel → scrollable → indexing row → right column → embedding section → picker.
                 let trigger = modal.bounds(&[MODAL_CONTENT, &[1, 1, 0, 1, 1, 0, 1]].concat());
                 assert!(matches!(
                     modal
@@ -1631,7 +1625,6 @@ fn check_form_help(
         "{title}: static explanation is still inline: {description}"
     );
     let label = probe.label(title, index);
-    // The shared help row wraps its icon below long localized labels on narrow screens.
     fn help_icon(layout: Layout<'_>, label: Rectangle) -> Option<Point> {
         let children: Vec<_> = layout.children().collect();
         if children.len() == 2
@@ -1684,7 +1677,6 @@ fn check_form_help(
 }
 
 fn form_actions(mut messages: Vec<Message>) -> Vec<Message> {
-    // The existing drop area reports pointer exits even when no file is being dragged.
     messages.retain(|message| {
         !matches!(message, Message::Knowledge(KnowledgeToolMessage::ImportDropHoverChanged(false)))
     });

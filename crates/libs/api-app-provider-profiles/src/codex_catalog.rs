@@ -1,4 +1,3 @@
-//! Fixed Codex supplier operations; no arbitrary file or auth payload.
 use vw_api_model_catalog::SavedCodexCatalog;
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
@@ -20,7 +19,6 @@ impl std::fmt::Debug for CodexProfile {
 pub struct CodexWrite {
     pub target_host_id: String,
     pub profile: CodexProfile,
-    /// None explicitly clears this deployment's saved catalog, without creating one.
     pub catalog: Option<SavedCodexCatalog>,
     #[serde(default)]
     pub activation: vw_api_app_provider_base::claude::ClaudeActivation,
@@ -47,11 +45,9 @@ pub struct CodexModelMapping {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CodexFormConfig {
-    /// Only editable, credential-free fields. Opaque values and comments stay on the host.
     pub toml: String,
     pub has_saved_key: bool,
     pub inactive: Vec<Vec<String>>,
-    /// None means the profile uses an external model catalog.
     pub models: Option<Vec<CodexModelMapping>>,
 }
 
@@ -59,7 +55,6 @@ pub struct CodexFormConfig {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CodexFormView {
     pub fields: vw_api_app_provider_base::basic::ProviderBasic,
-    /// None means that only basic metadata can be edited.
     pub config: Option<CodexFormConfig>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_bind: bool,

@@ -1,4 +1,3 @@
-//! Worktree picker policy; the desktop executes session, preference and gateway effects.
 pub fn order_options(list: &mut Vec<(String, String)>, last_directory: Option<&String>) {
     if let Some(last_directory) = last_directory
         && let Some(pos) = list.iter().position(|(directory, _)| directory == last_directory)
@@ -21,7 +20,6 @@ pub fn is_primary(options: &[(String, String)], project: Option<&str>, directory
         || directory == project.unwrap_or_default()
 }
 
-/// A mutable projection of the existing picker storage, without copying its state.
 pub struct Picker<'a> {
     pub project: &'a mut Option<String>,
     pub options: &'a mut Vec<(String, String)>,
@@ -79,7 +77,6 @@ impl Picker<'_> {
         self.clear_messages(effects);
     }
 }
-/// Decide picker updates before the shell performs gateway/session/preference effects.
 pub fn update(picker: &mut Picker<'_>, current_project: Option<&str>, generation: u64,
     event: Event) -> Vec<Effect> {
     let mut effects = Vec::new();

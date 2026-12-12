@@ -1,5 +1,3 @@
-//! 目标模式纯函数测试。
-
 use crate::goal::inspect_goal_task_file;
 use crate::{
     GoalTaskFilesState, PlanTaskEntry, goal_turn_session_id,

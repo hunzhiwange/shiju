@@ -1,4 +1,3 @@
-//! Exercise project settings through the headless Iced runtime.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::{App, Element, Message};

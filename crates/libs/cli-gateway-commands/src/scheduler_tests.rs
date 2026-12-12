@@ -1,5 +1,3 @@
-//! `scheduler` 路由、项目作用域与确认测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

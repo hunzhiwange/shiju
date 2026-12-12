@@ -1,4 +1,3 @@
-//! 提交领域效果的宿主装配。
 use super::{GitMessage, Source, shared};
 use crate::app::{App, Message};
 use desktop_git_ui::message_git::stage_commit::Effect;

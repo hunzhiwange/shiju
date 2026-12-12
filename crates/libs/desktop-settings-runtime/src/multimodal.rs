@@ -39,7 +39,6 @@ fn persist_multimodal_settings(state: &mut MultimodalSettingsState) -> Option<Mu
 }
 
 
-/// 返回需要宿主持久化的配置；仅本地更新或校验失败时返回 None。
 pub fn update(state: &mut MultimodalSettingsState, message: SettingsMessage) -> Option<MultimodalConfig> {
     let SettingsMessage::Multimodal(message) = message else {
         return None;

@@ -1,5 +1,3 @@
-//! Native balance and Coding Plan capabilities derived from provider base URLs.
-
 use reqwest::Url;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +25,6 @@ pub enum CodingPlanProvider {
 }
 
 impl CodingPlanProvider {
-    /// Volcengine needs separate account-level signing credentials before enabling queries.
     pub fn enabled_by_default(self) -> bool {
         self != Self::Volcengine
     }
@@ -51,8 +48,6 @@ pub enum UsageDetectionError {
     IncompatibleZhipuTeam,
 }
 
-/// Classifies an authorized provider's base URL. A valid URL without a native capability
-/// returns `Ok(None)`. Callers authorize requests and resolve credentials separately.
 pub fn detect_native_usage(
     base_url: &str,
     zhipu_plan: ZhipuPlanSelection,

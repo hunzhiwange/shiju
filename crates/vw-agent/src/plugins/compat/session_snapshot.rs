@@ -1,4 +1,3 @@
-//! Compose immutable plugin turns with the real tenant, hook and tool context.
 use crate::{config::Config, plugins::{PluginDiscovery, PluginDiscoveryOptions, discover_plugins}};
 use anyhow::Result;
 pub use agent_plugins::session_snapshot::PluginSessionSnapshot;

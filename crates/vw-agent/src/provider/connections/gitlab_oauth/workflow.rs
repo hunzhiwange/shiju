@@ -1,5 +1,3 @@
-//! Translate the ordinary chat relay wire format to GitLab Duo checkpoints.
-
 use super::*;
 use axum::{body::Body, response::Response};
 use futures_util::{SinkExt, StreamExt};
@@ -321,7 +319,6 @@ impl Output {
                     return Ok((text, done));
                 }
             } else if let Some(id) = value["requestID"].as_str() {
-                // A model connection cannot authorize commands, file access or network tools.
                 self.socket.send(Message::text(json!({"actionResponse": {
                     "requestID": id,
                     "plainTextResponse": {"response": "", "error": "Tool unavailable in this conversation"}

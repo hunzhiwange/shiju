@@ -106,7 +106,6 @@ async fn auth6_copilot_token_commits_expected_scoped_result() {
     let enterprise = "https://api.enterprise.githubcopilot.com/";
     save(&store, scope, "first", "oauth-a");
     save(&store, scope, "second", "oauth-b");
-    // Use the same fixture identity and OAuth bytes to make a cache-key scope omission observable.
     save(&store, foreign, "first", "oauth-a");
 
     for (owner, id, oauth, token, endpoint) in [

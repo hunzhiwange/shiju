@@ -1,6 +1,5 @@
 use crate::state::*;
 use crate::help::*;
-// 系统设置中 query classification 配置页面的界面拼装与交互消息转换。
 
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::{

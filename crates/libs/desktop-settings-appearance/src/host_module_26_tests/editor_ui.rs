@@ -1,4 +1,3 @@
-// 真实领域视图、字体、绘制、交互与主题存储；不构造桌面 App。
 use super::ui_fixture::*;
 use crate::system_settings_themes::messages::{
     ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
@@ -192,7 +191,6 @@ impl<'a> Scene<'a> {
             cursor,
             &self.viewport,
         );
-        // Rebuild the overlay after event dispatch, as the native UI does.
         if let Some(layer) = self.element.as_widget_mut().overlay(
             &mut self.tree,
             root,

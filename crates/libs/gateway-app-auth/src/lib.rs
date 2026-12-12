@@ -1,4 +1,3 @@
-//! 网关应用授权查询、流程与账号操作。
 #[derive(Debug, Clone)]
 pub struct GatewayAppAuthClient {
     #[cfg(not(target_arch = "wasm32"))]

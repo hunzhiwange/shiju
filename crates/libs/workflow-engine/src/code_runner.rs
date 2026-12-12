@@ -1,5 +1,3 @@
-//! 本地代码节点执行。
-
 use super::code_runner_http::HttpBridge;
 use serde::Deserialize;
 use serde_json::Value;

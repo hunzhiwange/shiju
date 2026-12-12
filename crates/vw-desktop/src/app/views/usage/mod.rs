@@ -1,5 +1,3 @@
-//! 用量页面的宿主状态投影与消息映射。
-
 use iced::Element;
 
 use crate::app::{App, Message};

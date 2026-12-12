@@ -1,5 +1,3 @@
-//! Subagent conversations scoped to the active parent session.
-
 use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 
 use desktop_workspace::views::project::layout::subagents::{Action, Entry, Status};
@@ -779,7 +777,6 @@ fn finish_composer(
             match kind {
                 composer::RequestKind::Followup => {
                     detail.follow_latest = true;
-                    // A request issued before the enqueue acknowledgement may lack this message.
                     detail.history.pending = None;
                 }
                 composer::RequestKind::Interrupt(turn) => {

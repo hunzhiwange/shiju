@@ -1,5 +1,3 @@
-//! ACP host entry points for isolated fixed executables.
-
 pub use process_sandbox::bubblewrap::{
     ISOLATED_UNIX_RELAY_MODEL_CONFIG, ISOLATED_UNIX_RELAY_SOCKET, ISOLATED_UNIX_RELAY_WORKSPACE,
     RESTRICTED_STDIO_CONFIG, RESTRICTED_STDIO_HOME, RESTRICTED_STDIO_LIBRARIES,
@@ -23,21 +21,12 @@ use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
 
-/// The sandbox supervisor owns all namespace members. Dropping it requests
-/// termination. Call `cancel` to await supervisor reaping.
 pub struct IsolatedStdio(Child);
 
-/// Spawn the isolated supervisor. A successful spawn is not a readiness signal:
-/// Bubblewrap setup failures produce stderr and a failed exit and never launch
-/// the entry outside the sandbox. Use the child's protocol to establish readiness.
 pub fn spawn_isolated_stdio(executable: &Path, args: &[OsString]) -> io::Result<IsolatedStdio> {
     spawn(isolated_stdio_command(executable, args)?)
 }
 
-/// Spawn a reviewed Linux GNU ELF with staged filesystem views and optional
-/// request-owned Unix relay sockets for model and MCP traffic. Omit both
-/// sockets for a networkless worker. Keep the staged roots and relays alive
-/// through `wait` or `cancel` and use the protocol to establish readiness.
 pub fn spawn_restricted_stdio(
     executable: &Path,
     args: &[OsString],
@@ -46,8 +35,6 @@ pub fn spawn_restricted_stdio(
     spawn(restricted_stdio_command(executable, args, paths)?)
 }
 
-/// Prepare a restricted supervisor for callers that already own ACP process
-/// lifecycle management. The command creates its own Unix session at spawn.
 pub fn prepare_restricted_stdio(
     executable: &Path,
     args: &[OsString],
@@ -58,10 +45,6 @@ pub fn prepare_restricted_stdio(
     Ok(command)
 }
 
-/// Lifecycle owner for a pathname Unix stream listener forwarding to one
-/// caller-owned loopback relay. Existing request authorization stays on the
-/// upstream server. The caller must stop this lease before releasing that
-/// server and its bound TCP port.
 pub struct PrivateStdioRelay {
     task: Option<JoinHandle<()>>,
     stop: Option<oneshot::Sender<()>>,
@@ -90,8 +73,6 @@ impl PrivateStdioRelay {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a fixed IPv4 loopback relay"));
         }
         let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
-        // A pathname Unix socket has a short byte limit, independent of the
-        // filesystem limit. Do not inherit TMPDIR for this request endpoint.
         let root = Path::new("/tmp");
         verify_relay_parent(Path::new("/"), false)?;
         verify_relay_parent(root, true)?;
@@ -99,8 +80,6 @@ impl PrivateStdioRelay {
             .prefix("shiju-acp-relay-")
             .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir_in(root)?;
-        // The protected parent prevents other users from replacing the entry,
-        // and chmod restores owner bits even under a restrictive umask.
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         let socket = directory.path().join("relay.sock");
         let listener = UnixListener::bind(&socket)?;
@@ -158,11 +137,6 @@ async fn forward_private_relay(
     connections.shutdown().await;
 }
 
-/// Spawn a caller-reviewed executable with one request-owned Unix relay.
-/// Give it the sandbox workspace in its protocol requests. The socket must be
-/// owned by the host user with mode 0600 inside a request directory of mode 0700.
-/// Establish readiness through the child protocol and keep the listener
-/// private and alive for the request. The host remains responsible for grants.
 pub fn spawn_isolated_stdio_with_unix_relay(
     executable: &Path,
     args: &[OsString],
@@ -171,10 +145,6 @@ pub fn spawn_isolated_stdio_with_unix_relay(
     spawn(isolated_unix_relay_command(executable, args, relay_socket)?)
 }
 
-/// Spawn the isolated Unix relay process with one private VT Code model TOML.
-/// The child can read `ISOLATED_UNIX_RELAY_MODEL_CONFIG`. Pass that fixed path
-/// to `--config` when needed. Keep model credentials in the file and out of argv
-/// and environment. The file must be `vtcode.toml` in a canonical 0700 request directory.
 pub fn spawn_isolated_stdio_with_unix_relay_and_model_config(
     executable: &Path,
     args: &[OsString],
@@ -189,8 +159,6 @@ pub fn spawn_isolated_stdio_with_unix_relay_and_model_config(
     )?)
 }
 
-/// Prepare the fixed VT Code supervisor for a reviewed entry that locks exec
-/// during startup. The ACP client owns lifecycle management.
 pub fn vtcode_linux_command(
     executable: &Path,
     relay_socket: &Path,
@@ -229,8 +197,6 @@ impl IsolatedStdio {
 
     fn kill_group(&self) {
         if let Some(pid) = self.0.id() {
-            // The launcher creates its session before executing Bubblewrap.
-            // Killing this group also covers cancellation during setup.
             unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
         }
     }
@@ -242,5 +208,4 @@ impl Drop for IsolatedStdio {
     }
 }
 
-/// Candidate Harn worker under the shared restricted supervisor.
 pub mod harn;

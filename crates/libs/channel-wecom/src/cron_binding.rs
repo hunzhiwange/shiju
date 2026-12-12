@@ -1,4 +1,3 @@
-//! Explicit, one-time WeCom conversation binding for the notification-only robot.
 use super::runtime::{Registration, WeComRuntimeScope, credential_digest, registry};
 use agent_config::schema::WeComConfig;
 use anyhow::{Context, Result, ensure};

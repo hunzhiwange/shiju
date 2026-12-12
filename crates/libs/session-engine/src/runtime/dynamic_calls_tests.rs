@@ -146,7 +146,6 @@ async fn dynamic_tools_callback_closed_host_cannot_insert_pending() {
 async fn dynamic_tools_callback_full_delivery_queue_does_not_leak_pending() {
     let (host, mut requests) = connection();
     for _ in 0..MAX_PENDING_CLIENT_CALLS {
-        // Poll until the request is queued, then drop its waiter to cancel it.
         let tool_spec = spec();
         let call = host.request(&tool_spec, json!({}), "turn".into());
         tokio::pin!(call);
@@ -163,7 +162,6 @@ async fn dynamic_tools_callback_full_delivery_queue_does_not_leak_pending() {
     assert_eq!(host.pending_count(), 0);
     requests.recv().await.unwrap();
     let task = start(&host);
-    // Drain the cancelled calls, then answer the new live call.
     for _ in 0..MAX_PENDING_CLIENT_CALLS - 1 {
         requests.recv().await.unwrap();
     }

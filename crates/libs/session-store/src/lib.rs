@@ -1,4 +1,3 @@
-//! Scoped session persistence and dynamic tool records.
 pub mod store;
 pub mod ui_config;
 pub mod ui_store;

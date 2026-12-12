@@ -1,4 +1,3 @@
-//! Action-specific validation and adapters to the shared team runtime.
 use super::*;
 use session_port::child_agent::{TeamActivity, TeamMessageKind};
 

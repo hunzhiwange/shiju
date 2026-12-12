@@ -1,5 +1,3 @@
-//! Gateway 编排快照与项目归属控制边界。
-
 use vw_api_agent_scheduler::{
     AgentSchedulerCommandKindDto, AgentSchedulerCommandPayloadDto, AgentSchedulerCommandRequest,
     AgentSchedulerScopeDto, AgentSchedulerTaskArtifactsResponse,
@@ -24,7 +22,6 @@ const MAX_TASK_DEPENDENCIES: usize = 12;
 const MAX_TASK_LOGS: usize = 20;
 const MAX_TASK_ARTIFACTS: usize = 20;
 
-/// Workflow 详情中允许进入 TUI transcript 的净化字段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkflowDetailSummary {
     name: String,

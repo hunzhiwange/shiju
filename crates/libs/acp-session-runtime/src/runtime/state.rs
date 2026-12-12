@@ -1,9 +1,3 @@
-//! 会话运行期间的可变状态与输出转发工具。
-//!
-//! 本模块集中管理提示执行时产生的对话状态、ACP 消息缓存、输出回放和
-//! 队列任务格式化器。状态对象在回调中被共享，因此内部使用锁和原子标记
-//! 来区分连接阶段、提示阶段以及是否已经产生副作用。
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,10 +31,6 @@ use super::SessionRuntimeError;
 #[path = "state_tests.rs"]
 mod state_tests;
 
-/// 单次持久会话提示执行期间共享的运行状态。
-///
-/// 该结构体缓存对话、vwacp 扩展状态和待落盘消息，并用原子标记记录
-/// 当前是否处于提示 turn、是否已经观察到 ACP 消息或副作用。
 pub(super) struct RuntimeState {
     conversation: Mutex<SessionConversation>,
     vwacp_state: Mutex<Option<crate::SessionAcpxState>>,
@@ -54,10 +44,6 @@ pub(super) struct RuntimeState {
 }
 
 impl RuntimeState {
-    /// 从持久化记录和待提交提示创建运行状态。
-    ///
-    /// 创建时会克隆记录中的对话与 vwacp 状态，并立即把本次用户提示写入
-    /// 内存对话模型，供后续回调增量更新。
     pub(super) fn new(record: &SessionRecord, prompt: &crate::prompt_content::PromptInput) -> Self {
         let mut conversation = clone_session_conversation(Some(&SessionConversation {
             title: record.title.clone(),
@@ -127,18 +113,10 @@ impl RuntimeState {
     }
 }
 
-/// 复制一条 ACP JSON-RPC 消息。
-///
-/// 消息类型可能包含内部所有权结构，因此这里经由 JSON 值做深拷贝；
-/// 序列化或反序列化失败时返回 `None`，避免把不可复制消息写入缓存。
 pub(super) fn duplicate_acp_message(message: &AcpJsonRpcMessage) -> Option<AcpJsonRpcMessage> {
     serde_json::to_value(message).ok().and_then(|value| serde_json::from_value(value).ok())
 }
 
-/// 将运行时输出转发给队列请求方的格式化器。
-///
-/// 格式化器把 ACP 消息和错误包装成队列所有者消息，并通过后台任务
-/// 异步发送，避免运行时回调直接阻塞在 IPC 发送路径上。
 pub(super) struct QueueTaskOutputFormatter {
     request_id: String,
     event_tx: Option<mpsc::UnboundedSender<crate::queue_messages::QueueOwnerMessage>>,
@@ -212,9 +190,6 @@ impl OutputFormatter for QueueTaskOutputFormatter {
     fn flush(&mut self) {}
 }
 
-/// 丢弃所有输出的格式化器。
-///
-/// 非等待型队列任务只需要触发执行，不需要把中间事件返回给提交方。
 pub(super) struct DiscardOutputFormatter;
 
 impl OutputFormatter for DiscardOutputFormatter {
@@ -227,7 +202,6 @@ impl OutputFormatter for DiscardOutputFormatter {
     fn flush(&mut self) {}
 }
 
-/// 将缓存中的输出消息回放到格式化器并立即 flush。
 pub(super) fn replay_output_buffer(
     formatter: &mut dyn OutputFormatter,
     output_messages: &Mutex<Vec<AcpJsonRpcMessage>>,
@@ -236,7 +210,6 @@ pub(super) fn replay_output_buffer(
     formatter.flush();
 }
 
-/// 按原顺序把输出消息提交给格式化器。
 pub(super) fn replay_output_messages(
     formatter: &mut dyn OutputFormatter,
     messages: Vec<AcpJsonRpcMessage>,
@@ -246,11 +219,6 @@ pub(super) fn replay_output_messages(
     }
 }
 
-/// 构建 ACP 客户端回调并把事件同步进运行状态。
-///
-/// 返回的四个回调分别处理原始 ACP 消息、可展示输出、会话更新和客户端操作。
-/// 回调会先更新本地状态，再调用外部回调，确保持久化视图不会落后于
-/// 用户自定义观察者。
 pub(super) fn build_runtime_state_callbacks(
     state: Arc<RuntimeState>,
     on_acp_message: Option<AcpMessageCallback>,
@@ -301,7 +269,6 @@ pub(super) fn build_runtime_state_callbacks(
             }
             {
                 let mut conversation = state.conversation.lock();
-                // session/load 回放的是已持久化历史，不能追加到当前用户提示之后。
                 let mut replay_conversation = clone_session_conversation(None);
                 let conversation = if state.buffering_connect_output.load(Ordering::SeqCst) {
                     &mut replay_conversation
@@ -360,9 +327,6 @@ pub(super) fn build_runtime_state_callbacks(
     )
 }
 
-/// 将暂存的 ACP 消息批量写入事件日志。
-///
-/// 当没有待写消息时直接成功返回；写入失败会转换为 [`SessionRuntimeError`]。
 pub(super) async fn flush_pending_messages(
     event_writer: &mut SessionEventWriter,
     state: &RuntimeState,
@@ -380,10 +344,6 @@ pub(super) async fn flush_pending_messages(
     .map_err(SessionRuntimeError::from_source)
 }
 
-/// 构造事件日志元数据的兜底值。
-///
-/// 默认路径无法生成时使用空路径和默认分段限制，保证会话记录仍有
-/// 明确的事件日志结构，而不是留下缺失字段。
 pub(super) fn fallback_event_log(session_id: &str) -> SessionEventLog {
     default_session_event_log(session_id).unwrap_or_else(|| SessionEventLog {
         active_path: session_event_log(session_id, PathBuf::new()).active_path,
@@ -395,9 +355,6 @@ pub(super) fn fallback_event_log(session_id: &str) -> SessionEventLog {
     })
 }
 
-/// 从会话记录中恢复可传给 ACP 客户端的会话选项。
-///
-/// 空白模型和空工具列表会被过滤；没有任何有效值时返回 `None`。
 pub(super) fn session_options_from_record(record: &SessionRecord) -> Option<AcpSessionOptions> {
     let stored = record.vwacp.as_ref().and_then(|state| state.session_options.as_ref())?;
 
@@ -420,10 +377,6 @@ pub(super) fn session_options_from_record(record: &SessionRecord) -> Option<AcpS
     .then_some(session_options)
 }
 
-/// 将请求的会话选项持久化到记录的 vwacp 状态中。
-///
-/// 只有存在有效模型、工具或最大轮数时才写入；否则清除旧的会话选项，
-/// 避免空配置被误判为用户显式设置。
 pub(super) fn persist_session_options(
     record: &mut SessionRecord,
     options: Option<&AcpSessionOptions>,
@@ -463,13 +416,11 @@ pub(super) fn persist_session_options(
     }
 }
 
-/// 修剪字符串并过滤空值。
 pub(super) fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
     let trimmed = value?.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-/// 克隆工具列表并移除空白条目。
 pub(super) fn clone_non_empty_tools(entries: &[String]) -> Option<Vec<String>> {
     let allowed_tools = entries
         .iter()

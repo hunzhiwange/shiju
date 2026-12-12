@@ -1,4 +1,3 @@
-//! Tray writes use the same scoped SDK as provider forms.
 use crate::app::message::{GeneralSettingsMessage, SettingsMessage};
 use crate::app::state::app_providers::list::Scope;
 use crate::app::{App, Message};

@@ -1,6 +1,3 @@
-//! 验证代理设置共享控件、标签与状态样式的构建契约。
-//! 帮助文本、禁用状态和明暗主题用例共同约束共享组件的一致性。
-
 use super::selected_entry;
 use crate::state::{AgentSettingsEntryKind, DelegateAgentSettingsEntry};
 use iced::widget::text_editor;

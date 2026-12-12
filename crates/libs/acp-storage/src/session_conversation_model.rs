@@ -1,5 +1,3 @@
-//! 会话对话历史的构造、裁剪与状态同步。
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};

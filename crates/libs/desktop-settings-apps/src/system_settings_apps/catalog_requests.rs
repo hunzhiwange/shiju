@@ -1,4 +1,3 @@
-//! Catalog request error mapping; cross-page navigation stays in the desktop shell.
 use super::catalog::{self, CatalogRow};
 use vw_gateway_client::GatewayClient;
 pub async fn load(client: GatewayClient, host: String, token: String) -> Result<Vec<CatalogRow>, String> {
@@ -12,7 +11,6 @@ pub async fn load(client: GatewayClient, host: String, token: String) -> Result<
     })
 }
 
-/// Query fixed metadata and let the authorized host validate upgrade support.
 pub async fn check_updates(client: GatewayClient, host: String, token: String, rows: Vec<CatalogRow>) -> Vec<desktop_apps_ui::catalog_state::UpdateCandidate> {
     use iced::futures::{stream, StreamExt};
     use vw_api_app_operations::{AppActionPreviewRequest, AppActionTarget, AppLifecycleAction};

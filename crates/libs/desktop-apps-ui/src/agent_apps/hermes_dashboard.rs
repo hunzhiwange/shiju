@@ -1,4 +1,3 @@
-//! Hermes owns deep configuration. Only approved local probe URLs reach the browser.
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error};
 type Message = Event;
 use desktop_ui_controls::system_settings_common::*;
@@ -234,7 +233,6 @@ pub fn update(
                 }
                 .transpose()
                 .map_err(|_| "启动状态不可用，请重试查询或取消".to_string())?;
-                // Preserve an accepted operation even if the subsequent probe fails.
                 let probe = if matches!(event, Event::Cancel) {
                     None
                 } else {

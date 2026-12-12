@@ -1,4 +1,3 @@
-//! 右键操作使用有序选择快照；批量文件写入仍通过网关逐项执行。
 use super::*;
 pub(super) use desktop_workspace::file_tree::top_level_paths;
 use desktop_workspace::operations::Operation;

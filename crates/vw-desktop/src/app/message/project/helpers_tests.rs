@@ -1,6 +1,3 @@
-// 宿主保留依据：局部路径、附件、DTO、快照及搜索断言迁入 desktop_split_26_tests；此处保留 App 投影、UI 分块任务与完成消息契约。
-// 验证附件路径约束、图像快照及文件名清理辅助逻辑。
-
 use super::{
     append_local_attachments, prepare_session_ui_chunks_task, prepare_session_ui_task,
     prepare_stream_message_ui_task, refresh_file_index, run_find_task,
@@ -147,7 +144,6 @@ async fn file_tree_empty_directory_async_refresh_retains_originating_project() {
     assert!(directory.path().join("empty/nested").is_dir());
 }
 
-// 宿主契约：后台搜索结果及本地化反馈必须携带原请求参数回到消息循环。
 #[tokio::test(flavor = "multi_thread")]
 async fn run_find_task_maps_request_and_localized_error_to_completion() {
     let messages = collect_task_messages(run_find_task(

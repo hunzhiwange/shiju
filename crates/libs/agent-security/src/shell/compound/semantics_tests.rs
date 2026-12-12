@@ -1,5 +1,3 @@
-//! 退出语义测试，覆盖常见命令的非零退出码是否应被视为错误。
-
 use crate::shell::ast::parse_command;
 
 use super::{ExitInterpretation, ExitSemantics};

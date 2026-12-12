@@ -1,4 +1,3 @@
-//! Messages ↔ Chat text/tool boundary. No response references or tool execution state.
 use axum::http::StatusCode;
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -9,8 +8,6 @@ const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, StatusCode> {
     value[key].as_str().ok_or(StatusCode::BAD_REQUEST)
 }
-// Anthropic cache hints are optional performance annotations. Validate their
-// complete shape before dropping them on Chat; never drop inference state.
 fn cache_hint(block: &Value) -> Result<(), StatusCode> {
     if let Some(cache) = block.get("cache_control") {
         object_keys(cache, &["type", "ttl", "scope"])?;
@@ -40,8 +37,6 @@ fn text(value: &Value) -> Result<String, StatusCode> {
     Ok(result)
 }
 
-// Images stay in the user's ordered content. Model-aware relay callers apply
-// chat::prepare after conversion; this layer never fetches URLs.
 fn image(block: &Value) -> Result<Value, StatusCode> {
     object_keys(block, &["type", "source", "cache_control"])?;
     let source = &block["source"];
@@ -128,8 +123,6 @@ fn convert_to_chat(body: &Value, thinking_bridge: bool) -> Result<Value, StatusC
         if metadata.get("user_id").is_some_and(|value| !value.is_string()) {
             return Err(StatusCode::BAD_REQUEST);
         }
-        // Do not disclose a native Claude account/device/session identifier to
-        // the selected provider. This analytics hint has no model semantics.
     }
     let mut output = json!({"model":body["model"],"messages":[],"max_tokens":body["max_tokens"]});
     if body["max_tokens"].as_u64().is_none_or(|n| n == 0) {
@@ -153,7 +146,6 @@ fn convert_to_chat(body: &Value, thinking_bridge: bool) -> Result<Value, StatusC
         if stops.iter().any(|stop| stop.as_str().is_none_or(str::is_empty)) {
             return Err(StatusCode::BAD_REQUEST);
         }
-        // Chat can express at most four sequences. Never truncate user stops.
         if stops.len() > 4 {
             return Err(UNSUPPORTED);
         }
@@ -162,7 +154,6 @@ fn convert_to_chat(body: &Value, thinking_bridge: bool) -> Result<Value, StatusC
         }
     }
     if let Some(config) = body.get("output_config") {
-        // Effort has model-specific semantics; it is not a generic Chat knob.
         object_keys(config, &["format"])?;
         let format = &config["format"];
         object_keys(format, &["type", "schema"])?;
@@ -203,7 +194,6 @@ fn convert_to_chat(body: &Value, thinking_bridge: bool) -> Result<Value, StatusC
                         json!({"type":"text","text":string(block, "text")?})
                     }
                     Some("image") => image(block)?,
-                    // Chat tool results cannot carry an arbitrary image block.
                     _ => return Err(UNSUPPORTED),
                 });
             }
@@ -238,7 +228,6 @@ fn convert_to_chat(body: &Value, thinking_bridge: bool) -> Result<Value, StatusC
                     if let Some(is_error) = block.get("is_error")
                         && is_error.as_bool().ok_or(StatusCode::BAD_REQUEST)?
                     {
-                        // Chat has no tool error flag. Preserve it in the correlated result.
                         result.insert_str(0, "Tool execution failed:\n");
                     }
                     if !content.is_empty() {
@@ -334,8 +323,6 @@ pub fn from_chat(body: &Value, model: &str) -> Result<Value, StatusCode> {
     if let Some(calls) = message.get("tool_calls").filter(|calls| !calls.is_null()) {
         for (index, call) in calls.as_array().ok_or(StatusCode::BAD_GATEWAY)?.iter().enumerate() {
             object_keys(call, &["id", "type", "function", "index"])?;
-            // Some compatible providers retain the stream position in full replies.
-            // Accept it only when it agrees with the materialized call order.
             if call.get("index").is_some_and(|value| value.as_u64() != Some(index as u64)) {
                 return Err(StatusCode::BAD_GATEWAY);
             }
@@ -377,7 +364,6 @@ pub fn error(status: StatusCode) -> axum::response::Response {
         .into_response()
 }
 
-/// Same-protocol requests retain native blocks, signatures, cache controls and vendor options.
 pub fn native(
     model: &model_types::Model,
     bound: &str,
@@ -444,8 +430,6 @@ pub fn native(
 }
 
 pub fn prepare_hosted_native(body: &mut Value) -> Result<(), StatusCode> {
-    // Retain native thinking and SDK inference options without exposing account
-    // metadata or enabling server-side MCP or tools.
     object_keys(
         body,
         &[
@@ -477,8 +461,6 @@ pub fn prepare_hosted_native(body: &mut Value) -> Result<(), StatusCode> {
 
 pub fn prepare_deepseek_native(body: &mut Value) -> Result<(), StatusCode> {
     prepare_hosted_native(body)?;
-    // DeepSeek requires the real thinking from earlier tool rounds. Missing
-    // history must not silently change the requested inference mode.
     let messages = body["messages"].as_array().ok_or(StatusCode::BAD_REQUEST)?;
     for message in messages.iter().rev() {
         let blocks = message["content"].as_array().into_iter().flatten();

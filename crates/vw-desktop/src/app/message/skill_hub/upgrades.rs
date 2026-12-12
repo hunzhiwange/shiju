@@ -1,4 +1,3 @@
-//! 升级控制由领域库持有，桌面只映射任务及效果。
 #[cfg(test)]
 use super::{App, SkillInstallSelection};
 pub use desktop_expert_hub::message::skill_hub::upgrades::FunctionUpgradeReport;

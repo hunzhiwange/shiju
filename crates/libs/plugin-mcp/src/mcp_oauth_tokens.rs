@@ -1,4 +1,3 @@
-//! Host-owned encrypted public MCP grants. Never stored in plugin packages.
 use super::mcp_elicitation::FormOwner;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -146,8 +145,6 @@ pub fn write(root: &Path, key: &str, grant: &Grant) -> Result<()> {
         let mut file = options.open(&temporary)?;
         file.write_all(encrypted.as_bytes())?;
         file.sync_all()?;
-        // Windows rename cannot replace an existing file. Readers hold the grant lock;
-        // a crash between deletion and rename leaves the owner logged out.
         #[cfg(windows)]
         remove(root, key)?;
         std::fs::rename(&temporary, path(root, key))?;
@@ -271,13 +268,11 @@ where
     if grant.expires > now()?.saturating_add(30) {
         return Ok(Some(grant.access));
     }
-    // Delete before network I/O: errors/cancellation must never revive an expired grant.
     remove(root, key)?;
     let grant = refresh(grant).await?;
     write(root, key, &grant)?;
     Ok(Some(grant.access))
 }
-/// Delete this owner's grant. The next operation rebuilds or rejects the connection.
 pub async fn logout(
     server: &agent_client_protocol::McpServerHttp,
     session: String,
@@ -286,7 +281,6 @@ pub async fn logout(
     let owner = FormOwner { session, tenant };
     let _guard = lock(server, &owner).await?;
     let binding = key(server, &owner)?;
-    // Close in-flight calls even if storage deletion fails.
     if let Some(token) =
         cancellations().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&binding)
     {

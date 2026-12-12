@@ -44,11 +44,8 @@ pub enum Message {
     ServerEnabledToggled(usize, bool),
     RuntimeServerEnabledToggled(String, bool),
     PreviewExpandedToggled(String),
-    /// 请求删除指定索引的 MCP 服务器（弹出确认）。
     RequestDelete(usize),
-    /// 确认删除指定的 MCP 服务器；处理时仍需匹配当前待确认索引。
     ConfirmDelete(usize),
-    /// 取消删除操作。
     CancelDelete,
     Save,
     Saved(Result<(), String>),
@@ -94,7 +91,6 @@ fn append_template(editor: &text_editor::Content) -> Result<(String, usize), Mcp
     if text.trim().is_empty() {
         text.push_str("[]");
     }
-    // Insert at the end of the array while preserving the existing draft's text.
     let before_close = text.trim_end().strip_suffix(']').expect("validated JSON array");
     let insertion_point = before_close.trim_end().len();
     let separator = if count == 0 { "\n" } else { ",\n" };
@@ -103,7 +99,6 @@ fn append_template(editor: &text_editor::Content) -> Result<(String, usize), Mcp
     Ok((text, count + 1))
 }
 
-/// 处理 `McpMessage` 对应的刷新、编辑和保存流程。
 pub fn update(app: &mut crate::state::State, message: Message) -> Effect {
     match message {
         Message::TabSelected(tab) => {
@@ -222,7 +217,6 @@ pub fn update(app: &mut crate::state::State, message: Message) -> Effect {
             let rechecked = std::mem::take(&mut app.rechecked_during_refresh);
             match result {
                 Ok(mut inspect) => {
-                    // A later, explicit check owns this server's preview.
                     inspect.servers.retain(|server| !rechecked.contains(&server.name));
                     if let Some(previous) = app.inspect.take() {
                         inspect.servers.extend(
@@ -516,5 +510,3 @@ pub fn update(app: &mut crate::state::State, message: Message) -> Effect {
         }
     }
 }
-
-// Managed definitions share the configuration domain; gateway clients retain authorization.

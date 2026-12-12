@@ -1,4 +1,3 @@
-//! 当前草稿的菜单转换，不执行剪贴板或焦点操作。
 use desktop_session::message::chat::input::context_menus::{self, InputContextMenuState};
 use iced::widget::text_editor;
 #[derive(Clone, Copy)]

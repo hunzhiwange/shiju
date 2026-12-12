@@ -1,4 +1,3 @@
-//! Startup/health messages assemble domain effects and preserve the update finalization boundary.
 use crate::app::state::RuntimePlatform;
 use crate::app::{App, Message, message};
 use desktop_settings_agents::acp_update::sort_acp_agent_names;
@@ -103,7 +102,6 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 if let Ok(system) = result {
                     app.apply_bootstrap_system_settings(system);
                     let health = Task::done(Message::GatewayHealthTick);
-                    // 输入栏依赖模型能力数据，桌面端也必须在启动时加载。
                     return Update::Return(Task::batch(vec![
                         health,
                         Task::done(Message::Settings(

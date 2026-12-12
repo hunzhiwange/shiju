@@ -1,4 +1,3 @@
-//! 迁移测试使用的项目上下文夹具，不执行项目发现或持久化。
 use crate::{State, host::{BoxFuture, FormatHost}};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}};
 use tokio::sync::OnceCell;
@@ -57,7 +56,6 @@ pub(crate) async fn provide<R>(
     }).await
 }
 
-/// 为嵌套目录测试显式提供工作树边界，不执行项目发现。
 pub(crate) async fn provide_in_worktree<R>(
     directory: impl AsRef<Path>,
     worktree: impl AsRef<Path>,

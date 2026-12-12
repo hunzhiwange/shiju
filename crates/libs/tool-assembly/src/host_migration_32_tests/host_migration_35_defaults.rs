@@ -1,4 +1,3 @@
-//! Concrete default domain tools use the production domain constructor.
 use agent_security::SecurityPolicy;
 use std::sync::Arc;
 #[test]

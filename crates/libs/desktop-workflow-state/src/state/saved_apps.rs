@@ -1,5 +1,3 @@
-//! 已保存应用列表、打开与删除状态。
-
 use super::*;
 
 impl WorkflowState {

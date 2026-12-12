@@ -17,7 +17,6 @@ pub async fn copy(
         .map_err(|e| e.to_string())
 }
 
-/// Read-only navigation projection; the shell owns session removal and runtime teardown.
 pub fn next_after_delete(
     rows: &[Info],
     active: Option<&str>,

@@ -1,5 +1,3 @@
-//! 验证 AI SDK 驱动的模型选择、请求执行与流式事件处理。
-
 use std::collections::HashMap;
 
 use aisdk::Error as AiError;
@@ -16,8 +14,6 @@ use super::{dispatch_stream_request, log_build_failed, resolve_model};
 
 const SCREENSHOT_DATA_URL: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=";
 
-// Only SDK serialization/parsing is exercised; application authorization and usage
-// accounting remain host contracts. Requests use the loopback HTTP fixture below.
 struct LoopbackHost;
 
 impl super::super::host::Host for LoopbackHost {
@@ -189,7 +185,6 @@ async fn capture_protocol_transport_request(
             request
         }).await.expect("local role transport fixture should complete")
     });
-    // An intentionally GPT-named model verifies protocol selection comes from the adapter.
     let mut model = test_model("fixture", adapter);
     model.api.url = url.clone();
     if catalog {
@@ -307,7 +302,6 @@ async fn codex_skills_transport_anthropic_http_keeps_directory_in_instruction_ch
 }
 
 #[test]
-// 模型解析同时保留供应商与模型标识，并让请求级覆盖显式生效。
 fn resolve_model_uses_complete_provider_model_reference_and_overrides() {
     let mut model = test_model("alibaba-cn", "openai-compatible");
     model.api.id = "qwen3.7-plus-2026-05-26".to_string();
@@ -363,7 +357,6 @@ fn log_build_failed_preserves_non_authentication_error_details() {
 }
 
 #[test]
-// 构建失败日志保留状态码和重试性，便于上层决定恢复策略。
 fn log_build_failed_preserves_api_status_and_retryability() {
     let model = test_model("openai", "openai-compatible");
 

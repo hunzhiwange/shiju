@@ -1,5 +1,3 @@
-// 覆盖定时调度器的到期计算、执行选择与错误隔离。
-
 use super::execute_job_now;
 use crate::app::agent::config::Config;
 use crate::app::agent::cron::{CronJob, DeliveryConfig, JobType, Schedule, SessionTarget};
@@ -38,7 +36,6 @@ fn shell_job(command: &str) -> CronJob {
     }
 }
 
-// 固定时间与临时存储夹具用于隔离真实时钟和持久化状态，保证调度断言可重复。
 #[tokio::test]
 async fn execute_job_now_preserves_security_rejection() {
     let temp = tempfile::tempdir().expect("tempdir");

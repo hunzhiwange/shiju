@@ -155,8 +155,6 @@ impl PetControls {
         feedback: bool,
         now: Instant,
     ) -> Size {
-        // Keep room for the three hover controls even at rest. During a transition
-        // retain the previous native frame until the painted contents fit.
         let width = self.mode.size().width.max(ACTIONS_WIDTH).max(avatar);
         let width =
             if reminder_height > 0.0 || feedback { width.max(REMINDER_WIDTH) } else { width };
@@ -186,7 +184,6 @@ pub enum VoiceOrbAction {
     Interrupt,
     End,
 }
-/// 宠物窗口的借用展示输入；窗口生命周期与运动时钟由宿主维护。
 #[derive(Clone, Copy)]
 pub struct PetView<'a> {
     pub dock: DockView<'a>,
@@ -210,7 +207,6 @@ pub struct PetView<'a> {
     pub is_walking: bool,
     pub facing_left: bool,
 }
-/// 窗口交互意图，由桌面映射为全局视图消息。
 #[derive(Debug, Clone)]
 pub enum PetMessage {
     TaskPetWriteMessage,

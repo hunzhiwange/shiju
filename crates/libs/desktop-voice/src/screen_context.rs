@@ -1,4 +1,3 @@
-//! Explicit one-shot local window sharing. Tickets never survive disable/cancel/session changes.
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -54,8 +53,6 @@ impl State {
         self.offered = None;
     }
     pub fn cancel_if_permission_missing(&mut self, permitted: bool) {
-        // Window selection checks permission before reading metadata. Retire any
-        // target already selected and any frame still queued for delivery.
         if !permitted && (self.offered.is_some() || self.pending.is_some()) {
             self.cancel();
         }

@@ -1,5 +1,3 @@
-//! Single, bounded model generation probe using an authorized saved provider.
-
 use std::time::Duration;
 
 use reqwest::{StatusCode, header};
@@ -47,8 +45,6 @@ pub struct ModelProbe {
 }
 
 impl ModelProbe {
-    /// Use an owner already authorized for diagnostics on this execution host.
-    /// Call on a blocking thread. Only provider and model identities are accepted.
     pub fn prepare(
         database: &GlobalDatabase,
         accounts: &AuthAccountStore,
@@ -63,7 +59,6 @@ impl ModelProbe {
         Ok(Self { target, source })
     }
 
-    /// An explicit client protocol is checked against the registered saved target.
     pub fn prepare_protocol(
         database: &GlobalDatabase,
         accounts: &AuthAccountStore,
@@ -81,7 +76,6 @@ impl ModelProbe {
         Ok(probe)
     }
 
-    /// Run within the diagnostic job's permit and cancellation scope.
     pub async fn run(
         self,
         accounts: &AuthAccountStore,

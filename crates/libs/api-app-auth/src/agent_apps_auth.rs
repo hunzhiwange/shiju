@@ -1,5 +1,3 @@
-//! Account authorization contracts shared by the Gateway and its clients.
-
 use vw_api_transport::TimestampMs;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -40,7 +38,6 @@ pub enum AuthCredentialState {
     SignedOut,
 }
 
-/// Scoped account metadata projected from trusted records by the execution host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthAccount {
@@ -89,7 +86,6 @@ pub struct AuthStartRequest {
 }
 
 impl AuthStartRequest {
-    /// Check the service and request shape before the host applies its domain and account policy.
     pub fn validate_for(&self, service: AuthService) -> Result<(), AuthErrorCode> {
         use AuthLoginMethod::{Browser, CopyLink, DeviceCode};
         use AuthService::{
@@ -124,7 +120,6 @@ impl fmt::Debug for AuthStartRequest {
     }
 }
 
-/// Random workflow reference generated independently of upstream OAuth values.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AuthFlowId(pub String);
@@ -135,7 +130,6 @@ impl fmt::Debug for AuthFlowId {
     }
 }
 
-/// The challenge is sent only when starting a flow. The host validates the HTTPS URL.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AuthStartResponse {
@@ -163,7 +157,6 @@ impl fmt::Debug for AuthStartResponse {
     }
 }
 
-/// Polling returns a snapshot without the start challenge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AuthFlow {
@@ -174,7 +167,6 @@ pub enum AuthFlow {
     Cancelled { flow_id: AuthFlowId, expires_at: TimestampMs },
 }
 
-/// Sensitive user input sent only to the original Claude flow.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthPasteRequest {
@@ -187,7 +179,6 @@ impl fmt::Debug for AuthPasteRequest {
     }
 }
 
-/// A safe explanation prepared by the host, with no upstream error payload.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthError {

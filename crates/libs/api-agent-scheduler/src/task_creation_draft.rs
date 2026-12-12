@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_chat_identity::ReasoningEffortDto;
 
-/// Inputs for an isolated task preview scoped to the project in the route.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSchedulerTaskCreationDraftRequest {
@@ -37,7 +36,6 @@ impl AgentSchedulerTaskCreationReferences {
     }
 }
 
-/// Editable preview. The root has no phase; a child phase orders work under its parent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSchedulerTaskCreationDraft {
@@ -49,7 +47,6 @@ pub struct AgentSchedulerTaskCreationDraft {
     pub children: Vec<Self>,
 }
 
-/// Confirm an edited draft in the project named in both the route and the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSchedulerTaskCreationTreeRequest {
@@ -79,6 +76,5 @@ pub struct AgentSchedulerTaskCreationTreeRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskCreationTreeResponse {
     pub root_task_id: String,
-    /// Server-numbered tasks in depth-first input order, beginning with the root.
     pub tasks: Vec<crate::AgentTaskDto>,
 }

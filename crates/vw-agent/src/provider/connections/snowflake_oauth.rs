@@ -1,11 +1,3 @@
-//! Snowflake Cortex grants are bound to the gateway's registered Snowflake OAuth client.
-//!
-//! SHIJU_SNOWFLAKE_OAUTH_REGISTRATIONS is a JSON object keyed by canonical Snowflake
-//! account identifier. Entries specify client_id, client_secret and callback_port.
-//! Register http://127.0.0.1:<callback_port>/oauth/snowflake/callback with Snowflake
-//! and allow a non-TLS loopback redirect in the custom OAuth integration. Configure
-//! that integration to require PKCE and issue refresh tokens.
-
 use super::{
     ApiError, ConnectionCredential, FlowOperation, HostFuture, Method, Registry, StatusCode,
     invalid_input, on_storage_thread, unavailable, unsupported,
@@ -565,7 +557,6 @@ impl Account {
     }
 
     pub(in crate::provider) async fn grant(self) -> Result<Grant, ApiError> {
-        // Keep single-use refresh tokens durable if the caller cancels a request during rotation.
         tokio::spawn(async move {
             let lock = grant_lock(&self.connection)?;
             let _guard = lock.lock().await;

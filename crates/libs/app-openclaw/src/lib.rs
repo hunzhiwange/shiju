@@ -1,4 +1,3 @@
-//! OpenClaw configuration tools and guarded publication.
 #![cfg(target_os = "macos")]
 
 pub mod openclaw_defaults;

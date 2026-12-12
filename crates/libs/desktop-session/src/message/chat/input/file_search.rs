@@ -49,7 +49,6 @@ impl FileSearchIndex {
             normalized_path: path.to_ascii_lowercase(),
             result: FileSearchResult { path, is_dir: true },
         }));
-        // The position also breaks ties between entries with the same query score.
         entries.sort_unstable_by(|a, b| {
             a.result.is_dir.cmp(&b.result.is_dir).then_with(|| a.result.path.cmp(&b.result.path))
         });

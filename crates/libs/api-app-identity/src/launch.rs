@@ -1,4 +1,3 @@
-//! Terminal launch inputs contain identities and argv, never command strings or credentials.
 use super::{AppId, AppInstallationId};
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +13,6 @@ pub struct LaunchRequest {
     pub skip_permissions: bool,
 }
 
-/// Returned only after the terminal boundary has accepted the launch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LaunchResult {
@@ -23,7 +21,6 @@ pub struct LaunchResult {
     pub installation_id: AppInstallationId,
 }
 
-/// Sanitized identity projection; never contains credentials or host file paths.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LaunchIdentity {

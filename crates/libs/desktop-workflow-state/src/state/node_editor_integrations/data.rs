@@ -1,5 +1,3 @@
-//! Data node field editing.
-
 use super::*;
 
 impl WorkflowState {

@@ -1,5 +1,3 @@
-//! Native CLI management is scoped to the gateway host. ACP launch arguments
-//! never participate in discovery, preview or execution.
 #[path = "cli_view.rs"]
 mod view;
 pub(crate) use view::overlay;
@@ -42,7 +40,6 @@ pub(crate) struct State {
     epoch: u64,
     generation: u64,
     dialog: Option<Dialog>,
-    // A submitted operation outlives the dialog that started it.
     operations: HashMap<AppId, LifecycleState>,
 }
 
@@ -159,7 +156,6 @@ impl Dialog {
                     let newer = if status.version_mode == Mode::Selectable {
                         app_lifecycle::npm::is_newer_cli_version(version, installed)
                     } else {
-                        // Reviewed builds can carry opaque hashes. Keep gateway order.
                         versions
                             .iter()
                             .take_while(|v| v.as_str() != installed)
@@ -398,7 +394,6 @@ impl State {
         };
         let Some(flow) = self.operations.get_mut(&product) else { return Task::none() };
         let (Some(client), Some(context)) = (client, self.context.clone()) else {
-            // Never replay a submission whose acknowledgement cannot be reconciled.
             let previewing = self
                 .dialog
                 .as_ref()
@@ -463,7 +458,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     if invalidate {
         app.apps_catalog.loaded_at = None;
         app.apps_catalog.updates = Default::default();
-        // Supersede any list request started before the operation completed.
         app.apps_catalog.loading = false;
         let reload =
             crate::app::message::settings::apps_catalog::update(app, AppsCatalogMessage::Refresh);

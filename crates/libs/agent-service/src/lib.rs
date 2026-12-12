@@ -1,26 +1,3 @@
-//! # 服务管理模块
-//!
-//! 本模块提供跨平台的系统服务（守护进程）管理功能，支持将 VibeWindow 代理
-//! 安装为系统服务，并管理其生命周期（安装、启动、停止、重启、卸载、状态查询）。
-//!
-//! ## 支持的平台
-//!
-//! - **macOS**: 通过 `launchd` (LaunchAgents) 实现
-//! - **Linux**: 支持 `systemd` (用户级) 和 `OpenRC` (系统级) 两种 init 系统
-//! - **Windows**: 通过任务计划程序 (Task Scheduler) 实现
-//!
-//! ## 使用示例
-//!
-//! ```no_run
-//! use agent_config::runtime::Config;
-//! use agent_service::{handle_command, InitSystem, ServiceCommands};
-//!
-//! let config = Config::default();
-//! handle_command(&ServiceCommands::Install, &config, InitSystem::Auto)?;
-//! handle_command(&ServiceCommands::Start, &config, InitSystem::Auto)?;
-//! # Ok::<(), anyhow::Error>(())
-//! ```
-
 mod common;
 mod linux;
 mod macos;
@@ -46,15 +23,11 @@ use self::openrc::{
 #[cfg(test)]
 use self::windows::windows_task_name;
 
-/// 支持的 init 系统类型枚举。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InitSystem {
-    /// 自动检测模式。
     #[default]
     Auto,
-    /// systemd init 系统。
     Systemd,
-    /// OpenRC init 系统。
     Openrc,
 }
 
@@ -72,7 +45,6 @@ impl FromStr for InitSystem {
 }
 
 impl InitSystem {
-    /// 将自动检测模式解析为具体的 init 系统。
     #[cfg(target_os = "linux")]
     pub fn resolve(self) -> Result<Self> {
         match self {
@@ -81,7 +53,6 @@ impl InitSystem {
         }
     }
 
-    /// 非 Linux 平台上的占位实现。
     #[cfg(not(target_os = "linux"))]
     pub fn resolve(self) -> Result<Self> {
         match self {
@@ -91,7 +62,6 @@ impl InitSystem {
     }
 }
 
-/// 处理服务命令的统一入口。
 pub fn handle_command(
     command: &ServiceCommands,
     config: &Config,
@@ -227,7 +197,6 @@ mod mod_tests;
 #[path = "tests.rs"]
 mod tests;
 
-/// 服务管理命令枚举。
 pub use agent_cli_types::ServiceCommands;
 #[cfg(test)]
 #[path = "common_tests.rs"]

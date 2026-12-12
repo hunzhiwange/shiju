@@ -1,6 +1,3 @@
-//! 验证计算机操作客户端构造和克隆时的安全配置保留。
-//! 构造与克隆都必须保留策略对象、域名白名单、会话和坐标限制。
-
 use super::*;
 use agent_security::SecurityPolicy;
 use std::sync::Arc;

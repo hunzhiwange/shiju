@@ -1,4 +1,3 @@
-//! Process-scoped Codex SessionStart capture for an authorized workbench attempt.
 use std::{
     io,
     num::{NonZeroU32, NonZeroU64},
@@ -43,9 +42,6 @@ fn hook_config(hook: &str) -> String {
     )
 }
 
-/// Query the selected CLI's effective hook configuration without opening a thread.
-/// A new launch can use Codex's own trust review, while recovery requires trust
-/// already granted to the exact command.
 pub(super) async fn check_recovery(
     command: &Command,
     resume: Option<(Uuid, &Path)>,
@@ -101,8 +97,6 @@ pub(super) async fn check_recovery(
                         resume.is_some(),
                     )?;
                     let Some((id, _)) = resume else { return Ok(()) };
-                    // Codex can resolve an exact UUID via its state index. Confirm it
-                    // selects the same history we verified before opening a PTY.
                     let request = serde_json::json!({
                         "id":2,"method":"thread/read","params":{"threadId":id,"includeTurns":false}
                     });
@@ -331,7 +325,6 @@ pub(in super::super::super) fn process_identity(pid: u32) -> Option<ProcessIdent
 fn source_identity(pid: u32) -> Option<(ProcessIdentity, u32)> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-    // PROC_PIDTBSDINFO supplies the process birth timestamp and current parent.
     let result = unsafe {
         libc::proc_pidinfo(
             i32::try_from(pid).ok()?,
@@ -359,7 +352,6 @@ fn source_identity(pid: u32) -> Option<(ProcessIdentity, u32)> {
 fn is_relay_process(pid: u32) -> bool {
     let Ok(pid) = i32::try_from(pid) else { return false };
     let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // Resolve the executable of the kernel-identified socket peer, not its argv.
     let length = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
     length > 0
         && std::ffi::CStr::from_bytes_until_nul(&path)

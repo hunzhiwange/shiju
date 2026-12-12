@@ -1,4 +1,3 @@
-//! Grok Build's private session-model TOML accepts additional native skill roots.
 use agent_config::schema::AcpAgentConfig;
 
 use super::MountedSkills;

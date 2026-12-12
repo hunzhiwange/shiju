@@ -1,4 +1,3 @@
-//! Locale-independent feedback stored until display.
 use config_ui::DesktopLocale;
 #[path = "message_catalog.rs"]
 mod catalog;

@@ -14,7 +14,6 @@ pub fn encode_config_for_storage(config: &Config) -> Result<String> {
     serde_json::to_string(&config_to_save).context("Failed to serialize system config")
 }
 
-/// 递归合并原始项目补丁；对象递归合并，其他值整体替换。
 pub fn merge_raw_project_patch(target: &mut Value, patch: Value) {
     match (target, patch) {
         (Value::Object(target_object), Value::Object(patch_object)) => {
@@ -33,7 +32,6 @@ pub fn merge_raw_project_patch(target: &mut Value, patch: Value) {
     }
 }
 
-/// 按覆盖模板选择加密后的有效值，避免把未覆盖字段写入项目配置。
 pub fn select_override_shape(shape: &Value, encrypted_effective: Option<&Value>) -> Value {
     match shape {
         Value::Object(shape_object) => {
@@ -53,7 +51,6 @@ pub fn select_override_shape(shape: &Value, encrypted_effective: Option<&Value>)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 合并并验证项目覆盖；拒绝 agents 修改，保留旧记录，并剔除运行期 skey 字段。
 pub fn prepare_project_override(
     base: &Config,
     mut raw_override: Value,
@@ -69,7 +66,6 @@ pub fn prepare_project_override(
     if patch.get("agents").is_some() {
         bail!("agents are global; update tenant global config instead");
     }
-    // Preserve legacy records without letting them affect validation or encryption.
     let legacy_agents = raw_override.as_object_mut().and_then(|object| object.remove("agents"));
     super::config_validate::validate_agent_profile_patch(&patch)?;
     let mut current_payload = serde_json::to_value(base)?;
@@ -116,7 +112,6 @@ pub fn prepare_project_override(
     Ok(selected)
 }
 
-/// 计算从 `before` 变为 `after` 的递归合并补丁；无变化时返回 `None`。
 pub fn merge_patch_between(before: &Value, after: &Value) -> Option<Value> {
     if before == after {
         return None;
@@ -151,12 +146,10 @@ pub fn merge_patch_between(before: &Value, after: &Value) -> Option<Value> {
 use std::path::Path;
 use vw_api_transport::id::TenantScope;
 
-/// 项目覆盖使用的租户隔离读写端口。
 pub trait ProjectConfigStore: Clone + Send + 'static {
     fn get_project(&self, tenant: &TenantScope, project: &str) -> Result<Option<String>>;
     fn upsert_project(&self, tenant: &TenantScope, project: &str, payload: &str) -> Result<()>;
 }
-/// 组合层提供现有数据库和完整配置加载入口。
 pub trait ProjectConfigHost {
     type Store: ProjectConfigStore;
     fn open_store() -> impl std::future::Future<Output = Result<Self::Store>> + Send;
@@ -164,7 +157,6 @@ pub trait ProjectConfigHost {
     fn catalog(config: &Config) -> std::collections::HashMap<String, config_agent::AgentDefinitionConfig>;
 }
 #[cfg(not(target_arch = "wasm32"))]
-/// 校验项目根目录和 JSON 对象形状后保存租户项目覆盖。
 pub fn save_project_config_to_store<S: ProjectConfigStore>(
     store: &S,
     tenant: &TenantScope,
@@ -183,7 +175,6 @@ pub fn save_project_config_to_store<S: ProjectConfigStore>(
     store.upsert_project(tenant, project_key, &payload)
 }
 
-/// 更新指定租户的项目覆盖，并返回重新加载后的有效配置。
 pub async fn update_project_config_for_tenant<H: ProjectConfigHost>(
     tenant: &TenantScope,
     project_root: &Path,
@@ -243,12 +234,10 @@ pub async fn update_project_config_for_tenant<H: ProjectConfigHost>(
     }
 }
 
-/// 更新默认租户的项目覆盖。
 pub async fn update_project_config<H: ProjectConfigHost>(project_root: &Path, patch: Value) -> Result<Config> {
     update_project_config_for_tenant::<H>(&TenantScope::default(), project_root, patch).await
 }
 
-/// 根据更新前后的完整配置计算最小项目补丁并持久化。
 pub async fn update_project_config_from_configs<H: ProjectConfigHost>(
     project_root: &Path,
     before: &Config,

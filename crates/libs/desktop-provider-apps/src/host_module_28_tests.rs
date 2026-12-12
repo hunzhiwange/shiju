@@ -403,7 +403,6 @@ fn auth6_ui_actions_rejects_invalid_or_stale_input() {
     });
 }
 
-// Only the authorization aggregate is needed by this fixture.
 #[derive(Default)]
 struct Usage;
 impl crate::auth::state::Usage for Usage {

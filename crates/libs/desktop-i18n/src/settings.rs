@@ -1,4 +1,3 @@
-//! Settings feedback produced locally; unknown diagnostics pass through unchanged.
 use super::I18n;
 
 pub fn message(i18n: I18n, raw: &str) -> String {
@@ -39,7 +38,6 @@ pub fn message(i18n: I18n, raw: &str) -> String {
     if let Some(id) = raw.strip_prefix("无法定位主题 `").and_then(|value| value.strip_suffix("` 的目录")) {
         return crate::__!(i18n, "无法定位主题 `%s` 的目录", id).expect("valid theme directory feedback");
     }
-    // Account storage errors contain an untouched path followed by a known local reason.
     if let Some((path, reason)) = raw.rsplit_once('：')
         && matches!(reason,
             "无法读取账户文件" | "账户文件格式无效" | "账户身份字段无效" |

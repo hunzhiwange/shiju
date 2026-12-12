@@ -102,7 +102,6 @@ pub fn collect_answers(
 #[path = "questions_tests.rs"]
 mod questions_tests;
 
-/// Prepare a reply while keeping invalid forms open for correction.
 pub fn prepare_reply(
     state: &mut QuestionState<'_>,
     valid: impl FnOnce(&question_types::Request, &[Vec<String>]) -> bool,

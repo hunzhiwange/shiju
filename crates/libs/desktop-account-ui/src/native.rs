@@ -21,7 +21,6 @@ pub fn start(state: desktop_skill_hub::NativeShijuSkillState) -> Task<AccountMes
     )
 }
 
-/// Ignore superseded preparations and retry when the account credential changed.
 pub enum Completion {
     Ignore,
     Retry,

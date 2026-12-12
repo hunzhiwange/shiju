@@ -1,24 +1,7 @@
-//! 通道入站消息的主处理流程。
-//!
-//! 本模块负责把一条外部通道消息串联到代理执行：应用入站钩子、处理运行时
-//! 命令、加载会话历史、构造系统提示、启动草稿/输入状态反馈，并最终把 LLM
-//! 结果交给响应层。
-
 use super::*;
 use channel_support::routing_context::classify_message_route;
 use crate::prompt::build_runtime_tool_visibility_prompt;
 
-/// 处理一条来自通道的消息。
-///
-/// 参数：
-/// - `ctx`：通道运行时共享上下文，包含 provider、工具、历史和通道注册表。
-/// - `msg`：已经标准化的通道消息。
-/// - `cancellation_token`：用于在外部关闭或重启时提前终止本轮处理。
-///
-/// 返回值：无返回值，所有用户可见结果都通过目标通道发送。
-///
-/// 错误处理：本函数把可恢复错误转换为日志、通道通知或提前返回，避免单条消息
-/// 失败拖垮监听循环。
 pub async fn process_channel_message_inner(
     host: &'static dyn crate::host::ChannelHost,
     ctx: Arc<ChannelRuntimeContext>,
@@ -33,7 +16,6 @@ pub async fn process_channel_message_inner(
     if let Err(err) = maybe_apply_runtime_config_update(ctx.as_ref()).await {
         tracing::warn!("Failed to apply runtime config update: {err}");
     }
-    // 项目命令必须能修复不可用绑定，不依赖当前项目解析成功。
     if matches!(
         parse_runtime_command(&msg.channel, &msg.content),
         Some(
@@ -76,7 +58,6 @@ pub async fn process_channel_message_inner(
     let ctx = Arc::new(scoped_ctx);
     let scope_snapshot = snapshot.clone();
     host.in_scope(&scope_snapshot, Box::pin(async {
-    // 运行时命令需要优先截获，避免 `/approve`、`/model` 等控制指令进入模型上下文。
     if crate::runtime_command::handler::handle_runtime_command_if_needed(host, ctx.as_ref(), &msg, target_channel.as_ref()).await {
         return;
     }
@@ -120,7 +101,6 @@ pub async fn process_channel_message_inner(
         msg.channel == "cli" || should_expose_internal_tool_details(&msg.content);
     let excluded_tools_snapshot =
         excluded_tools_snapshot_for_channel(msg.channel.as_str());
-    // 工具可见性写入系统提示而不是运行期临时过滤，便于模型理解哪些能力不可用。
     let mut system_prompt = build_channel_system_prompt(
         ctx.system_prompt.as_str(),
         &msg.channel,
@@ -159,12 +139,10 @@ pub async fn process_channel_message_inner(
 
     let (typing_cancellation, typing_task) =
         start_typing_feedback(target_channel.as_ref(), msg.reply_target.clone());
-    // 重载会释放消息 Future，仍须通知后台输入状态任务退出。
     let _typing_guard = typing_cancellation.clone().map(CancellationToken::drop_guard);
 
     let history_len_before_tools = history.len();
 
-    // 超时预算随工具迭代上限增长，避免合法的多工具回合被固定短超时截断。
     let timeout_budget_secs =
         channel_message_timeout_budget_secs(ctx.message_timeout_secs, ctx.max_iterations);
     let llm_result = run_message_execution(
@@ -266,7 +244,6 @@ async fn maybe_send_initial_draft(
 
     let channel = target_channel?;
 
-    // 先发占位草稿，再异步累积 delta，降低慢模型在聊天通道中的无反馈时间。
     match channel
         .send_draft(&SendMessage::new("...", &msg.reply_target).in_thread(msg.thread_ts.clone()))
         .await
@@ -309,7 +286,6 @@ pub fn spawn_draft_updater(
                 continue;
             }
 
-            // 通道草稿 API 通常是替换整条消息，因此这里保留完整累计内容。
             accumulated.push_str(visible_delta);
             if let Err(e) = channel.update_draft(&reply_target, &draft_id, &accumulated).await {
                 tracing::debug!("Draft update failed: {e}");

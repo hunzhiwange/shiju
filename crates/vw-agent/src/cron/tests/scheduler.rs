@@ -1,6 +1,3 @@
-//! 定时任务真实宿主集成测试（纯领域测试位于 agent-cron）。
-//!
-
 use crate::app::agent::config::Config;
 use crate::app::agent::cron;
 use crate::app::agent::cron::scheduler::{
@@ -19,20 +16,17 @@ use tokio::{
     net::TcpListener,
 };
 
-/// 串行化修改环境变量的测试，避免测试间状态干扰。
 async fn env_lock() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await
 }
 
-/// 临时清除环境变量，在丢弃时恢复原始状态。
 struct EnvGuard {
     key: &'static str,
     original: Option<String>,
 }
 
 impl EnvGuard {
-    /// 调用方须持有 `env_lock()`，避免并发修改进程环境。
     fn unset(key: &'static str) -> Self {
         let original = std::env::var(key).ok();
         unsafe {
@@ -55,7 +49,6 @@ impl Drop for EnvGuard {
     }
 }
 
-/// 为测试创建独立的临时工作空间。
 async fn test_config(tmp: &TempDir) -> Config {
     let config = Config {
         workspace_dir: tmp.path().join("workspace"),
@@ -66,7 +59,6 @@ async fn test_config(tmp: &TempDir) -> Config {
     config
 }
 
-/// 创建每分钟执行一次的测试 Shell 任务。
 fn test_job(command: &str) -> CronJob {
     CronJob {
         id: "test-job".into(),
@@ -100,7 +92,6 @@ fn test_job(command: &str) -> CronJob {
     }
 }
 
-/// 缺少 API 密钥时，Agent 任务必须明确失败。
 #[tokio::test]
 async fn run_agent_job_returns_error_without_provider_key() {
     let tmp = TempDir::new().unwrap();

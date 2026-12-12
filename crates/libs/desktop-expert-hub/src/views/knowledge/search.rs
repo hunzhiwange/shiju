@@ -1,4 +1,3 @@
-//! 在当前知识库内召回正文；结果始终使用服务端身份打开原文。
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style,
     rounded_action_btn_style, settings_muted_text_style, settings_text_input_style,

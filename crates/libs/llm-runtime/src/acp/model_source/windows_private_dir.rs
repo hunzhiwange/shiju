@@ -1,5 +1,3 @@
-//! Windows ACP launch and state directory boundary.
-
 use std::path::Path;
 
 pub(super) use config_runtime_paths::windows_private_dir::{

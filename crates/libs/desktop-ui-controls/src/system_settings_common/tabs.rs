@@ -1,5 +1,3 @@
-//! 系统设置和配置弹窗的内容切换标签。
-
 use super::styles::rounded_action_btn_style;
 use desktop_assets::assets::Icon;
 use iced::alignment::Vertical;
@@ -8,7 +6,6 @@ use iced::{Alignment, Border, Element, Padding, Pixels, Theme};
 
 const TAB_TEXT_SIZE: Pixels = Pixels(15.0);
 
-/// 使用常规设置的中性色调绘制标签。
 pub fn settings_tab_style(theme: &Theme, status: button::Status, active: bool) -> button::Style {
     let mut style = rounded_action_btn_style(theme, status);
     let palette = theme.extended_palette();
@@ -24,7 +21,6 @@ pub fn settings_tab_style(theme: &Theme, status: button::Status, active: bool) -
     style
 }
 
-/// 创建可按页面需要设置宽度的标签按钮。
 pub fn settings_tab_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     selected: bool,
@@ -34,7 +30,6 @@ pub fn settings_tab_button<'a, Message: Clone + 'a>(
     tab_button(label, selected, on_press, [8, 14].into())
 }
 
-/// 将附加控件和标签文字放在同一个页签按钮内。
 pub fn settings_tab_button_with_trailing<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     trailing: Element<'a, Message>,
@@ -42,14 +37,12 @@ pub fn settings_tab_button_with_trailing<'a, Message: Clone + 'a>(
     on_press: Message,
 ) -> Button<'a, Message> {
     let label = text(label).size(TAB_TEXT_SIZE).align_y(Vertical::Center);
-    // 将附加控件限制在文字行高内，避免选中时撑高页签。
     let line_height = text::LineHeight::default().to_absolute(TAB_TEXT_SIZE);
     let trailing = container(trailing).max_height(line_height);
     let content = row![label, trailing].spacing(4).align_y(Alignment::Center);
     tab_button(content, selected, Some(on_press), [8, 14].into())
 }
 
-/// 仅为选中的页签构建并显示帮助入口。
 pub fn settings_tab_button_with_active_help<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     selected: bool,
@@ -63,7 +56,6 @@ pub fn settings_tab_button_with_active_help<'a, Message: Clone + 'a>(
     }
 }
 
-/// Opens a tab's help dialog without showing a tooltip on pointer entry.
 pub fn settings_tab_help_button<Message: Clone + 'static>(
     on_press: Message,
 ) -> Element<'static, Message> {
@@ -76,7 +68,6 @@ pub fn settings_tab_help_button<Message: Clone + 'static>(
         .into()
 }
 
-/// 创建适用于紧凑布局的标签按钮。
 pub fn settings_compact_tab_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     selected: bool,
@@ -92,7 +83,6 @@ fn tab_button<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
     mut padding: Padding,
 ) -> Button<'a, Message> {
-    // macOS 默认的 Noto Sans CJK 字形略低于行框中心。
     if cfg!(target_os = "macos") {
         padding.top -= 0.5;
         padding.bottom += 0.5;
@@ -104,7 +94,6 @@ fn tab_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
-/// 排列内容切换标签。调用方可按布局需要启用换行。
 pub fn settings_tab_row<'a, Message>(
     tabs: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Row<'a, Message> {

@@ -1,6 +1,3 @@
-//! 专家中心列表测试，覆盖技能标签、访问状态、搜索分页和响应式卡片布局。
-//! 多选筛选与商业技能操作必须依赖服务器安装状态，并在两种主题下保持可读。
-
 use super::Message;
 use super::fixture::Fixture;
 use super::list::{SCROLLBAR_GUTTER, SCROLLBAR_WIDTH, access_action_message, skill_tab_specs};

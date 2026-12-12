@@ -1,5 +1,3 @@
-//! 桌面主题兼容入口与 App 缓存接线。
-
 pub use desktop_theme::theme_catalog::*;
 
 pub fn sync_active_theme_skin(app: &mut crate::app::App) {

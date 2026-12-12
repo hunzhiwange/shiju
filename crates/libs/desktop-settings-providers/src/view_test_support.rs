@@ -17,7 +17,6 @@ pub async fn renderer() -> Renderer {
         .unwrap()
 }
 
-// Stack → active layer → centering container → inset → card → contents.
 pub fn modal_path(path: &[usize]) -> Vec<usize> {
     [&[1, 1, 0, 0, 0][..], path].concat()
 }

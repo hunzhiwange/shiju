@@ -1,4 +1,3 @@
-//! 聊天 UI 的预处理结果接纳与失效。
 use super::*;
 
 impl ChatUi<'_> {
@@ -97,7 +96,6 @@ impl ChatUi<'_> {
                 (incoming, cached_is_fresh)
             })
             .collect();
-        // A late chunk can contain an older copy of a reply already finalized locally.
         let keep_editor = |idx: usize| {
             !chunk_range.contains(&idx) || {
                 let (incoming, cached_is_fresh) = entries[idx - chunk_start_idx];

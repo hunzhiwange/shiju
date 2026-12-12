@@ -1,4 +1,3 @@
-//! Workspace lookup and cross-domain link effect mapping.
 use crate::app::{App, Message, message::ViewMessage};
 use desktop_chat_view::message_view::workspace_links as local;
 pub(super) use local::LinkTarget;

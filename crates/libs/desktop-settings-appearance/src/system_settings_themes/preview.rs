@@ -1,6 +1,3 @@
-//! 主题编辑器实时预览面板。
-
-
 use super::state::ThemeEditorDraft;
 use desktop_theme::{
     ThemeAssets, ThemeChrome, ThemeDefinition, ThemePaletteHex, to_iced_theme,
@@ -78,7 +75,6 @@ fn status_chip<Message: Clone + 'static>(label: &'static str, color: Color, text
         .into()
 }
 
-/// 用当前草稿渲染小型配色预览。
 pub fn theme_preview_panel<Message: Clone + 'static>(
     locale: config_ui::DesktopLocale,
     draft: &ThemeEditorDraft,

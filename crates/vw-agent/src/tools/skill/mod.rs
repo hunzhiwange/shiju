@@ -1,4 +1,3 @@
-//! Concrete skill-tool binding; business implementation belongs to tool-services.
 pub type SkillTool = tool_services::skill::SkillTool<super::context::AgentContextHost>;
 pub use tool_services::skill::explicitly_referenced_skill_names;
 #[cfg(not(target_arch = "wasm32"))]

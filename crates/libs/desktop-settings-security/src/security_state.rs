@@ -1,6 +1,3 @@
-/// 安全设置面板状态
-///
-/// 管理系统安全性的配置，包括沙箱、审计和系统调用异常检测等。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityListKind {
     DockerWorkspaceRoots,
@@ -64,53 +61,31 @@ pub enum SecuritySettingsTab {
 
 #[derive(Debug, Clone)]
 pub struct SecuritySettingsState {
-    /// 当前显示的安全配置页签
     pub active_tab: SecuritySettingsTab,
-    /// Bash 命令执行前安全检查的完整分层配置
     pub bash: config_security::BashSecurityConfig,
     pub sandbox_enabled: bool,
     pub docker: config_security::DockerSandboxConfig,
     pub docker_memory_mb: String,
     pub docker_cpu_limit: String,
-    /// 最大内存限制（MB）
     pub resources_max_memory_mb: u32,
-    /// 最大 CPU 时间（秒）
     pub resources_max_cpu_time_seconds: u64,
-    /// 最大子进程数
     pub resources_max_subprocesses: u32,
-    /// 是否启用内存监控
     pub resources_memory_monitoring: bool,
-    /// 是否启用审计
     pub audit_enabled: bool,
-    /// 审计日志路径
     pub audit_log_path: String,
-    /// 审计日志最大大小（MB）
     pub audit_max_size_mb: u32,
-    /// 是否签名审计事件
     pub audit_sign_events: bool,
-    /// 是否启用系统调用异常检测
     pub syscall_anomaly_enabled: bool,
-    /// 系统调用异常严格模式
     pub syscall_anomaly_strict_mode: bool,
-    /// 未知系统调用时是否告警
     pub syscall_anomaly_alert_on_unknown_syscall: bool,
-    /// 每分钟最大拒绝事件数
     pub syscall_anomaly_max_denied_events_per_minute: u32,
-    /// 每分钟最大总事件数
     pub syscall_anomaly_max_total_events_per_minute: u32,
-    /// 每分钟最大告警数
     pub syscall_anomaly_max_alerts_per_minute: u32,
-    /// 告警冷却时间（秒）
     pub syscall_anomaly_alert_cooldown_secs: u64,
-    /// 系统调用异常日志路径
     pub syscall_anomaly_log_path: String,
-    /// 基线系统调用列表
     pub syscall_anomaly_baseline_syscalls: Vec<String>,
-    /// 逐项列表的草稿输入
     pub list_editor: SecurityListEditorState,
-    /// 是否显示帮助对话框
     pub show_help_modal: bool,
-    /// 保存错误信息
     pub save_error: Option<String>,
 }
 

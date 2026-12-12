@@ -1,5 +1,3 @@
-//! 技能清单审计逻辑，负责检查 TOML manifest 中可能扩大能力或触发高风险行为的配置。
-
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
@@ -9,7 +7,6 @@ use super::report::SkillAuditReport;
 use super::risk::{contains_shell_chaining, detect_high_risk_snippet};
 use super::support::relative_display;
 
-/// 执行 audit_manifest_file 操作，并返回调用方需要的结果。
 pub(super) fn audit_manifest_file(
     root: &Path,
     path: &Path,

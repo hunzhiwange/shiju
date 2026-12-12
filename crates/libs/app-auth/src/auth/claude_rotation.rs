@@ -1,4 +1,3 @@
-//! Host-private Claude login status and generation checks.
 use super::claude_keychain::ClaudeKeychain;
 use crate::providers::{
     claude_login::LoginHost,
@@ -25,7 +24,6 @@ pub enum ClaudeLoginSwitchStatus {
     OverrideDir,
 }
 
-/// Read the selected execution host's default slot under the same locks as a switch.
 pub fn get_claude_login_switch(
     home: &Path,
     tx: &ProviderTransactions,
@@ -63,7 +61,6 @@ pub fn get_claude_login_switch(
     }))
 }
 
-/// Check the default slot's scope while holding the Claude directory lock.
 pub fn default_login_available(
     tx: &ProviderTransactions,
     tenant: &TenantScope,

@@ -1,4 +1,3 @@
-//! 将实例执行配置解析为模型路由与服务端会话绑定。
 use super::*;
 use config_agent_profile::{AgentDefault, AgentRuntime};
 use config_agent::AgentDefinitionConfig;
@@ -36,7 +35,6 @@ pub fn execution_route(
         }
         None => {
             if let AgentRuntime::Acp { backend } = &agent.runtime {
-                // No session-model selection means use this ACP's own local default.
                 fallback.provider = "acp".into();
                 fallback.model = backend.clone();
             }

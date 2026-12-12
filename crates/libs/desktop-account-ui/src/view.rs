@@ -1,5 +1,3 @@
-//! 构建账号状态入口、账号切换菜单及相关主题样式。
-
 use crate::message::AccountMessage;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
@@ -30,7 +28,6 @@ use iced::{Background, Border, Color, Element, Font, Length, Shadow, Theme, font
 #[path = "account_quota_ring.rs"]
 mod quota_ring;
 
-/// 账号菜单统一使用的滚动条宽度。
 pub const ACCOUNT_SCROLLBAR_WIDTH: u32 = 4;
 const AVATAR_SIZE: f32 = 24.0;
 const ACCOUNT_LABEL_FONT: Font = Font { weight: font::Weight::Bold, ..Font::DEFAULT };
@@ -44,7 +41,6 @@ fn install_guide_message() -> Message {
     Message::OpenInstallGuide
 }
 
-/// 返回账号入口当前应展示的操作状态或登录人及公司。
 pub fn trigger_label(account: &AccountState, locale: DesktopLocale) -> String {
     if let Some(label) = account.operation.label() {
         return desktop_i18n::I18n::new(locale).__(label).to_string();
@@ -184,7 +180,6 @@ pub fn menu(account: &AccountState, locale: DesktopLocale) -> Element<'_, Messag
     container(account_menu(account, locale, true)).width(Length::Fixed(320.0)).into()
 }
 
-/// 移动账号页使用可收缩的同一套登录与账号操作。
 pub fn inline_menu(account: &AccountState, locale: DesktopLocale) -> Element<'_, Message> {
     account_menu(account, locale, false)
 }
@@ -347,7 +342,6 @@ fn account_menu(
     container(content).width(Length::Fill).padding(12).style(menu_style).into()
 }
 
-/// 构建账号入口；菜单关闭时只返回触发按钮，打开时附加上层弹窗。
 pub fn view(account: &AccountState, locale: DesktopLocale) -> Element<'_, Message> {
     let active = account.active_account();
     let signed_in = active.is_some();
@@ -430,7 +424,6 @@ fn quota_money(amount: f64) -> String {
     if amount > 0.0 && amount < 0.01 { format!("¥{amount:.4}") } else { format!("¥{amount:.2}") }
 }
 
-/// Displays the employee Key's monthly balance next to the account entry.
 pub fn monthly_quota(
     account: &AccountState,
     locale: DesktopLocale,

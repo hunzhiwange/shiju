@@ -1,4 +1,3 @@
-//! Routing-only Gemini grants. Caller verifies membership and host/account permission.
 use super::{AuthAccountMetadata, AuthAccountStore, MANAGED_ACCOUNT_NAMESPACE};
 use vw_agent_apps::auth::{
     credential_file::AccountCredential,
@@ -19,7 +18,6 @@ fn key(scope: GeminiScope<'_>, account: &str) -> Result<String, AuthErrorCode> {
         .map_err(|_| AuthErrorCode::InvalidInput)
 }
 impl AuthAccountStore {
-    /// Import only an explicitly verified grant, never ambient CLI login files.
     pub fn import_gemini_grant(
         &self,
         scope: GeminiScope<'_>,

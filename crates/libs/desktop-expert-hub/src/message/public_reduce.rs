@@ -1,6 +1,5 @@
 use super::*;
 
-/// 纯化处理公共市场状态转换，并返回后续请求而不直接执行网络操作。
 pub fn reduce(
     state: &mut PublicSkillMarketState,
     message: PublicSkillMessage,

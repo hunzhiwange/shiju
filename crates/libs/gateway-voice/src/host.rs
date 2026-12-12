@@ -1,4 +1,3 @@
-//! Original host IO and task-local context operations used by voice routes.
 use std::{future::Future, sync::Arc};
 use vw_api_transport::TenantScope;
 use session_info::Info;

@@ -1,4 +1,3 @@
-//! 显式运行日期时间选择器的真实窗口验收。
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;

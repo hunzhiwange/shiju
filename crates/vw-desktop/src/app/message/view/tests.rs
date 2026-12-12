@@ -1,6 +1,3 @@
-//! 视图消息总路由测试，覆盖全局快捷键、工作流按键和任务宠物窗口交互。
-//! 测试确保不同屏幕的消息只进入对应分支，并保持窗口配置与输入状态契约。
-
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());
@@ -251,7 +248,6 @@ fn mini_companion_hidden_and_avatar_are_independent() {
     assert_eq!(app.task_pet_window_id, Some(window));
     let _ = super::update(&mut app, ViewMessage::TaskPetToggleWindow);
     assert!(!app.companion_navigation.task_pet_visible);
-    // Iced 的 Closed 事件到达前仍保留窗口 ID。
     assert_eq!(app.task_pet_window_id, Some(window));
     let _ = super::update(&mut app, ViewMessage::WindowClosed(window));
     assert!(app.task_pet_window_id.is_none());

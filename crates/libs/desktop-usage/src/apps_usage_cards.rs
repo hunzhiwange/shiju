@@ -1,5 +1,3 @@
-//! Shared snapshot and manual refresh for supplier and authorization cards.
-
 use std::collections::{HashMap, HashSet};
 
 use {
@@ -186,7 +184,6 @@ impl Cards {
         }
         for (target, entry) in &mut self.entries {
             if updates.iter().any(|update| target.includes(&update.selection)) {
-                // An in-flight read may have started before the service published the update.
                 entry.pending = None;
             }
             if let Some(Ok(result)) = &mut entry.result {
@@ -287,7 +284,6 @@ pub async fn read(
                 project_id: context.project.clone(),
                 target_host_id: context.host.clone(),
                 app_id: AppId::Codex,
-                // An account-only result has no supplier to link or refresh.
                 provider_id: String::new(),
                 account_id: Some(account.clone()),
                 kind: Some(kind),

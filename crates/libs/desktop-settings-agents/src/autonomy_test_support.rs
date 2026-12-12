@@ -12,7 +12,6 @@ use iced::advanced::{
 use iced::{Element, Event, Font, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
-// Use the same selectable help widget as the host, with only local message ports.
 impl desktop_chat_view::message_view::markdown_selection::SelectionMessage for Message {
     fn none() -> Self {
         Self::None
@@ -252,7 +251,6 @@ pub(crate) fn assert_help_card(
     let idle = capture(ui, renderer, theme, size, &format!("{prefix}-idle"), cursor);
     let icon = [
         iced::Point::new(bounds.x + bounds.width + 15.0, bounds.center_y()),
-        // The shared help label can wrap its icon below long labels.
         iced::Point::new(bounds.x + 11.0, bounds.y + bounds.height + 15.0),
     ]
     .into_iter()

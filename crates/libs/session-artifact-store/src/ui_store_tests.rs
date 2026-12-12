@@ -1,9 +1,5 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-//! 原生会话 UI 快照与原始模型响应持久化测试。
-//!
-//! 验证作用域路径、可读 JSON 输出，以及损坏或非 UTF-8 文件的错误传播。
-
 use std::fs;
 
 use serde_json::json;
@@ -80,7 +76,6 @@ fn load_llm_raw_step_reports_non_utf8_payload() {
 fn worktree_cleanup_pins_fail_closed_when_metadata_unreadable() {
     let temp = TempDir::new().unwrap();
     assert!(super::load_pinned_threads(temp.path(), "scope").unwrap().is_empty());
-    // A non-directory parent is an I/O failure, not proof that pin state is empty.
     fs::write(temp.path().join("storage"), b"not a directory").unwrap();
     assert!(super::load_pinned_threads(temp.path(), "scope").is_err());
 }

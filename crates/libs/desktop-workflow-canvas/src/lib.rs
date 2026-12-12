@@ -1,4 +1,3 @@
-//! Workflow canvas rendering, interaction, and SVG export.
 mod canvas;
 pub use canvas::{WorkflowCanvas, WorkflowCanvasState, export_svg};
 

@@ -57,7 +57,6 @@ async fn terminal_close_icon_is_visible_only_on_selection_or_hover() {
             for cursor in [Cursor::Unavailable, title, Cursor::Unavailable] {
                 ui.draw(&mut renderer, &theme, &Style::default(), cursor);
                 let pixels = renderer.screenshot(image_size, 1.0, theme.palette().background);
-                // Only the cross can break the uniform background inside the close slot.
                 let visible = (8..23).any(|y| {
                     let start = (y * image_size.width as usize + 70) * 4;
                     let row = &pixels[start..start + 18 * 4];

@@ -1,4 +1,3 @@
-//! Dashboard actions preserve tenant context, project/host scope and HTTP errors.
 use super::GatewayHermesMemoryClient;
 use serde::de::DeserializeOwned;
 use vw_api_hermes_dashboard::*;
@@ -10,14 +9,12 @@ impl GatewayHermesMemoryClient {
     pub async fn hermes_dashboard_probe(&self, scope: &DashboardScope, token: &str) -> Result<DashboardProbe, HermesDashboardError> {
         self.hermes_dashboard_request(reqwest::Method::POST, "probe", scope, token).await
     }
-    /// Returns process progress. Probe separately before opening the panel.
     pub async fn hermes_dashboard_start(&self, scope: &DashboardScope, token: &str) -> Result<DashboardOperation, HermesDashboardError> {
         self.hermes_dashboard_request(reqwest::Method::POST, "start", scope, token).await
     }
     pub async fn hermes_dashboard_operation(&self, scope: &DashboardScope, id: &str, token: &str) -> Result<DashboardOperation, HermesDashboardError> {
         self.hermes_dashboard_request(reqwest::Method::GET, &operation_path(id)?, scope, token).await
     }
-    /// Cancellation returns only after the execution process has been reaped.
     pub async fn hermes_dashboard_cancel(&self, scope: &DashboardScope, id: &str, token: &str) -> Result<DashboardOperation, HermesDashboardError> {
         self.hermes_dashboard_request(reqwest::Method::DELETE, &operation_path(id)?, scope, token).await
     }

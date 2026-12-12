@@ -108,7 +108,6 @@ pub fn prepare_changed_files(
 
             (*git_changed_files_loading) = true;
             (*git_changed_files_repo_path) = Some(path.clone());
-            // 耗时或平台相关操作交给异步任务，避免阻塞界面消息循环。
 
     Some(path)
 }

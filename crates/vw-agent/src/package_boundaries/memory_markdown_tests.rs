@@ -1,5 +1,3 @@
-//! 验证旧入口的类型身份及 Markdown 文件的真实读写。
-
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn memory_markdown_production_boundary() {

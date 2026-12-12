@@ -1,4 +1,3 @@
-//! Concrete host capability wiring for the shared tool runtime.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod run_worktree;
 pub(crate) mod shell_policy;

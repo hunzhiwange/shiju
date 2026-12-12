@@ -2,7 +2,6 @@ use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::{SessionResumeResponse, SessionResumeRequest};
 
 impl GatewayExternalSessionClient {
-    /// Resume on the authorized execution host; completes after the native process exits.
     pub async fn external_session_resume(
         &self,
         request: &SessionResumeRequest,
@@ -35,7 +34,6 @@ impl GatewayExternalSessionClient {
             serde_json::from_slice(&bytes).map_err(|e| AgentAppsReadError::Decode(e.to_string()))
         }
     }
-    /// Preview a credential-free command without launching a terminal.
     pub async fn external_session_resume_command(
         &self,
         request: &SessionResumeRequest,

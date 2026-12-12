@@ -1,5 +1,3 @@
-//! 文本编辑器组件的上下文菜单或滚动面板控件。
-
 use crate::overlays::PointBelowOverlay;
 use crate::right_click_area::RightClickArea;
 use iced::widget::{Space, button, column, container, operation, row, text, text_editor};
@@ -38,7 +36,6 @@ pub enum TextContextAction {
     Bing,
 }
 
-/// 调用方负责将文本操作映射到应用消息。
 #[derive(Debug, Clone)]
 pub enum TextContextEffect {
     Copy(String),
@@ -97,7 +94,6 @@ pub fn wrap_with_context_menu<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 为只读文本区域提供仅包含“复制”的右键菜单。
 pub fn wrap_with_copy_context_menu<'a, Message: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     content: impl Into<Element<'a, Message>>,

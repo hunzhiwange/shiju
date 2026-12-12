@@ -1,4 +1,3 @@
-//! Native storage and transaction dependencies of account authorization.
 pub use app_provider_validation::{validate_identity, validation};
 pub use app_config_paths as paths;
 pub use app_provider_core::basic;

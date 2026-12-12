@@ -1,4 +1,3 @@
-//! Scoped, cancellable history reading. Turn boundaries come from the host projection.
 use crate::AgentAppsContext;
 use super::{Event, details, find, images, message};
 use desktop_ui_controls::{icons::icon_svg, system_settings_common::*};
@@ -395,7 +394,6 @@ fn body(i18n: desktop_i18n::I18n, reader: &State, narrow: bool) -> Element<'_, M
         return body.into();
     };
 
-    // Use the host-projected range, including partial streamed turns.
     let messages: Vec<_> = reader.messages.iter().enumerate()
         .filter(|(index, message)| !message.injected
             && *index >= turn.first_message_index && *index <= turn.last_message_index)
@@ -498,7 +496,6 @@ fn display_text(message: &SessionMessage) -> String {
         .join("\n\n")
 }
 
-/// Rebuild the current authorized reader identity before dispatch and completion.
 pub(super) fn current_scope(state: &super::State, connection: &Connection) -> Option<Scope> {
     let context = connection.context.clone();
     let reader = state.reader.as_ref()?;

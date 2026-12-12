@@ -1,20 +1,9 @@
-//! Shared Codex state database location resolution on the execution host.
-//!
-//! This resolves candidates only; callers must authorize each root and use the
-//! session storage boundary before opening a file. It never reads ambient HOME
-//! or a desktop client's environment and does not probe or create databases.
-
 use std::path::{Component, Path, PathBuf};
 
 use toml_edit::DocumentMut;
 
 pub const CODEX_STATE_DB_FILENAME: &str = "state_5.sqlite";
 
-/// Include CODEX_HOME's database, then the configured SQLite directory's database.
-/// A nonempty `sqlite_home` in config takes precedence over CODEX_SQLITE_HOME.
-/// `execution_home` and `execution_sqlite_home` must come from the trusted target
-/// host, rather than from request payloads. Malformed config is an error, not
-/// permission to silently fall back to a different database.
 pub fn codex_state_db_paths(
     config_dir: &Path,
     config_text: &str,

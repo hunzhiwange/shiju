@@ -1,5 +1,3 @@
-//! Qoder CLI uses `bypass_permissions`; its ACP config uses `mode=yolo`.
-//! Protocol fields were observed in 1.1.83; tool execution remains untested.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 
 pub const FULL_MODE: &str = "yolo";

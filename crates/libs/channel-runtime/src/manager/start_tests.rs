@@ -1,5 +1,3 @@
-// 本文件验证渠道启动前的提供者初始化、工具装配与公开入口连线。
-
 use super::*;
 use crate::app::agent::tools::ToolResult;
 use std::path::PathBuf;

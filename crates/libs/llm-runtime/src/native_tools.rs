@@ -1,7 +1,3 @@
-//! Typed protocol conversion. Parsing never changes tool exposure or grants.
-
-// Native call state is owned by the SDK conversion module.
-
 use aisdk::core::{
     LoadableToolSpec, Message, NativeToolSpec, ToolSearchExecution,
     ToolSearchOutput,
@@ -14,8 +10,6 @@ use tool_catalog::discovery::ToolDiscoveryCatalog;
 
 pub use crate::aisdk::native_call_collector::{NativeCallCollector, parse_search_args};
 
-/// Build a dedicated SDK result from a pinned runtime-authorized catalog only.
-/// This does not load tools: the next loop stage owns exposure updates.
 pub fn native_search_output(
     call: &ToolCall,
     catalog: &ToolCatalogSnapshot,

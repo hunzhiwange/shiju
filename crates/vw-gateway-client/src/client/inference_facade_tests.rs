@@ -1,4 +1,3 @@
-//! 推理门面的公开类型与错误转发契约。
 use super::{GatewayAgentRequest, GatewayClient};
 
 #[tokio::test]

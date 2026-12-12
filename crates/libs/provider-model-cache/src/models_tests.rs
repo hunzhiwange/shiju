@@ -1,4 +1,3 @@
-//! 模型目录运行时入口与缓存测试。
 use super::*;
 use std::collections::HashMap;
 

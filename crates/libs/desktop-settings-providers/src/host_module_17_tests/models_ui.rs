@@ -1,5 +1,3 @@
-//! Domain layout, drawing, and interaction contracts migrated from task 17.
-
 use crate::state::{ModelConfigTab, ModelSummary, ProviderModelsSummary};
 use crate::view_message::{Message, SettingsMessage};
 struct Fixture {
@@ -455,7 +453,6 @@ async fn ui_refresh_10_detail_scrolls_and_closes_without_saving() {
         assert!(!app.model_settings.detail_modal.as_ref().unwrap().show_raw);
     }
 
-    // The full-screen background button would publish a refresh if a modal click leaked through.
     let background = button("Fixture background")
         .width(Length::Fill)
         .height(Length::Fill)

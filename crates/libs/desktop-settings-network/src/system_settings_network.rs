@@ -1,5 +1,3 @@
-//! 网络工具配置页，统一承载网页搜索、HTTP 请求、浏览器、代理与隧道配置。
-
 use crate::NetworkTab as SystemTab;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::I18n;
@@ -96,7 +94,6 @@ pub const NETWORK_TABS: &[SettingsTabDescriptor] = &[
     ),
 ];
 
-/// 渲染网络配置及其内部标签。
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let active_tab = app.system_settings_tab;
     let i18n = I18n::new(app.desktop_locale);
@@ -166,7 +163,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     Element::new(NetworkTabView { tab: active_tab, content: sections.push(content) })
 }
 
-// Settings search can switch tabs without a click to dismiss the current help card.
 struct NetworkTabView<'a> {
     tab: SystemTab,
     content: Column<'a, Message>,

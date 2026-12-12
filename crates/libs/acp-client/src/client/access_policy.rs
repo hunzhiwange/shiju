@@ -1,4 +1,3 @@
-//! 协议控制的期望值、确认与 prompt 屏障；不推测供应商权限语义。
 use super::*;
 use crate::session_mode_preference::{
     is_reasoning_config, is_reasoning_config_id, is_unadvertised_reasoning_config,
@@ -145,7 +144,6 @@ impl AcpClient {
             .session_capabilities
             .clone()
             .filter(|info| info.session_id == session_id);
-        // A published config surface is authoritative; rejection must not fall back to modes.
         if let Some(options) = capabilities.as_ref().and_then(|info| info.config_options.as_ref())
             && let Some(option) = options
                 .iter()
@@ -158,8 +156,6 @@ impl AcpClient {
             return Ok(());
         }
         let modes = capabilities.as_ref().and_then(|info| info.modes.as_ref());
-        // iFlow 0.5.19 load returns only sessionId. Its fixed ACP implementation
-        // still accepts these exact set_mode values; do not invent a mode readback.
         let iflow_load_mode = self.agent_name == "iflow"
             && modes.is_none()
             && matches!(
@@ -189,8 +185,6 @@ impl AcpClient {
             self.actor_state.lock().iflow_acknowledged_mode =
                 Some((session_id.into(), mode_id.into()));
         }
-        // The empty response acknowledges the request only. CurrentModeUpdate is the
-        // readback authority; never assign current_mode_id from the desired value.
         Ok(())
     }
 }
@@ -362,8 +356,6 @@ impl AcpClient {
         let desired = if self.full_access && self.permission_mode == PermissionMode::ApproveAll {
             FULL_MODE
         } else if self.desktop_workspace.is_some() {
-            // Codex's writable modes can run commands and write to the system temp
-            // directory without traversing the desktop workspace's file boundary.
             RESTRICTED_MODE
         } else {
             crate::access_policy::codex::current_mode(
@@ -434,7 +426,6 @@ impl AcpClient {
             state.claude_confirmed_session = None;
             state.session_capabilities.clone().filter(|info| info.session_id == session_id)
         };
-        // Planning changes tools and prompts. Permission intent must not exit it.
         if crate::access_policy::claude::current_mode(
             capabilities.as_ref().and_then(|info| info.config_options.as_deref()),
         ) == Some("plan")
@@ -506,7 +497,6 @@ impl AcpClient {
             state.qwen_confirmed_session = None;
             state.session_capabilities.clone().filter(|info| info.session_id == session_id)
         };
-        // Planning changes tools and prompts. Permission intent must not exit it.
         if crate::access_policy::qwen::current_mode(
             capabilities.as_ref().and_then(|info| info.config_options.as_deref()),
         ) == Some("plan")

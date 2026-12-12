@@ -1,4 +1,3 @@
-//! 壳消息与领域消息的逐项映射。
 use crate::app::message::settings::messages::SettingsMessage as Host;
 use desktop_settings_cron::update::messages::{SettingsMessage as Local, Message};
 pub(in crate::app::message::settings) fn event(event: Host) -> Local { match event {

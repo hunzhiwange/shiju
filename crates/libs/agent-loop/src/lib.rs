@@ -1,5 +1,3 @@
-//! 代理编排的查询分类、工具分派与会话默认值。
-
 pub mod classifier;
 pub mod defaults;
 pub mod definitions;

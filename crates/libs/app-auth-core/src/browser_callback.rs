@@ -1,5 +1,3 @@
-//! Bounded, single-use OAuth callback handling on the execution host.
-
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{StatusCode, Url};
 use sha2::{Digest, Sha256};
@@ -69,8 +67,6 @@ pub struct CallbackChallenge {
     pub challenge: String,
 }
 
-/// Reserve the port before registering it with the issuer. The worker starts
-/// after the issuer supplies the final expiry.
 pub struct PreparedCallback {
     listener: TcpListener,
     state: String,
@@ -110,7 +106,6 @@ impl PreparedCallback {
         self.start_validated(path, worker_name, deadline, None)
     }
 
-    /// Match the issuer when the authorization server includes it in the callback.
     pub fn start_with_issuer(
         self,
         path: &'static str,
@@ -133,8 +128,6 @@ impl PreparedCallback {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
         let worker_grant = Arc::clone(&grant);
-        // A dedicated worker can be stopped and joined by the synchronous host
-        // cleanup hook, including when cancellation runs on the async runtime.
         let join = thread::Builder::new()
             .name(worker_name.into())
             .spawn(move || {
@@ -167,7 +160,6 @@ impl LoopbackCallback {
         move || stop_worker(&worker)
     }
 
-    /// Take the accepted grant once and close the listener before token exchange.
     pub fn take(&self) -> Result<Option<TakenCallback>, AuthErrorCode> {
         let callback = {
             let mut grant =
@@ -358,7 +350,6 @@ fn parse_callback(
     }
 }
 
-// Same bounded ASCII grant validation used by the issuer adapters.
 fn valid_token(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 16 * 1024

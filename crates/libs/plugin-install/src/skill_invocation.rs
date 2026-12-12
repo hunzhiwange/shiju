@@ -1,9 +1,6 @@
-//! Exact plugin mentions do not authorize their display names.
 use regex::Regex;
 use std::{collections::BTreeSet, sync::OnceLock};
 
-/// 从原始用户文本提取精确 @ 插件链接，同时移除链接展示名的隐式授权影响。
-/// $ 插件链接不是 @ 插件选择；查询参数仅用于宿主定向，不属于身份。
 pub fn reference_text(text: &str) -> (String, BTreeSet<String>) {
     static LINK: OnceLock<Regex> = OnceLock::new();
     let link = LINK.get_or_init(|| {
@@ -25,7 +22,6 @@ pub fn reference_text(text: &str) -> (String, BTreeSet<String>) {
     (plain.into_owned(), ids)
 }
 
-/// Extract the explicit names and exact file locators supplied by the current user.
 pub fn skill_mentions(text: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     static MENTION: OnceLock<Regex> = OnceLock::new();
     let mention = MENTION.get_or_init(|| {

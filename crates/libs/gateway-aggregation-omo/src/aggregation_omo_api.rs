@@ -1,4 +1,3 @@
-//! OMO and Slim keep separate resources and response types. Writes are never replayed.
 use super::GatewayAggregationOmoClient;
 use serde::{Serialize, de::DeserializeOwned};
 use vw_api_app_aggregation::OmoApplyRequest;
@@ -7,7 +6,6 @@ use vw_api_app_aggregation::OmoSlimState;
 use vw_api_app_aggregation::OmoState;
 use vw_api_transport::id::ProjectId;
 
-/// Preserve gateway status and structured errors instead of returning an empty catalog.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AggregationOmoError {
     Transport(String),
@@ -25,7 +23,6 @@ impl std::fmt::Display for AggregationOmoError {
 impl std::error::Error for AggregationOmoError {}
 
 impl GatewayAggregationOmoClient {
-    /// Read the selected variant, including its current provider and opaque revision.
     pub async fn aggregation_omo_state(
         &self,
         host: &str,
@@ -39,14 +36,12 @@ impl GatewayAggregationOmoClient {
         )
         .await
     }
-    /// Apply a saved provider at the supplied revision; conflicts remain explicit.
     pub async fn aggregation_omo_apply(
         &self,
         request: &OmoApplyRequest,
     ) -> Result<OmoState, AggregationOmoError> {
         self.aggregation_omo_request(reqwest::Method::POST, "omo/apply", None, Some(request)).await
     }
-    /// Disable only this variant at the supplied revision.
     pub async fn aggregation_omo_disable(
         &self,
         request: &OmoDisableRequest,
@@ -54,7 +49,6 @@ impl GatewayAggregationOmoClient {
         self.aggregation_omo_request(reqwest::Method::POST, "omo/disable", None, Some(request))
             .await
     }
-    /// Read the selected variant, including its current provider and opaque revision.
     pub async fn aggregation_omo_slim_state(
         &self,
         host: &str,
@@ -68,7 +62,6 @@ impl GatewayAggregationOmoClient {
         )
         .await
     }
-    /// Apply a saved provider at the supplied revision; conflicts remain explicit.
     pub async fn aggregation_omo_slim_apply(
         &self,
         request: &OmoApplyRequest,
@@ -76,7 +69,6 @@ impl GatewayAggregationOmoClient {
         self.aggregation_omo_request(reqwest::Method::POST, "omo-slim/apply", None, Some(request))
             .await
     }
-    /// Disable only this variant at the supplied revision.
     pub async fn aggregation_omo_slim_disable(
         &self,
         request: &OmoDisableRequest,

@@ -1,4 +1,3 @@
-//! Real native backend ports for the ACP update contract suite.
 use super::backend::NativeAcpHost;
 use agent_acp::host_migration_53_update_contracts as contracts;
 

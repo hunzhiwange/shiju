@@ -1,9 +1,3 @@
-//! Shell 命令信息的保守字符串扫描器。
-//!
-//! 当 AST 特性不可用或 AST 无法提取命令时，本模块以手写扫描方式识别命令名、参数、
-//! 管道、复合操作符、重定向以及常见 shell 展开。扫描器刻意保持有限语法支持：
-//! 遇到不完整引号或无法闭合的替换表达式时返回 `None`，由调用方处理回退。
-
 use super::super::nodes::{CommandInfo, CompoundOp, PipeSegment, Redirect, RedirectKind};
 use super::MAX_SUBCOMMAND_DEPTH;
 
@@ -19,7 +13,6 @@ struct Token {
 
 pub(super) fn parse_command_info(command: &str, depth: usize) -> Option<CommandInfo> {
     if command.is_empty() || depth > MAX_SUBCOMMAND_DEPTH {
-        // 字符串扫描会递归进入命令替换；深度限制让不可信输入不会造成无界解析。
         return None;
     }
 
@@ -55,7 +48,6 @@ fn parse_pipeline_or_simple(command: &str, depth: usize) -> Option<CommandInfo> 
     let mut info = parsed_segments.first()?.info.clone();
     info.pipes = parsed_segments.clone();
     info.compound_operator = Some(CompoundOp::Pipe);
-    // 管道风险来自所有段，首段只作为代表命令，特征字段必须从每个段汇总。
     info.redirects =
         parsed_segments.iter().flat_map(|segment| segment.info.redirects.clone()).collect();
     info.subcommands =
@@ -139,7 +131,6 @@ fn tokenize_segment(segment: &str, depth: usize) -> Option<Vec<Token>> {
 
         if let Some((compound_op, len)) = read_compound_operator(segment, index)
             && matches!(compound_op, "&&" | "||" | "|" | ";") {
-                // 复合操作符在上层已经切分，这里把它当作 token 边界以避免拼入参数。
                 push_token(&mut tokens, &mut current);
                 index += len;
                 continue;
@@ -214,7 +205,6 @@ fn tokenize_segment(segment: &str, depth: usize) -> Option<Vec<Token>> {
 
         if ch == '<' || ch == '>' {
             if current.text.is_empty() || current.text.chars().all(|value| value.is_ascii_digit()) {
-                // 只有空 token 或纯数字前缀才归入重定向，避免把普通参数中的尖括号误判。
                 let (redirect, end) = read_redirect_token(segment, index, &current.text);
                 current.text = redirect;
                 push_token(&mut tokens, &mut current);
@@ -245,7 +235,6 @@ fn tokenize_segment(segment: &str, depth: usize) -> Option<Vec<Token>> {
 fn parse_redirect(tokens: &[Token], index: usize) -> Option<(Redirect, usize)> {
     let token = tokens.get(index)?.text.as_str();
     if token.starts_with("<(") || token.starts_with(">(") {
-        // 进程替换形如 <(...)，语义不是文件重定向，必须留给特征标记处理。
         return None;
     }
 
@@ -364,7 +353,6 @@ fn split_top_level_compound(command: &str) -> Option<(&str, CompoundOp, &str)> {
     let mut index = 0;
     while index < command.len() {
         if let Some((_, end)) = read_process_substitution(command, index) {
-            // 替换表达式内部可能包含 &&、|| 或 ;，跳过整段才能只识别顶层操作符。
             index = end;
             continue;
         }

@@ -1,5 +1,3 @@
-//! Browser toolbar construction and GTK packing.
-
 use crate::to_wry_rect;
 use tao::{event_loop::EventLoopProxy, window::Window};
 use webview_core::events::{PageFindEvent, UserEvent};
@@ -68,8 +66,6 @@ pub fn build_toolbar_view(
     #[cfg(all(unix, not(target_os = "macos")))]
     let toolbar_result =
         gtk_container.ok_or(wry::Error::UnsupportedWindowHandle).and_then(|container| {
-            // GTK must manage input focus for both views. Wrapping independent
-            // X11 child windows leaves the address bar without keyboard input.
             let toolbar = toolbar_builder.build_gtk(container)?;
             let native = toolbar.webview();
             native.set_size_request(-1, region.height as i32);

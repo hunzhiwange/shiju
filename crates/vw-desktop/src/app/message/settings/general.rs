@@ -1,5 +1,3 @@
-//! 处理通用设置页签切换与时区持久化消息。
-
 use crate::app::config::SystemSettingsSection;
 use crate::app::{App, Message};
 use desktop_settings_appearance::general_update as domain;
@@ -7,7 +5,6 @@ use iced::Task;
 
 use super::{GeneralSettingsMessage, SettingsMessage};
 
-/// 仅消费通用设置消息；其它设置分支保持不变并返回空任务。
 pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let SettingsMessage::General(message) = message else {
         return Task::none();
@@ -52,7 +49,6 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             ) {
                 Ok(()) => {}
                 Err(error) => {
-                    // 系统注册或旧项清理可能已部分成功；回读期间禁止再次写入。
                     let toast = app.show_localized_toast(
                         crate::app::state::ToastKind::Error,
                         "设置开机启动失败：%s",
@@ -177,7 +173,6 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     && app.lifecycle.close_to_tray
                     && app.main_window_id.is_none();
             }
-            // A cold launch can receive paths before the editor's gateway is ready.
             let files = if app.startup_state == crate::app::state::NativeStartupState::Ready {
                 single_instance::take_open_files()
             } else {
@@ -297,7 +292,6 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 ),
             );
             app.apps_catalog.pending_tray_app = Some(id);
-            // Catalog connection/loading may reset the expanded row. Resolve after loading.
             let details = if !app.apps_catalog.loading
                 && app.apps_catalog.rows.iter().any(|row| row.entry.id == id)
             {

@@ -1,4 +1,3 @@
-//! Fixed upstream Linux executables for native accounts and models.
 use super::{Stage, linux_profiles, publish_linux_runtime, root};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};

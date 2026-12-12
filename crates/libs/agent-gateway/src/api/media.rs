@@ -1,7 +1,3 @@
-//! Session-owned media jobs. The gateway owns one store per database and reserves
-//! work before calling a provider. HTTP authentication and provider dispatch live
-//! in the route integration.
-
 use std::{
     collections::HashMap,
     io,
@@ -33,8 +29,6 @@ pub fn media_error_response(code: Code) -> Response {
     (status, Json(MediaErrorResponse { error: MediaErrorDetail { code } })).into_response()
 }
 
-/// Construct only after both gateway authentication and session authorization.
-/// The principal is a stable authenticated identity digest, never a raw credential.
 #[derive(Clone)]
 pub struct MediaJobScope {
     owner: [u8; 32],
@@ -64,7 +58,6 @@ impl MediaJobScope {
 }
 
 pub enum MediaReservation {
-    /// Only this branch may dispatch the provider call.
     Start {
         job: MediaJob,
         cancellation: CancellationToken,
@@ -85,8 +78,6 @@ struct MediaJobStoreInner {
 }
 
 impl MediaJobStore {
-    /// Open the local state journal. Call blocking methods on a blocking worker
-    /// from async gateway handlers.
     pub fn open(path: &Path) -> Result<Self, Code> {
         Self::open_with_clock(path, || {
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -131,7 +122,6 @@ impl MediaJobStore {
             return Err(Code::NotFound);
         }
         request.validate()?;
-        // The journal only keeps the digest of submitted prompts and input bytes.
         let mut hash = RequestDigest(Sha256::new());
         serde_json::to_writer(&mut hash, request).map_err(|_| Code::InvalidRequest)?;
         let digest: [u8; 32] = hash.0.finalize().into();
@@ -180,14 +170,10 @@ impl MediaJobStore {
         store.visible_job(&key, &snapshot)
     }
 
-    /// Release a worker whose terminal update could not be recorded.
-    /// Incomplete snapshots then become SubmissionUnknown on read.
     pub fn abandon(&self, scope: &MediaJobScope, id: MediaJobId) {
         self.inner.lock().active.remove(&(scope.owner, id));
     }
 
-    /// Apply a worker update after reserving a job, or reconcile a verified
-    /// provider outcome for a previously uncertain submission.
     pub fn update(
         &self,
         scope: &MediaJobScope,
@@ -200,8 +186,6 @@ impl MediaJobStore {
         self.change(scope, id, state)
     }
 
-    /// Cancel pending work and notify its provider dispatch after persisting the
-    /// decision. A repeated cancel or cancel after completion returns the current job.
     pub fn cancel(&self, scope: &MediaJobScope, id: MediaJobId) -> Result<MediaJob, Code> {
         self.change(scope, id, MediaJobState::Canceled)
     }
@@ -261,7 +245,6 @@ impl MediaJobStore {
         Ok(job)
     }
 
-    /// Authorize reads only after the job has successfully published the requested asset.
     pub fn asset(
         &self,
         scope: &MediaJobScope,
@@ -277,7 +260,6 @@ impl MediaJobStore {
         result.assets.into_iter().find(|asset| asset.id == asset_id).ok_or(Code::NotFound)
     }
 
-    /// Resolve an attachment only from results already published in this job scope.
     pub fn find_asset(&self, scope: &MediaJobScope, asset_id: &str) -> Result<(MediaJobId, MediaAsset), Code> {
         if !valid_asset_id(asset_id) {
             return Err(Code::NotFound);
@@ -298,15 +280,12 @@ impl MediaJobStore {
         Ok((id, asset))
     }
 
-    /// Build a result from the existing image registry. Use the already authorized
-    /// session engine image scope. The registry must contain this session's reference.
     pub fn image_descriptor(
         scope: &MediaJobScope,
         images: &ImageAssetStore,
         image_scope: &ImageAssetScope,
         image_id: &ImageAssetId,
     ) -> Result<MediaAsset, Code> {
-        // ImageAssetId derives Deserialize, so also validate IDs received through serde.
         let image_id = ImageAssetId::from_hex(image_id.as_str()).map_err(|_| Code::NotFound)?;
         let metadata = images.get_metadata(image_scope, &image_id).map_err(|_| Code::NotFound)?;
         if !metadata.session_refs.contains(&scope.session_id) {
@@ -383,7 +362,6 @@ impl MediaJobStoreInner {
     }
 }
 
-// Stream serialization into the digest without making a second upload-sized buffer.
 struct RequestDigest(Sha256);
 
 impl io::Write for RequestDigest {
@@ -401,8 +379,6 @@ fn encode(job: &MediaJob) -> Result<String, Code> {
     serde_json::to_string(job).map_err(|_| Code::Unavailable)
 }
 
-/// Wrap audio/video bytes after resolving a stream source for an authorized asset.
-/// Reject short or oversized streams without buffering the whole asset.
 pub fn bounded_media_asset_stream<S, E>(
     asset: &MediaAsset,
     source: S,

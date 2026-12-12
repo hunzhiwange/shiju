@@ -1,4 +1,3 @@
-//! Keep Vibe profile selection explicit while applying the current host grant.
 use super::*;
 
 impl AcpClient {
@@ -40,8 +39,6 @@ impl AcpClient {
                     info.config_options.as_deref(),
                 )
         }) {
-            // Replacing an agent can also change its instructions and tools. Require
-            // explicit selection instead of silently replacing a restored profile.
             return Err(AcpError::Prompt(
                 "Vibe auto-approve no longer has host authorization; explicitly select an approval agent such as ask before continuing".into(),
             ));

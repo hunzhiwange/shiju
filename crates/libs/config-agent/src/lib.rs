@@ -13,21 +13,16 @@ pub const MAX_PARALLEL_SUBAGENTS: usize = 50;
 pub const MAX_HISTORY_MESSAGES: usize = 1_000;
 pub const DEFAULT_MAX_HISTORY_MESSAGES: usize = MAX_HISTORY_MESSAGES;
 
-/// 多工作区注册表配置（`[workspaces]`）。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[derive(Default)]
 pub struct WorkspacesConfig {
-    /// 是否启用进程内工作区注册表行为。
     #[serde(default)]
     pub enabled: bool,
-    /// 可选的工作区注册表根目录覆盖值。
-    /// 未设置时默认使用 `<config_dir>/workspaces`。
     #[serde(default)]
     pub root: Option<String>,
 }
 
 impl WorkspacesConfig {
-    /// 根据配置与运行时上下文解析工作区注册表根目录。
     pub fn resolve_root(&self, config_dir: &Path) -> PathBuf {
         match self.root.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
             Some(value) => {
@@ -43,115 +38,77 @@ impl WorkspacesConfig {
     }
 }
 
-/// 委托代理技能的可见范围。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename_all = "snake_case")]
 pub enum DelegateCapabilityPolicy {
-    /// 仅允许配置的默认选择。
     Strict,
-    /// 允许全部可用能力。
     #[default]
     Unrestricted,
 }
 
-/// 统一的 agent 定义配置。
-///
-/// 该结构同时服务于主 Agent、内建 agent 预设与自定义 agent。
-/// `mode` 仍保留用于兼容历史配置，但新流程不再依赖这个字段。
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AgentDefinitionConfig {
-    /// 新会话使用的运行引擎。
     #[serde(default)]
     pub runtime: AgentRuntime,
-    /// 供用户填入编辑框的推荐提示词。
     #[serde(default)]
     pub recommended_prompts: Vec<String>,
-    /// 新会话的默认选择。
     #[serde(default)]
     pub defaults: AgentDefaults,
-    /// 可选的人类可读标签。
     #[serde(default)]
     pub label: Option<String>,
-    /// 用户选择的界面图标标识。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
-    /// 可选的用途说明。
     #[serde(default)]
     pub description: Option<String>,
-    /// 是否属于内建预设项。
     #[serde(default)]
     pub builtin: bool,
-    /// 兼容字段：历史注册模式，`main` 之外的新流程不再依赖它。
     #[serde(default = "default_delegate_agent_mode")]
     pub mode: String,
-    /// 该代理是否启用注册与使用。
     #[serde(default = "default_delegate_agent_enabled")]
     pub enabled: bool,
-    /// 是否允许该代理被其他 Agent 作为子智能体启动。
     #[serde(default = "default_allow_as_subagent")]
     pub allow_as_subagent: bool,
-    /// 该代理可同时运行的子智能体数量上限。
     #[serde(default = "default_max_parallel_subagents")]
     pub max_parallel_subagents: usize,
-    /// Provider 名称，例如 `ollama`、`openrouter`、`anthropic`。
     pub provider: String,
-    /// 模型名称。
     pub model: String,
-    /// 是否强制使用完整的 provider/model 绑定。
     #[serde(default)]
     pub force_model_selection: bool,
-    /// 可选的 system prompt。
     #[serde(default, alias = "prompt")]
     pub system_prompt: Option<String>,
-    /// top_p 参数覆盖值。
     #[serde(default)]
     pub top_p: Option<f64>,
-    /// 兼容字段：身份文档格式。
     #[serde(default)]
     pub identity_format: Option<String>,
-    /// 是否在 agent 列表中隐藏。
     #[serde(default)]
     pub hidden: bool,
-    /// 嵌套委派的最大递归深度。
     #[serde(default = "default_max_depth")]
     pub max_depth: u32,
-    /// 是否启用 agentic 子代理模式（多轮工具调用循环）。
     #[serde(default = "default_delegate_agentic")]
     pub agentic: bool,
-    /// agentic 模式下注册给模型的工具选择。
     #[serde(default, alias = "tools")]
     pub allowed_tools: Vec<String>,
-    /// 委托代理技能的访问策略。
     #[serde(default)]
     pub skill_policy: DelegateCapabilityPolicy,
-    /// 兼容旧配置的注入模式字段。原生会话按需读取技能正文。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_prompt_injection_mode: Option<SkillsPromptInjectionMode>,
-    /// 委托代理的技能访问范围及继承默认值。
     #[serde(default, alias = "skills")]
     pub allowed_skills: Vec<String>,
-    /// 额外模型选项。
     #[serde(default)]
     pub options: HashMap<String, Value>,
-    /// 权限配置。
     #[serde(default)]
     pub permission: Value,
-    /// agentic 模式下最大工具调用迭代次数。
     #[serde(default = "default_max_iterations")]
     pub max_iterations: usize,
-    /// 该智能体每个会话保留的历史消息上限。
     #[serde(default = "default_agent_max_history_messages")]
     pub max_history_messages: usize,
-    /// 是否允许该智能体在同一轮并行调用子智能体。
     #[serde(default = "default_parallel_tools")]
     pub parallel_tools: bool,
-    /// 最大执行步数限制。
     #[serde(default)]
     pub steps: Option<i64>,
 }
 
-/// 历史类型名别名。
 pub type DelegateAgentConfig = AgentDefinitionConfig;
 
 fn default_max_depth() -> u32 {
@@ -260,7 +217,6 @@ impl std::fmt::Debug for AgentDefinitionConfig {
 }
 
 impl AgentDefinitionConfig {
-    /// 判断 provider 与 model 是否共同构成完整的模型绑定。
     pub fn has_complete_model_binding(&self) -> bool {
         !self.provider.trim().is_empty() && !self.model.trim().is_empty()
     }
@@ -300,8 +256,6 @@ pub struct BuiltinAgentSpec {
     pub max_iterations: usize,
 }
 
-// Select discovery in fresh presets. Permission rules and the parent session
-// still decide whether the entry can be used.
 const READONLY_CODE_TOOLS: &[&str] =
     &["file_read", "glob", "grep", "computer_control", "tool_search"];
 const RESEARCHER_TOOLS: &[&str] = &[
@@ -450,7 +404,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         allow_as_subagent: false,
         max_parallel_subagents: DEFAULT_MAX_PARALLEL_SUBAGENTS,
         max_depth: 0,
-        // An empty selection uses the live catalog until the user saves a tool range.
         allowed_tools: &[],
         permission: r#"{"*":"allow"}"#,
         max_iterations: DEFAULT_MAX_ITERATIONS,
@@ -712,7 +665,6 @@ pub fn merged_agent_configs(
                         || (bash_selected && matches!(tool.as_str(), "bash_wait" | "bash_cancel"))
                 });
             }
-            // Preserve saved opt-outs without changing the specialist's other tools.
             if spec.kind == BuiltinAgentKind::Specialist && !value.allowed_tools.is_empty() {
                 builtin.allowed_tools.retain(|id| {
                     !matches!(id.as_str(), "tool_search" | "batch") || value.allowed_tools.contains(id)
@@ -733,7 +685,6 @@ pub fn merged_agent_configs(
             builtin.force_model_selection = value.force_model_selection;
             builtin.system_prompt = value.system_prompt.clone().or(builtin.system_prompt);
             builtin.top_p = value.top_p;
-            // An older Butler profile can inherit skills without a saved selection.
             if spec.kind != BuiltinAgentKind::Butler
                 || !value.allowed_skills.is_empty()
                 || !matches!(value.defaults.skills, AgentDefault::Inherit)
@@ -755,7 +706,6 @@ pub fn merged_agent_configs(
     merged
 }
 
-/// 返回合并内建边界和用户配置后的主代理定义。
 pub fn effective_main_agent_config(
     configured: &HashMap<String, AgentDefinitionConfig>,
 ) -> AgentDefinitionConfig {
@@ -764,7 +714,6 @@ pub fn effective_main_agent_config(
         .expect("builtin main agent configuration exists")
 }
 
-/// 确保可变配置中存在主代理定义，用于显式运行时覆盖。
 pub fn ensure_main_agent_config(
     configured: &mut HashMap<String, AgentDefinitionConfig>,
 ) -> &mut AgentDefinitionConfig {

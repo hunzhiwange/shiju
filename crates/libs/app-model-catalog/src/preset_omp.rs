@@ -1,5 +1,3 @@
-//! OMP's native projection of the offline Pi provider presets.
-
 use super::{
     preset_pi::{
         PiModelCapabilities, PiPreset, PiPresetCompatValue, PiPresetModel, PiPresetProtocol,
@@ -64,7 +62,6 @@ pub struct OmpPresetConfig {
 }
 
 impl OmpPresetConfig {
-    /// The native model ID is scoped to the preset's exact endpoint and wire protocol.
     pub fn model_at_deployment(
         &self,
         endpoint: &str,

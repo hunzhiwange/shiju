@@ -1,4 +1,3 @@
-//! Atomic explicit price imports and bounded, cancellable unknown-cost maintenance.
 use std::{collections::{BTreeMap, BTreeSet}, str::FromStr};
 use rusqlite::{Connection, TransactionBehavior, params};
 use rust_decimal::Decimal;
@@ -16,9 +15,6 @@ fn scope_key(scope: &ProjectScope, host: &str) -> Result<String, String> {
     serde_json::to_string(&(scope, host)).map_err(|_| "Invalid pricing scope".into())
 }
 
-/// Manual imports are custom overrides. Source must explicitly identify the import.
-/// Every entry is validated (including overwritten duplicates); last duplicate wins.
-/// Returns the number of distinct saved prices whose complete value changed.
 pub fn import_model_pricing(
     connection: &mut Connection, scope: &ProjectScope, host: &str,
     source: &str, entries: Vec<ModelPricingInfo>,
@@ -56,10 +52,6 @@ pub struct BackfillProgress {
     pub cancelled: bool,
 }
 
-/// Each page commits independently. Cancellation rolls back the current page,
-/// preserving earlier committed pages; rerunning safely skips known costs.
-/// Archived rollups are deliberately excluded: their request-level evidence is gone.
-/// Call this after importing prices, including when a replay changed zero prices.
 pub fn backfill_unknown_costs(
     connection: &mut Connection, scope: &ProjectScope, host: &str,
     batch_size: usize, mut is_cancelled: impl FnMut() -> bool,

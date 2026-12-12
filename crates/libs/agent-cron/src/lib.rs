@@ -1,5 +1,3 @@
-//! 定时任务领域类型、计划计算与进程内执行快照。
-
 pub mod types;
 pub use types::{CronJob, CronJobPatch, CronRun, DeliveryConfig, JobType, Schedule, SessionTarget};
 pub mod schedule;

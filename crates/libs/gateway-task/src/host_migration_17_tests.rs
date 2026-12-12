@@ -1,4 +1,3 @@
-//! Input rejection must precede all execution host operations.
 use crate::task_plan_run::*;
 use crate::PlanRunHost;
 use axum::{Extension, Json, http::{HeaderMap, StatusCode}};

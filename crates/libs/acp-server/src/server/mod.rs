@@ -1,5 +1,3 @@
-//! ACP Agent 侧协议适配器。
-
 #[cfg(test)]
 mod acceptance_tests;
 pub(crate) mod agent;

@@ -755,7 +755,6 @@ fn matches_scope(state: &State, current: &Option<(GatewayClient, Scope)>, scope:
         && current.clone().map(|(_, s)| s).as_ref() == Some(scope)
 }
 
-// The basic editor's isolated fixture (and composed drafts) supply their own complete profile.
 fn claude_scope(state: &State) -> bool {
     state.scope.as_ref().is_some_and(|scope| scope.app == AppId::Claude)
         && state.new_draft.is_none()

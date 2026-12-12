@@ -1,5 +1,3 @@
-//! 工作流节点编辑器视图模块，负责组装节点编辑弹窗、标签页、说明区和高级 DSL 区域。
-
 use super::*;
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
@@ -99,9 +97,6 @@ where
         .into()
 }
 
-/// StartBuiltinVariableItem 数据结构承载该模块对外传递的 StartBuiltinVariableItem 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Clone, Copy)]
 pub struct StartBuiltinVariableItem {
     pub name: &'static str,
@@ -110,9 +105,6 @@ pub struct StartBuiltinVariableItem {
     pub legacy: bool,
 }
 
-/// StartVariableTypeOption 数据结构承载该模块对外传递的 StartVariableTypeOption 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartVariableTypeOption {
     pub input_type: &'static str,

@@ -1,6 +1,3 @@
-//! Native archived metadata queries, independent of UI snapshot archive IDs.
-//! Info has no local/cloud source field; browsing does not offer source filtering.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use session_info::Info;
@@ -167,7 +164,6 @@ impl ArchivedChatsState {
             .iter()
             .filter(|row| row.time.archived.is_some() && row.is_user_navigable())
             .collect();
-        // Prefer the newest metadata when a response contains the same ID more than once.
         rows.sort_by(|left, right| {
             right
                 .time

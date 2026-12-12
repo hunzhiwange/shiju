@@ -1,4 +1,3 @@
-//! Destructive operations accept only host-authorized registry identities.
 pub mod dispatch;
 pub use dispatch::delete_session;
 pub mod claude;

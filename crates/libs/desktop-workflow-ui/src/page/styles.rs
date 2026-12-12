@@ -1,5 +1,3 @@
-//! Desktop workflow message mapping.
-
 #[cfg(test)]
 pub(super) fn canvas_panel_style(theme: &Theme) -> iced::widget::container::Style {
     crate::view::styles::canvas_panel_style(theme)

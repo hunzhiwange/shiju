@@ -47,7 +47,6 @@ async fn hermes_probe_distinguishes_offline_any_http_response() {
 async fn hermes_probe_distinguishes_offline_connection_and_timeout() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    // Accept but never send HTTP headers, exercising the total request timeout.
     let server = tokio::spawn(async move {
         let (_stream, _) = listener.accept().await.unwrap();
         std::future::pending::<()>().await;

@@ -1,5 +1,3 @@
-//! 选中轨迹记录的 Summary、Preview 与 Raw 检查器。
-
 #![allow(dead_code)]
 
 use iced::widget::scrollable::Direction;

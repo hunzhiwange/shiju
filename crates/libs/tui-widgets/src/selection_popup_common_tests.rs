@@ -4,7 +4,6 @@
     use ratatui::layout::Rect;
     use ratatui::style::Modifier;
 
-    // 验证 `one_cell_width_falls_back_without_panic_for_wrapped_two_column_rows` 场景的触发条件与预期结果。
     #[test]
     fn one_cell_width_falls_back_without_panic_for_wrapped_two_column_rows() {
         let row = GenericDisplayRow {
@@ -14,11 +13,10 @@
             ..Default::default()
         };
 
-        let two_col = wrap_two_column_row(&row, /*desc_col*/ 0, /*width*/ 1);
+        let two_col = wrap_two_column_row(&row, 0, 1);
         assert_eq!(two_col.len(), 0);
     }
 
-    // 验证 `popup_name_truncation_counts_halfwidth_sound_marks` 场景的触发条件与预期结果。
     #[test]
     fn popup_name_truncation_counts_halfwidth_sound_marks() {
         for (name, desc_col, match_index, expected) in
@@ -37,7 +35,6 @@
         }
     }
 
-    // 验证 `fuzzy_matched_emoji_graphemes_keep_description_alignment` 场景的触发条件与预期结果。
     #[test]
     fn fuzzy_matched_emoji_graphemes_keep_description_alignment() {
         let rows = [
@@ -54,12 +51,12 @@
                 ..Default::default()
             },
         ];
-        let area = Rect::new(0, 0, /*width*/ 20, /*height*/ 2);
+        let area = Rect::new(0, 0, 20, 2);
         let mut buf = Buffer::empty(area);
 
         for (row_index, row) in rows.iter().enumerate() {
             let line =
-                build_full_line(row, /*desc_col*/ 4, SelectionDescriptionLayout::Columns);
+                build_full_line(row, 4, SelectionDescriptionLayout::Columns);
             let name = line.spans.first().expect("fuzzy-matched name span");
             assert_eq!(name.content.as_ref(), row.name);
             assert!(name.style.add_modifier.contains(Modifier::BOLD));
@@ -76,7 +73,6 @@
         insta::assert_snapshot!("popup_fuzzy_matched_emoji_graphemes", format!("{buf:?}"));
     }
 
-    // 验证 `wrapped_two_column_rows_count_halfwidth_sound_marks` 场景的触发条件与预期结果。
     #[test]
     fn wrapped_two_column_rows_count_halfwidth_sound_marks() {
         let rows = vec![GenericDisplayRow {
@@ -93,7 +89,7 @@
             &mut buf,
             &rows,
             &ScrollState::default(),
-            /*max_results*/ 1,
+            1,
             "no rows",
         );
         let rendered = (0..area.height)
@@ -114,7 +110,6 @@
         ");
     }
 
-    // 验证 `wrapped_two_column_rows_preserve_hard_line_breaks` 场景的触发条件与预期结果。
     #[test]
     fn wrapped_two_column_rows_preserve_hard_line_breaks() {
         let row = GenericDisplayRow {
@@ -124,7 +119,7 @@
             ..Default::default()
         };
 
-        let rendered = wrap_two_column_row(&row, /*desc_col*/ 8, /*width*/ 24)
+        let rendered = wrap_two_column_row(&row, 8, 24)
             .into_iter()
             .map(|line| line.to_string())
             .collect::<Vec<_>>()
@@ -136,7 +131,6 @@
         ");
     }
 
-    // 验证 `selected_rows_use_the_shared_accent_style` 场景的触发条件与预期结果。
     #[test]
     fn selected_rows_use_the_shared_accent_style() {
         let rows = vec![GenericDisplayRow { name: "selected".to_string(), ..Default::default() }];
@@ -144,7 +138,7 @@
         let area = Rect::new(0, 0, 16, 1);
         let mut buf = Buffer::empty(area);
 
-        render_rows(area, &mut buf, &rows, &state, /*max_results*/ 1, "no rows");
+        render_rows(area, &mut buf, &rows, &state, 1, "no rows");
 
         let style = buf[(0, 0)].style();
         let expected = accent_style();

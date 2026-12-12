@@ -1,44 +1,29 @@
-//! Web 工具结果视图。
-//!
-//! 本模块渲染搜索、抓取和浏览类工具结果，并从 JSON 输出中提取 URL、标题和统计信息。
-
 use iced::widget::{Space, button, column, container, scrollable, text};
-/// 重新导出 use iced::{Alignment, Background, Border, Element, Length, Theme}，让上层模块通过稳定路径访问。
 use iced::{Background, Border, Element, Length, Theme};
 
-/// 重新导出 use desktop_assets::assets::Icon，让上层模块通过稳定路径访问。
 use desktop_assets::assets::Icon;
-/// 重新导出 use desktop_ui_controls::right_click_area::RightClickArea，让上层模块通过稳定路径访问。
 use desktop_ui_controls::right_click_area::RightClickArea;
 use crate::card_input::{CardInput, Message};
 
-/// 共享工具活动头部、标题与摘要语义。
 use super::tool_permission::ToolPermissionState;
 use crate::tool_text_support::{ToolTextTarget, selected_chat_text_for_target, tool_text_editor};
 use super::tool_meta::{tool_activity_header, tool_header_label, tool_visual_state};
-/// 重新导出 use super::tool_parse::{tool_error_text, tool_input, tool_output_text, tool_status, tool_summary_text}，让上层模块通过稳定路径访问。
 use super::tool_parse::{
     tool_error_text, tool_input, tool_output_text, tool_status, tool_summary_text,
 };
-/// 重新导出 use super::{，让上层模块通过稳定路径访问。
 use super::{
     canonical_tool_name, tool_permission_state,
 };
-/// 重新导出 use crate::card_style::{，让上层模块通过稳定路径访问。
 use crate::card_style::{
     chat_context_target_key, chat_scroll_direction, chat_secondary_muted_text_color,
     eye_icon_button_style, eye_icon_svg_style, icon_svg, simplified_block_style,
     simplified_code_block_style, truncate_chars, truncate_lines_middle,
 };
 
-/// 处理 tool web view 对应的局部职责。
 pub fn tool_web_view<'a>(
     app: &CardInput<'a>,
-    // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     msg_idx: usize,
-    // tool_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tool_idx: usize,
-    // visible 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     visible: &str,
 ) -> Option<Element<'a, Message>> {
     let i18n = app.i18n;
@@ -134,7 +119,6 @@ pub fn tool_web_view<'a>(
     let detail_slot: Element<'a, Message> = if is_hovered {
         detail_btn.into()
     } else {
-        // Space 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Space::new().width(Length::Fixed(22.0)).into()
     };
 
@@ -144,9 +128,7 @@ pub fn tool_web_view<'a>(
     let mut content = column![container(head_row).width(Length::Fill)].spacing(8);
     if !metadata_text.is_empty() {
         content = content.push(text(metadata_text).size(12).style(|theme: &Theme| {
-            // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             iced::widget::text::Style {
-                // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 color: Some(chat_secondary_muted_text_color(theme)),
             }
         }));
@@ -159,9 +141,7 @@ pub fn tool_web_view<'a>(
             )
             .size(14)
             .style(|theme: &Theme| {
-                // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.85)),
                 }
             }),
@@ -173,9 +153,7 @@ pub fn tool_web_view<'a>(
             text(app.i18n.__("没有可展示的网页结果"))
                 .size(14)
                 .style(|theme: &Theme| {
-                    // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     iced::widget::text::Style {
-                        // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         color: Some(chat_secondary_muted_text_color(theme)),
                     }
                 }),
@@ -187,11 +165,9 @@ pub fn tool_web_view<'a>(
     } else if is_error {
         let err_body = tool_text_editor(
             &app.text,
-            // ToolTextTarget 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             ToolTextTarget::ToolCardText {
                 msg_idx,
                 tool_idx,
-                // text_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 text_idx: 0,
             },
             crate::tool_text_support::chat_text_font_name(),
@@ -203,7 +179,6 @@ pub fn tool_web_view<'a>(
         .unwrap_or_else(|| {
             container(text(truncate_chars(body_text.as_str(), 200)).size(14).style(
                 |theme: &Theme| iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(theme.extended_palette().danger.base.color.scale_alpha(0.95)),
                 },
             ))
@@ -218,34 +193,23 @@ pub fn tool_web_view<'a>(
                 .style(|theme: &Theme| {
                     let ext = theme.extended_palette();
                     iced::widget::container::Style {
-                        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         background: Some(Background::Color(
                             ext.danger.base.color.scale_alpha(0.07),
                         )),
-                        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         border: Border {
-                            // width 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                             width: 1.0,
-                            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                             color: ext.danger.base.color.scale_alpha(0.30),
-                            // radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                             radius: 14.0.into(),
                         },
                         ..Default::default()
                     }
                 })
                 .into(),
-            // Box 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Box::new(move |point| {
-                // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 Message::OpenMessageContextMenu {
-                    // target 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     target: context_key,
-                    // x 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     x: point.x,
-                    // y 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     y: point.y,
-                    // text 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     text: context_text.clone(),
                 }
             }),
@@ -257,11 +221,9 @@ pub fn tool_web_view<'a>(
         let preview = truncate_lines_middle(body_text.as_str(), 120, 600);
         let code = tool_text_editor(
             &app.text,
-            // ToolTextTarget 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             ToolTextTarget::ToolCardText {
                 msg_idx,
                 tool_idx,
-                // text_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 text_idx: 0,
             },
             "JetBrains Mono",
@@ -285,17 +247,11 @@ pub fn tool_web_view<'a>(
 
         RightClickArea::new(
             body,
-            // Box 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Box::new(move |point| {
-                // Message 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 Message::OpenMessageContextMenu {
-                    // target 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     target: context_key,
-                    // x 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     x: point.x,
-                    // y 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     y: point.y,
-                    // text 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     text: context_text.clone(),
                 }
             }),
@@ -313,15 +269,11 @@ pub fn tool_web_view<'a>(
     Some(content)
 }
 
-/// 处理 web tool title 对应的局部职责。
 pub(super) fn web_tool_title(
     i18n: desktop_i18n::I18n,
     base_title: &str,
-    // permission_state 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     permission_state: Option<ToolPermissionState>,
-    // is_running 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     is_running: bool,
-    // is_error 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     is_error: bool,
 ) -> String {
     let base_title = i18n.__(base_title);
@@ -340,7 +292,6 @@ pub(super) fn web_tool_title(
     }
 }
 
-/// 处理 web metadata text 对应的局部职责。
 pub(super) fn web_metadata_text(
     i18n: desktop_i18n::I18n,
     tool_name: &str,
@@ -386,7 +337,6 @@ pub(super) fn web_metadata_text(
     parts.join(" · ")
 }
 
-/// 处理 web metadata field 对应的局部职责。
 pub(super) fn web_metadata_field(value: &serde_json::Value, key: &str) -> Option<String> {
     value
         .get("renderHint")
@@ -417,7 +367,6 @@ pub(super) fn web_metadata_field(value: &serde_json::Value, key: &str) -> Option
         })
 }
 
-/// 处理 web metadata number 对应的局部职责。
 pub(super) fn web_metadata_number(value: &serde_json::Value, key: &str) -> Option<u64> {
     value
         .get("renderHint")
@@ -436,7 +385,6 @@ pub(super) fn web_metadata_number(value: &serde_json::Value, key: &str) -> Optio
         })
 }
 
-/// 处理 web metadata bool 对应的局部职责。
 pub(super) fn web_metadata_bool(value: &serde_json::Value, key: &str) -> bool {
     value
         .get("renderHint")
@@ -456,7 +404,6 @@ pub(super) fn web_metadata_bool(value: &serde_json::Value, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// 处理 web string field 对应的局部职责。
 pub(super) fn web_string_field(value: &serde_json::Value, keys: &[&str]) -> Option<String> {
     for key in keys {
         if *key == "urls"
@@ -483,9 +430,7 @@ pub(super) fn web_string_field(value: &serde_json::Value, keys: &[&str]) -> Opti
         }
     }
 
-    // 同类 Web 工具的字段名并不完全一致，按候选 key 查找能兼容旧输出。
     keys.iter().find_map(|key| {
-        // serde_json 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         serde_json::from_str::<serde_json::Value>(tool_input(value).trim())
             .ok()
             .and_then(|input| input.get(*key).cloned())

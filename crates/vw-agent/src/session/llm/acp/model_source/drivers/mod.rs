@@ -1,4 +1,3 @@
-//! Host directory injection for CLI launch configuration.
 use super::profile::AcpLaunchProfile;
 #[cfg(test)]
 mod claude;

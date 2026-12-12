@@ -1,5 +1,3 @@
-// 验证全局搜索浮层、查询缓存与会话结果导航行为。
-
 #![allow(unused_must_use)]
 use super::*;
 use crate::app::models::{ChatMessage, ChatRole};

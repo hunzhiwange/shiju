@@ -123,7 +123,6 @@ impl ProjectChatPreferences {
     }
 }
 
-/// A read plan also carries selections that must be applied before the remote reply.
 pub struct ProjectPreferencesRead {
     pub selections: Vec<ChatModelPreferences>,
     pub task: Task<super::config_desktop::PreferencesMessage>,

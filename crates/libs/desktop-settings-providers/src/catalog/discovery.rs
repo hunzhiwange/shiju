@@ -1,5 +1,3 @@
-//! Discovery controls and results inside the saved deployment dialog.
-
 use crate::view_message::Message;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::I18n;

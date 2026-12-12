@@ -1,4 +1,3 @@
-//! 自主性领域更新的桌面持久化适配。
 use crate::app::{App, Message};
 use super::SettingsMessage;
 use iced::Task;
@@ -38,7 +37,6 @@ fn persist(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn handle_saved(app: &mut App, result: Result<(), String>) -> Task<Message> {
-    // 连续勾选时只在前一份配置保存完成后提交最新快照。
     app.autonomy_save_in_flight = false;
     if std::mem::take(&mut app.autonomy_save_pending) {
         return persist(app);

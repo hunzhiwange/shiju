@@ -1,20 +1,5 @@
 use crate::state::*;
 use crate::help::*;
-// 系统设置 - 可靠性配置视图模块
-//
-// 本模块提供可靠性配置的用户界面，允许用户配置以下参数：
-// - Provider 重试策略：控制 AI 模型提供商请求失败时的重试行为
-// - Provider 退避时间：控制重试之间的基础等待时间
-// - 频道退避策略：控制通信频道（如 Telegram、Discord）重连时的退避时间
-// - 调度器配置：控制定时任务的轮询间隔和重试行为
-//
-// # 配置存储位置
-// 配置将通过 Gateway 保存到共享数据库的 `reliability` 字段中
-//
-// # 主要功能
-// - 提供直观的滑块控件调整各项参数
-// - 实时显示当前配置值
-// - 提供详细的帮助文档模态框说明各参数含义
 
 use desktop_ui_controls::system_settings_common::{
     settings_divider, settings_group_card, settings_value_badge,
@@ -85,7 +70,6 @@ fn slider_row<'a>(
         280.0,
         row![
             slider(range, value, on_change).width(Length::Fill),
-            // Keep the rail steady as the number of digits changes during a drag.
             container(settings_value_badge(display_value)).align_right(88.0),
         ]
         .spacing(12)
@@ -128,7 +112,6 @@ fn scheduler_retries_changed(v: f32) -> Message {
     )
 }
 
-/// 渲染模型请求、频道重连和调度任务的重试设置。
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let s = &app.reliability_settings;
     let i18n = I18n::new(app.desktop_locale);
@@ -215,7 +198,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     .into()
 }
 
-/// 当前页面需要显示的帮助及关闭消息，交由宿主组合全局弹层。
 pub fn help(app: View<'_>) -> Option<(&'static str, String, Message)> {
     app.reliability_settings.show_help_modal.then(|| (
         "Reliability 配置帮助", RELIABILITY_HELP_TEXT.to_string(),

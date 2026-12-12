@@ -1,5 +1,4 @@
-#![allow(dead_code)] // Individual consumers exercise different shared assertion methods.
-//! Shared shell scene assertions; callers supply real domain or cross-domain views.
+#![allow(dead_code)]
 use desktop_settings_appearance::general_fields;
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::{Id, Operation};
@@ -151,7 +150,6 @@ impl<'a, Message: SceneMessage + 'static> Scene<'a, Message> {
             cursor,
             &self.viewport,
         );
-        // Rebuild the overlay after event dispatch, as the native UI does.
         if let Some(layer) = self.element.as_widget_mut().overlay(
             &mut self.tree,
             root,

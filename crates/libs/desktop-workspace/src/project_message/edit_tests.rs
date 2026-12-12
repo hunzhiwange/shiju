@@ -277,7 +277,6 @@ fn edit_simple_field_messages_update_state() {
     assert!(!app.project_editor.project_edit_icon_color_picker_open);
 }
 
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。#[test]
 fn edit_color_format_preset_and_editor_action_update_state() {
     let mut app = app();
     app.project_editor.project_edit_start_script = "first".to_string();

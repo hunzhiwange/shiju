@@ -1,5 +1,3 @@
-//! 会话事件日志的类型相关默认值。
-
 use std::path::Path;
 
 use acp_paths::queue_paths::default_home_dir;

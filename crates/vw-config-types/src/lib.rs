@@ -1,7 +1,3 @@
-//! 配置类型的兼容发布门面。
-//!
-//! 各公开模块再导出对应领域库的唯一类型定义，保持既有发布路径。
-
 pub mod acp_install;
 pub mod agent;
 pub mod agent_profile;

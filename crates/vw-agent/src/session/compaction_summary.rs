@@ -1,5 +1,3 @@
-//! Budgeted context summaries with bounded overflow recovery and the normal request lifecycle.
-
 use crate::config::ReliabilityConfig;
 use crate::provider::provider::ModelLimit;
 
@@ -32,8 +30,6 @@ pub(crate) fn summarize(
     )
 }
 
-/// Adapt async callers without blocking the executor. Dropping the caller cancels
-/// the shared runner, including stream collection and retry backoff.
 pub(crate) async fn summarize_async(
     session_id: String,
     history: Vec<Value>,

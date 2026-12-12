@@ -1,5 +1,3 @@
-//! Claude official quota reads a single authorized login snapshot.
-
 use std::{io::ErrorKind, path::Path};
 
 use chrono::{DateTime, NaiveDateTime};
@@ -49,16 +47,10 @@ use app_usage_coding::zhipu::transport_error;
 #[derive(Debug)]
 pub struct ClaudeUsage {
     pub quota: UsageQueryResult,
-    /// Metadata from the same credential, available even when the quota query fails.
     pub subscription_type: Option<String>,
     pub rate_limit_tier: Option<String>,
 }
 
-/// Query the fixed Anthropic OAuth usage endpoint. The caller authorizes use of
-/// the resolved account, the host's HOME and access to api.anthropic.com.
-/// The managed lookup must lease the scoped account and return its stored identity digest.
-/// Snapshot errors are authorization errors. The quota result reports token state for
-/// the authorization service to handle. This adapter performs no credential rotation.
 pub async fn query_claude(
     credential: &UsageCredentialRef<'_>,
     home: &Path,
@@ -317,7 +309,6 @@ fn parse_usage(
         }
     }
 
-    // The newer model-wide weekly limits override legacy entries with the same name.
     let mut scoped_names = std::collections::HashSet::new();
     for limits in body["limits"].as_array().into_iter().flatten() {
         if limits["kind"] != "weekly_scoped"

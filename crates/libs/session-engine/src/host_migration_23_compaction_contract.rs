@@ -1,5 +1,3 @@
-//! 验证会话压缩阈值、消息保留、工具配对与持久化边界。
-
 use crate::compaction::{ProcessInput,CompactionOutcome,now_ms};
 use model_types as provider;
 use crate::message;
@@ -239,7 +237,6 @@ pub async fn process_does_not_synthesize_a_summary_for_blank_history<H: Compacti
     cleanup_session(&session_id).await;
 }
 
-/// Inject the real host process entrance; fixtures and expectations remain domain-owned.
 pub trait CompactionBoundaryHost {
     fn process(input: ProcessInput, model: &provider::Model) -> impl Future<Output=Result<CompactionOutcome,session_info::Error>> + Send;
 }

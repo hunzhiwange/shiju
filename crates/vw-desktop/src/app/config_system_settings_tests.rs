@@ -1,7 +1,3 @@
-//! 验证系统设置配置在应用状态与持久化结构之间的转换。
-//!
-//! 往返夹具比较持久化配置与应用设置状态，确保缺省值和可选字段不漂移。
-
 use std::ffi::OsStr;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
@@ -170,7 +166,7 @@ pub(in crate::app) fn with_settings_gateway(
             }
             let body = match response_rx.recv_timeout(Duration::from_secs(5)) {
                 Ok(Some(body)) => body,
-                Ok(None) => continue, // Disconnect without a response.
+                Ok(None) => continue,
                 Err(_) => break,
             };
             let _ = write!(
@@ -183,7 +179,6 @@ pub(in crate::app) fn with_settings_gateway(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         test(requests, responses);
     }));
-    // Wake accept on success or panic; the response channel also closes if the test panics.
     drop(TcpStream::connect(address));
     server.join().unwrap();
     if let Err(panic) = result {
@@ -192,7 +187,6 @@ pub(in crate::app) fn with_settings_gateway(
     assert_eq!(std::fs::read(bootstrap_path).unwrap(), original_bootstrap);
 }
 
-/// Poll the Iced save task while holding its HTTP reply until the caller has exercised the UI.
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) fn drive_system_settings_patch(
     task: iced::Task<crate::app::Message>,

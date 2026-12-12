@@ -1,4 +1,3 @@
-//! Host-owned price synchronization. Config writes never accept result timestamps.
 use std::{sync::{Arc, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -66,7 +65,6 @@ fn write_state(connection: &Connection, scope: &ProjectScope, host: &str, state:
         params![key(scope, host)?, payload]).map_err(storage)?;
     Ok(())
 }
-/// Separate input type prevents clients from forging last success or errors.
 pub fn save_models_sync_config(connection: &mut Connection, scope: &ProjectScope, host: &str, config: ModelsDevSyncConfig) -> Result<ModelsDevSyncState, String> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
     let mut state = get_models_sync_config(&tx, scope, host)?;
@@ -81,8 +79,6 @@ fn due(state: &ModelsDevSyncState, now: i64) -> bool {
     })
 }
 
-/// One instance per host/scope, shared by the scheduler and explicit sync endpoint.
-/// Drop the periodic future on gateway shutdown. No desktop process is required.
 pub struct ModelsSync {
     connection: Arc<Mutex<Connection>>,
     scope: ProjectScope,
@@ -99,7 +95,6 @@ impl ModelsSync {
         Ok(Self { connection, scope, host, flight: tokio::sync::Mutex::new(()) })
     }
     pub async fn sync(&self, force: bool) -> Result<ModelsDevSyncResult, String> {
-        // Concurrent automatic/manual calls report skipped while the active work finishes.
         let Ok(_flight) = self.flight.try_lock() else {
             return Ok(ModelsDevSyncResult { skipped: true, ..Default::default() });
         };
@@ -116,13 +111,11 @@ impl ModelsSync {
         } else { None };
         let mut connection = self.connection.lock().map_err(|_| "Model sync storage unavailable")?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
-        // Selection and enabled state are reread only after fetching, under the write lock.
         let mut state = get_models_sync_config(&tx, &self.scope, &self.host)?;
         if !force && !due(&state, now_ms()?) {
             return Ok(ModelsDevSyncResult { skipped: true, synced_at: state.last_sync_at, ..Default::default() });
         }
         let Some(entries) = entries else {
-            // Never persist remote payloads, URLs or credentials in diagnostics.
             state.last_error = Some("Model catalog refresh unavailable".into());
             write_state(&tx, &self.scope, &self.host, &state)?;
             tx.commit().map_err(storage)?;
@@ -150,8 +143,6 @@ impl ModelsSync {
         result.synced_at = state.last_sync_at;
         Ok(result)
     }
-    /// Check on startup and every minute; persisted success enforces the six-hour window.
-    /// Failures retain last success and retry next tick. Caller owns cancellation/lifecycle.
     pub async fn run(&self) {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

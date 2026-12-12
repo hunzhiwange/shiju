@@ -1,5 +1,3 @@
-//! Authenticated client for the session-scoped media job API.
-
 use std::fmt;
 
 use futures_util::{
@@ -19,7 +17,6 @@ pub enum MediaApiError {
     Service(Code),
     Transport,
     InvalidResponse,
-    /// The POST might have reached the gateway. Query this ID in the same session.
     SubmissionUnknown {
         job_id: MediaJobId,
     },
@@ -41,7 +38,6 @@ impl fmt::Display for MediaApiError {
 impl std::error::Error for MediaApiError {}
 
 impl GatewayClient {
-    /// Read media choices for the same provider configuration used by model settings.
     pub async fn provider_media_models(
         &self,
         directory: Option<&str>,
@@ -55,7 +51,6 @@ impl GatewayClient {
             .send()
             .await
             .map_err(|_| MediaApiError::Transport)?;
-        // Older gateways only expose the global catalog for settings.
         if response.status() == StatusCode::NOT_FOUND {
             if operation == Some(MediaOperation::ImageUnderstand) {
                 return self.image_understanding_models(None, None).await;
@@ -119,7 +114,6 @@ impl GatewayClient {
         media_json(response).await
     }
 
-    /// Submit once. Even a malformed success response may mean the job exists.
     pub async fn media_submit(&self, request: &MediaSubmit) -> Result<MediaJob, MediaApiError> {
         request.validate().map_err(MediaApiError::Service)?;
         let unknown = MediaApiError::SubmissionUnknown { job_id: request.request_id };
@@ -182,8 +176,6 @@ impl GatewayClient {
         Ok(job)
     }
 
-    /// Read an authorized asset incrementally. The expected MIME and length come
-    /// from the successful job result; dropping the stream closes the read.
     pub async fn media_asset(
         &self,
         session: &MediaSessionQuery,
@@ -228,7 +220,6 @@ impl GatewayClient {
 
     fn media_request(&self, method: Method, path: &str) -> RequestBuilder {
         let endpoint = self.endpoint();
-        // The native transport disables both redirects and automatic POST retries.
         let client = self.transport().dynamic_host_client();
         #[cfg(any(unix, windows))]
         if let Some((address, value)) = gateway_http::local_media::request(endpoint) {
@@ -285,7 +276,6 @@ async fn media_json_body(response: Response) -> Result<Vec<u8>, MediaApiError> {
 
 async fn media_error(response: Response) -> MediaApiError {
     let status = response.status();
-    // Authentication middleware and body limits can reject before the media handler.
     let fallback = match status {
         StatusCode::UNAUTHORIZED => Some(Code::Unauthorized),
         StatusCode::FORBIDDEN => Some(Code::Forbidden),

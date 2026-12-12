@@ -1,5 +1,3 @@
-//! 主窗口布局与按叠加顺序装配的设置、通知、错误及模态浮层。
-
 use iced::Element;
 
 use super::components;
@@ -48,7 +46,6 @@ impl App {
         }
     }
 
-    /// 构建当前页面，并在基础布局上依次叠加设置、通知、错误与模态浮层。
     pub fn view(&self) -> Element<'_, Message> {
         let wallpaper = self.appearance
             .active_theme_skin
@@ -71,7 +68,6 @@ impl App {
         if self.appearance.active_custom_theme_id.as_deref() == Some(desktop_theme::SHIJU_THEME_ID)
             && !theme.extended_palette().is_dark
         {
-            // 识矩导航用深色底与浅色字，沿用桌面顶栏与标签的交互样式。
             let palette = theme.palette();
             let navigation_theme = iced::Theme::custom(
                 "ShiJu Navigation",
@@ -204,7 +200,6 @@ impl App {
                 .into()
         };
 
-        // Keep bright wallpapers out of the dark desktop tools' gutters and chrome.
         let solid_background = wallpaper.is_some()
             && !mobile_shell
             && (desktop_tab_active
@@ -367,9 +362,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = crate::app::chat_image_preview::with_preview(self, root_content);
 
-        // 保留固定的 toast 宿主，避免提示显隐改变根树结构并重置页面滚动、焦点等状态。
         let root_content: Element<'_, Message> = {
-            // 询问弹窗已预留自己的反馈区，避免浮层遮住固定操作按钮。
             #[cfg(not(target_arch = "wasm32"))]
             let toast_in_preview = crate::app::shiju_apps::preview::shows_download_toast(self);
             #[cfg(target_arch = "wasm32")]
@@ -382,7 +375,6 @@ impl App {
             } else {
                 components::toast::view(self)
             };
-            // Leave the creation panel's fixed actions below the toast.
             let toast_bottom = if self.navigation_tabs.screen == Screen::TaskBoard
                 && !self.navigation_panels.show_system_settings
                 && self.task_board.task_board_create_modal_open

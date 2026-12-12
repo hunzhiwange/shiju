@@ -1,4 +1,3 @@
-//! Pinned Snow Linux installation. Host-owned model and mount routes stay gated.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, LINUX_GNU, Stage};
 use serde::Deserialize;

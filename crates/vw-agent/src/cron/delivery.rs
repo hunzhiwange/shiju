@@ -1,4 +1,3 @@
-//! 定时任务投递的宿主配置与已认证通道适配。
 use super::DeliveryConfig;
 use crate::config::Config;
 use anyhow::{Result, bail};

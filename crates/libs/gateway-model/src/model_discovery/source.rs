@@ -1,4 +1,3 @@
-//! Convert authorized, saved provider records into fixed native discovery inputs.
 use app_provider_services::AppProviderStore;
 use agent_database::GlobalDatabase;
 use axum::http::StatusCode;
@@ -55,8 +54,6 @@ pub(super) fn prepare(
 ) -> Result<Work, StatusCode> {
     let deployment = &input.deployment;
     let app = deployment.app_id;
-    // The native CLI uses the authorized host login or a saved key. It cannot
-    // select another login by ID without changing the host's live configuration.
     if input.account_id.is_some()
         || matches!(input.method, ModelDiscoveryMethod::OpenCode) && app != AppId::OpenCode
         || matches!(input.method, ModelDiscoveryMethod::Agy) && app != AppId::Agy
@@ -218,8 +215,6 @@ pub(super) fn entries(
     deployment: &ModelCatalogIdentity,
     ids: Vec<String>,
 ) -> Result<Vec<ModelCatalogEntry>, Failure> {
-    // The scoped wire shape repeats deployment fields per row. Bound the
-    // expanded response independently of the raw HTTP/CLI payload limit.
     if ids.len() > 1024 {
         return Err(Failure::InvalidResponse);
     }

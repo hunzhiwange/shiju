@@ -1,4 +1,3 @@
-//! Single submission; only a complete, matching executor result confirms application.
 use super::Identity;
 use crate::project_profiles::{Application, Preview};
 use iced::Task;

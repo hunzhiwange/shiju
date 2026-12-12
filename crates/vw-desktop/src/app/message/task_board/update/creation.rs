@@ -44,7 +44,6 @@ pub(super) fn start_reply_plan(
         source.links.join("\n"),
         source.file_names.join("\n"),
     );
-    // Leave room for the user to add instructions within the gateway's 32 KiB input limit.
     let text = text[..text.floor_char_boundary(28 * 1024)].trim();
     let board = &mut app.task_board;
     board.task_board_draft.prompt = text.to_owned();
@@ -841,7 +840,6 @@ fn open_created_task(
     let refresh = if app.navigation_tabs.screen == Screen::TaskBoard
         && app.navigation_tabs.project_path.as_ref() == Some(&project_path)
     {
-        // 创建前发出的快照请求可能还没包含新任务。
         app.task_board.task_board_workflow_generation = next_agent_scheduler_status_generation();
         sync_task_board_gateway_snapshot(project_path.clone())
     } else {

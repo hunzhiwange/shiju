@@ -1,9 +1,6 @@
-//! First-party xAI native Responses request differences, ported from the frozen upstream snapshot.
-//! Resident routing calls this after stored overrides and exact model selection.
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
-/// Match the authorized endpoint exactly; provider names and model names are not authority.
 pub fn prepare(body: &mut Value, url: &reqwest::Url) {
     if url.host_str() == Some("api.x.ai")
         && url.path().trim_end_matches('/').ends_with("/responses")
@@ -159,7 +156,7 @@ fn promote_additional_tools(body: &mut Value) -> bool {
                     }
                 }
             }
-            continue; // carrier item dropped regardless of dedup outcome
+            continue;
         }
         filtered_input.push(item);
     }
@@ -255,7 +252,7 @@ fn should_drop_tool_choice(body: &Value, tools: &[Value]) -> bool {
         return true;
     }
     let Some(choice) = tool_choice.as_object() else {
-        return false; // "auto"/"none"/"required" string choices stay
+        return false;
     };
     let choice_type = choice.get("type").and_then(Value::as_str).unwrap_or("").trim();
     if choice_type.is_empty() {

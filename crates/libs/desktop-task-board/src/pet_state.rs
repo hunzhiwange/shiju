@@ -8,7 +8,6 @@ pub const TASK_PET_STACK_OFFSET: f32 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// 任务宠物可选择的头像类别；无头像仍保留窗口控件。
 pub enum TaskPetAvatarKind {
     None,
     Robot,
@@ -28,14 +27,12 @@ impl TaskPetAvatarKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 任务宠物条目对应请求的执行状态。
 pub enum TaskPetStatus {
     Running,
     Completed,
 }
 
 #[derive(Debug, Clone)]
-/// 宠物窗口中单个代理请求的稳定展示快照。
 pub struct TaskPetItem {
     pub request_id: u64,
     pub session_id: String,
@@ -47,7 +44,6 @@ pub struct TaskPetItem {
     pub last_click_at: Option<web_time::Instant>,
 }
 
-/// Validate and apply the persisted companion scale without changing invalid input.
 pub fn set_task_pet_scale(current: &mut f32, scale: f32) -> Result<(), &'static str> {
     if !scale.is_finite() {
         return Err("伙伴大小必须是有限数值");
@@ -56,7 +52,6 @@ pub fn set_task_pet_scale(current: &mut f32, scale: f32) -> Result<(), &'static 
     Ok(())
 }
 
-/// Apply only recognized companion preferences, preserving absent fields.
 pub fn apply_task_pet_preferences(
     cfg: &serde_json::Value,
     avatar: &mut TaskPetAvatarKind,
@@ -79,41 +74,24 @@ pub fn apply_task_pet_preferences(
     }
 }
 
-/// Owned domain state held by the desktop host.
 pub struct State {
     pub controls: crate::pet_view::PetControls,
-    /// 小宠物任务列表滚动容器 ID
     pub task_pet_scroll_id: iced::widget::Id,
-    /// 小宠物面板位置
     pub task_pet_position: iced::Point,
-    /// 小宠物面板是否收起
     pub task_pet_collapsed: bool,
-    /// 小宠物面板是否正在拖拽
     pub task_pet_dragging: bool,
-    /// 小宠物拖拽锚点
     pub task_pet_drag_anchor: Option<iced::Point>,
-    /// 小宠物拖拽起始位置
     pub task_pet_drag_start: iced::Point,
-    /// 小宠物拖动朝向（-1 左，1 右）
     pub task_pet_drag_direction: i8,
-    /// 小宠物脚步动画保持到的时间戳
     pub task_pet_walk_until_ms: u64,
-    /// 小宠物当前形态
     pub task_pet_avatar_kind: TaskPetAvatarKind,
-    /// 伙伴比例，有限值限制在 0.5–2.0。
     pub task_pet_scale: f32,
-    /// 弹窗预览独立于持久化值；保存期间禁止重复提交和取消。
     pub task_pet_size_draft: Option<f32>,
-    /// 小宠物展示的任务条目
     pub task_pet_items: Vec<TaskPetItem>,
     pub last_dismissed_reminder: Option<TaskPetItem>,
-    /// 当前鼠标悬停的小宠物任务请求 ID
     pub task_pet_hovered_request_id: Option<u64>,
-    /// 当前正在回复的小宠物任务请求 ID
     pub task_pet_reply_request_id: Option<u64>,
-    /// 小宠物回复输入内容
     pub task_pet_reply_input: String,
-    /// 已主动隐藏的请求 ID
     pub task_pet_dismissed_request_ids: std::collections::HashSet<u64>,
 }
 impl State {

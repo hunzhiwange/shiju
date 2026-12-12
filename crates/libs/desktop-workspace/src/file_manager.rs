@@ -1,4 +1,3 @@
-//! File manager presentation and refresh lifecycle; the host performs Git and index effects.
 #[derive(Debug, Default)]
 pub struct FileManagerState {
     pub file_manager_show_changes: bool,

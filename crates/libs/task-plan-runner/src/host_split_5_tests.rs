@@ -1,5 +1,3 @@
-//! 根取消令牌与终止事件的领域契约。
-
 use crate::{SessionRunRequest, SessionRunner, run_task_plan_with_cancellation};
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex};

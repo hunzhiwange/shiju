@@ -20,7 +20,6 @@ fn voice_ui_dictation_preparing_stop_is_safe() {
 #[test]
 fn voice_ui_dictation_stop_transcribes_once() {
     let mut app = recording();
-    // Substitute the physical device boundary; the transcription Task is never polled.
     app.voice.device = Some(Arc::new(Mutex::new(None)));
     app.voice.route = Some(dictation::Route::Local { language: None });
     let generation = app.voice.draft.generation;

@@ -1,4 +1,3 @@
-//! Desktop access projection and global message mapping for model diagnostics.
 use crate::app::{App, Message, message::app_providers::list::{self, ListMessage}};
 use desktop_apps_ui::{Notice, diagnostics::model as domain};
 use iced::Task;

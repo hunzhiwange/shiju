@@ -1,4 +1,3 @@
-//! 应用生命周期请求与操作恢复客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayAppLifecycleClient {
     #[cfg(not(target_arch = "wasm32"))]

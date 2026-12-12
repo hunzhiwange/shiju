@@ -199,7 +199,6 @@ pub(super) fn overlay<'a>(i18n: desktop_i18n::I18n,
         ),
     ]
     .spacing(8);
-    // Keep the select outside the scrollable so its menu can use the window viewport.
     let dialog = settings_modal_card(column![header, notice, form, footer].spacing(14))
         .width(Length::Fill)
         .max_width(640);

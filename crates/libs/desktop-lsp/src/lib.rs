@@ -1,6 +1,3 @@
-//! 管理桌面端语言服务协议能力。
-//! 本模块把编辑器可见的诊断、补全和后台 LSP 生命周期分离。
-
 #![cfg(not(target_arch = "wasm32"))]
 
 pub mod install;
@@ -27,7 +24,6 @@ const METHOD_WORK_DONE_PROGRESS_CREATE: &str = "window/workDoneProgress/create";
 const PROGRESS_KIND_END: &str = "end";
 const PROJECT_SCAN_FILE_LIMIT: usize = 2048;
 
-/// 管理按服务器和工作区隔离的语言服务进程。
 pub struct LspServiceManager {
     event_sender: mpsc::Sender<LspEvent>,
     services: HashMap<LspServiceKey, LspServiceEntry>,
@@ -152,7 +148,7 @@ impl LspServiceEntry {
         let command = resolve_lsp_launch_command(config)?;
         let mut process = Command::new(&command.program);
         #[cfg(windows)]
-        process.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        process.creation_flags(0x0800_0000);
         shell_command::apply_augmented_path_std_command(&mut process);
         let mut child = process
             .args(&command.args)
@@ -334,7 +330,7 @@ fn resolve_lsp_launch_command(config: &LspServerConfig) -> Result<LspCommand, St
     if config.key == "rust-analyzer" {
         let mut probe = Command::new(&command.program);
         #[cfg(windows)]
-        probe.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        probe.creation_flags(0x0800_0000);
         shell_command::apply_augmented_path_std_command(&mut probe);
         let output = probe
             .arg("--version")

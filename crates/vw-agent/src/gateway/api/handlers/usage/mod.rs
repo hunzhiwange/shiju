@@ -1,4 +1,3 @@
-//! Composition of usage routes with the gateway's authorization and scan host.
 use super::agent_apps;
 use gateway_external_sessions::usage_scan;
 use gateway_usage::host::{File, Host, Source};
@@ -24,8 +23,6 @@ pub(crate) fn router() -> axum::Router {
                     instance_id: i.instance_id.clone(), provider: i.provider,
                     root: i.root.clone(), resume: None,
                 })).collect::<Vec<_>>();
-            // Discovery consumes source identity/root only; resume configuration
-            // belongs to the separate native-session launch path.
             Ok(usage_scan::discover(scope, host, provider, &instances)?
                 .into_iter().map(|f| File { path: f.path, identity: f.identity }).collect())
         },

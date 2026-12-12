@@ -20,10 +20,6 @@ struct PathGuard {
 }
 
 impl PathGuard {
-    /// 用仅含失败 stub 的 PATH 屏蔽真实 `git` 可执行文件。
-    ///
-    /// 仅清空 PATH 不够：`git_std_command` 会通过补全 PATH / 常见目录
-    /// 再次解析到系统 Git。
     fn without_git() -> Self {
         let bin_dir = TempDir::new().expect("git stub bin dir");
         #[cfg(unix)]

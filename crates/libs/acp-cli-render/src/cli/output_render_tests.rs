@@ -1,5 +1,3 @@
-//! CLI 输出渲染行为的单元测试。
-
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};

@@ -1,4 +1,3 @@
-//! Desktop mapping for workflow domain views.
 #[cfg(test)]
 use super::*;
 #[cfg(test)]

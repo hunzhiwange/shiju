@@ -1,4 +1,3 @@
-//! Credential-free Grok model-table view and merge for the desktop editor.
 use crate::providers::{basic, projection, validation};
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item, Table, TableLike, value};
@@ -97,7 +96,6 @@ fn form_config(id: &str, row: &Value) -> Result<GrokFormConfig> {
         false,
     );
     let inactive = projected.map(|p| p.inactive).unwrap_or_else(|_| {
-        // Repairable drafts still display the saved model fields when projection rejects them.
         Vec::new()
     });
     Ok(GrokFormConfig {
@@ -147,7 +145,6 @@ pub fn prepare(id: &str, request: &GrokFormWrite, before: Option<&Value>) -> Res
             {
                 continue;
             }
-            // Opaque native options can contain credentials. Never move them to another endpoint.
             if !same_endpoint {
                 return Err(INVALID);
             }

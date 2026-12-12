@@ -1,5 +1,3 @@
-//! Gateway-side owner of a private control App lease. Dropping it closes the
-//! bootstrap channel and ends the helper session.
 use super::*;
 use computer_control::service::{
     ServiceBootstrap, ServiceCommand, ServiceImageChunk, ServiceReady,
@@ -20,7 +18,6 @@ struct Lease {
 }
 impl Drop for Lease {
     fn drop(&mut self) {
-        // Let service shutdown drop drag guards and release held buttons first.
         unsafe {
             libc::shutdown(self.channel.as_raw_fd(), libc::SHUT_RDWR);
         }
@@ -65,7 +62,6 @@ impl ServiceBackend {
         let channel = computer_control::service::macos::launch(&executable, "--serve").await?;
         #[cfg(not(target_os = "macos"))]
         let (channel, child) = launch_direct(&executable)?;
-        // Install the lease guard before any cancellable handshake await.
         let (placeholder, _) = UnixStream::pair()?;
         let mut lease = Lease {
             channel,
@@ -189,7 +185,6 @@ pub(super) fn action_reply(
 #[cfg(not(target_os = "macos"))]
 fn launch_direct(executable: &std::path::Path) -> std::io::Result<(UnixStream, std::process::Child)> {
     let (parent, child_socket) = std::os::unix::net::UnixStream::pair()?;
-    // Duplicate above fd 3 to avoid replacing the source in pre_exec.
     let fd = unsafe { libc::fcntl(child_socket.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 4) };
     if fd < 0 { return Err(std::io::Error::last_os_error()); }
     let inherited = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };

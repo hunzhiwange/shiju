@@ -1,5 +1,3 @@
-//! Hosts the settings pages with a shared project selector.
-
 use crate::app::components::system_settings_common::{
     rounded_action_btn_style, settings_error_banner, settings_page_heading,
 };

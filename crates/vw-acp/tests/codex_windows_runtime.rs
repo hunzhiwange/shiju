@@ -1,4 +1,3 @@
-//! Native, credential-free acceptance of the installed Node/ACP/engine closure.
 #![cfg(windows)]
 
 use std::{path::PathBuf, process::Stdio, time::Duration};

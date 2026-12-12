@@ -55,8 +55,6 @@ pub(super) fn drop_target(
         return None;
     }
 
-    // An outer edge splits the entire grid. A pane edge creates a split beside it,
-    // and the center adds the dragged tab to that pane.
     let inset = grid.width.min(grid.height) * 0.04;
     if let Some(edge) = edge_at(grid, cursor, inset, inset) {
         return Some((Target::Edge(edge), edge_preview(grid, edge)));

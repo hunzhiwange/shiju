@@ -1,5 +1,3 @@
-//! Agent 生命周期快照与会话状态对齐逻辑。
-
 use acp_types::{SessionConversation, SessionMessage, SessionRecord, normalize_runtime_session_id};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

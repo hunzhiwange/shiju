@@ -1,13 +1,8 @@
-//! 工具 diff 预览解析工具。
-//!
-//! 本模块从工具输入、输出和 apply_patch 摘要中提取可展示的文件预览与增删行统计。
-
 pub fn looks_like_unified_diff(s: &str) -> bool {
     let t = s.trim();
     !t.is_empty() && t.starts_with("--- ") && t.contains("\n+++ ") && t.contains("\n@@")
 }
 
-/// 提取首个 `<diff>...</diff>` 块；标签缺失或标签间无字符时返回 `None`。
 pub fn extract_diff_block(s: &str) -> Option<String> {
     let start = s.find("<diff>")? + "<diff>".len();
     let end = start + s[start..].find("</diff>")?;
@@ -17,7 +12,6 @@ pub fn extract_diff_block(s: &str) -> Option<String> {
     Some(s[start..end].trim_matches('\n').to_string())
 }
 
-/// 按输出顺序解析补丁摘要中的文件状态与路径。
 pub fn parse_apply_patch_summary(output: &str) -> Vec<(char, String)> {
     let mut out = Vec::new();
     let mut in_updated_list = false;
@@ -40,7 +34,6 @@ pub fn parse_apply_patch_summary(output: &str) -> Vec<(char, String)> {
                 continue;
             }
         }
-        // 过滤掉不是状态行的文本，避免把普通输出误判成文件变更摘要。
         if l.len() < 2 || l.as_bytes().get(1).is_none_or(|b| *b != b' ') {
             continue;
         }
@@ -57,14 +50,12 @@ pub fn parse_apply_patch_summary(output: &str) -> Vec<(char, String)> {
     out
 }
 
-/// 汇总补丁摘要状态行中的增删行数。
 pub fn parse_apply_patch_line_changes(output: &str) -> (usize, usize) {
     let mut adds = 0usize;
     let mut dels = 0usize;
 
     for line in output.lines() {
         let l = line.trim();
-        // 过滤掉不是状态行的文本，避免把普通输出误判成文件变更摘要。
         if l.len() < 2 || l.as_bytes().get(1).is_none_or(|b| *b != b' ') {
             continue;
         }
@@ -95,7 +86,6 @@ pub fn parse_apply_patch_line_changes(output: &str) -> (usize, usize) {
     (adds, dels)
 }
 
-/// 统计 unified diff 的增删行数，不计 `+++` 和 `---` 文件头。
 pub fn count_unified_diff_changes(diff: &str) -> (usize, usize) {
     let mut adds = 0usize;
     let mut dels = 0usize;
@@ -118,7 +108,6 @@ pub fn count_unified_diff_changes(diff: &str) -> (usize, usize) {
     (adds, dels)
 }
 
-/// 统计 apply_patch 格式补丁的增删行数，跳过 `***` 元数据行。
 pub fn count_apply_patch_format_changes(patch: &str) -> (usize, usize) {
     let mut adds = 0usize;
     let mut dels = 0usize;
@@ -137,7 +126,6 @@ pub fn count_apply_patch_format_changes(patch: &str) -> (usize, usize) {
     (adds, dels)
 }
 
-/// 优先从输出提取 diff，否则从工具输入提取补丁或文件内容；过滤省略占位符。
 pub fn file_preview(tool_name: &str, input: &str, output: &str) -> Option<String> {
     if tool_name == "apply_patch" {
         if let Some(diff) = extract_diff_block(output) {
@@ -191,7 +179,6 @@ fn is_omitted_placeholder(value: &str) -> bool {
     !count.is_empty() && count.chars().all(|ch| ch.is_ascii_digit())
 }
 
-/// 接受字符串或字符串数组；数组忽略非字符串项，并用换行连接。
 fn string_or_string_array(value: &serde_json::Value) -> Option<String> {
     match value {
         serde_json::Value::String(text) => Some(text.clone()),
@@ -207,7 +194,6 @@ fn string_or_string_array(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-/// 用路径特征过滤摘要中的普通文本、URL 和含空白的内容。
 fn is_likely_file_path(s: &str) -> bool {
     let t = s.trim();
     if t.is_empty() || t.contains('\n') || t.contains('\r') {

@@ -1,5 +1,3 @@
-//! Resolve the session user against gateway-controlled credential metadata.
-
 use axum::{
     extract::Request,
     http::{Method, StatusCode},

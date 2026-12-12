@@ -1,11 +1,9 @@
-//! 取消时序契约：借用原生处理器的原子信号，执行原 RuntimeHost。
 use crate::{host::ChannelHost, dispatch_test_support::{RecordingChannel, context, message}};
 use crate::manager::{dispatch::run_message_dispatch_loop, execution_control::{process_channel_message, active_channel_task, stop_channel_task}};
 use channel_support::{runtime_state::ChannelRuntimeContext, scope::ChannelMessageSnapshot, session::sender_session_store};
 use channel_types::{Channel, self as traits};
 use std::{sync::{Arc, Mutex, atomic::{AtomicBool, Ordering as AtomicOrdering}}, time::Duration, collections::HashMap};
 use tokio_util::sync::CancellationToken;
-/// 仅借用已注册的真实流信号；契约不创建或模拟流。
 pub struct CancelSignals<'a> { pub started: &'a AtomicBool, pub exited: &'a AtomicBool, pub release: &'a AtomicBool }
 pub struct CancelFixture<'a> { pub ctx: Arc<ChannelRuntimeContext>, pub channel: Arc<RecordingChannel>, pub msg: traits::ChannelMessage, pub stream: CancelSignals<'a>, pub session: String }
 async fn resolve_channel_message_snapshot(ctx: &ChannelRuntimeContext, msg: &traits::ChannelMessage) -> anyhow::Result<ChannelMessageSnapshot> {
@@ -68,7 +66,6 @@ pub async fn channel_command_cancel_bypasses_full_slots_and_cleans_before_new_se
     let dispatch = tokio::spawn(run_message_dispatch_loop(host, rx, ctx.clone(), 1));
     tx.send(msg.clone()).await.unwrap();
     wait_cancel_flag(stream.started).await;
-    // Another request queues for the only permit; /stop must still reach its target.
     let mut queued = msg.clone();
     queued.sender = "another-sender".into();
     queued.content = "/model".into();

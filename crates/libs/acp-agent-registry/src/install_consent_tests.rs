@@ -25,7 +25,6 @@ fn windows_poolside_consent_is_bound_to_every_artifact_identity_field() {
             }
             assert!(require_consent(Some(&terms), Some(&stale)).is_err(), "{field}");
         }
-        // An accepted request never authorizes a later request or other architecture.
         assert!(require_consent(Some(&terms), None).is_err());
         let other = poolside_terms(if arch == "x86_64" { "aarch64" } else { "x86_64" }).unwrap();
         assert!(require_consent(Some(&other), Some(&choice)).is_err());

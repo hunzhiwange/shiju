@@ -1,5 +1,3 @@
-// 处理 ACP 系统设置页的加载、新增与启用状态更新。
-
 use std::time::Duration;
 
 use desktop_config::AcpSettingsSnapshot;
@@ -87,7 +85,6 @@ fn request(state: &AcpSettingsState) -> Result<(String, AcpAgentConfig), desktop
     ))
 }
 
-/// 处理 `AcpMessage` 对应的刷新、新增、启用和禁用流程。
 pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
 
     if app.state.adding_agent
@@ -234,7 +231,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 async move {
                     let result = tokio::time::timeout(Duration::from_secs(12), async {
                         let client = gateway_desktop_settings::GatewayDesktopSettingsClient::new(client?.transport().clone());
-                        // The cancellation request can reach the gateway before the install request.
                         for _ in 0..40 {
                             if client.acp_install_cancel(&agent, &id).await? {
                                 return Ok(());
@@ -248,7 +244,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                     })
                 },
             )
-            // DELETE acknowledges the request. Only the install response supplies its outcome.
             .then(|message| message.map_or_else(Task::none, Task::done))
         }
         AcpMessage::InstallProgressLoaded { id, mut progress } => {
@@ -727,7 +722,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
 }
 
 fn load_install_instructions(app: &mut Update, agent: String, check_upstream: bool) -> Task<Message> {
-    // An empty entry denotes an in-flight request. Reopening rechecks gateway capability.
     if matches!(app.state.install_instructions.get(&agent), Some(None))
         || app.state.checking_upstream.contains(&agent)
     {
@@ -766,7 +760,6 @@ fn cancel_diagnostic(app: &mut Update) -> Task<Message> {
     Task::perform(
         async move {
             if let Ok(client) = client.clone() {
-                // Cancellation can overtake the start on a separate connection.
                 for _ in 0..40 {
                     match gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).acp_diagnostic_cancel(&id).await {
                         Ok(true) | Err(_) => break,

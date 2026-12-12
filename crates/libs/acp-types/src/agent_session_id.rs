@@ -1,5 +1,3 @@
-//! Agent 会话标识的提取与标准化。
-
 use serde_json::{Map, Value};
 
 pub const AGENT_SESSION_ID_META_KEYS: &[&str] = &["agentSessionId", "sessionId"];

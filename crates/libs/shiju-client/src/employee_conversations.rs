@@ -1,5 +1,3 @@
-//! 当前识矩账号的 Agent Cloud 数字员工直聊接口。
-
 use std::{fmt, time::Duration};
 
 pub use gateway_shiju_account::ShijuCredential;
@@ -76,7 +74,6 @@ pub enum TurnStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Conversation {
     pub conversation_id: String,
-    /// 私有和共享会话均使用此字段标识员工。
     pub assistant_id: String,
     pub active_version_id: String,
     pub title: String,
@@ -216,7 +213,6 @@ pub struct EmployeeConversationClient {
 }
 
 impl EmployeeConversationClient {
-    /// 以当前登录账号访问 Agent Cloud。调试测试构建可显式使用回环替身。
     pub fn production(credential: &ShijuCredential) -> Result<Self, Error> {
         #[cfg(all(feature = "employee-acp-test-support", debug_assertions))]
         if let Some(address) = fixture_address()? {
@@ -231,7 +227,6 @@ impl EmployeeConversationClient {
         feature = "test-support",
         all(feature = "employee-acp-test-support", debug_assertions)
     ))]
-    /// 使用本机回环 HTTP 替身验证产品接口。
     pub fn with_loopback(
         address: std::net::SocketAddr,
         credential: &ShijuCredential,
@@ -343,7 +338,6 @@ impl EmployeeConversationClient {
     }
 
     fn url(&self, segments: &[&str]) -> Result<Url, Error> {
-        // URL path segment construction drops dot segments.
         if segments.iter().any(|segment| matches!(*segment, "" | "." | "..")) {
             return Err(Error::InvalidRequest);
         }

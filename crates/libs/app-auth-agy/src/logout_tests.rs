@@ -31,7 +31,6 @@ async fn auth6_logout_agy_keychain_clears_owned_credentials_and_default() {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let refresh = super::agy_refresh::refresh_with(scope, &first, &client, |outbound| {
         assert_eq!(outbound.url().as_str(), "https://oauth2.googleapis.com/token");
-        // The adapter has captured its keychain generation and dropped the lock.
         assert_eq!(logout_accounts_in(&flows, scope, default, target, &entry), Ok(()));
         server.set_path(outbound.url().path());
         *outbound.url_mut() = server;

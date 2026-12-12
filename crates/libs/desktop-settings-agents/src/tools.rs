@@ -1,5 +1,4 @@
 use crate::help::{settings_hover_help_label, settings_group_heading_with_help};
-// 系统设置中智能体配置页面的界面拼装与交互消息转换。
 
 use super::shared::is_dark_theme;
 use desktop_ui_controls::system_settings_common::{
@@ -251,7 +250,6 @@ pub fn preset_tool_count(available_tools: &[String], preset_key: &str) -> usize 
     available_tools.iter().filter(|tool_id| tool_in_preset(tool_id, preset_key)).count()
 }
 
-/// 按工具列表子 Tab 过滤可见工具：可选不含内置，内置仅含必选目录。
 pub fn tools_for_list_tab<'a>(available_tools: &'a [String], tab: &str) -> Vec<&'a str> {
     available_tools
         .iter()

@@ -1,4 +1,3 @@
-//! Git 网关操作；客户端与租户范围由宿主注入。
 use super::commit::SelectedCommitRequest;
 use crate::git_panel::types::GitWorktreeOption;
 use desktop_workspace::project_message::gateway::{

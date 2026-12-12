@@ -1,11 +1,9 @@
-//! Skill enablement orchestration over executor-authorized observations.
 use std::collections::{BTreeMap, BTreeSet};
 
 use vw_api_project_profiles::{ProjectProfilePayload, ProjectProfileScope};
 
 use super::snapshot::SnapshotScope;
 
-/// Stable diagnostics contain neither filesystem paths nor native error payloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkillApplyFailure {
     Missing,
@@ -29,11 +27,6 @@ pub struct SkillsApplyResult {
     pub items: Vec<SkillApplyItem>,
 }
 
-/// Read actual enablement in this project/host/group, then dispatch only changes.
-/// Readers must reject unavailable or inconsistent native state, not return an
-/// empty map. Keys are opaque profile skill references resolved by the executor.
-/// The toggle must recheck authorization and optimistic versions for every item.
-/// No downloads, installs, snapshot writes or selection pointer updates occur here.
 pub fn apply_skills<R, T>(
     scope: &SnapshotScope<'_>,
     payload: &ProjectProfilePayload,

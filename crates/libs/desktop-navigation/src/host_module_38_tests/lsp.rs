@@ -1,4 +1,3 @@
-//! 从宿主迁入的 LSP 展示用例，直接使用导航领域输入。
 #![cfg(not(target_arch = "wasm32"))]
 use crate::components::top_bar::gateway::*;
 fn state<'a>(

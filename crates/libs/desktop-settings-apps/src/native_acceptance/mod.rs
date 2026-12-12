@@ -1,4 +1,3 @@
-//! Explicit native application-page acceptance entry points.
 pub mod catalog;
 pub mod launch;
 pub mod lifecycle;

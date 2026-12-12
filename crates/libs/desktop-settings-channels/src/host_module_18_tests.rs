@@ -1,6 +1,3 @@
-//! 验证渠道设置总览、分类标签、启用摘要与错误横幅。
-//! 单渠道、多渠道和空摘要用例用于约束全局面板的计数与文案来源。
-
 use crate::messages::Message;
 use crate::{
     common::enabled_channels, overview::channel_tab_descriptors, test_support::Fixture as App,
@@ -8,7 +5,6 @@ use crate::{
 };
 use iced::advanced::widget::Tree;
 
-// 总览 fixture 不预启用任何渠道，便于精确验证摘要从配置推导。
 fn test_app() -> App {
     App::new().0
 }
@@ -34,7 +30,6 @@ fn channels_error_banner_follows_channel_tabs() {
         let clean_children = {
             let clean = view(app.view());
             let clean_tree = Tree::new(clean.as_widget());
-            // The outer Container forwards the content Column's widget tree.
             clean_tree.children.len()
         };
         assert_eq!(clean_children, 6);

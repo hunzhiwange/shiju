@@ -1,4 +1,3 @@
-//! Resident Messages → Gemini request differences. No credentials or history store.
 use axum::http::StatusCode;
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -28,11 +27,8 @@ pub fn convert(body: &Value) -> Result<Value, StatusCode> {
         media_messages.push((index, parts));
         message["content"] = json!("");
     }
-    // Use the existing strict owner for text, generation controls and correlated tools.
     let chat = super::messages_chat_request::to_chat(&normalized)?;
     let mut output = super::tool_media::request(ModelProtocol::Gemini, &chat)?;
-    // A source user media message contributes exactly one Chat message. Prefix
-    // conversion accounts for tool results expanding earlier source messages.
     for (index, parts) in media_messages {
         let mut prefix = normalized.clone();
         prefix["messages"].as_array_mut().ok_or(StatusCode::BAD_REQUEST)?.truncate(index + 1);

@@ -1,4 +1,3 @@
-//! Bounded service-event parsing and response/item/generation association.
 use super::*;
 impl RealtimeSession {
     pub(super) async fn next_inner(&mut self) -> Result<Vec<VoiceFrame>> {

@@ -1,4 +1,3 @@
-//! Domain layout, drawing, and interaction contracts migrated from task 17.
 use crate::{
     Message,
     messages::{MultimodalMessage, QueryClassificationMessage, SettingsMessage},
@@ -395,7 +394,6 @@ async fn ui_refresh_11_long_menu_scrolls_and_cancel_does_not_click_through() {
                 )
                 .is_empty()
         );
-        // UserInterface::draw rebuilds the overlay from the widget's state after update.
         scene.capture(&mut renderer, &Theme::Dark, cursor, name);
     }
     let cursor = mouse::Cursor::Available(menu.center());
@@ -469,7 +467,6 @@ async fn ui_refresh_11_empty_catalog_and_numeric_limits_keep_existing_actions() 
     assert!(
         multimodal.send(&mut renderer, &[key(Named::End)], mouse::Cursor::Unavailable).is_empty()
     );
-    // Clearing remains available, but an empty or failed catalog provides no model ID.
     assert!(
         matches!(multimodal.send(&mut renderer, &[key(Named::Enter)], mouse::Cursor::Unavailable).as_slice(),
             [Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::OcrModelChanged(value)))]

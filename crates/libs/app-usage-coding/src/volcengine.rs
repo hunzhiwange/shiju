@@ -1,5 +1,3 @@
-//! Volcengine Ark Agent Plan and Coding Plan queries on the authorized execution host.
-
 use chrono::{DateTime, SecondsFormat};
 use reqwest::{Request, Response, StatusCode, Url};
 use serde_json::Value;
@@ -25,8 +23,6 @@ use super::{
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// Queries personal Ark plan usage using the account AK/SK resolved on the execution host.
-/// The caller authorizes the use of the credentials and access to the Ark control plane.
 pub async fn query_volcengine(
     base_url: &str,
     access_key_id: &str,
@@ -86,7 +82,6 @@ pub(super) async fn query_at(
                 return query_result(Some(queried_at), Ok(windows), correlation_id);
             }
             Ok(_) => {}
-            // Retain a retryable HTTP failure when neither probe provides usable quota.
             Err(code @ (UpstreamRateLimited | UpstreamUnavailable)) => soft_error = Some(code),
             Err(code @ (InvalidResponse | UpstreamRejected)) => {
                 soft_error.get_or_insert(code);
@@ -148,7 +143,6 @@ async fn read_result(mut response: Response) -> Result<Value, UsageQueryErrorCod
 }
 
 fn is_auth_code(code: &str) -> bool {
-    // The gateway can append a dot-delimited qualifier to its error codes.
     let code = code.split_once('.').map_or(code, |(code, _)| code);
     matches!(
         code,

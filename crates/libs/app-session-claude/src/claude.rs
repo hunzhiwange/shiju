@@ -1,4 +1,3 @@
-//! Claude Code discovery under a root resolved by the execution host.
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -7,8 +6,6 @@ use vw_api_external_session::{ExternalSessionId, ExternalSessionIdentity, Sessio
 use app_session_core::utils::{extract_text, truncate_summary};
 const TITLE_MAX_CHARS: usize = 80;
 
-/// `config_dir` must belong to the selected native application instance on this host.
-/// No environment or home directory fallback is used here.
 pub fn scan_sessions(config_dir: &Path, identity: &ExternalSessionIdentity) -> io::Result<Vec<SessionMeta>> {
     if !config_dir.is_absolute() || identity.provider != SessionProvider::Claude {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected an absolute Claude instance root"));
@@ -22,7 +19,6 @@ pub fn scan_sessions(config_dir: &Path, identity: &ExternalSessionIdentity) -> i
         let relative = path.strip_prefix(config_dir).map_err(io::Error::other)?;
         let mut bound = identity.clone();
         bound.source = SessionSource::File { relative_path: relative.to_string_lossy().into_owned() };
-        // Unreadable transcripts are retried on the next scan; malformed records are skipped.
         if let Ok(Some(meta)) = scan_session_file(&path, &bound) { sessions.push(meta); }
     }
     Ok(sessions)
@@ -45,14 +41,8 @@ fn collect_jsonl_files(root: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> 
     Ok(())
 }
 
-/// Claude Code keeps session metadata (`last-prompt`, `custom-title`, `relocated`, …)
-/// within the last 64 KiB of the transcript instead of appending it after every turn,
-/// so a `/cd` record can sit tens of kilobytes before EOF. The 30-line head/tail
-/// window used for titles is not enough to find it.
 const RELOCATED_TAIL_BYTES: u64 = 64 * 1024;
 
-/// Last `/cd` target recorded in the transcript, read from the same 64 KiB window
-/// Claude Code itself uses. `None` when the transcript has no relocated record.
 fn last_relocated_cwd(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
@@ -62,7 +52,6 @@ fn last_relocated_cwd(path: &Path) -> Option<String> {
     file.read_to_end(&mut buf).ok()?;
     let text = String::from_utf8_lossy(&buf);
     let mut lines: Vec<&str> = text.lines().collect();
-    // Seeking into the middle of a line leaves a partial first line.
     if start > 0 && !lines.is_empty() {
         lines.remove(0);
     }
@@ -82,8 +71,6 @@ fn last_relocated_cwd(path: &Path) -> Option<String> {
         })
 }
 
-/// 列表扫描用：读不了（权限、文件被占用等）返回 `Err`，不进解析缓存、下轮重试；
-/// 读到了但不是会话返回 `Ok(None)`，可以缓存。
 pub fn scan_session_file(path: &Path, identity: &ExternalSessionIdentity) -> std::io::Result<Option<SessionMeta>> {
     if is_agent_session(path) {
         return Ok(None);
@@ -105,7 +92,6 @@ fn parse_session_lines(
     let mut created_at: Option<i64> = None;
     let mut first_user_message: Option<String> = None;
 
-    // Extract metadata and first user message from head lines
     for line in &head {
         let value: Value = match serde_json::from_str(line) {
             Ok(parsed) => parsed,
@@ -126,8 +112,6 @@ fn parse_session_lines(
         if created_at.is_none() {
             created_at = value.get("timestamp").and_then(parse_timestamp_to_ms);
         }
-        // Extract first real user message as title candidate
-        // Skip system-injected caveats and slash commands (e.g. /clear, /compact)
         if first_user_message.is_none() {
             let is_user = value.get("type").and_then(Value::as_str) == Some("user")
                 || value
@@ -157,7 +141,6 @@ fn parse_session_lines(
         }
     }
 
-    // Extract last_active_at, summary, and custom-title from tail lines (reverse order).
     let mut last_active_at: Option<i64> = None;
     let mut summary: Option<String> = None;
     let mut custom_title: Option<String> = None;
@@ -170,7 +153,6 @@ fn parse_session_lines(
         if last_active_at.is_none() {
             last_active_at = value.get("timestamp").and_then(parse_timestamp_to_ms);
         }
-        // Look for custom-title entry (take the last one, i.e. first in reverse)
         if custom_title.is_none()
             && value.get("type").and_then(Value::as_str) == Some("custom-title")
         {
@@ -187,7 +169,6 @@ fn parse_session_lines(
             if let Some(message) = value.get("message") {
                 let text = message.get("content").map(extract_text).unwrap_or_default();
                 let trimmed = text.trim();
-                // A local command run last, such as `/model`, ends the file with its command and output.
                 if !trimmed.is_empty()
                     && !trimmed.starts_with("<command-name>")
                     && !is_injected_text(trimmed)
@@ -201,12 +182,6 @@ fn parse_session_lines(
         }
     }
 
-    // `/cd` moved the session; the last relocated record wins over the cwd the
-    // transcript started with. Sessions without a relocated record keep that cwd.
-    //
-    // Ordinary records are deliberately ignored: their `cwd` is the Bash tool's
-    // tracked working directory and drifts into subdirectories as commands run,
-    // which must not move the session.
     if relocated_cwd.is_some() {
         project_dir = relocated_cwd;
     }
@@ -214,7 +189,6 @@ fn parse_session_lines(
     let session_id = session_id.or_else(|| infer_session_id_from_filename(path));
     let session_id = session_id?;
 
-    // Title priority: custom-title > first user message > directory basename
     let title = custom_title
         .map(|t| truncate_summary(&t, TITLE_MAX_CHARS))
         .or_else(|| first_user_message.map(|t| truncate_summary(&t, TITLE_MAX_CHARS)))
@@ -260,7 +234,6 @@ fn read_head_tail_lines(
     let file = File::open(path)?;
     let file_len = file.metadata()?.len();
 
-    // For small files, read all lines once and split
     if file_len < 16_384 {
         let reader = BufReader::new(file);
         let all: Vec<String> = reader.lines().map_while(Result::ok).collect();
@@ -270,18 +243,15 @@ fn read_head_tail_lines(
         return Ok((head, tail));
     }
 
-    // Read head lines from the beginning
     let reader = BufReader::new(file);
     let head: Vec<String> = reader.lines().take(head_n).map_while(Result::ok).collect();
 
-    // Seek to last ~16 KB for tail lines
     let seek_pos = file_len.saturating_sub(16_384);
     let mut file2 = File::open(path)?;
     file2.seek(SeekFrom::Start(seek_pos))?;
     let tail_reader = BufReader::new(file2);
     let all_tail: Vec<String> = tail_reader.lines().map_while(Result::ok).collect();
 
-    // Skip first partial line if we seeked into the middle of a line
     let skip_first = if seek_pos > 0 { 1 } else { 0 };
     let usable: Vec<String> = all_tail.into_iter().skip(skip_first).collect();
     let skip = usable.len().saturating_sub(tail_n);
@@ -291,7 +261,6 @@ fn read_head_tail_lines(
 }
 
 fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
-    // Integer: milliseconds (>1e12) or seconds
     if let Some(n) = value.as_i64() {
         return if n > 1_000_000_000_000 { Some(n) } else { n.checked_mul(1000) };
     }
@@ -299,7 +268,6 @@ fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
         let n = n as i64;
         return if n > 1_000_000_000_000 { Some(n) } else { n.checked_mul(1000) };
     }
-    // RFC3339 string
     let raw = value.as_str()?;
     chrono::DateTime::parse_from_rfc3339(raw)
         .ok()
@@ -316,5 +284,4 @@ fn is_injected_text(text: &str) -> bool {
 
 #[path = "claude_messages.rs"]
 mod messages;
-/// Read a Claude transcript selected by the authorized source resolver.
 pub use messages::load_messages;

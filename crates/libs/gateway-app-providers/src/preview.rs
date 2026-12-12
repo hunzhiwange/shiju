@@ -1,4 +1,3 @@
-//! Explicit read permission is checked before resolving any host path.
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
@@ -129,14 +128,12 @@ async fn read(
                 &record,
                 request.category.as_deref(),
             );
-            // Explicit empty draft metadata clears stored metadata, matching the source hook.
             if request.meta.is_none() {
                 request.meta = record.get("meta").filter(|v| !v.is_null()).cloned();
             }
             if let Some(options) = record.get("requestOptions") {
                 let saved = vw_agent_apps::providers::request_options::read_stored(options)
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-                // Validate saved fields even if this preview supplies a partial override.
                 vw_agent_apps::providers::validation::validate(app, &saved)
                     .map_err(|_| StatusCode::BAD_REQUEST)?;
                 request.request_options = Some(match &request.request_options {
@@ -190,7 +187,6 @@ fn owner(
         if pointer.tenant != *tenant {
             result.unavailable = Some(PreviewUnavailable::Ownership);
         } else {
-            // Only open tenant storage when there is an actual native owner to resolve.
             match app_provider_services::AppProviderStore::preview_record(
                 &database.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?.0,
                 tenant,

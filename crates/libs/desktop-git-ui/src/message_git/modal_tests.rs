@@ -1,4 +1,3 @@
-//! 原局部状态断言，使用仅含被测领域字段的中性夹具。
 use crate::message_git::messages::GitMessage;
 use crate::state::State as Fixture;
 fn test_app() -> Fixture {

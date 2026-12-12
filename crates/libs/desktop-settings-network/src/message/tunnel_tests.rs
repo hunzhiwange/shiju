@@ -1,5 +1,3 @@
-// 验证隧道提供商规范化与可选配置区段构建。
-
 use super::*;
 use crate::app_init::state::TunnelSettingsState;
 type App = TunnelSettingsState;

@@ -1,5 +1,3 @@
-//! 插件钩子清单的静态解析与路径校验。
-
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::fs;
@@ -9,9 +7,6 @@ use super::audit::canonical_plugin_root;
 
 pub use plugin_types::{PluginHook, PluginHookEvent, PluginHookMode};
 
-/// 读取并审计插件 `hooks/hooks.json`，但绝不执行其中命令。
-///
-/// 工作目录只能是插件根目录或当前工作区内的规范化路径。
 pub fn load_plugin_hooks_manifest(
     hooks_path: &Path,
     plugin_root: &Path,
@@ -143,14 +138,12 @@ struct RawPluginHook {
     mode: Option<String>,
 }
 
-/// Parsed declarations remain separate from executable legacy hooks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginHooksManifest {
     Legacy(Vec<PluginHook>),
     Codex(plugin_types::CodexHooksManifest),
 }
 
-/// Load an audited file or an inline declaration without executing it.
 pub fn load_plugin_hook_source(
     source: &super::PluginHookSource,
     plugin_root: &Path,

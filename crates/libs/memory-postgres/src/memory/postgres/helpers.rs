@@ -5,7 +5,6 @@ use chrono::{DateTime, Utc};
 use postgres::Row;
 
 impl PostgresMemory {
-    /// 将记忆分类枚举转换为数据库中的字符串表示。
     pub(super) fn category_to_str(category: &MemoryCategory) -> String {
         match category {
             MemoryCategory::Core => "core".to_string(),
@@ -15,7 +14,6 @@ impl PostgresMemory {
         }
     }
 
-    /// 将数据库中的分类字符串解析为记忆分类枚举。
     pub(super) fn parse_category(value: &str) -> MemoryCategory {
         match value {
             "core" => MemoryCategory::Core,
@@ -25,7 +23,6 @@ impl PostgresMemory {
         }
     }
 
-    /// 将 PostgreSQL 行映射为记忆条目。
     pub(super) fn row_to_entry(row: &Row) -> Result<MemoryEntry> {
         let timestamp: DateTime<Utc> = row.get(4);
 
@@ -61,7 +58,6 @@ impl PostgresMemory {
     }
 }
 
-/// 验证 SQL 标识符是否合法。
 pub(super) fn validate_identifier(value: &str, field_name: &str) -> Result<()> {
     if value.is_empty() {
         anyhow::bail!("{field_name} must not be empty");
@@ -85,7 +81,6 @@ pub(super) fn validate_identifier(value: &str, field_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// 将合法标识符包裹为双引号形式。
 pub(super) fn quote_identifier(value: &str) -> String {
     format!("\"{value}\"")
 }

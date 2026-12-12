@@ -1,4 +1,3 @@
-//! Application-owned shell processes. No caller runtime owns a child or its I/O.
 use anyhow::{Context, bail};
 use tool_context::host::ContextHost;
 type UseLease = fn(&Path) -> anyhow::Result<Option<std::fs::File>>;
@@ -29,7 +28,6 @@ const GLOBAL_LIMIT: usize = 128;
 const TERMINAL_LIMIT: usize = 512;
 const RETENTION: Duration = Duration::from_secs(600);
 
-/// Must be captured from trusted ingress before crossing into the host thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellProcessScope {
     tenant: String,
@@ -66,7 +64,6 @@ pub struct ShellProcessSnapshot {
     pub output: String,
     pub next_cursor: u64,
     pub truncated: bool,
-    /// Total evicted display bytes when the requested cursor has a gap.
     pub dropped_bytes: u64,
 }
 
@@ -96,8 +93,6 @@ struct Start {
     reply: oneshot::Sender<anyhow::Result<ShellProcessSnapshot>>,
 }
 
-/// Own this at application scope, independently of transient tool instances.
-/// Drop and shutdown both join the host thread after all children are reaped.
 pub struct ShellProcesses {
     use_lease: UseLease,
     sender: mpsc::Sender<Start>,
@@ -129,7 +124,6 @@ impl ShellProcesses {
         Ok(Self { use_lease: H::use_lease, sender, records, stopping, thread: Mutex::new(Some(thread)) })
     }
 
-    /// Shared by rebuilt toolsets; explicit shutdown remains available to the app.
     pub fn shared<H: ContextHost>() -> anyhow::Result<&'static Self> {
         HOST.get_or_init(|| Self::new::<H>().map_err(|error| error.to_string()))
             .as_ref()
@@ -140,8 +134,6 @@ impl ShellProcesses {
         HOST.get().and_then(|host| host.as_ref().ok())
     }
 
-    /// The closure must capture validated policy and environment, never a live child.
-    /// It runs inside the dedicated runtime, including command construction and spawn.
     pub async fn start(
         &self,
         scope: ShellProcessScope,
@@ -150,7 +142,6 @@ impl ShellProcesses {
         self.start_with_timeout(scope, None, build).await
     }
 
-    /// Hard execution budget measured at spawn; independent of each wait call.
     pub async fn start_with_timeout(
         &self,
         scope: ShellProcessScope,
@@ -187,8 +178,6 @@ impl ShellProcesses {
         }
     }
 
-    /// Cursor is an observed-chunk sequence number; zero starts at retained output.
-    /// Numeric parsing belongs to the tool protocol boundary.
     pub async fn wait(
         &self,
         scope: &ShellProcessScope,
@@ -205,7 +194,6 @@ impl ShellProcesses {
         };
         let deadline = tokio::time::Instant::now() + yield_time;
         loop {
-            // Register before reading to avoid losing broadcasts between read and wait.
             let notified = changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
@@ -254,8 +242,6 @@ impl ShellProcesses {
         }
     }
 
-    /// Cancel only this trusted session and wait for its children to be reaped.
-    /// Uses the independent host runtime, so callers may be synchronous or async.
     pub fn cancel_scope(&self, scope: &ShellProcessScope) -> anyhow::Result<()> {
         self.cancel_scope_before(scope, None)
     }
@@ -345,7 +331,6 @@ async fn serve(mut receiver: mpsc::Receiver<Start>, records: Records, stopping: 
                 let Some(request) = request else { break };
                 let result = start_child(request.use_lease, &request.scope, request.build, request.timeout, &records, &stopping, &mut tasks);
                 if let Err(Ok(snapshot)) = request.reply.send(result) {
-                    // Detached callers retain their scope and application-owned cleanup.
                     tracing::debug!(process_id = %snapshot.process_id, "shell start caller detached");
                 }
             }
@@ -434,7 +419,6 @@ fn start_child(
         };
         let mut result = wait_child(child, process_tree, &output, &changed, interrupted()).await;
         if let Some(container) = container {
-            // Only start after create succeeds. A cancelled create cannot run user code.
             if result.0 == ShellProcessState::Exited && result.1.as_ref().is_ok_and(|s| s.success()) {
                 result = tokio::select! {
                     biased;
@@ -528,7 +512,6 @@ async fn drain(
 #[path = "output_tests.rs"]
 mod output_tests;
 
-/// Reap an existing session without initializing an unused process service.
 pub fn cancel_session(tenant: &str, workspace: &Path, session: &str) -> anyhow::Result<()> {
     if let Some(Ok(host)) = HOST.get() {
         host.cancel_scope(&ShellProcessScope::new(
@@ -540,7 +523,6 @@ pub fn cancel_session(tenant: &str, workspace: &Path, session: &str) -> anyhow::
     Ok(())
 }
 
-/// Explicit application shutdown; static destructors are not an ownership boundary.
 pub fn shutdown_shell_processes() -> anyhow::Result<()> {
     if let Some(Ok(host)) = HOST.get() {
         host.shutdown()?;

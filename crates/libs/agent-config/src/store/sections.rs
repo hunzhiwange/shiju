@@ -1,9 +1,6 @@
-//! Separation of the persisted configuration's top-level JSON fields.
-
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
-// The tenant row distinguishes an empty configuration from an uninitialized tenant.
 pub(super) const READ_CONFIG: &str = "
     SELECT section.section_key, section.payload_json
     FROM system_config_tenants AS tenant
@@ -90,7 +87,6 @@ fn parse_sections(payload: &str) -> Result<Map<String, Value>> {
     Ok(sections)
 }
 
-// These statements use parameter positions supported by both SQL backends.
 pub(super) const INSERT_TENANT: &str =
     "INSERT INTO system_config_tenants (platform_id, company_id) VALUES ($1, $2)";
 

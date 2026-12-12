@@ -1,8 +1,5 @@
-//! 会话处理器的提示词组装逻辑，负责把当前会话历史整理成模型可消费的输入。
-
 use crate::session_memory::{Role, Session};
 
-/// 执行 build_prompt 操作，并返回调用方需要的结果。
 pub fn build_prompt(
     session: &Session,
     system_prompt: &str,

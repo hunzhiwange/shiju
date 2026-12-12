@@ -1,14 +1,6 @@
-//! 按 `tasks.json` 批次依赖构造执行阶段。
-
 use super::PlanTaskEntry;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// 将任务按批次升序分组为可并发执行的阶段。
-///
-/// 校验规则：
-/// - 任务集合非空
-/// - 依赖批次必须严格小于当前批次（禁止自依赖与前向依赖）
-/// - 依赖批次必须在文档中存在
 pub fn build_batch_stages(tasks: &[PlanTaskEntry]) -> Result<Vec<Vec<usize>>, String> {
     if tasks.is_empty() {
         return Err("批次调度失败: 任务集合为空".to_string());

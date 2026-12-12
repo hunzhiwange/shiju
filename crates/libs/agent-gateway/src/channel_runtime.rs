@@ -1,4 +1,3 @@
-//! Webhook 与监听通道复用会话、命令及取消路径；缓存随网关状态存活。
 use gateway_types::state::AppState;
 use channel_support::{scope::ChannelProjectState, runtime_state::ChannelRuntimeContext};
 use std::collections::HashMap;

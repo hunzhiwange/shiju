@@ -1,6 +1,3 @@
-//! 验证聊天消息高度索引。
-//! 测试覆盖高度累计、范围查询和更新边界，保护滚动定位稳定性。
-
 use super::height_index::{CHAT_LIST_VERTICAL_PADDING, CHAT_MESSAGE_GAP};
 use super::height_index::{CHAT_VIRTUALIZATION_OVERSCAN_PX, ChatHeightIndex};
 

@@ -1,4 +1,3 @@
-//! 单轮对话编排；宿主只提供记忆、模型、技能与工具执行动作。
 use anyhow::Result;
 use model_types::ChatMessage;
 use tokio::sync::mpsc::Sender;
@@ -24,7 +23,6 @@ pub trait TurnAgent {
     fn trim_turn_history(&mut self);
 }
 
-/// 调用方在进入本函数前建立原请求项目作用域。
 pub async fn turn<A: TurnAgent>(
     agent: &mut A,
     user_message: &str,

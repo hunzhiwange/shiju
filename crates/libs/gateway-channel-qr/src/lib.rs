@@ -1,5 +1,3 @@
-//! 渠道二维码授权客户端，共享网关传输及连接池。
-
 #[derive(Debug, Clone)]
 pub struct GatewayChannelQrClient {
     transport: gateway_http::GatewayTransport,

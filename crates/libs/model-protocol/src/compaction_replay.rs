@@ -1,4 +1,3 @@
-//! Codex compaction history replay for upstream protocols without opaque Responses state.
 use serde_json::Value;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -11,18 +10,14 @@ const SUMMARY_PREFIX: &str = concat!(
 );
 const OPAQUE_COMPACTION_NOTE: &str = "[earlier conversation was compacted; the summary is stored in a format this model cannot read]";
 
-/// Encode the UTF-8 summary in the compaction envelope that Codex can replay.
 pub fn encode_summary(summary: &str) -> String {
     format!("{COMPACTION_PREFIX}{}", URL_SAFE_NO_PAD.encode(summary))
 }
 
-/// Replay a compatible summary or explain that opaque compaction state cannot be read.
 pub fn replay_text(payload: &str) -> Option<String> {
     if payload.is_empty() {
         return None;
     }
-    // This legacy envelope stores UTF-8 summary text. Chat has no field for
-    // opaque Responses state, so only the known envelope is interpreted.
     let summary = decode_summary(payload);
     Some(match summary {
         Some(summary) => format!("{SUMMARY_PREFIX}\n{summary}"),
@@ -39,7 +34,6 @@ fn is_compaction(item: &Value) -> bool {
     matches!(item["type"].as_str(), Some("compaction" | "compaction_summary" | "context_compaction"))
 }
 
-/// Replay only recognized compaction item types. Payloadless markers carry no text.
 pub fn replay_item(item: &Value) -> Option<String> {
     if !is_compaction(item) {
         return None;

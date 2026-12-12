@@ -1,9 +1,3 @@
-//! 配置加载与首次初始化流程。
-//!
-//! 本模块负责加载租户数据库基础配置、叠加显式项目覆盖，并在统一反序列化后
-//! 解密密钥、展开环境变量引用、应用环境变量和执行最终校验。加载失败会显式返回错误，避免 agent 在
-//! 部分配置状态下启动。
-
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,7 +38,6 @@ impl crate::schema::config_load::ConfigLoadStore for SystemConfigStore {
     fn initialize_if_absent(&self, tenant: &TenantScope, payload: &str) -> Result<bool> { self.compare_and_swap(tenant, None, payload, None) }
 }
 
-/// The same resolved store and paths are used for reads and optimistic updates.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct TenantConfigSource {
     pub store: SystemConfigStore,
@@ -84,7 +77,6 @@ impl TenantConfigSource {
         Ok(Self { store, config_dir, workspace_dir, resolution_source })
     }
 
-    /// Load the base and its exact persisted snapshot without initializing an absent row.
     pub async fn read_for_patch(
         &self,
         tenant: &TenantScope,
@@ -93,9 +85,6 @@ impl TenantConfigSource {
     }
 }
 
-/// 按显式租户加载数据库基础配置，并可选择叠加项目路径对应的数据库覆盖。
-///
-/// 本函数不会向项目父目录搜索。
 #[cfg(not(target_arch = "wasm32"))]
 async fn load_or_init_config_for_tenant_with_environment(
     tenant: &TenantScope,
@@ -141,7 +130,6 @@ pub async fn load_or_init_config_for_tenant_without_env(
     load_or_init_config_for_tenant_with_environment(tenant, project_root, |_| {}).await
 }
 
-/// 使用本地租户加载配置的兼容入口。
 pub async fn load_or_init_config() -> Result<Config> {
     load_or_init_config_for_tenant(&TenantScope::default(), None).await
 }

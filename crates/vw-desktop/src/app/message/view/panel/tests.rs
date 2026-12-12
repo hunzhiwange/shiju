@@ -1,5 +1,3 @@
-// 验证主面板消息向设置、标签、弹层和外部模块分派。
-
 use super::{ViewMessage, update};
 use crate::app::{App, Screen, message::view::MenuType};
 

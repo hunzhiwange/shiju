@@ -1,5 +1,3 @@
-//! Persistent authorization metadata only: no host tokens, document contents or images.
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -7,9 +5,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ComputerControlConfig {
-    /// Monotonic across all users so a change invalidates every in-flight snapshot.
     pub permission_version: u64,
-    /// Keys are trusted local OS user identities, never model-provided identities.
     pub users: BTreeMap<String, ComputerControlUserConfig>,
 }
 
@@ -17,12 +13,8 @@ pub struct ComputerControlConfig {
 #[serde(from = "StoredComputerControlUser")]
 #[schemars(!from, default, deny_unknown_fields)]
 pub struct ComputerControlUserConfig {
-    /// Allow otherwise unlisted native applications; explicit denial takes priority.
     pub native_apps: bool,
-    /// Additional gate, never a replacement for target authorization or OS probes.
     pub locked_use: bool,
-    /// Stable bundle IDs, not window titles. Individual allows persist independently
-    /// of the broad native-app switch; removing one falls back to that switch.
     pub applications: BTreeMap<String, GrantDecision>,
 }
 
@@ -37,8 +29,6 @@ pub enum GrantDecision {
 #[path = "computer_control_tests.rs"]
 mod computer_control_tests;
 
-// Old profiles can still carry grants for removed integrations. Consume those
-// keys only while reading, so they never affect authorization or get serialized.
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct StoredComputerControlUser {

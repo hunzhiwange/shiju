@@ -1,5 +1,4 @@
 use vw_api_app_identity::{AppId, AppInstallation, AppInstallationSource, AppRuntimeKind};
-// Observation-based display: an unreadable host is never labeled uninstalled.
 use super::catalog::CatalogRow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

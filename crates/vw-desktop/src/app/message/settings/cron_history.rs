@@ -1,4 +1,3 @@
-//! 桌面壳：运行记录可见性与项目上下文协调。
 use crate::app::{App, Message};
 use crate::app::state::CronSettingsTab;
 use iced::Task;

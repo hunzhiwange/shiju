@@ -145,7 +145,6 @@ fn acp_model_source_claude_rejects_unrepresentable_capabilities_before_publicati
         assert!(configure(&mut launch, "http://127.0.0.1:12345").is_err(), "{mode}");
         assert!(!launch.directory().join("settings.json").exists(), "{mode}");
     }
-    // The relay supports these conversions for ordinary text/tool turns.
     for (adapter, url, target) in [
         ("google", "https://example.invalid/v1", model_protocols::ModelProtocol::Gemini),
         (
@@ -293,7 +292,6 @@ fn acp_model_source_claude_history_survives_credential_revocation_and_is_scoped(
         std::time::Duration::from_secs(900),
     )
     .unwrap();
-    // A different launch identity receives a different stable state namespace.
     let mut other = AcpLaunchProfile::new(&config, other.binding.identity().clone()).unwrap();
     other.state_root = Some(root.path().to_path_buf());
     assert_ne!(other.claude_state_directory().unwrap(), state);

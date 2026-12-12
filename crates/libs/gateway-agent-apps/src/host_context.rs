@@ -1,8 +1,6 @@
-//! Authorized execution context projections and startup policy recovery.
 use crate::access;
 use vw_api_transport::TenantScope;
 
-/// Share host authorization without exposing policy records or broadening catalog grants.
 pub fn provider_config_home(
     path: Option<&std::path::Path>,
     headers: &axum::http::HeaderMap,
@@ -12,7 +10,6 @@ pub fn provider_config_home(
     access::authorize_provider_config(path, headers, tenant, target).map(|host| host.home)
 }
 
-/// Resolve discovery's local execution environment and task owner from the same grant.
 #[cfg(target_os = "macos")]
 pub fn provider_discovery_host(
     path: Option<&std::path::Path>,
@@ -36,14 +33,11 @@ pub fn provider_discovery_host(
     ))
 }
 
-/// Runs before the gateway accepts requests, without depending on a desktop page.
 #[cfg(target_os = "macos")]
 pub fn recover_providers_on_startup() -> Result<(), String> {
     if let Some(path) = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE") {
         return startup_provider_policy(std::path::Path::new(&path));
     }
-    // The configured runtime root locates existing tenant policies only. Live
-    // resource paths always come from previously persisted executor registration.
     let directory =
         config_runtime_paths::home_config_dir(&agent_paths::paths().home).join("local-apps");
     let entries = match std::fs::read_dir(directory) {
@@ -69,7 +63,6 @@ pub fn recover_providers_on_startup() -> Result<(), String> {
 }
 
 
-/// Preview needs the same authorized execution identity and existing private state root.
 pub fn provider_preview_context(
     path: Option<&std::path::Path>,
     headers: &axum::http::HeaderMap,
@@ -91,7 +84,6 @@ pub fn provider_editor_context(
         .map(|(home, root, _)| (home, root))
 }
 
-/// Resolves the principal alongside the execution paths under a single policy decision.
 pub fn provider_editor_authorization(
     path: Option<&std::path::Path>,
     headers: &axum::http::HeaderMap,
@@ -105,7 +97,6 @@ pub fn provider_editor_authorization(
     Ok((host.home, root, authorization.principal))
 }
 
-/// Native Claude checkout requires a separately authorized default login slot.
 #[cfg(target_os = "macos")]
 pub fn claude_editor_authorization(
     path: Option<&std::path::Path>,
@@ -122,7 +113,6 @@ pub fn claude_editor_authorization(
     Ok((host.home, root, authorization.principal, owns_slot))
 }
 
-/// Database-only provider operations require a host grant without opening its private file root.
 pub fn authorize_provider_config_access(
     path: Option<&std::path::Path>,
     headers: &axum::http::HeaderMap,

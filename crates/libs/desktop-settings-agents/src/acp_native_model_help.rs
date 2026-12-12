@@ -1,5 +1,3 @@
-//! Read-only, build-time native-model setup guidance for canonical ACP keys.
-
 use std::sync::OnceLock;
 
 use config_ui::DesktopLocale;
@@ -34,7 +32,6 @@ struct Entry {
     en: Steps,
 }
 
-/// Borrowed text stays valid across card redraws; no account or host state is read.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NativeModelGuide {
     pub(crate) auth: &'static str,
@@ -57,8 +54,6 @@ fn catalog() -> &'static [Entry] {
     })
 }
 
-// These origins are the reviewed public sources used by the bundled JSON.
-// Queries are unnecessary for these pages and could carry tokens or signatures.
 fn public_doc_url(url: &str) -> bool {
     if url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) || url.contains(['\\', '?', '#'])
     {

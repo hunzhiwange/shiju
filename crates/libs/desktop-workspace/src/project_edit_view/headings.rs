@@ -1,5 +1,3 @@
-//! 可选择帮助文本由宿主渲染；页面仅注入可选择帮助文本。
-
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{help as shared, panels};
 use iced::{Element, Theme, Length, widget::{text, Text, Row}};

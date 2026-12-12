@@ -1,4 +1,3 @@
-//! 专家中心共享导航与页面布局。
 use desktop_ui_controls::system_settings_common::{settings_tab_button, settings_tab_row};
 use desktop_ui_controls::system_settings_common::help::settings_click_help;
 use desktop_ui_controls::system_settings_common::tabs::settings_tab_button_with_active_help;
@@ -9,7 +8,6 @@ use iced::widget::{column, container};
 pub use crate::message::HubPage as Screen;
 #[derive(Debug, Clone)]
 pub enum Navigation { SelectSection(ExpertHubSection), OpenShijuSkills, OpenShijuApps }
-/// 在专家中心各分区、识矩技能和识矩应用之间提供一致的顶部导航。
 pub fn section_tabs<M: Clone + 'static>(
     locale: config_ui::DesktopLocale,
     selected_section: ExpertHubSection,

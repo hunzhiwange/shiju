@@ -1,5 +1,3 @@
-//! 工具执行上下文的共享状态与执行契约。
-
 pub mod decision;
 pub mod executor;
 mod pending_images;

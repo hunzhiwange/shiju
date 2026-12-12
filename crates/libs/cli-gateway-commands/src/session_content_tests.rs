@@ -1,5 +1,3 @@
-//! `session-content` 内容、UI 与状态路由测试。
-
 use std::sync::mpsc::TryRecvError;
 
 use serde_json::{Value, json};

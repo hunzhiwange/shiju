@@ -1,5 +1,3 @@
-//! 系统设置中渠道配置页面的分组界面与配置项渲染。
-
 use crate::help::{settings_group_heading_with_help};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style, rounded_action_btn_style,

@@ -1,5 +1,3 @@
-//! 从 Gateway 公开契约加载活动 TUI 的会话能力。
-
 use std::collections::HashSet;
 
 use serde_json::Value;
@@ -9,7 +7,6 @@ use cli_interaction_model::{
     AcpBackendOption, DelegateAgentOption, PermissionMode, ReasoningEffort, SessionCapabilityMatrix,
 };
 
-/// Gateway 能力加载结果；失败来源保留为可展示警告，矩阵使用安全最小值。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadedSessionCapabilities {
     pub matrix: SessionCapabilityMatrix,
@@ -17,7 +14,6 @@ pub struct LoadedSessionCapabilities {
     pub warnings: Vec<String>,
 }
 
-/// 分别读取 provider、目录配置与 ACP 配置，单个来源失败不会扩大可用能力。
 pub(crate) async fn load_session_capabilities(
     runtime: &GatewayUiRuntime,
 ) -> LoadedSessionCapabilities {

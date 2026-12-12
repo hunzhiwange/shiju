@@ -1,5 +1,3 @@
-//! OpenRouter credit balance lookup on the authorized execution host.
-
 use std::time::Duration;
 
 use reqwest::{
@@ -16,7 +14,6 @@ use app_provider_validation::validation::header_value;
 const ORIGIN: &str = "https://openrouter.ai";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// The execution host must resolve and authorize the OpenRouter management key before calling.
 pub async fn query_openrouter(api_key: &str) -> Result<UsageWallet, UsageQueryErrorCode> {
     let client = client_builder().build().map_err(transport_error)?;
     query_at(&client, ORIGIN, api_key).await

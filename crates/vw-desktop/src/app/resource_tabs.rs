@@ -1,5 +1,3 @@
-//! Project resource tabs and their placement in the panel or the main tab bar.
-
 use crate::app::message::{SearchMessage, ViewMessage, preview};
 use crate::app::message::view::panel::{self, tabs, work_browser};
 use crate::app::state::{LayoutMode, WorkResourceMode, WorkspaceMode};
@@ -578,11 +576,9 @@ fn launch(app: &mut App, id: u64, action: desktop_apps_ui::apps_tiles::Event) ->
     let count = app.navigation_tabs.open_tabs.len();
     let task = app.dispatch(message);
     let nav = &mut app.navigation_tabs;
-    // Bookmark dialogs, external windows and cancelled pickers leave the launcher intact.
     let Some(target) = nav.active_tab_id.as_ref().filter(|target| *target != &launcher) else {
         return task;
     };
-    // A newly created page takes this slot. An existing page keeps its own position.
     if nav.open_tabs.len() == count + 1
         && nav.open_tabs.last().is_some_and(|tab| &tab.id == target)
         && let Some(slot) = nav.open_tabs.iter().position(|tab| tab.id == launcher)
@@ -599,7 +595,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.navigation_panels.close_menu();
             let project = app.navigation_tabs.project_path.clone();
             let id = app.resource_tabs.push(project, Kind::New(String::new()));
-            // Create directly on the main bar. No project panel changed.
             Task::batch([show_main_tab(app, id), ui::focus_address(id)])
         }
         Event::AppMenu(id, index, point)

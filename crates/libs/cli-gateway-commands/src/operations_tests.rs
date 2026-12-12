@@ -1,5 +1,3 @@
-//! `operations` 运维接口路由、确认与敏感输入测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

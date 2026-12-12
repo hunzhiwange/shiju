@@ -1,4 +1,3 @@
-//! Authorized fixed Claude Desktop save/switch operations. No arbitrary command or file API.
 use super::*;
 use axum::{
     http::HeaderMap,
@@ -163,7 +162,6 @@ fn execute(
     }
     vw_agent_apps::providers::claude_desktop::settings(&profile)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    // Catalog-only requests do not provision host directories or transaction state.
     let mut live = None;
     if activation != ClaudeDesktopActivation::CatalogOnly {
         let mut files = ClaudeDesktopFiles::open(&home).map_err(|_| StatusCode::CONFLICT)?;

@@ -1,5 +1,3 @@
-//! 用量页布局的测试，覆盖摘要、图表、明细和响应式组合。
-//! 用例验证空数据与窄窗口下仍能构建可滚动的完整页面。
 use crate::view_test_fixture::Fixture as App;
 use session_ui_types::ChatSession;
 use crate::view_types::UsageModelInfo;

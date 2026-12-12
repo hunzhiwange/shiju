@@ -3,7 +3,6 @@ use vw_api_transport::{ProjectId, common::TimestampMs};
 
 use crate::{AgentSchedulerTaskPropertyChanges, AgentSchedulerTaskResolution, AgentSchedulerTaskType};
 
-/// Initial task board details supplied in the scoped task create request metadata.
 pub const TASK_BOARD_CREATE_DETAILS_METADATA_KEY: &str = "task_board.create_details";
 pub const MAX_TASK_ATTACHMENT_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_TASK_ATTACHMENTS: usize = 10;
@@ -109,7 +108,6 @@ pub enum AgentSchedulerTaskReplySession {
 pub struct AgentSchedulerTaskCollaborationDto {
     pub start_date: Option<String>,
     pub due_date: Option<String>,
-    // None preserves local subscriptions for tasks without a shared follower list.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follower_ids: Option<Vec<String>>,
     pub comments: Vec<AgentSchedulerTaskCommentDto>,
@@ -130,7 +128,6 @@ pub struct AgentSchedulerTaskTimeTracking {
     pub ended_at_ms: Option<TimestampMs>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimate_minutes: Option<u32>,
-    // Older records contain only the whole-minute fields.
     #[serde(skip_serializing_if = "is_zero")]
     pub estimate_second_remainder: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -205,7 +202,6 @@ impl AgentSchedulerTaskWorkLog {
     }
 }
 
-/// All ranges are half-open and use the viewer's calendar boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerWorkLogsQuery {
     pub start_ms: TimestampMs,
@@ -213,7 +209,6 @@ pub struct AgentSchedulerWorkLogsQuery {
     pub summary_start_ms: TimestampMs,
     pub summary_end_ms: TimestampMs,
     pub summary_split_ms: Option<TimestampMs>,
-    /// Include project AI entries in the list and its display totals.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_ai: bool,
 }
@@ -290,7 +285,6 @@ fn is_zero(remainder: &u8) -> bool {
 pub enum AgentSchedulerTaskIssueLink {
     Task {
         task_id: String,
-        /// Omitted for tasks in the source project.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_id: Option<ProjectId>,
     },
@@ -344,7 +338,6 @@ pub struct AgentSchedulerTaskAgentCommentDto {
     pub agent_binding: Option<vw_api_chat_identity::SessionAgentIdentity>,
 }
 
-/// Direct ACP targets retain their existing backend IDs. Profile targets carry a profile name.
 pub const TASK_REPLY_PROFILE_PREFIX: &str = "profile:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,7 +359,6 @@ pub struct AgentSchedulerTaskReplyDelivery {
     pub execution: Option<AgentSchedulerTaskReplyOptions>,
 }
 
-/// Omitted fields inherit the selected agent's defaults. Empty resource lists are explicit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentSchedulerTaskReplyOptions {
@@ -412,7 +404,6 @@ pub struct AgentSchedulerTaskAgentTurnDto {
     pub agent: String,
     pub session_id: String,
     pub status: AgentSchedulerTaskAgentTurnStatus,
-    /// Display identity of the reply session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_binding: Option<vw_api_chat_identity::SessionAgentIdentity>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -426,7 +417,6 @@ pub struct AgentSchedulerTaskReplyExecutionDto {
     pub duration_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at_ms: Option<TimestampMs>,
-    /// Model reported by the reply execution, when available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub steps: Vec<AgentSchedulerTaskReplyStepDto>,

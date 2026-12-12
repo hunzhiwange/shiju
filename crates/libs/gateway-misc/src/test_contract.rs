@@ -1,5 +1,3 @@
-//! Metadata and catalog contracts using the caller's real host services.
-//! These are integration assertions, not simulated admission or standalone unit tests.
 use crate::{command_list, agent_list, skill_list, AgentListQuery};
 use crate::host::{MiscHost, InstanceQuery};
 use axum::{Json, extract::{Extension, Query}, http::HeaderMap};

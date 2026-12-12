@@ -1,4 +1,3 @@
-//! Verify length termination through the real OpenAI-compatible HTTP parser.
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;

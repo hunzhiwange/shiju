@@ -1,4 +1,3 @@
-//! Domain assertions executed through the concrete native stream and fixture ports.
 use crate::stream::*;
 use vw_api_chat::chat::GatewayChatStreamRequest;
 use crate::stream_runtime_acceptance_host::RuntimeAcceptanceHost;

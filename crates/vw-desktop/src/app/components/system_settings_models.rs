@@ -1,5 +1,3 @@
-//! 组合模型设置子页，并将领域消息与弹窗映射到桌面壳。
-
 use crate::app::components::system_settings_common::settings_modal_overlay;
 use crate::app::message::settings::{ModelConfigTabMessage, SettingsMessage};
 use crate::app::state::ModelConfigTab;
@@ -19,7 +17,6 @@ pub(super) fn active_tab_save_error(app: &App) -> Option<&str> {
     }
 }
 
-/// 渲染模型配置页及其内部标签。
 pub fn view(app: &App) -> Element<'_, Message> {
     let active_tab = app.model_settings.active_tab;
     let content = match active_tab {
@@ -76,7 +73,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     )
 }
 
-/// 委派模型目录视图。
 pub fn main_view(app: &App) -> Element<'_, Message> {
     desktop_settings_providers::models_view::main_view(&app.model_settings, view_style(app))
         .map(map_view_message)

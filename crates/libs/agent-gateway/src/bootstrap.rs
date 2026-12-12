@@ -1,10 +1,8 @@
-//! Provider fallback and bind policy used by the gateway host composition.
 use agent_config::runtime::Config;
 use model_types::Provider;
 use std::sync::Arc;
 use anyhow::Result;
 use gateway_pairing::pairing::is_public_bind;
-// Keep management and health endpoints available when the default provider is unusable.
 pub fn gateway_provider(config: &Config) -> Arc<dyn Provider> {
     let result = agent_providers::create_resilient_provider_with_options(
         config.default_provider.as_deref().unwrap_or("openrouter"),
@@ -26,7 +24,6 @@ pub fn gateway_provider(config: &Config) -> Arc<dyn Provider> {
     match result {
         Ok(provider) => Arc::from(provider),
         Err(_) => {
-            // Factory errors may contain configured URLs or credentials; do not log them.
             tracing::warn!("Skipping unavailable default provider; gateway will continue starting");
             Arc::new(UnavailableGatewayProvider)
         }

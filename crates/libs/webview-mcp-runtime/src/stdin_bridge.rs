@@ -1,4 +1,3 @@
-//! Forward bounded parent messages into the native event loop.
 use std::io::{self, BufRead};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use tao::event_loop::EventLoopProxy;

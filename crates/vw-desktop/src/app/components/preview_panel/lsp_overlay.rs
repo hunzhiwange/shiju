@@ -1,9 +1,7 @@
-//! LSP 覆盖层的桌面消息装配。
 #[cfg(not(target_arch = "wasm32"))]
 use crate::app::{App, Message, message::PreviewMessage};
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 将编辑器叠加层消息映射为应用预览消息。
 pub(super) fn map_lsp_overlay_message(msg: iced_code_editor::LspOverlayMessage) -> Message {
     use iced_code_editor::LspOverlayMessage;
 

@@ -1,5 +1,3 @@
-//! 处理账号登录、切换、资料更新及凭据同步的消息状态转换。
-
 #[cfg(test)]
 use crate::app::account::{
     AccountOrigin, AccountPasswordDraft, AccountPasswordField, AccountPasswordInput,

@@ -1,8 +1,3 @@
-//! 验证 ACP 会话类型与 TypeScript 兼容的 JSON 形状。
-//!
-//! 这些断言保护跨语言契约：枚举使用 TS 风格 union，记录结构保留 camelCase
-//! 字段名，权限模式序列化为既有字面量。
-
 use std::collections::HashMap;
 
 use serde_json::json;
@@ -15,7 +10,6 @@ use vw_api_tools::{ToolResultContentDto, ToolResultDto};
 
 #[test]
 fn session_message_serializes_ts_style_union_shapes() {
-    // 同时覆盖用户消息、助手消息和工具结果，避免只验证浅层枚举标签。
     let user_message = SessionMessage::User(SessionUserMessage {
         id: "user-1".to_string(),
         content: vec![SessionUserContent::Text("hello".to_string())],
@@ -107,8 +101,6 @@ fn session_message_serializes_ts_style_union_shapes() {
 
 #[test]
 fn session_record_serializes_ts_field_names() {
-    // SessionRecord 的 Rust 字段名是 snake_case，但外部 API 仍依赖 TS 端的
-    // camelCase 名称；这里固定该边界形状，避免持久化/前端读取回归。
     let record = SessionRecord {
         schema: SESSION_RECORD_SCHEMA.to_string(),
         vwacp_record_id: "record-1".to_string(),

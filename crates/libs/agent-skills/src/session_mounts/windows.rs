@@ -44,7 +44,6 @@ pub(super) fn open_read_only(path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
-/// Copy into the private view and keep the copies open for shared read only.
 pub(super) fn project(
     source: &Path,
     destination: &Path,

@@ -1,4 +1,3 @@
-//! Backend-advertised session options, using the shared settings modal controls.
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::animated_switch::animated_switch;
 use desktop_ui_controls::system_settings_common::{
@@ -28,7 +27,6 @@ pub enum Action {
     AcpModelSourceSelected(vw_api_acp_model::acp_model_source::AcpModelSource),
 }
 
-/// Borrowed ACP option inputs; the desktop retains request execution and persistence.
 pub struct OptionsState<'a> {
     pub i18n: I18n,
     pub acp_agent: Option<&'a str>,
@@ -58,7 +56,6 @@ fn options_editable(runtime: &OptionsState<'_>) -> bool {
 }
 
 fn can_confirm_current_option(runtime: &OptionsState<'_>, kind: &AcpOptionKind) -> bool {
-    // Copilot may display the first level before an explicit selection has been saved.
     runtime.acp_agent == Some("copilot")
         && runtime.acp_options.acp_model_source
             == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
@@ -139,7 +136,6 @@ pub fn with_modal<'a, Message: Clone + 'static>(
                 .style(settings_muted_text_style),
         );
     }
-    // Managed sessions can expose saved reasoning options between connections.
     let options =
         runtime.acp_options.options.iter().filter(|option| option.kind != AcpOptionKind::Mode);
     if options.clone().next().is_none() {

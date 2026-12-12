@@ -1,5 +1,3 @@
-//! Display order shared by the project lists.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -43,7 +41,6 @@ impl ProjectOrder {
         projects.sort_by_cached_key(|&(path, name)| {
             (!self.is_pinned(path), name.to_lowercase(), path)
         });
-        // Replace only the selected ranks within each pin group.
         for (slot, (path, _)) in paths
             .iter_mut()
             .filter(|path| selected.contains(**path))

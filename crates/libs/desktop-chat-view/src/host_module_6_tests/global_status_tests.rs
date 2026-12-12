@@ -105,7 +105,6 @@ async fn global_status_spinner_rotates_at_text_height() {
             spinner_top = spinner_top.min((first as f32 + 0.5) / 2.0 - text_center);
             spinner_bottom = spinner_bottom.max((last as f32 + 0.5) / 2.0 - text_center);
         }
-        // The full animation rotates around the text center.
         let offset = (spinner_top + spinner_bottom) / 2.0;
         assert!(offset.abs() <= 0.5, "theme {theme:?}, spinner offset {offset}");
     }

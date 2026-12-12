@@ -1,7 +1,6 @@
 use super::file_search::{fuzzy_subsequence_score, trailing_token};
 use std::collections::BTreeSet;
 use serde_json::Value;
-/// Slash 面板条目类别，顺序固定为 Skills → Tools → MCP → Models → ACP。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SlashPaletteKind {
     Skill,
@@ -27,12 +26,9 @@ impl SlashPaletteKind {
     }
 }
 
-/// 空查询时每组默认可见条目数。
 pub const SLASH_PALETTE_DEFAULT_VISIBLE: usize = 3;
-/// 每组匹配结果上限。
 pub const SLASH_PALETTE_MAX_PER_KIND: usize = 50;
 
-/// 单个 slash 候选项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashPaletteEntry {
     pub kind: SlashPaletteKind,
@@ -41,7 +37,6 @@ pub struct SlashPaletteEntry {
     pub description: Option<String>,
 }
 
-/// 构建候选时使用的原始输入项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashPaletteCandidate {
     pub id: String,
@@ -49,7 +44,6 @@ pub struct SlashPaletteCandidate {
     pub description: Option<String>,
 }
 
-/// 一个类别分区的可见结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashPaletteSection {
     pub kind: SlashPaletteKind,
@@ -57,7 +51,6 @@ pub struct SlashPaletteSection {
     pub hidden_count: usize,
 }
 
-/// 构建分组结果时的全部候选池。
 #[derive(Debug, Clone, Default)]
 pub struct SlashPaletteCandidates {
     pub skills: Vec<SlashPaletteCandidate>,
@@ -247,7 +240,6 @@ pub fn slash_palette_scroll_row(
     let mut flat_index = 0usize;
 
     for section in sections {
-        // section header
         row += 1;
         for _entry in &section.entries {
             if flat_index == selected_index {
@@ -259,7 +251,6 @@ pub fn slash_palette_scroll_row(
         if section.hidden_count > 0 {
             row += 1;
         }
-        // trailing spacer
         row += 1;
     }
 

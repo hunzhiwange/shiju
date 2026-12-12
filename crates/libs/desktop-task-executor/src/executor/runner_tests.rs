@@ -488,7 +488,6 @@ fn gateway_timeout_retry_exhausts_attempts_and_reports_last_error() {
         },
     );
 
-    // 初始 1 次 + 最大 continue 重试次数。
     assert_eq!(calls, 1 + super::TASK_GATEWAY_CONTINUE_RETRY_MAX_ATTEMPTS);
     let error = result.expect_err("exhausted retries should fail");
     assert!(error.contains("重试"));
@@ -516,7 +515,6 @@ fn gateway_timeout_retry_stops_on_non_retryable_error_during_continue() {
         },
     );
 
-    // 首次空窗触发一次 continue 重试，重试遇到不可重试错误后立即停止。
     assert_eq!(calls.len(), 2);
     assert_eq!(result.as_ref().map_err(String::as_str), Err("权限被拒绝"));
 }
@@ -583,7 +581,6 @@ fn acp_spawn_no_such_file_error_is_spawn_retryable() {
         "failed to spawn acp agent process: No such file or directory (os error 2)"
     ));
     assert!(super::is_gateway_spawn_retry_error("acp command is empty"));
-    // 运行期超时与权限错误不应被当作启动失败。
     assert!(!super::is_gateway_spawn_retry_error("gateway stream idle timeout"));
     assert!(!super::is_gateway_spawn_retry_error("权限被拒绝"));
 }
@@ -611,7 +608,6 @@ fn spawn_failure_restarts_with_fresh_session_and_original_prompt() {
     );
 
     assert_eq!(result.as_deref(), Ok("done"));
-    // 重试必须沿用原始提示并以全新会话重新拉起进程，而不是 continue 死会话。
     assert_eq!(
         calls,
         vec![
@@ -644,7 +640,6 @@ fn spawn_failure_exhausts_attempts_and_reports_error() {
         },
     );
 
-    // 初始 1 次 + 最大 spawn 重试次数。
     assert_eq!(calls, 1 + super::TASK_GATEWAY_SPAWN_RETRY_MAX_ATTEMPTS);
     let error = result.expect_err("exhausted spawn retries should fail");
     assert!(error.contains("os error 2"));
@@ -672,7 +667,6 @@ fn spawn_failure_then_idle_timeout_falls_through_to_continue_retry() {
     );
 
     assert_eq!(result.as_deref(), Ok("done"));
-    // 先因启动失败重新拉起一次（Fresh），随后空窗超时切换到 continue。
     assert_eq!(
         calls,
         vec![

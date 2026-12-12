@@ -1,4 +1,3 @@
-//! Resource targets are shared by project panels and tabs moved to the main bar.
 use super::{App, Kind, Message, Tab, absolute_file_path, active, find_mut, work_browser};
 use gateway_desktop_settings::{
     PROJECT_RESOURCE_TABS_PREF_KEY as KEY, ProjectResourceTab as Target,
@@ -92,8 +91,6 @@ fn take_changes(app: &mut App) -> Map<String, Value> {
 
 pub(crate) fn restore(app: &mut App, cfg: &Value) {
     let state = &mut app.resource_tabs;
-    // Merge once, before the first write. Keep early local opens, and never replay a
-    // stale bootstrap after a user has closed a tab.
     if state.preferences_loaded {
         return;
     }
@@ -139,7 +136,6 @@ pub(crate) fn restore(app: &mut App, cfg: &Value) {
     }
 }
 
-// Selection can also change through a bulk close or a move to the main tab bar.
 fn activate_browser(app: &mut App) -> Task<Message> {
     if let Some(id) = active(app)
         && let Some(tab) = find_mut(app, id)
@@ -168,7 +164,6 @@ pub(crate) fn sync(app: &mut App, fields: &mut Map<String, Value>) -> Task<Messa
 
 pub(crate) fn clear_for_gateway_change(app: &mut App) -> bool {
     let mut removed_active = false;
-    // Only standalone editor documents are independent of the gateway account.
     let standalone_files: HashSet<_> = app.resource_tabs.tabs.iter()
         .filter(|tab| tab.project.is_none() && matches!(tab.kind, Kind::File(_)))
         .map(|tab| tab.id)
@@ -184,8 +179,6 @@ pub(crate) fn clear_for_gateway_change(app: &mut App) -> bool {
         removed_active |= nav.active_tab_id.as_ref() == Some(&tab.id);
         false
     });
-    // Keep IDs monotonic so old UI events cannot target a new gateway's tabs. The shared
-    // editor owns unsaved documents. Closing it here could send an autosave to the new gateway.
     for tab in std::mem::take(&mut app.resource_tabs.tabs) {
         if standalone_files.contains(&tab.id) {
             app.resource_tabs.tabs.push(tab);

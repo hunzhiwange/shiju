@@ -1,5 +1,3 @@
-//! 后台网关请求执行。
-
 use session_ui_types::ChatRole;
 use super::{
     ActiveStream,
@@ -474,7 +472,6 @@ pub(super) fn spawn_workflow_resume(
     });
 }
 
-/// 只捕获独立 runtime 快照；每个 runner 至多有一个列表请求在途。
 pub(super) fn spawn_session_candidates(
     runtime: GatewayUiRuntime,
     generation: u64,

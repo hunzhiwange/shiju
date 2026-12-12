@@ -1,4 +1,3 @@
-//! 有界工具目录分页；拒绝循环游标，不返回不完整目录。
 use anyhow::{Result, bail};
 use rmcp::{
     Peer, RoleClient,

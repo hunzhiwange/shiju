@@ -1,5 +1,3 @@
-//! Local environment formatting and model prompt contracts.
-
 use super::*;
 use serde_json::json;
 

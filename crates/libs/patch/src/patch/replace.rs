@@ -1,5 +1,3 @@
-//! 补丁替换推导模块，负责根据上下文块计算新文件内容和统一 diff 预览。
-
 use std::fs;
 use std::path::Path;
 
@@ -200,9 +198,6 @@ fn generate_unified_diff(old_content: &str, new_content: &str) -> String {
     if has_changes { diff } else { String::new() }
 }
 
-/// 提供 derive new contents from chunks 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 pub fn derive_new_contents_from_chunks(
     file_path: &Path,
     chunks: &[UpdateFileChunk],

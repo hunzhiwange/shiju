@@ -1,5 +1,3 @@
-//! Volcengine Ark control-plane V4 request signing.
-
 use std::fmt::Write;
 
 use chrono::{DateTime, Utc};
@@ -16,8 +14,6 @@ const SERVICE: &str = "ark";
 const CONTENT_TYPE: &str = "application/json; charset=utf-8";
 const SIGNED_HEADERS: &str = "host;x-date;x-content-sha256;content-type";
 
-/// Builds a signed POST for the Ark usage endpoint using credentials resolved by the caller.
-/// The request contains the same query and body bytes used by the signer.
 pub fn sign_volcengine_request(
     access_key_id: &str,
     secret_access_key: &str,
@@ -52,7 +48,6 @@ pub fn sign_volcengine_request(
     let short_date = now.format("%Y%m%d").to_string();
     let payload_hash = lower_hex(&Sha256::digest(body));
 
-    // Volcengine signs these headers in protocol order.
     let canonical_request = format!(
         "POST\n/\n{query}\nhost:{HOST}\nx-date:{date}\nx-content-sha256:{payload_hash}\ncontent-type:{CONTENT_TYPE}\n\n{SIGNED_HEADERS}\n{payload_hash}"
     );

@@ -1,5 +1,3 @@
-//! 本地与当前租户插件技能的宿主组合及兼容入口。
-
 use std::path::Path;
 
 mod agent_metadata;
@@ -49,7 +47,6 @@ pub(crate) use agent_skills::local_sources::{
 
 pub use agent_skills::catalog::{load_skills, skills_dir};
 
-/// Compose local and active-tenant plugin inventories using runtime configuration.
 pub fn load_skills_with_config(
     workspace: &Path,
     config: &crate::app::agent::config::Config,
@@ -81,36 +78,10 @@ pub(crate) fn load_project_skills_with_config(
     agent_skills::catalog::load_project_skills_with_config(workspace, &config.skills)
 }
 
-/// 初始化工作空间技能目录；已存在时不重复创建，目录或文件写入失败时返回错误。
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use std::path::Path;
-/// use vibewindow::app::agent::skills::init_skills_dir;
-///
-/// let workspace = Path::new("/path/to/workspace");
-/// init_skills_dir(workspace).expect("初始化技能目录失败");
-/// ```
 pub fn init_skills_dir(workspace_dir: &Path) -> anyhow::Result<()> {
     init::init_skills_dir(workspace_dir)
 }
 
-/// 执行技能管理命令，使用当前配置中的宿主技能库存。
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use vibewindow::app::agent::skill::SkillCommands;
-/// use vibewindow::app::agent::config::Config;
-/// use vibewindow::app::agent::skills::handle_command;
-/// use std::path::Path;
-///
-/// let workspace = Path::new("/path/to/workspace");
-/// let config = Config::load(workspace).unwrap();
-/// let command = SkillCommands::List;
-/// handle_command(command, &config).expect("命令执行失败");
-/// ```
 pub fn handle_command(
     command: crate::app::agent::skill::SkillCommands,
     config: &crate::app::agent::config::Config,
@@ -118,7 +89,6 @@ pub fn handle_command(
     cli::handle_command(command, config)
 }
 
-/// Load the same inbound session sources for catalog refresh and native invocation.
 pub(crate) fn load_session_skills(
     workspace: &Path,
     config: &crate::config::Config,

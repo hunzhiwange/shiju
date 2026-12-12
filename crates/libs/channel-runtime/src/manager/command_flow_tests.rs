@@ -40,7 +40,6 @@ async fn help_flow(platform: &str, instance: &str, target: &str, thread: Option<
     process_channel_message(ctx.clone(), msg, CancellationToken::new()).await;
     let sent = channel.sent_contents().await;
     assert!(sent.last().unwrap().contains("/project [稳定ID|default]"));
-    // processor 入口必须先创建并登记会话；没有会话即没有模型执行。
     assert!(!sender_session_store().lock().unwrap().contains_key(&snapshot.scope));
     assert!(ctx.conversation_histories.lock().unwrap().is_empty());
     assert!(ctx.route_overrides.lock().unwrap().is_empty());

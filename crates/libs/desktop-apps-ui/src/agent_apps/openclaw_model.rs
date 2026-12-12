@@ -1,4 +1,3 @@
-//! Section-only model editor. Configuration text remains owned by the gateway.
 use vw_api_openclaw_settings::*;
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error, success};
 type Message = Event;

@@ -1,5 +1,3 @@
-//! 处理模型提供商设置子模块的目录、认证和连接状态。
-
 #[cfg(test)]
 use model_catalog_types as raw_model_provider;
 #[cfg(test)]

@@ -1,5 +1,3 @@
-//! Workflow 网关路由。
-
 use axum::{
     Json, Router,
     extract::{Extension, Path, State},
@@ -43,7 +41,6 @@ pub(super) const WORKFLOW_SSE_NODE_OUTPUT_MAX_CHARS: usize = 12_000;
 pub(super) const WORKFLOW_INPUT_FULL_ACCESS: &str = "__vw_full_access";
 pub(super) const WORKFLOW_INPUT_ROOT: &str = "__vw_root";
 
-/// Host supplies its existing runtime assembly; state and event types remain concrete.
 pub struct RuntimeFactory<S>(pub fn(&S, TenantScope, &WorkflowRunRequest) -> Result<WorkflowRuntime, ApiError>);
 impl<S> Clone for RuntimeFactory<S> { fn clone(&self) -> Self { Self(self.0) } }
 

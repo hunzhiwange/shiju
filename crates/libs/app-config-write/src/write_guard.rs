@@ -1,8 +1,3 @@
-//! Host-local supplier configuration writes, independent of tenant identity.
-//!
-//! Callers must authorize the directory before locking and retain the guard for
-//! the entire read/prepare/commit transaction. External processes and other
-//! executor processes do not participate. No network/file API is exposed here.
 pub use crate::WriteError;
 use std::{
     collections::HashSet,
@@ -32,9 +27,7 @@ pub enum FilePrivacy {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum LockKey {
-    // This static table belongs to the actual local executor, not a client host ID.
     App(AppId),
-    // Aliased paths/host IDs/tenants cannot bypass physical directory ownership.
     Directory(u64, u64),
 }
 
@@ -52,10 +45,6 @@ pub struct AppWriteGuard {
     keys: Vec<LockKey>,
 }
 
-/// Non-reentrant, blocking lock. Call outside async runtime workers. Same-app
-/// writes across directories and different apps sharing a directory serialize.
-/// The already-authorized directory must exist; the final component cannot be
-/// a symlink. Parent traversal/host authorization remain the caller's boundary.
 pub fn lock_app(app: AppId, directory: &Path) -> Result<AppWriteGuard, WriteError> {
     let directory = OpenOptions::new()
         .read(true)
@@ -65,7 +54,6 @@ pub fn lock_app(app: AppId, directory: &Path) -> Result<AppWriteGuard, WriteErro
     lock_directory(app, directory)
 }
 
-/// Executor-defined logical names map to validated direct children, never request paths.
 #[derive(Debug)]
 pub struct DirectoryTarget {
     pub key: OsString,
@@ -129,7 +117,6 @@ impl Drop for AppWriteGuard {
 }
 
 impl AppWriteGuard {
-    /// Retained physical directory for the restricted host-side Codex daemon probe.
     pub fn retained_directory(&self) -> &File {
         &self.directory
     }
@@ -140,12 +127,6 @@ impl AppWriteGuard {
             _ => unreachable!(),
         }
     }
-    /// Atomically replaces one direct child of the authorized directory. Private
-    /// files become exactly 0600; shared files retain existing rwx permissions,
-    /// new shared files start 0600. No directory creation or arbitrary paths.
-    /// A failed preparation/rename preserves the destination and removes staging.
-    /// Mutable access prevents sharing a guard for concurrent writes.
-    /// Durability/pending and external-write conflict checks belong to transactions.
     pub fn write(
         &mut self,
         name: &OsStr,
@@ -205,7 +186,6 @@ pub fn read_staged(directory: &File, name: &OsStr) -> Result<Option<Vec<u8>>, Wr
 }
 
 fn read_child(directory: &File, name: &CString) -> Result<Option<Vec<u8>>, WriteError> {
-    // SAFETY: retained directory descriptor and validated C string.
     let raw = unsafe {
         libc::openat(
             directory.as_raw_fd(),
@@ -220,7 +200,6 @@ fn read_child(directory: &File, name: &CString) -> Result<Option<Vec<u8>>, Write
             Err(WriteError::InvalidResource)
         };
     }
-    // SAFETY: newly owned descriptor from openat.
     let file = unsafe { File::from_raw_fd(raw) };
     let metadata = file.metadata().map_err(|_| WriteError::Io)?;
     if !metadata.is_file() || metadata.len() > 1024 * 1024 {
@@ -235,7 +214,6 @@ fn read_child(directory: &File, name: &CString) -> Result<Option<Vec<u8>>, Write
 }
 
 #[cfg(target_os = "macos")]
-/// Stage a private replacement in a directory already anchored by its owner.
 pub fn prepare_private_child<'a>(
     directory: &'a File,
     name: &OsStr,
@@ -253,12 +231,10 @@ pub fn prepare<'a>(
     let name = checked_name(name)?;
     let fd = directory.as_raw_fd();
     let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: owned directory fd and valid C string; fstatat initializes stat on success.
     let result = unsafe {
         libc::fstatat(fd, name.as_ptr(), metadata.as_mut_ptr(), libc::AT_SYMLINK_NOFOLLOW)
     };
     let existing = if result == 0 {
-        // SAFETY: successful fstatat initialized the entire stat.
         let metadata = unsafe { metadata.assume_init() };
         if metadata.st_mode & libc::S_IFMT != libc::S_IFREG {
             return Err(WriteError::InvalidResource);
@@ -274,7 +250,6 @@ pub fn prepare<'a>(
         FilePrivacy::Shared => existing.unwrap_or(0o600),
     };
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    // create_new relative to the retained directory fd; never follow a temp symlink.
     for _ in 0..32 {
         let temp = CString::new(format!(
             ".shiju-live-{}-{}",
@@ -285,7 +260,6 @@ pub fn prepare<'a>(
         if temp == name {
             continue;
         }
-        // SAFETY: both C string and fd are valid; returned fd is uniquely owned below.
         let raw = unsafe {
             libc::openat(
                 fd,
@@ -300,7 +274,6 @@ pub fn prepare<'a>(
             }
             return Err(WriteError::Io);
         }
-        // SAFETY: openat returned a newly owned file descriptor.
         let mut file = unsafe { File::from_raw_fd(raw) };
         let staged = file
             .write_all(bytes)
@@ -314,7 +287,6 @@ pub fn prepare<'a>(
             delete: false,
         });
         if result.is_err() {
-            // SAFETY: unlinkat removes only this call's exclusive temporary file.
             unsafe {
                 libc::unlinkat(fd, temp.as_ptr(), 0);
             }
@@ -325,7 +297,6 @@ pub fn prepare<'a>(
 }
 
 fn checked_name(name: &OsStr) -> Result<CString, WriteError> {
-    // Keep target names disjoint from every temporary in a multi-file batch.
     if name.as_bytes().starts_with(b".shiju-live-") {
         return Err(WriteError::InvalidResource);
     }
@@ -338,7 +309,6 @@ fn checked_name(name: &OsStr) -> Result<CString, WriteError> {
     CString::new(name.as_bytes()).map_err(|_| WriteError::InvalidResource)
 }
 
-/// Borrows the retained directory; the caller's guard cannot be released first.
 pub struct PreparedWrite<'a> {
     pub directory: &'a File,
     pub temp: CString,
@@ -347,9 +317,7 @@ pub struct PreparedWrite<'a> {
     pub delete: bool,
 }
 impl PreparedWrite<'_> {
-    /// Preserve history timestamps before publication; never reopen the target.
     pub fn set_modified(&self, modified: std::time::SystemTime) -> Result<(), WriteError> {
-        // SAFETY: retained directory and exclusively created staging name.
         let raw = unsafe {
             libc::openat(
                 self.directory.as_raw_fd(),
@@ -360,7 +328,6 @@ impl PreparedWrite<'_> {
         if raw < 0 {
             return Err(WriteError::Io);
         }
-        // SAFETY: newly owned descriptor returned by openat.
         let file = unsafe { File::from_raw_fd(raw) };
         file.set_times(fs::FileTimes::new().set_modified(modified))
             .and_then(|()| file.sync_all())
@@ -373,7 +340,6 @@ impl PreparedWrite<'_> {
     pub fn publish(&self) -> Result<(), WriteError> {
         let fd = self.directory.as_raw_fd();
         if self.delete {
-            // SAFETY: retained directory and validated direct child, never follows links.
             if unsafe { libc::unlinkat(fd, self.name.as_ptr(), 0) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::NotFound
             {
@@ -381,7 +347,6 @@ impl PreparedWrite<'_> {
             }
             return Ok(());
         }
-        // SAFETY: owned directory descriptor and validated direct child names.
         if unsafe { libc::renameat(fd, self.temp.as_ptr(), fd, self.name.as_ptr()) } == 0 {
             Ok(())
         } else {
@@ -394,7 +359,6 @@ impl Drop for PreparedWrite<'_> {
         if self.retain {
             return;
         }
-        // SAFETY: remove only our exclusive temp; after rename it is absent.
         unsafe {
             libc::unlinkat(self.directory.as_raw_fd(), self.temp.as_ptr(), 0);
         }

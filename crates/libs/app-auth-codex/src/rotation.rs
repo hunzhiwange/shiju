@@ -1,8 +1,6 @@
-//! Pure generation comparison for already validated Codex credential bundles.
 use crate::identity::{parse_codex_jwt_claims, token_subject, workspace_id};
 use serde_json::Value;
 
-/// Both bundles have already passed the private credential file schema check.
 pub fn should_adopt_cli_rotation(managed: &Value, live: &Value) -> Result<bool, String> {
     let last_refresh = |auth: &Value| {
         let date = auth["last_refresh"].as_str()?;
@@ -12,7 +10,6 @@ pub fn should_adopt_cli_rotation(managed: &Value, live: &Value) -> Result<bool, 
     let old_date = last_refresh(managed);
     let live_date = last_refresh(live);
     let same_tokens = managed["tokens"] == live["tokens"];
-    // Unchanged material can establish a date for a legacy bundle.
     if same_tokens && live_date <= old_date {
         return Ok(false);
     }

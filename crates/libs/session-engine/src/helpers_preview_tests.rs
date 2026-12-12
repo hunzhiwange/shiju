@@ -1,10 +1,7 @@
-//! 纯响应预览的凭据清理、字符边界与 ACP 判定。
-
 use super::{is_acp_request, response_preview, should_execute_structured_tool_calls_locally};
 use serde_json::json;
 
 #[test]
-// 预览先清理凭据再截断，避免秘密在截断边界附近残留。
 fn response_preview_trims_scrubs_credentials_and_truncates() {
     let secret = "abcdefghijklmnopqrstuvwxyz";
     let preview = response_preview(&format!("  token={secret}  "));

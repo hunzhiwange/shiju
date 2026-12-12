@@ -5,10 +5,6 @@ use vw_gateway_client::{GatewayChatStreamEvent, GatewayStreamAttemptResult, Gate
 use std::sync::atomic::{AtomicBool, Ordering};
 
 impl GatewayUiRuntime {
-    /// 以异步方式发起聊天流，并把 gateway 事件规整为 `UiRuntimeEvent`。
-    ///
-    /// 返回值始终是统一的终态控制事件，用于让上层明确区分
-    /// done、cancel、timeout 与 error。
     pub async fn stream_chat(
         &self,
         body: &GatewayChatStreamRequest,
@@ -40,7 +36,6 @@ impl GatewayUiRuntime {
         finalize_stream_terminal(result, terminal)
     }
 
-    /// 以阻塞方式发起聊天流，并把 gateway 事件规整为 `UiRuntimeEvent`。
     #[cfg(not(target_arch = "wasm32"))]
     #[cfg(test)]
     pub(crate) fn stream_chat_blocking(
@@ -77,7 +72,6 @@ impl GatewayUiRuntime {
         finalize_stream_terminal(result, terminal)
     }
 
-    /// Reconnect once using the original request and its last delivered SSE sequence.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn stream_chat_resumable_blocking(
         &self,
@@ -123,14 +117,12 @@ impl GatewayUiRuntime {
                     Err(error) => first_error = Some(error),
                     Ok(GatewayStreamAttemptResult::Incomplete) => {}
                 }
-                // A replay from sequence zero must also require an existing server request.
                 last_event_id = Some(last_event_id.unwrap_or_default());
             }
             unreachable!("the final stream attempt always returns");
         })
     }
 
-    /// Stops exactly one resumable chat stream by its stable request ID.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn chat_stream_stop_blocking(&self, request_id: &str) -> Result<bool, String> {
         block_on_gateway(gateway_session::GatewaySessionClient::new(self.client.transport().clone()).chat_stream_stop(request_id))

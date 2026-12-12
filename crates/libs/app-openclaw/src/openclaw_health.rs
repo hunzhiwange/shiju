@@ -1,5 +1,3 @@
-//! Read-only configuration diagnostics. Callers authorize configuration access
-//! and supply the trusted execution host HOME; no ambient HOME fallback.
 use app_provider_native::providers::{live::{patch_json5::object_value, write_guard::WriteError}, openclaw};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,14 +16,11 @@ fn warning(code: &str, message: &str, path: &str) -> OpenClawHealthWarning {
     }
 }
 
-/// Missing files yield no warnings; read/permission failures remain errors.
-/// Uses the existing descriptor-based provider reader without creating files.
 pub fn scan_openclaw_config_health(home: &Path) -> Result<Vec<OpenClawHealthWarning>, WriteError> {
     let source = openclaw::read(home)?;
     Ok(scan_openclaw_health_from_bytes(source.as_deref()))
 }
 
-/// Shared JSON5 parser details and input values are excluded from diagnostics.
 pub fn scan_openclaw_health_from_bytes(source: Option<&[u8]>) -> Vec<OpenClawHealthWarning> {
     let Some(source) = source else { return Vec::new() };
     match object_value(source) {
@@ -34,7 +29,6 @@ pub fn scan_openclaw_health_from_bytes(source: Option<&[u8]>) -> Vec<OpenClawHea
     }
 }
 
-/// Diagnostics preserve source branch semantics and never mutate configuration.
 pub fn scan_openclaw_health_from_value(config: &Value) -> Vec<OpenClawHealthWarning> {
     let mut warnings = Vec::new();
     if let Some(profile) = config.pointer("/tools/profile").and_then(Value::as_str)

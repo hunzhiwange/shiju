@@ -116,8 +116,6 @@ async fn connect_to_queue_owner_returns_none_after_retryable_failure() {
 
 #[tokio::test]
 async fn connect_to_queue_owner_retries_then_returns_none() {
-    // 用 >=2 的尝试次数走重试分支（attempt + 1 < attempts），最终所有尝试都因
-    // socket 不存在而可重试，返回 None 而非错误。
     let owner = owner_record(temp_socket_path("retry-missing-owner"));
 
     let connection =
@@ -129,7 +127,6 @@ async fn connect_to_queue_owner_retries_then_returns_none() {
 #[cfg(unix)]
 #[tokio::test]
 async fn connect_to_queue_owner_retries_until_owner_appears() {
-    // 第一次尝试时 socket 还不存在（可重试失败），随后绑定监听器，重试应当成功。
     let socket = TempSocket::new("retry-live-owner");
     let owner = owner_record(socket.path.clone());
 
@@ -160,8 +157,6 @@ async fn connect_to_queue_owner_returns_live_unix_connection() {
 #[cfg(unix)]
 #[tokio::test]
 async fn connect_to_queue_owner_uses_default_attempts_on_first_success() {
-    // max_attempts 为 None 时走默认尝试次数分支；活的 socket 让首次尝试即成功，
-    // 避免真正耗尽 40 次重试。
     let socket = TempSocket::new("default-attempts-owner");
     let _listener = tokio::net::UnixListener::bind(&socket.path).expect("bind owner socket");
     let owner = owner_record(socket.path.clone());

@@ -1,4 +1,3 @@
-//! Build the tenant store from the caller's selected configuration and home.
 use agent_config::runtime::Config;
 use agent_database::GlobalDatabase;
 use gateway_error::ApiError;

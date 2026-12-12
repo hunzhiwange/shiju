@@ -160,7 +160,6 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
     );
     assert_eq!(received.lock().len(), 2);
     body["model"] = "selected".into();
-    // Auxiliary calls may retain vendor semantics but cannot change account or capabilities.
     for (field, value, expected) in [
         ("tools", json!([{"type":"web_search"}]), 422),
         ("audio", json!({"voice":"alloy"}), 422),
@@ -215,7 +214,6 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
         std::env::set_var("SHIJU_RELAY_CHAT_TEST_KEY", "bound-secret");
         agent_env::set("SHIJU_RELAY_CHAT_TEST_KEY", "bound-secret");
     }
-    // A real subprocess crosses both HTTP boundaries; this is a transport probe, not a CLI support claim.
     use tokio::io::AsyncWriteExt;
     let mut child = tokio::process::Command::new("python3").arg("-c").arg("import sys,json,urllib.request; v=json.load(sys.stdin); r=urllib.request.urlopen(urllib.request.Request(v['url'], data=json.dumps(v['body']).encode(), headers={'Authorization':'Bearer '+v['token'],'Content-Type':'application/json'})); print(json.load(r)['usage']['total_tokens'])")
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
@@ -262,8 +260,6 @@ async fn acp_model_source_relay_chat_roundtrip_stream_tools_and_account_isolatio
     verify_unix_relay(binding.identity().clone(), context.clone(), "vtcode").await;
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
     verify_unix_relay(binding.identity().clone(), context, "auggie").await;
-    // Advance the clock only after all real-time bindings have been created.
-    // Slow prefill must survive both the relay and the upstream client's old deadline.
     body.as_object_mut().unwrap().remove("fixture_status");
     body["stream"] = true.into();
     body["fixture_slow"] = true.into();
@@ -289,8 +285,6 @@ async fn verify_unix_relay(
 
     identity.session = format!("unix:{agent}");
     let binding = RelayBinding::new(identity, Duration::from_secs(60)).unwrap();
-    // Only the external endpoint is a fixture. The model handler and its
-    // provider transport are the same ones used by the TCP test above.
     let routes = Router::new().route(
         "/shiju-vtcode-mcp/selected",
         post(|headers: HeaderMap| async move {

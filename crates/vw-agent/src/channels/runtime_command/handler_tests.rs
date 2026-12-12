@@ -97,7 +97,6 @@ async fn channel_command_help_pipeline_routes_named_instance_without_project_or_
     ]));
     let mut msg = message_in_channel("lark", "/help");
     msg.instance_id = "work".into();
-    // Help remains available when a configured project binding is invalid.
     ctx.project_state
         .lock()
         .unwrap()

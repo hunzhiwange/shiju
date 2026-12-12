@@ -1,4 +1,3 @@
-//! Desktop adapters for the shared internationalization catalog.
 pub use desktop_i18n::*;
 pub mod apps;
 pub mod editor;

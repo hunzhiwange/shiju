@@ -1,4 +1,3 @@
-//! Claude Desktop configuration uses explicit authentication; no client paths or login payloads.
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(
@@ -57,7 +56,6 @@ pub struct DesktopImportResult {
     pub imported: usize,
 }
 
-/// Redacted catalog form; never returns credentials or claims runtime health.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopFormView {

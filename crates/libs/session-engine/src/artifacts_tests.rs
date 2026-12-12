@@ -1,5 +1,3 @@
-//! Pure artifact payload behavior owned by session-engine.
-
 use super::session_messages_payload;
 use crate::session_memory::Session;
 

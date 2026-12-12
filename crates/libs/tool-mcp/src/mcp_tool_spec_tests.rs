@@ -1,5 +1,3 @@
-//! Pure MCP specification mapping; no application host, I/O or environment state.
-
 use super::{mcp_tool_id, mcp_tools_to_specs};
 use rmcp::model::{JsonObject, Tool as McpToolDefinition, ToolAnnotations};
 use serde_json::json;

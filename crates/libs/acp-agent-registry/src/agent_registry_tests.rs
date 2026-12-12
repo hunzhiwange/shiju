@@ -1,7 +1,3 @@
-//! 验证代理注册表合并、命令解析以及跨平台可执行文件发现规则。
-//!
-//! 隔离的命令、环境和临时路径 fixture 用于验证跨平台解析规则。
-
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
@@ -99,7 +95,6 @@ fn test_spec(command: &str, args: &[&str]) -> AgentCommandSpec {
     }
 }
 
-// 下列行为用例覆盖规范化、发现优先级、兼容输入和缺失值回退。
 #[test]
 fn command_line_joins_command_and_args_without_mutating_env() {
     let mut env = HashMap::new();
@@ -124,7 +119,6 @@ fn normalize_agent_name_trims_and_lowercases() {
 fn built_in_specs_include_stable_user_keys() {
     let _env_lock = agent_registry_env_test_lock();
     let specs = built_in_agent_specs();
-    // 默认启动参数属于静态目录；解析后的规格可能采用本机已安装的 CLI。
     let codex_args = built_in_agent_definitions()
         .iter()
         .find(|definition| definition.name == DEFAULT_AGENT_NAME)
@@ -176,7 +170,6 @@ fn merge_specs_normalizes_legacy_codex_acp_args() {
     let merged = merge_agent_specs(Some(&overrides));
     let spec = merged.get(DEFAULT_AGENT_NAME).expect("codex override should be normalized");
 
-    // 只有旧包名和过期配置全部归一化为官方默认参数后，才会采用本地 CLI。
     if cfg!(windows) {
         assert!(spec.command.is_empty());
     } else {

@@ -1,8 +1,3 @@
-//! 验证 v3 聊天组件复制后的命令生命周期仍与既有界面一致。
-//! 测试从事件序列驱动执行开始、输出和结束，再检查终端渲染结果。
-//! 辅助渲染器固定视口与后端，避免快照受真实终端能力影响。
-//! 诊断断言用于暴露遗漏边界或重复终止事件，而非静默修复状态。
-
 use super::*;
 use tui_contracts::event::{V3Event, V3FileChange, V3FileDiff, V3FileDiffEntry};
 use ratatui::buffer::Buffer;
@@ -22,7 +17,6 @@ fn rendered(chat: &ChatWidget, width: u16, height: u16) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    // 与相邻渲染快照一致：保留动画占位，只固定随时间变化的帧。
     const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
     FRAMES.into_iter().fold(frame, |frame, spinner| {
         frame.replace(&format!("• {spinner} "), "• ⠋ ")

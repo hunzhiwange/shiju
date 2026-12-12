@@ -1,6 +1,3 @@
-//! 渲染聊天面板空状态。
-//! 空状态保持为纯 UI 组件，不携带会话业务逻辑。
-
 use iced::widget::svg;
 use iced::widget::{Image, Space, column, container, row, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
@@ -26,9 +23,6 @@ fn login_greeting(name: &str, hour: u32) -> String {
     format!("{greeting}，{name}")
 }
 
-/// 执行 session_loading_placeholder 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn session_loading_placeholder<'a, Message: Clone + 'static>(label: &'a str) -> Element<'a, Message> {
     let skeleton_line = |width: f32, height: f32, emphasized: bool| {
         container(Space::new().width(Length::Fixed(width)).height(Length::Fixed(height))).style(
@@ -185,7 +179,6 @@ pub fn session_loading_placeholder<'a, Message: Clone + 'static>(label: &'a str)
     .into()
 }
 
-/// Keep the welcome and scene selector readable when a split pane is resized.
 pub fn empty_session_placeholder<'a, Message: Clone + 'static>(
     input: EmptySessionInput,
     scene_selector: impl Fn(bool) -> Element<'a, Message> + 'a,

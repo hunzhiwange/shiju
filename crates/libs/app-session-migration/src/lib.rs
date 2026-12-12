@@ -1,4 +1,3 @@
-//! Executor-only history maintenance primitives, never client-path APIs.
 #[cfg(target_os = "macos")]
 pub mod rollout;
 #[cfg(target_os = "macos")]

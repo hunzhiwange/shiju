@@ -1,4 +1,3 @@
-//! Desktop view state retains host-issued jobs while a panel is closed.
 use crate::ProviderScope as Scope;
 use vw_api_app_diagnostics::*;
 
@@ -79,8 +78,6 @@ impl ModelRun {
             return false;
         }
         self.poll = None;
-        // A fresh host snapshot supersedes local cancellation intent, including
-        // after an unconfirmed request failed while the panel was closed.
         self.cancelling = matches!(snapshot.state, DiagnosticJobState::Cancelling {});
         self.snapshot = Some(snapshot);
         self.error = None;

@@ -1,11 +1,9 @@
-//! OpenCode legacy file storage. Roots are supplied by the authorized execution host.
 use std::{fs, io, path::{Component, Path, PathBuf}};
 use serde_json::Value;
 use vw_api_external_session::{ExternalSessionId, ExternalSessionIdentity, SessionCapabilities, SessionMessage, SessionMeta, SessionProvider, SessionSource};
 use super::opencode_blocks::{message_from_parts, PartLocator};
 use app_session_core::utils::truncate_summary;
 
-/// OpenCode history lives in XDG data, independently of its configuration directory.
 pub fn data_dir(execution_home: &Path, xdg_data_home: Option<&Path>) -> io::Result<PathBuf> {
     let base = match xdg_data_home.filter(|p| !p.as_os_str().is_empty()) {
         Some(path) => path.to_path_buf(),
@@ -21,7 +19,6 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', '\0'])
 }
 
-/// Internal root boundary; never resolve an arbitrary client-supplied source path.
 fn contained(root: &Path, path: &Path) -> io::Result<PathBuf> {
     let root = root.canonicalize()?;
     let path = path.canonicalize()?;

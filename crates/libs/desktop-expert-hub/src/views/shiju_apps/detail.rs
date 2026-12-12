@@ -1,4 +1,3 @@
-//! 详情的概要、应用信息与个人使用设置。
 use desktop_app_launch::{
     ShijuAppDetailTarget, ShijuAppsLoadState, ShijuAppsState, ShijuDetailMetadata,
     ShijuMarketplaceAction,

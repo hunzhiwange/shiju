@@ -1,5 +1,3 @@
-//! Authorized use of an existing Kimi grant without changing model selection.
-
 use reqwest::Request;
 use {
     vw_api_transport::TimestampMs,
@@ -33,7 +31,6 @@ impl KimiDeviceAuth {
         if saved.region != region {
             return Err(AuthErrorCode::IdentityMismatch);
         }
-        // Another authorized caller may have finished the rotation.
         if saved.expires_at.0 > now.0 {
             return Ok(saved.access_token);
         }

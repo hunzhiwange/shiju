@@ -1,4 +1,3 @@
-//! Launch only the host-owned restricted OpenCode profile.
 use super::*;
 use std::path::{Path, PathBuf};
 
@@ -47,7 +46,6 @@ impl OpenCodeSandbox {
             })?;
             command.env(name, value);
         }
-        // Preserve the host's explicit OpenCode skill disables and native permission policy.
         for name in [
             "OPENCODE_DISABLE_EXTERNAL_SKILLS",
             "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",

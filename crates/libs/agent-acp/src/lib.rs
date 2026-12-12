@@ -1,5 +1,3 @@
-//! 原生运行时的 ACP 协议适配。
-
 pub mod approval;
 pub mod backend;
 pub mod models;

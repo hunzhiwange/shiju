@@ -1,9 +1,3 @@
-//! verbose 观测器的基础回归测试。
-//!
-//! 这些测试只验证观测器的稳定外部行为：名称保持不变，并且各类事件
-//! 都能被记录而不触发 panic。输出内容由观测器实现负责，这里避免把
-//! 测试耦合到日志格式。
-
 use super::*;
 use std::time::Duration;
 
@@ -17,7 +11,6 @@ fn verbose_name() {
 #[test]
 fn verbose_events_do_not_panic() {
     let obs = VerboseObserver::new();
-    // 覆盖 LLM、工具调用与回合结束事件，确保新增事件字段时仍保持宽容处理。
     obs.record_event(&ObserverEvent::LlmRequest {
         provider: "openrouter".into(),
         model: "claude".into(),

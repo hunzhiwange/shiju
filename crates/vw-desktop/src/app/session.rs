@@ -1,5 +1,3 @@
-//! 聚合会话子模块并导出会话 UI 与加载相关能力。
-
 use super::App;
 #[cfg(test)]
 use super::models::ChatRole;

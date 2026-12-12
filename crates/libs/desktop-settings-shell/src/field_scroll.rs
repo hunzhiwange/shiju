@@ -1,5 +1,3 @@
-//! 定位设置行，并在当前内容区滚动到对应控件。
-
 use super::SETTINGS_CONTENT_SCROLL;
 use iced::advanced::widget::{Id, Operation, operate, operation};
 use iced::{Rectangle, Task, Vector};

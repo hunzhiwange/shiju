@@ -1,4 +1,3 @@
-//! Git 差异视图与局部交互。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffTheme { GitHub, Monokai }
 pub mod git_panel;

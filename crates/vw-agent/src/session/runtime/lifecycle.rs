@@ -1,4 +1,3 @@
-//! Shared lifecycle services bound to metadata IO.
 use super::types::*;
 use crate::session::session_io::NativeSessionIo;
 pub async fn create_session(input: CreateSessionInput) -> Result<SessionSnapshot, LifecycleError> { session_engine::runtime::lifecycle::create_session::<NativeSessionIo>(input).await }

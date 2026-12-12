@@ -1,7 +1,3 @@
-//! Outer composition lock rank: tenant + executor, then domain catalog locks,
-//! then native app/directory guards, then each domain's storage transaction.
-//! Never pre-acquire native guards: the domain entry points acquire their own.
-
 use std::{
     cell::Cell,
     collections::HashSet,
@@ -15,10 +11,7 @@ use vw_api_transport::id::TenantScope;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Resource {
-    // Shared entities conflict across every host/group in their tenant.
     Tenant(TenantScope),
-    // Physical native slots may alias across tenants and application groups.
-    // Use trusted executor identity, never a requested host alias or project ID.
     Executor(String),
 }
 
@@ -32,15 +25,11 @@ thread_local! {
     static IN_OPERATION: Cell<bool> = const { Cell::new(false) };
 }
 
-// Not Send/Sync: release and recursion detection belong to the acquiring worker.
 pub(super) struct ProfileWriteGuard {
     resources: [Resource; 2],
     _worker: PhantomData<Rc<()>>,
 }
 
-/// Blocking, non-reentrant executor boundary. Acquire all outer resources at
-/// once, so different tenant/host combinations cannot invert the lock order.
-/// RAII releases on success, error and unwinding; no mutex is held during work.
 pub(super) fn lock(tenant: &TenantScope, executor: &str) -> Result<ProfileWriteGuard> {
     ensure!(!executor.trim().is_empty(), "empty profile executor identity");
     if IN_OPERATION.with(Cell::get) {
@@ -69,8 +58,6 @@ impl Drop for ProfileWriteGuard {
     }
 }
 
-/// Host-owned handle retained by the authorized operation registry, independently
-/// of HTTP subscribers. IDs alone never authorize access to this handle.
 #[derive(Clone)]
 pub struct ProfileApplyOperation {
     lifecycle: app_operations::lifecycle::operations::Operation,
@@ -89,15 +76,12 @@ impl ProfileApplyOperation {
         &self.lifecycle
     }
 
-    /// Progress contains only the domain enum, never native paths, IDs or errors.
     pub fn subscribe_domain(
         &self,
     ) -> tokio::sync::watch::Receiver<Option<vw_api_project_profiles::ProjectProfileCategory>> {
         self.domain.subscribe()
     }
 
-    /// The future must await its blocking worker to completion, including final
-    /// persistence. Cancellation is a signal, never an abort of that worker.
     pub fn start<F>(&self, work: F) -> std::result::Result<(), String>
     where
         F: std::future::Future<Output = Result<app_project_profiles::apply::ApplyOutcome>>

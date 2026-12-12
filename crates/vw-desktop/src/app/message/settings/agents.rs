@@ -1,4 +1,3 @@
-//! 智能体领域更新的桌面装配与跨域效果映射。
 use crate::app::{App, Message};
 use super::{AgentsMessage, SettingsMessage};
 use iced::Task;

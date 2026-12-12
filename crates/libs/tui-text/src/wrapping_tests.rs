@@ -12,7 +12,7 @@
     #[test]
     fn trivial_unstyled_no_indents_wide_width() {
         let line = Line::from("hello");
-        let out = word_wrap_line(&line, /*width_or_options*/ 10);
+        let out = word_wrap_line(&line, 10);
         assert_eq!(out.len(), 1);
         assert_eq!(concat_line(&out[0]), "hello");
     }
@@ -20,7 +20,7 @@
     #[test]
     fn simple_unstyled_wrap_narrow_width() {
         let line = Line::from("hello world");
-        let out = word_wrap_line(&line, /*width_or_options*/ 5);
+        let out = word_wrap_line(&line, 5);
         assert_eq!(out.len(), 2);
         assert_eq!(concat_line(&out[0]), "hello");
         assert_eq!(concat_line(&out[1]), "world");
@@ -29,15 +29,11 @@
     #[test]
     fn simple_styled_wrap_preserves_styles() {
         let line = Line::from(vec!["hello ".red(), "world".into()]);
-        let out = word_wrap_line(&line, /*width_or_options*/ 6);
+        let out = word_wrap_line(&line, 6);
         assert_eq!(out.len(), 2);
-        // 第一行应保留红色样式。
-        // First line should carry the red style
         assert_eq!(concat_line(&out[0]), "hello");
         assert_eq!(out[0].spans.len(), 1);
         assert_eq!(out[0].spans[0].style.fg, Some(Color::Red));
-        // 第二行不带样式。
-        // Second line is unstyled
         assert_eq!(concat_line(&out[1]), "world");
         assert_eq!(out[1].spans.len(), 1);
         assert_eq!(out[1].spans[0].style.fg, None);
@@ -45,18 +41,14 @@
 
     #[test]
     fn with_initial_and_subsequent_indents() {
-        let opts = RtOptions::new(/*width*/ 8)
+        let opts = RtOptions::new(8)
             .initial_indent(Line::from("- "))
             .subsequent_indent(Line::from("  "));
         let line = Line::from("hello world foo");
         let out = word_wrap_line(&line, opts);
-        // 期望三行均带正确前缀。
-        // Expect three lines with proper prefixes
         assert!(concat_line(&out[0]).starts_with("- "));
         assert!(concat_line(&out[1]).starts_with("  "));
         assert!(concat_line(&out[2]).starts_with("  "));
-        // 同时正文应按预期大致分段。
-        // And content roughly segmented
         assert_eq!(concat_line(&out[0]), "- hello");
         assert_eq!(concat_line(&out[1]), "  world");
         assert_eq!(concat_line(&out[2]), "  foo");
@@ -64,7 +56,7 @@
 
     #[test]
     fn empty_initial_indent_subsequent_spaces() {
-        let opts = RtOptions::new(/*width*/ 8)
+        let opts = RtOptions::new(8)
             .initial_indent(Line::from(""))
             .subsequent_indent(Line::from("    "));
         let line = Line::from("hello world foobar");
@@ -78,7 +70,7 @@
     #[test]
     fn empty_input_yields_single_empty_line() {
         let line = Line::from("");
-        let out = word_wrap_line(&line, /*width_or_options*/ 10);
+        let out = word_wrap_line(&line, 10);
         assert_eq!(out.len(), 1);
         assert_eq!(concat_line(&out[0]), "");
     }
@@ -86,7 +78,7 @@
     #[test]
     fn leading_spaces_preserved_on_first_line() {
         let line = Line::from("   hello");
-        let out = word_wrap_line(&line, /*width_or_options*/ 8);
+        let out = word_wrap_line(&line, 8);
         assert_eq!(out.len(), 1);
         assert_eq!(concat_line(&out[0]), "   hello");
     }
@@ -94,7 +86,7 @@
     #[test]
     fn multiple_spaces_between_words_dont_start_next_line_with_spaces() {
         let line = Line::from("hello   world");
-        let out = word_wrap_line(&line, /*width_or_options*/ 8);
+        let out = word_wrap_line(&line, 8);
         assert_eq!(out.len(), 2);
         assert_eq!(concat_line(&out[0]), "hello");
         assert_eq!(concat_line(&out[1]), "world");
@@ -102,7 +94,7 @@
 
     #[test]
     fn break_words_false_allows_overflow_for_long_word() {
-        let opts = RtOptions::new(/*width*/ 5).break_words(/*break_words*/ false);
+        let opts = RtOptions::new(5).break_words(false);
         let line = Line::from("supercalifragilistic");
         let out = word_wrap_line(&line, opts);
         assert_eq!(out.len(), 1);
@@ -112,7 +104,7 @@
     #[test]
     fn hyphen_splitter_breaks_at_hyphen() {
         let line = Line::from("hello-world");
-        let out = word_wrap_line(&line, /*width_or_options*/ 7);
+        let out = word_wrap_line(&line, 7);
         assert_eq!(out.len(), 2);
         assert_eq!(concat_line(&out[0]), "hello-");
         assert_eq!(concat_line(&out[1]), "world");
@@ -120,7 +112,7 @@
 
     #[test]
     fn indent_consumes_width_leaving_one_char_space() {
-        let opts = RtOptions::new(/*width*/ 4)
+        let opts = RtOptions::new(4)
             .initial_indent(Line::from(">>>>"))
             .subsequent_indent(Line::from("--"));
         let line = Line::from("hello");
@@ -134,7 +126,7 @@
     #[test]
     fn wide_unicode_wraps_by_display_width() {
         let line = Line::from("😀😀😀");
-        let out = word_wrap_line(&line, /*width_or_options*/ 4);
+        let out = word_wrap_line(&line, 4);
         assert_eq!(out.len(), 2);
         assert_eq!(concat_line(&out[0]), "😀😀");
         assert_eq!(concat_line(&out[1]), "😀");
@@ -144,7 +136,7 @@
     fn styled_split_within_span_preserves_style() {
         use ratatui::style::Stylize;
         let line = Line::from(vec!["abcd".red()]);
-        let out = word_wrap_line(&line, /*width_or_options*/ 2);
+        let out = word_wrap_line(&line, 2);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].spans.len(), 1);
         assert_eq!(out[1].spans.len(), 1);
@@ -156,16 +148,13 @@
 
     #[test]
     fn wrap_lines_applies_initial_indent_only_once() {
-        let opts = RtOptions::new(/*width*/ 8)
+        let opts = RtOptions::new(8)
             .initial_indent(Line::from("- "))
             .subsequent_indent(Line::from("  "));
 
         let lines = vec![Line::from("hello world"), Line::from("foo bar baz")];
         let out = word_wrap_lines(lines, opts);
 
-        // 首行前缀为 `- `，后续包装片段为两个空格；第二条输入行的首片段不得再使用 `- `。
-        // Expect: first line prefixed with "- ", subsequent wrapped pieces with "  "
-        // and for the second input line, there should be no "- " prefix on its first piece
         let rendered: Vec<String> = out.iter().map(concat_line).collect();
         assert!(rendered[0].starts_with("- "));
         for r in rendered.iter().skip(1) {
@@ -176,7 +165,7 @@
     #[test]
     fn wrap_lines_without_indents_is_concat_of_single_wraps() {
         let lines = vec![Line::from("hello"), Line::from("world!")];
-        let out = word_wrap_lines(lines, /*width_or_options*/ 10);
+        let out = word_wrap_lines(lines, 10);
         let rendered: Vec<String> = out.iter().map(concat_line).collect();
         assert_eq!(rendered, vec!["hello", "world!"]);
     }
@@ -184,7 +173,7 @@
     #[test]
     fn wrap_lines_accepts_borrowed_iterators() {
         let lines = [Line::from("hello world"), Line::from("foo bar baz")];
-        let out = word_wrap_lines(lines, /*width_or_options*/ 10);
+        let out = word_wrap_lines(lines, 10);
         let rendered: Vec<String> = out.iter().map(concat_line).collect();
         assert_eq!(rendered, vec!["hello", "world", "foo bar", "baz"]);
     }
@@ -192,17 +181,17 @@
     #[test]
     fn wrap_lines_accepts_str_slices() {
         let lines = ["hello world", "goodnight moon"];
-        let out = word_wrap_lines(lines, /*width_or_options*/ 12);
+        let out = word_wrap_lines(lines, 12);
         let rendered: Vec<String> = out.iter().map(concat_line).collect();
         assert_eq!(rendered, vec!["hello world", "goodnight", "moon"]);
     }
 
     #[test]
     fn line_height_counts_double_width_emoji() {
-        let line = "😀😀😀".into(); // each emoji ~ width 2
-        assert_eq!(word_wrap_line(&line, /*width_or_options*/ 4).len(), 2);
-        assert_eq!(word_wrap_line(&line, /*width_or_options*/ 2).len(), 3);
-        assert_eq!(word_wrap_line(&line, /*width_or_options*/ 6).len(), 1);
+        let line = "😀😀😀".into();
+        assert_eq!(word_wrap_line(&line, 4).len(), 2);
+        assert_eq!(word_wrap_line(&line, 2).len(), 3);
+        assert_eq!(word_wrap_line(&line, 6).len(), 1);
     }
 
     #[test]
@@ -210,9 +199,7 @@
         let sample = "Years passed, and Willowmere thrived in peace and friendship. Mira’s herb garden flourished with both ordinary and enchanted plants, and travelers spoke of the kindness of the woman who tended them.";
         let line = Line::from(sample);
         let lines = [line];
-        // 使用小宽度强制覆盖空格处换行。
-        // Force small width to exercise wrapping at spaces.
-        let wrapped = word_wrap_lines(&lines, /*width_or_options*/ 40);
+        let wrapped = word_wrap_lines(&lines, 40);
         let joined: String = wrapped.iter().map(ToString::to_string).join("\n");
         assert_eq!(
             joined,
@@ -230,10 +217,10 @@ them."#
         let line = Line::from(
             "http://example.com/long-url-with-dashes-wider-than-terminal-window/blah-blah-blah-text/more-gibberish-text",
         );
-        let opts = RtOptions::new(/*width*/ 24)
+        let opts = RtOptions::new(24)
             .word_separator(textwrap::WordSeparator::AsciiSpace)
             .word_splitter(textwrap::WordSplitter::NoHyphenation)
-            .break_words(/*break_words*/ false);
+            .break_words(false);
 
         let out = word_wrap_line(&line, opts);
 
@@ -268,7 +255,7 @@ them."#
             "foo/bar",
             "key:value",
             "just-some-text-with-dashes",
-            "hello.world", // no path/query/fragment and no www
+            "hello.world",
         ];
 
         for text in negatives {
@@ -319,7 +306,7 @@ them."#
     #[test]
     fn adaptive_wrap_line_keeps_long_url_like_token_intact() {
         let line = Line::from("example.test/a-very-long-path-with-many-segments-and-query?x=1&y=2");
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 20));
+        let out = adaptive_wrap_line(&line, RtOptions::new(20));
         assert_eq!(out.len(), 1);
         assert_eq!(
             concat_line(&out[0]),
@@ -330,7 +317,7 @@ them."#
     #[test]
     fn adaptive_wrap_line_preserves_default_behavior_for_non_url_tokens() {
         let line = Line::from("a_very_long_token_without_spaces_to_force_wrapping");
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 20));
+        let out = adaptive_wrap_line(&line, RtOptions::new(20));
         assert!(out.len() > 1, "expected non-url token to wrap with default options");
     }
 
@@ -339,7 +326,7 @@ them."#
         let line = Line::from(
             "see https://example.com/path and keep strikethrough intact while wrapping prose",
         );
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 36));
+        let out = adaptive_wrap_line(&line, RtOptions::new(36));
         let joined = out.iter().map(concat_line).join("\n");
 
         assert_eq!(
@@ -356,7 +343,7 @@ them."#
             "mple.com/path".magenta(),
             " now".green(),
         ]);
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 10));
+        let out = adaptive_wrap_line(&line, RtOptions::new(10));
 
         assert_eq!(
             out,
@@ -372,7 +359,7 @@ them."#
     fn adaptive_wrap_line_mixed_line_wraps_long_non_url_token() {
         let long_non_url = "a_very_long_token_without_spaces_to_force_wrapping";
         let line = Line::from(format!("see https://ex.com {long_non_url}"));
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 24));
+        let out = adaptive_wrap_line(&line, RtOptions::new(24));
 
         assert!(
             out.iter().any(|line| concat_line(line).contains("https://ex.com")),
@@ -389,7 +376,7 @@ them."#
         let line = Line::from("      abcdefgh https://x.co");
         let out = adaptive_wrap_line(
             &line,
-            RtOptions::new(/*width*/ 10).subsequent_indent("      ".into()),
+            RtOptions::new(10).subsequent_indent("      ".into()),
         );
         let rendered = out.iter().map(concat_line).collect_vec();
 
@@ -401,7 +388,7 @@ them."#
         let line = Line::from("abcdefghijklmnopqrst https://x.co");
         let out = adaptive_wrap_line(
             &line,
-            RtOptions::new(/*width*/ 10).subsequent_indent("    ".into()),
+            RtOptions::new(10).subsequent_indent("    ".into()),
         );
         let rendered = out.iter().map(concat_line).collect_vec();
 
@@ -414,7 +401,7 @@ them."#
     #[test]
     fn adaptive_wrap_line_mixed_url_counts_halfwidth_sound_marks() {
         let line = Line::from("ｶﾞﾊﾟtail https://x.co");
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 4));
+        let out = adaptive_wrap_line(&line, RtOptions::new(4));
         let rendered = out.iter().map(concat_line).collect_vec();
 
         assert_eq!(rendered, ["ｶﾞﾊﾟ", "tail", "https://x.co"]);
@@ -423,7 +410,7 @@ them."#
     #[test]
     fn adaptive_wrap_line_mixed_url_makes_progress_for_an_indivisible_grapheme() {
         let line = Line::from("ｶﾞ https://x.co");
-        let out = adaptive_wrap_line(&line, RtOptions::new(/*width*/ 1));
+        let out = adaptive_wrap_line(&line, RtOptions::new(1));
         let rendered = out.iter().map(concat_line).collect_vec();
 
         assert_eq!(rendered, ["ｶﾞ", "https://x.co"]);
@@ -431,10 +418,7 @@ them."#
 
     #[test]
     fn map_owned_wrapped_line_to_range_recovers_on_non_prefix_mismatch() {
-        // 先匹配源字符，再引入非罚字符不匹配；函数应恢复并返回已映射前缀范围。
-        // Match source chars first, then introduce a non-penalty mismatch.
-        // The function should recover and return the mapped prefix range.
-        let range = map_owned_wrapped_line_to_range("hello world", /*cursor*/ 0, "helloX", "");
+        let range = map_owned_wrapped_line_to_range("hello world", 0, "helloX", "");
         assert_eq!(range, 0..5);
     }
 
@@ -445,37 +429,19 @@ them."#
 
         assert_eq!(borrowed_slice_range(text, &external), None);
 
-        let fallback = map_owned_wrapped_line_to_range(text, /*cursor*/ 0, &external, "");
+        let fallback = map_owned_wrapped_line_to_range(text, 0, &external, "");
         assert_eq!(fallback, 0..4);
     }
 
     #[test]
     fn map_owned_wrapped_line_to_range_indent_coincides_with_source() {
-        // 合成缩进前缀与源文本以同一字符开头时，映射器不得把缩进字符误当源匹配；
-        // 否则会过早设置匹配状态并返回过短范围。
-        // When the synthetic indent prefix starts with a character that also
-        // appears at the current source position, the mapper must not confuse
-        // the indent char for a source match.  Here the indent is "- " and the
-        // source text also starts with "-", so a naive char-by-char match would
-        // consume the source "-" for the indent "-", set saw_source_char too
-        // early, then break on the space — returning 0..1 instead of the full
-        // first word.
         let text = "- item one and some more words";
-        // 模拟 `subsequent_indent = "- "` 时 textwrap 为第一条续行产生的输出。
-        // Simulate what textwrap would produce for the first continuation line
-        // when subsequent_indent = "- ": it prepends "- " to the source slice.
-        let range = map_owned_wrapped_line_to_range(text, /*cursor*/ 0, "- - item one", "- ");
-        // 映射器应跳过合成的 `- ` 前缀，把 `- item one` 映射回源字节 `0..10`。
-        // The mapper should skip the synthetic "- " prefix and map "- item one"
-        // back to source bytes 0..10.
+        let range = map_owned_wrapped_line_to_range(text, 0, "- - item one", "- ");
         assert_eq!(range, 0..10);
     }
 
     #[test]
     fn wrap_ranges_indent_prefix_coincides_with_source_char() {
-        // 端到端验证：源文本与缩进前缀以同一字符开头时，`wrap_ranges` 仍可重建完整源文本。
-        // End-to-end: source text starts with the same character as the indent
-        // prefix.  wrap_ranges must still reconstruct the full source.
         let text = "- first item is long enough to wrap around";
         let opts = || textwrap::Options::new(16).initial_indent("- ").subsequent_indent("- ");
         let ranges = wrap_ranges(text, opts());
@@ -517,8 +483,8 @@ them."#
         for (text, emoji, sound_mark) in [("a👨‍👩 ﾞ", "👨‍👩", "ﾞ"), ("a👍🏻 ﾟ", "👍🏻", "ﾟ")]
         {
             for options in [
-                Options::new(/*width*/ 2),
-                Options::new(/*width*/ 2).word_separator(WordSeparator::AsciiSpace),
+                Options::new(2),
+                Options::new(2).word_separator(WordSeparator::AsciiSpace),
             ] {
                 let ranges = wrap_ranges_trim(text, options);
                 let wrapped = ranges.iter().map(|range| &text[range.clone()]).collect_vec();
@@ -543,7 +509,7 @@ them."#
             for word_separator in [WordSeparator::UnicodeBreakProperties, WordSeparator::AsciiSpace]
             {
                 for line_ending in [textwrap::LineEnding::LF, textwrap::LineEnding::CRLF] {
-                    let options = Options::new(/*width*/ 4)
+                    let options = Options::new(4)
                         .line_ending(line_ending)
                         .word_separator(word_separator)
                         .wrap_algorithm(textwrap::WrapAlgorithm::FirstFit);
@@ -577,7 +543,7 @@ them."#
             panic!("expected at least one wrapped line");
         };
 
-        let mapped = map_owned_wrapped_line_to_range(text, /*cursor*/ 0, line.as_ref(), "- ");
+        let mapped = map_owned_wrapped_line_to_range(text, 0, line.as_ref(), "- ");
         let expected_len = line.as_ref().strip_prefix("- ").unwrap_or(line.as_ref()).len();
         let mapped_len = mapped.end.saturating_sub(mapped.start);
         assert!(
@@ -604,9 +570,6 @@ them."#
         );
         assert!(!ranges.is_empty());
 
-        // `wrap_ranges` 返回面向光标、可能重叠一字节的范围；按游标推进重建以验证完整源覆盖。
-        // wrap_ranges returns cursor-oriented ranges that may overlap by one byte;
-        // rebuild with cursor progression to validate full source coverage.
         let mut rebuilt = String::new();
         let mut cursor = 0usize;
         for range in ranges {

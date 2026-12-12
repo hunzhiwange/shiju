@@ -3,7 +3,6 @@ use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_provider_base::update::AppProviderUpdate;
 use vw_api_app_identity::{AppId};
 impl GatewayClient {
-    /// Partial catalog update without native activation.
     pub async fn app_provider_update(
         &self,
         app: AppId,

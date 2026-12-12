@@ -10,7 +10,7 @@ use vw_agent_apps::apps::discovery::posix::{
     NATIVE_CLI_ENV_KEYS, PosixEnvironment, build_tool_search_paths, login_shell_environment,
 };
 
-const PATH_LIMIT: usize = 64; // LocalReadEnvironment's discovery root limit.
+const PATH_LIMIT: usize = 64;
 const SNAPSHOT_AGE: Duration = Duration::from_secs(3);
 type CachedProfile = (Instant, Arc<PosixEnvironment>);
 static PROFILE: Mutex<Option<CachedProfile>> = Mutex::new(None);
@@ -40,7 +40,6 @@ pub(super) fn search_paths(host: &Host, tool: &str) -> Vec<PathBuf> {
             }
         }
     }
-    // Keep the managed prefix discoverable even with a very long shell PATH.
     if !paths.contains(&managed) {
         paths.push(managed);
     }
@@ -48,8 +47,6 @@ pub(super) fn search_paths(host: &Host, tool: &str) -> Vec<PathBuf> {
 }
 
 fn shell_profile(home: &Path) -> Arc<PosixEnvironment> {
-    // A catalog reads several apps in parallel. Share that shell probe without
-    // keeping its result for the lifetime of the gateway.
     let mut cache = PROFILE.lock().unwrap_or_else(|error| error.into_inner());
     if let Some((measured, profile)) = cache.as_ref()
         && profile.home == home
@@ -77,8 +74,6 @@ fn shell_profile(home: &Path) -> Arc<PosixEnvironment> {
 }
 
 fn local_login_shell(home: &Path) -> Option<(PathBuf, OsString)> {
-    // Account information comes from the OS, even when a LaunchAgent has no
-    // SHELL variable. Never run user startup files in an elevated gateway.
     let uid = unsafe { libc::geteuid() };
     if uid == 0 || uid != unsafe { libc::getuid() } || unsafe { libc::getgid() != libc::getegid() }
     {
@@ -87,7 +82,6 @@ fn local_login_shell(home: &Path) -> Option<(PathBuf, OsString)> {
     let mut account = std::mem::MaybeUninit::<libc::passwd>::uninit();
     let mut buffer = vec![0u8; 65536];
     let mut found = std::ptr::null_mut();
-    // SAFETY: getpwuid_r initializes the record and stores its strings in buffer.
     let status = unsafe {
         libc::getpwuid_r(
             uid,
@@ -104,7 +98,6 @@ fn local_login_shell(home: &Path) -> Option<(PathBuf, OsString)> {
     if account.pw_dir.is_null() || account.pw_shell.is_null() || account.pw_name.is_null() {
         return None;
     }
-    // SAFETY: the successful lookup supplied NUL-terminated strings in buffer.
     let account_home = Path::new(std::ffi::OsStr::from_bytes(
         unsafe { CStr::from_ptr(account.pw_dir) }.to_bytes(),
     ));

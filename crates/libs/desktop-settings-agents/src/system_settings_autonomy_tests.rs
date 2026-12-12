@@ -1,6 +1,3 @@
-//! 验证自主运行设置的权限选项、边界值、帮助层与视图状态。
-//! 默认拒绝、完全访问和数值极限分别覆盖安全级别的显式切换。
-
 use super::*;
 use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySettingsTab};
 
@@ -9,7 +6,6 @@ use iced::advanced::widget::Tree;
 use iced::widget::{text, text_input};
 use config_security::{AutonomyLevel, ShellRedirectPolicy};
 
-// 自主运行权限在测试内显式设置，避免继承本地高权限配置。
 fn test_app() -> Fixture {
     Fixture::default()
 }

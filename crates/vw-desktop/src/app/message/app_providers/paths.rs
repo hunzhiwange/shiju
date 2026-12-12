@@ -16,7 +16,6 @@ async fn pick_local(
 ) -> Result<Option<String>, ()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // A loopback URL alone does not prove this gateway belongs to the local user.
         let home = tokio::task::spawn_blocking(move || {
             local::launch_directory(&client, &scope.host, &token, None).ok_or(())
         })

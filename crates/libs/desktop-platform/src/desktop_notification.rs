@@ -34,7 +34,6 @@ fn validate_macos_settings(
 #[cfg(target_os = "macos")]
 pub fn show(title: &str, body: &str) -> Result<(), String> {
     ensure_macos_permission().map_err(str::to_owned)?;
-    // Wait for macOS to accept the request without tracking a user response.
     let notification =
         mac_usernotifications::Notification::new().title(title).message(body).default_sound();
     mac_usernotifications::blocking::send(notification)
@@ -55,7 +54,6 @@ pub fn show(title: &str, body: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// 为免安装版本注册当前用户的通知身份，无需管理员权限。
 #[cfg(target_os = "windows")]
 fn register_windows_application(app_id: &str) -> std::io::Result<()> {
     use winreg::{RegKey, enums::HKEY_CURRENT_USER};
@@ -69,7 +67,6 @@ fn register_windows_application(app_id: &str) -> std::io::Result<()> {
 #[path = "desktop_notification_tests.rs"]
 mod tests;
 
-/// Execute native notification work off the UI thread without carrying conversation data.
 pub async fn completion(locale: config_ui::DesktopLocale) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {

@@ -1,6 +1,3 @@
-//! Shared command fixtures for domain tests and real host boundary tests.
-// 本文件覆盖运行时命令处理器的命令分派、工具调用与渠道回复。
-
 pub use channel_types::{Channel, SendMessage, self as traits};
 pub use channel_support::runtime_state::ChannelRuntimeContext;
 pub use crate::runtime_command::command::{ChannelRuntimeCommand, parse_runtime_command};
@@ -120,7 +117,6 @@ impl Channel for RecordingChannel {
     }
 }
 
-// 工具夹具固定可用集合，验证命令不会越权访问其它工具。
 pub fn boxed_tools(names: &[&'static str]) -> Arc<Vec<Box<dyn Tool>>> {
     Arc::new(names.iter().map(|name| Box::new(NamedTool(name)) as Box<dyn Tool>).collect())
 }

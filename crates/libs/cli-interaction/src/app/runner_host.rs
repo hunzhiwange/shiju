@@ -1,5 +1,3 @@
-//! 宿主异步消息归并。
-
 use super::{
     ActiveRunner,
     HOOK_CATALOG_SURFACE,
@@ -19,7 +17,6 @@ mod directory;
 mod workflow;
 
 impl ActiveRunner {
-    /// 非阻塞汇集本地副作与 Gateway 流消息，并在流结束后尝试启动排队输入。
     pub(crate) fn drain(&mut self, app: &mut V3GatewayApp) -> bool {
         if app.take_interaction_refresh_requested() {
             self.request_interaction_refresh(app);
@@ -32,7 +29,6 @@ impl ActiveRunner {
         host_work_remaining || stream_work_remaining
     }
 
-    /// 在终端首帧可绘制后，后台加载显式指定的会话。
     pub(crate) fn request_session_bootstrap(&mut self, app: &mut V3GatewayApp) {
         if self.session_bootstrap_in_flight || app.runtime().session_id().is_none() {
             return;
@@ -44,7 +40,6 @@ impl ActiveRunner {
         spawn_session_bootstrap(app.runtime().clone(), self.host_sender.clone());
     }
 
-    /// 在后台加载当前会话交互；并发事件会保留刷新标记供本轮结束后重试。
     pub(crate) fn request_interaction_refresh(&mut self, app: &mut V3GatewayApp) {
         if self.interaction_in_flight {
             app.request_interaction_refresh();

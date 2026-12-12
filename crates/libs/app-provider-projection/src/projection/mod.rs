@@ -1,4 +1,3 @@
-//! Pure native projection owner, shared with future application adapters. No filesystem or credentials lookup.
 use serde_json::Value;
 use vw_api_app_provider_edit::preview::PreviewParseError;
 use vw_api_app_provider_edit::preview::PreviewUnavailable;
@@ -44,8 +43,6 @@ pub(crate) fn patch(
     let bytes = patch.apply(Some(doc.to_string().as_bytes())).map_err(|_| Error::Shape)?;
     toml(std::str::from_utf8(&bytes).map_err(|_| Error::Shape)?, "projection")
 }
-/// TOML editor global entries use top-level values, each immediate table member,
-/// and whole provider tables. Owned paths are excluded before inactive comparison.
 pub(crate) fn inactive(
     row: &Value,
     shown: &Value,

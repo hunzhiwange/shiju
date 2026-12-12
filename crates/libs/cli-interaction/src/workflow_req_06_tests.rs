@@ -1,4 +1,3 @@
-//! Authored for the deferred regression pass; not executed during implementation.
 use crate::app::native_copy::wrap;
 use crate::commands::{CommandRoute, route_slash_submission};
 use ratatui::text::Line;

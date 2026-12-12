@@ -1,23 +1,3 @@
-//! 文件视图组件模块
-//!
-//! 本模块提供聊天面板中工具执行结果的文件列表视图渲染功能。
-//! 主要用于展示各类文件操作工具（读取、写入、编辑、搜索等）的执行结果，
-//! 并提供文件预览、变更查看等交互功能。
-//!
-//! # 主要功能
-//!
-//! - 解析工具执行的输出内容，提取文件路径信息
-//! - 渲染文件列表视图，支持文件过滤和截断显示
-//! - 为编辑类工具提供变更差异预览入口
-//! - 支持搜索类工具（glob/grep/lsp）的结果展示
-//! - 历史消息中的旧搜索别名（如 codesearch、glob_search、content_search）仍可渲染
-//!
-//! # 视图类型
-//!
-//! - **编辑类视图**：针对 write/apply_patch 工具，显示文件变更统计和差异预览按钮
-//! - **搜索类视图**：针对 glob/grep/lsp 及其历史别名，提供文件过滤输入框
-//! - **读取类视图**：针对 read 工具，显示读取的行范围信息
-
 mod common_view;
 mod list_ui;
 pub mod parse;
@@ -77,30 +57,6 @@ pub struct FileListState {
 }
 
 
-/// 构建工具文件列表视图
-///
-/// 根据工具执行的输出内容，解析并渲染相应的文件列表视图。
-/// 支持多种工具类型的视图渲染，包括读取、写入、编辑和搜索类工具。
-///
-/// # 参数
-///
-/// * `app` - 应用状态引用，用于获取配置和状态信息
-/// * `msg_idx` - 消息索引，用于标识所属消息
-/// * `tool_idx` - 工具索引，用于标识消息中的具体工具调用
-/// * `visible` - 工具执行的原始输出文本，格式为 "tool <工具名>\n<JSON数据>"
-///
-/// # 返回值
-///
-/// * `Some(Element)` - 成功解析并构建的视图元素
-/// * `None` - 无法解析或不支持的工具类型
-///
-/// # 处理流程
-///
-/// 1. 解析工具名称和状态（running/error/正常）
-/// 2. 从输出中提取文件路径列表
-/// 3. 应用文件过滤器（针对搜索类工具）
-/// 4. 处理文件列表截断（超过上限时显示部分）
-/// 5. 根据工具类型构建相应的视图布局
 pub fn tool_files_view<'a, Host: Clone + 'static>(
     app: &FilesInput<'a>,
     msg_idx: usize,
@@ -108,13 +64,11 @@ pub fn tool_files_view<'a, Host: Clone + 'static>(
     visible: &str,
     render_diff: &impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> Option<Element<'a, Message<Host>>> {
-    // 解析工具输出的第一行获取工具名称
     let (first, rest) = visible.split_once('\n')?;
     let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
     if tool_name.is_empty() {
         return None;
     }
-    // 解析 JSON 格式的工具输出数据
     let v = serde_json::from_str::<serde_json::Value>(rest.trim()).ok()?;
     let input = tool_input(&v);
 

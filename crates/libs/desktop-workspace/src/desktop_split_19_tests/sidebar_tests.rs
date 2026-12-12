@@ -1,4 +1,3 @@
-//! 侧栏尺寸边界只依赖领域布局；实际项目轨道与悬浮会话内容仍由宿主覆盖。
 use crate::views::project::layout::sidebar::sidebar_group;
 use iced::{Element, widget::Space};
 fn keep_element(element: Element<'_, ()>) {

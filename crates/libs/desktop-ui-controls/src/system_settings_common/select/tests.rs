@@ -141,7 +141,6 @@ async fn icon_hint_gives_way_to_menu_until_dismissed() {
             .overlay(&mut tree, Layout::new(&node), &renderer, &viewport, Vector::ZERO)
             .unwrap();
         let menu = popup.as_overlay_mut().layout(&renderer, viewport.size());
-        // A tooltip group would occupy the whole viewport instead of just the menu.
         assert_eq!(menu.bounds().width, 180.0);
         let mut messages = Vec::new();
         popup.as_overlay_mut().update(
@@ -181,7 +180,6 @@ async fn select_menu_hover_survives_overlay_recreation_and_clears_on_exit() {
             Layout::new(&overlay.as_overlay_mut().layout(&renderer, viewport.size())).bounds()
         };
         for hovered in [Some(1), Some(2), None] {
-            // Iced 会在事件与绘制之间重新取得 overlay，不能依赖旧 Button 的临时状态。
             let position = hovered
                 .map(|index| {
                     Point::new(bounds.x + 150.0, bounds.y + 6.0 + index as f32 * 38.0 + 18.0)

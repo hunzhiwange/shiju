@@ -1,4 +1,3 @@
-//! 按通道实例与工作项目加载执行候选，拒绝过期下拉结果。
 use super::persist::{build_channels_config_from_settings, persist_channels_settings};
 use crate::messages::ChannelsMessage;
 use crate::state::ChannelExecutionChoices;
@@ -25,7 +24,6 @@ fn tenant(services: &Services) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-/// 页面展示前预加载各实例，候选就绪后才创建可交互的选择框。
 pub fn load_active(app: &mut ChannelsSettingsState, services: &Services) -> Task<Message> {
     let profiles = build_channels_config_from_settings(app)
         .ok()
@@ -179,7 +177,6 @@ pub fn select_agent(
     save(app, services, instance)
 }
 
-/// 与定时任务一致，切换提供商先清空模型，完整 provider/model 在选模型后保存。
 pub fn select_provider(
     app: &mut ChannelsSettingsState, services: &Services,
     instance: String,

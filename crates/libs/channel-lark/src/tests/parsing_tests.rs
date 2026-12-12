@@ -1,8 +1,3 @@
-//! Lark 事件解析测试。
-//!
-//! 本模块验证用户 allowlist、URL challenge、文本/图片消息解析和群聊
-//! mention 策略，确保 webhook 输入在进入 agent 前完成边界过滤。
-
 use super::*;
 
 #[test]
@@ -14,7 +9,6 @@ fn lark_user_allowed_exact() {
 
 #[test]
 fn lark_user_allowed_wildcard() {
-    // 通配符代表明确放开该通道用户范围，默认空列表仍保持拒绝。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -35,7 +29,6 @@ fn lark_user_denied_empty() {
 #[test]
 fn lark_parse_challenge() {
     let ch = make_channel();
-    // URL verification 是平台握手事件，不应被转换成用户消息进入会话。
     let payload = serde_json::json!({
         "challenge": "abc123",
         "token": "test_verification_token",
@@ -79,7 +72,6 @@ fn lark_parse_valid_text_message() {
 #[test]
 fn lark_parse_unauthorized_user() {
     let ch = make_channel();
-    // allowlist 是入口安全边界，未授权用户消息必须在解析阶段丢弃。
     let payload = serde_json::json!({
         "header": { "event_type": "im.message.receive_v1" },
         "event": {
@@ -99,7 +91,6 @@ fn lark_parse_unauthorized_user() {
 
 #[test]
 fn lark_parse_image_message_uses_fallback_text() {
-    // 同步解析无法下载图片时返回提示文本，避免把空内容交给后续 agent。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -127,7 +118,6 @@ fn lark_parse_image_message_uses_fallback_text() {
 
 #[tokio::test]
 async fn lark_parse_event_payload_async_image_missing_key_uses_fallback_text() {
-    // 即使走异步路径，缺少 image_key 时也不能尝试远程下载。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -155,7 +145,6 @@ async fn lark_parse_event_payload_async_image_missing_key_uses_fallback_text() {
 
 #[test]
 fn lark_parse_empty_text_skipped() {
-    // 空文本没有可执行意图，跳过可减少无意义会话创建。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -194,7 +183,6 @@ fn lark_parse_wrong_event_type() {
 
 #[test]
 fn lark_parse_missing_sender() {
-    // 缺少 sender 无法做 allowlist 校验，按默认拒绝处理。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -259,7 +247,6 @@ fn lark_parse_missing_event() {
 
 #[test]
 fn lark_parse_invalid_content_json() {
-    // 平台 content 字段是嵌套 JSON 字符串，解析失败时不能猜测用户意图。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -286,7 +273,6 @@ fn lark_parse_invalid_content_json() {
 
 #[test]
 fn lark_parse_fallback_sender_to_open_id() {
-    // 私聊缺少 chat_id 时回退到 open_id，保证仍有可回复的 sender 标识。
     let ch = LarkChannel::new(
         "id".into(),
         "secret".into(),
@@ -314,7 +300,6 @@ fn lark_parse_fallback_sender_to_open_id() {
 
 #[test]
 fn lark_parse_group_message_requires_bot_mention_when_enabled() {
-    // 群聊默认需要显式 @ 当前机器人，避免机器人响应与自己无关的讨论。
     let ch = with_bot_open_id(
         LarkChannel::new(
             "cli_app123".into(),
@@ -375,7 +360,6 @@ fn lark_parse_group_message_requires_bot_mention_when_enabled() {
 
 #[test]
 fn lark_parse_group_post_message_accepts_at_when_top_level_mentions_empty() {
-    // 富文本 post 可能只在正文节点里携带 at，解析器需要检查内嵌结构。
     let ch = with_bot_open_id(
         LarkChannel::new(
             "cli_app123".into(),
@@ -407,7 +391,6 @@ fn lark_parse_group_post_message_accepts_at_when_top_level_mentions_empty() {
 
 #[test]
 fn lark_parse_group_message_allows_without_mention_when_disabled() {
-    // 当调用方显式关闭 mention_only 时，群聊消息可直接进入 agent。
     let ch = LarkChannel::new(
         "cli_app123".into(),
         "secret".into(),

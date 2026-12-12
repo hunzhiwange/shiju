@@ -1,5 +1,3 @@
-//! 工作流下一步视图模块，负责展示节点后续连接、分支出口和起始节点快捷创建按钮。
-
 use super::*;
 use iced::widget::{column, row};
 

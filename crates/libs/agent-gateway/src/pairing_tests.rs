@@ -1,6 +1,3 @@
-// 验证配对端点的来源限制、令牌生命周期与错误响应。
-
-// 环境变量与本地配置由锁和清理守卫保护，避免配对令牌泄漏到其它用例。
 use super::*;
 type AppState = gateway_types::AppState<(), (), ()>;
 use agent_config::runtime::Config;
@@ -22,7 +19,6 @@ async fn env_lock() -> tokio::sync::MutexGuard<'static, ()> {
     LOCK.lock().await
 }
 
-// 主目录守卫把配置持久化限制在临时目录，并在结束时恢复进程环境。
 struct HomeEnvGuard(Option<std::ffi::OsString>);
 
 impl HomeEnvGuard {
@@ -72,7 +68,6 @@ impl Provider for StaticProvider {
     }
 }
 
-// 状态 fixture 可独立调节配对与限流，便于确认锁定发生在持久化之前。
 fn state_with(pairing: PairingGuard, rate_limit: u32, config: Config) -> AppState {
     AppState {
         config: Arc::new(Mutex::new(config)),
@@ -264,8 +259,6 @@ async fn persist_pairing_tokens_updates_in_memory_config_and_returns_errors() {
     assert!(tokens[0].chars().all(|value| value.is_ascii_hexdigit()));
     assert!(guard.is_authenticated(&token));
 
-    // 保存入口使用运行时主目录和数据库，不再使用 config_path 或即时 HOME。
-    // 无效配置触发真实保存错误，且不能提前更新共享内存中的令牌。
     let mut bad_config = test_config();
     bad_config.gateway.host.clear();
     let bad_shared = Arc::new(Mutex::new(bad_config));

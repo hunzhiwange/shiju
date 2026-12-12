@@ -219,7 +219,6 @@ fn step_handoffs_survive_save_and_reopen() {
     reordered.initial_status_key = "work".into();
     reordered.steps.swap(0, 1);
     let mut registry = TaskWorkflowRegistry::new();
-    // Reopening follows steps, even when the library order differs.
     let mut owned = owned_workflow_from_draft(&draft).unwrap();
     owned.initial_status_key = reordered.initial_status_key;
     owned.steps = reordered.steps;

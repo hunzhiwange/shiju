@@ -1,5 +1,3 @@
-//! Host-owned logout and remote revocation.
-
 use super::{
     accounts::{remove_managed_claude, remove_managed_oauth_file},
     copilot::read_json_limited,
@@ -20,7 +18,6 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
 pub use app_auth_core::logout::LogoutSelection;
 
-/// Only the DSH protocol provides confirmed upstream revocation.
 pub fn check_revocation_support(scope: AuthAccountScope<'_>) -> Result<(), AuthErrorCode> {
     scope.validate()?;
     if scope.service != AuthService::DshAccount {
@@ -29,9 +26,6 @@ pub fn check_revocation_support(scope: AuthAccountScope<'_>) -> Result<(), AuthE
     Ok(())
 }
 
-/// Invalidate private material while holding the existing account lease.
-/// Managed HTTP refreshes take this lease again before publication, so a late
-/// response cannot replace the removed generation. The host verifies metadata first.
 pub fn clear_managed_credentials(
     credentials: &CredentialFileStore,
     scope: AuthAccountScope<'_>,
@@ -76,7 +70,6 @@ pub fn clear_managed_credentials(
 }
 
 impl DshAccount<'_> {
-    /// Clear the owned local grant and cancel the selected login attempts.
     pub fn logout(
         &self,
         flows: &AuthFlows,
@@ -89,13 +82,10 @@ impl DshAccount<'_> {
             LogoutSelection::Default => return Err(AuthErrorCode::Unsupported),
             LogoutSelection::All => {}
         }
-        // The singleton native grant is the target of every DSH login attempt.
         flows.cancel_for_logout(scope, None)?;
         self.sign_out()
     }
 
-    /// Return success only after the local grant has been cleared and the
-    /// platform confirms revocation. Run on the authorized execution host.
     pub async fn revoke(
         &self,
         flows: &AuthFlows,
@@ -120,7 +110,6 @@ impl DshAccount<'_> {
         self.check_logout_scope(scope)?;
         self.check_account_id(account_id)?;
         let revision = self.revocable_revision()?;
-        // Every browser attempt for the singleton grant targets the same slot.
         flows.cancel_for_logout(scope, None)?;
         let token = self.take_revocable_grant(revision)?;
 

@@ -16,7 +16,6 @@ fn desktop_gettext_area_15_display_literals_have_both_catalog_entries() {
         include_str!("../../../../vw-desktop/src/app/impls/app_view_modals/rename.rs"),
         include_str!("../../../../vw-desktop/src/app/views/apps/modals.rs"),
         include_str!("../../../../vw-desktop/src/app/views/usage/raw_modal.rs"),
-        // The host adapters delegate rendering to these extracted implementations.
         include_str!("../../../desktop-navigation/src/components/about_modal.rs"),
         include_str!("../../../desktop-navigation/src/components/install_cli_modal.rs"),
         include_str!("../../../desktop-navigation/src/components/notification.rs"),

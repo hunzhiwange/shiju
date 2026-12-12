@@ -1,6 +1,5 @@
 use super::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
 
-// 服务器归一化负责修复空字段和无效活动项，选择逻辑始终产生可用回退。
 #[test]
 fn normalized_servers_falls_back_repairs_blanks_and_selects_active() {
     let gateway = GatewayClientSystemSettingsConfig {
@@ -48,7 +47,6 @@ fn normalized_servers_falls_back_repairs_blanks_and_selects_active() {
     assert_eq!(gateway.active_server().id, "remote");
 }
 
-// 设置服务器列表时同步旧版单连接字段，保持新旧消费者读取一致。
 #[test]
 fn set_servers_syncs_active_connection_fields_and_falls_back() {
     let mut gateway = GatewayClientSystemSettingsConfig::default();
@@ -118,7 +116,6 @@ fn gateway_client_system_settings_config_default() {
     assert_eq!(settings.servers, vec![GatewayClientServerConfig::default()]);
 }
 
-// 租户字段空白会破坏网关路由，因此反序列化边界直接拒绝。
 #[test]
 fn gateway_client_tenant_fields_default_serialize_and_reject_blanks() {
     let server: GatewayClientServerConfig = serde_json::from_value(serde_json::json!({
@@ -161,7 +158,6 @@ fn gateway_client_tenant_fields_preserve_explicit_non_empty_values() {
     assert_eq!(server.company_id, "200000001");
 }
 
-// 活动服务器查找优先显式标识，失配时回退首项且不制造虚假连接。
 #[test]
 fn active_server_finds_by_id() {
     let gateway = GatewayClientSystemSettingsConfig {

@@ -1,5 +1,3 @@
-//! Browser view construction and native layout boundaries.
-
 #![cfg(not(any(target_arch = "wasm32", coverage)))]
 
 mod bounds;

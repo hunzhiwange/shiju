@@ -1,5 +1,3 @@
-//! Single-line labels are measured in the same font used to draw them.
-
 use crate::selectable_text::markdown_selection::{FragmentId, Geometry, Selection};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
 use iced::advanced::{Layout, Widget, layout, mouse, renderer, widget};

@@ -1,5 +1,3 @@
-//! 知识库网关数据契约；存储、索引与检索实现由运行时负责。
-
 mod defaults;
 mod dataset;
 mod document;

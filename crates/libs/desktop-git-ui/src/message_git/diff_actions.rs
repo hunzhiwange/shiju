@@ -1,4 +1,3 @@
-//! Git 展开、布局状态与单项丢弃操作。
 #[derive(Debug, Clone, Copy)]
 pub enum ExpandDirection { Up, Down, All }
 #[derive(Debug, Clone)]
@@ -78,7 +77,6 @@ pub fn toggle_fullscreen(full: &mut bool, half: &mut bool, half_mode: bool) -> b
 pub fn discard(repo_path: Option<&str>, shell: desktop_git::Shell, action: DiscardAction) {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = repo_path {
-        // 保留既有行为：单项丢弃失败后仍刷新仓库数据。
         let _ = match action {
             DiscardAction::File(file) => desktop_git::git_discard_file(path, &file),
             DiscardAction::Hunk(file, index) => desktop_git::git_discard_hunk(path, &file, index, shell),

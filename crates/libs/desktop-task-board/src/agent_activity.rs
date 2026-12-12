@@ -1,4 +1,3 @@
-//! 桌面设置和执行器快照到领域活动投影的映射。
 use desktop_settings_agents::state::DelegateAgentSettingsEntry;
 use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
 use desktop_task_model::Task;

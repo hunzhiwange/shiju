@@ -1,4 +1,3 @@
-//! Webhook authentication, payload mapping and channel dispatch.
 use gateway_types::AppState;
 use gateway_pairing::pairing::constant_time_eq;
 use super::channel_runtime::GatewayChannels;
@@ -36,7 +35,6 @@ async fn process_channel_messages<E, H, C>(
             channel_support::scope::channel_instance_key(&msg.channel, &msg.instance_id),
             channel.clone() as std::sync::Arc<dyn Channel>,
         )]));
-        // Webhook 自身已持有较大的请求状态，不把完整会话 Future 内联到 HTTP Future。
         Box::pin(dispatch(
             std::sync::Arc::new(ctx),
             msg.clone(),
@@ -46,7 +44,6 @@ async fn process_channel_messages<E, H, C>(
     }
 }
 
-/// 验证并处理 QQ 机器人 Webhook 消息。
 pub async fn handle_qq_webhook<E, H>(
     State(state): State<AppState<E, GatewayChannels, H>>,
     headers: HeaderMap,

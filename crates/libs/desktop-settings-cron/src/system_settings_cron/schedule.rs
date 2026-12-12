@@ -1,4 +1,3 @@
-//! 新建与编辑共用的七类时间规则、有效期和预览。
 use super::{ViewData, date_time, editor_select, repeat_picker, validity_picker};
 use crate::message::Message;
 use crate::message::SettingsMessage as S;

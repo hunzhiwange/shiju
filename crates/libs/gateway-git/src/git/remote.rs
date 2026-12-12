@@ -1,4 +1,3 @@
-//! libgit2 远端传输与安全快进；不调用 Git CLI，不强推、不自动合并或 stash。
 use git2::{Cred, CredentialType, FetchOptions, PushOptions, RemoteCallbacks, Repository};
 use std::time::{Duration, Instant};
 use vw_api_git::GitRemoteAction;
@@ -30,7 +29,6 @@ fn callbacks(
             return Cred::username(username.unwrap_or_else(|| ssh.username()));
         }
         if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
-            // 仅复用用户配置的认证助手；仓库数据传输始终由 libgit2 完成。
             return Cred::credential_helper(&config, url, username);
         }
         if allowed.contains(CredentialType::DEFAULT) {
@@ -114,7 +112,6 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
             remote
                 .push(&[format!("refs/heads/{branch}:refs/heads/{target}")], Some(&mut options))?;
             if !snapshot.upstream {
-                // 对持久配置建立上游关系，避开本次连接的应用级配置。
                 let mut config = Repository::open(path)?.config()?;
                 config.set_str(&format!("branch.{branch}.remote"), name)?;
                 config

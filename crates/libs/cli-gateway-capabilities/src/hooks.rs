@@ -1,5 +1,3 @@
-//! Gateway Hook 声明、信任 mutation 与安全审计边界。
-
 use gateway_desktop_settings::{HookAuditEntryDto, HookCatalogEntryDto, HookMutationResponseDto};
 
 use vw_tui::V3SelectionItem;
@@ -25,7 +23,6 @@ pub struct HookCatalogItem {
     pub trusted: bool,
 }
 
-/// 仅保存后续信任操作所需稳定凭据及可安全展示的声明字段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookCatalogView {
     items: Vec<HookCatalogItem>,
@@ -99,7 +96,6 @@ struct HookAuditItem {
     success: bool,
 }
 
-/// 只保留 Gateway bounded audit DTO 的安全字段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookAuditView {
     items: Vec<HookAuditItem>,

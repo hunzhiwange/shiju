@@ -1,10 +1,5 @@
-//! ACP 错误上下文补充与会话控制错误整理。
-
 use super::*;
 
-/// 将代理进程退出上下文补充到 ACP 错误中。
-///
-/// 仅对初始化和新建会话错误追加上下文，避免改变其他错误类型的语义。
 pub(super) fn enrich_acp_error_with_process_context(
     err: AcpError,
     finalized: &FinalizedChild,
@@ -43,10 +38,6 @@ fn format_process_context(summary: &ChildExitSummary, stderr_output: &str) -> Op
     Some(format!("ACP agent process exited early ({})", parts.join(", ")))
 }
 
-/// 包装会话控制类 ACP 错误。
-///
-/// 该函数会识别常见 JSON-RPC 错误码，给不支持的 `session/set_*` 能力提供更清晰
-/// 的提示；无法解析时保留原始错误文本。
 pub(super) fn wrap_session_control_error<E>(
     method: &'static str,
     context: Option<String>,

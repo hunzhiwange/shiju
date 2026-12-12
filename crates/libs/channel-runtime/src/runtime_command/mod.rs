@@ -1,4 +1,3 @@
-//! 通道命令的权限、分派和会话状态转换。
 use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock}, path::{Path, PathBuf}, fmt::Write};
 use anyhow::{Context, Result};
 use channel_types::{self as traits, Channel, SendMessage};

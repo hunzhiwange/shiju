@@ -1,7 +1,5 @@
-//! 当前聊天执行的取消与代次；直到处理器和反馈退出才释放忙碌状态。
 use super::*;
 
-// 清理必须随任务栈退出执行，否则 panic 会留下永久繁忙的 active 记录。
 struct ChannelTaskGuard {
     ctx: Arc<ChannelRuntimeContext>,
     scope: ChannelChatScope,
@@ -16,7 +14,6 @@ impl Drop for ChannelTaskGuard {
         if state.active.get(&self.scope).is_some_and(|task| task.task_id == self.task_id) {
             state.active.remove(&self.scope);
         }
-        // 在通知 /stop 前释放写锁；持有 state 锁以防新任务插入与释放锁交错。
         drop(self.gate.take());
         self.completion.mark_done();
     }
@@ -75,7 +72,6 @@ pub async fn process_channel_message(
     }
     let command = parse_runtime_command(&msg.channel, &msg.content);
     if let Some(command) = command {
-        // 生命周期和项目变更由各自 handler 持有同一写锁；其他设置变更在此互斥。
         let guarded = matches!(
             command,
             ChannelRuntimeCommand::SetModel(_)
@@ -118,7 +114,6 @@ pub async fn process_channel_message(
             completion: completion.clone(),
         },
     );
-    // 调用者被重载/HTTP 超时释放时只请求取消，清理任务继续持有锁直到真实退出。
     let cancel_on_drop = cancellation.clone().drop_guard();
     let task_guard =
         ChannelTaskGuard { ctx: ctx.clone(), scope, task_id: id, completion, gate: Some(guard) };

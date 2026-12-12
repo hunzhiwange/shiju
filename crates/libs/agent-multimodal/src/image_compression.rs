@@ -1,37 +1,18 @@
-//! 多模态图片在 Base64 前的进程内压缩。
-//!
-//! 仅使用 Rust `image` crate 完成解码、白底合成、等比缩放与 JPEG 重编码，不启动子进程或外部服务。
-//! 源图片数量、源字节上限与 MIME 白名单仍由调用方在进入本模块前校验。
-
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{ColorType, DynamicImage, GenericImageView, ImageError, Rgb, RgbImage, Rgba};
 
-/// 归一化后单张图片最长边上限（像素）。
 pub(super) const MAX_OUTPUT_DIMENSION: u32 = 2048;
 
-/// 单次请求所有归一化图片的总字节预算。
 pub(super) const TOTAL_NORMALIZED_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 
 const JPEG_QUALITY_STEPS: &[u8] = &[85, 70, 55, 40, 25];
 const MIN_DIMENSION: u32 = 32;
 
-/// 按请求图片数量分摊总输出预算。
 pub(super) fn per_image_output_budget(image_count: usize) -> usize {
     TOTAL_NORMALIZED_IMAGE_BYTES / image_count.max(1)
 }
 
-/// 在输出预算内压缩静态图片；GIF 保留原字节。
-///
-/// # 返回值
-///
-/// `(mime, bytes)`：可能保留原 MIME/字节，或重编码为 `image/jpeg`。
-///
-/// # 错误
-///
-/// - GIF 超过输出预算（不支持重编码）
-/// - 解码失败且需要压缩
-/// - 无法在预算内完成 JPEG 编码
 pub(super) fn compress_image_bytes(
     bytes: &[u8],
     mime: &str,
@@ -55,7 +36,6 @@ pub(super) fn compress_image_bytes(
             if needs_size_bound {
                 return Err(format!("failed to decode image for compression: {error}"));
             }
-            // 已通过源大小与 MIME 校验且仍在输出预算内：保留原字节，避免对边界 fixture 强制解码。
             return Ok((mime.to_ascii_lowercase(), bytes.to_vec()));
         }
     };

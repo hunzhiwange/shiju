@@ -1,4 +1,3 @@
-//! 应用偏好设置与远端启动客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayAppSettingsClient {
     #[cfg(not(target_arch = "wasm32"))]

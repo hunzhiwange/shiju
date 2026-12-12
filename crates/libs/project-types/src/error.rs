@@ -1,9 +1,6 @@
-//! 项目操作错误契约。
-
 use storage_types as storage;
 use vw_api_transport::id::IdValidationError;
 
-/// 项目模块错误类型
 #[derive(Debug)]
 pub enum Error {
     Storage(storage::Error),

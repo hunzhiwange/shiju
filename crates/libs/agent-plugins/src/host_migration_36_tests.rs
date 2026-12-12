@@ -1,4 +1,3 @@
-//! Package compatibility contracts, using real domain discovery and invocation.
 mod host;
 type SkillTool = tool_services::skill::SkillTool<host::Host>;
 type ToolUseContext = tool_context::context::ToolUseContext<host::Host>;

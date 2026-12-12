@@ -1,5 +1,3 @@
-//! Metadata-only directory snapshots. Callers scan authorized target-host instances
-//! and pass their results here; this layer never discovers roots from requests.
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -33,10 +31,6 @@ struct Position {
     offset: usize,
 }
 
-/// One project scope, one immutable scan generation, five-minute lifetime.
-/// Store this on the authorized server side; do not rebuild it between pages.
-/// Replacing/dropping the snapshot invalidates all of its opaque cursors.
-/// The gateway must authenticate and verify scope again on every page request.
 pub struct Catalog {
     scope: ProjectScope,
     sessions: Vec<SessionMeta>,
@@ -45,9 +39,6 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Aggregate all adapter batches without suppressing a failed scan. Adapter
-    /// roots and execution contexts must already be resolved by the gateway.
-    /// Exact duplicate identities collapse; conflicting copies are rejected.
     pub fn from_batches(
         scope: ProjectScope,
         batches: impl IntoIterator<Item = Result<Vec<SessionMeta>, String>>,
@@ -71,8 +62,6 @@ impl Catalog {
                 unique.insert(session.identity.clone(), session);
             }
         }
-        // The complete serialized identity is the final tie-breaker, including
-        // host/instance/provider/source. Native IDs alone are not globally unique.
         let mut keyed = Vec::with_capacity(unique.len());
         for session in unique.into_values() {
             let identity = serde_json::to_string(&session.identity)
@@ -130,7 +119,6 @@ impl Catalog {
         if offset > total { return Err(ExternalSessionErrorCode::CursorExpired); }
         let sessions = matching[offset..end].iter().map(|session| (**session).clone()).collect();
         let next_cursor = if end < total {
-            // Reuse an existing position so retries produce the same cursor.
             if let Some((token, _)) = self.cursors.iter()
                 .find(|(_, position)| position.offset == end && &position.query == query)
             {
@@ -164,7 +152,5 @@ fn matches_words(session: &SessionMeta, words: &HashSet<String>) -> bool {
         session.project_dir.as_deref(), session.source_path.as_deref(),
     ];
     let fields: Vec<_> = fields.into_iter().flatten().map(str::to_lowercase).collect();
-    // Full-token substring matching preserves partial paths/IDs and unspaced CJK.
-    // Each search word must occur in at least one metadata field; never read body.
     words.iter().all(|word| fields.iter().any(|field| field.contains(word)))
 }

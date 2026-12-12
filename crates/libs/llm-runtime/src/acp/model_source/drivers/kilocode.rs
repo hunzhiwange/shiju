@@ -60,8 +60,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         }),
         "conflicting Kilocode launch environment"
     );
-    // Native managed policy loads after KILO_CONFIG_CONTENT. Preserve its authority
-    // by refusing this mode rather than overwriting or bypassing administrator rules.
     #[cfg(target_os = "macos")]
     for path in [
         "/Library/Application Support/kilo",
@@ -112,7 +110,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         private_directory(&path)?;
         env.insert(key.to_owned(), path.to_string_lossy().into_owned());
     }
-    // A stable native alias restores history without restoring an old upstream ID.
     let provider = format!("shiju_{reference}");
     let model = format!("{provider}/session");
     let settings = json!({

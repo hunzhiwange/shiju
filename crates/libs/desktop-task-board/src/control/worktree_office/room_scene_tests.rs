@@ -1,5 +1,3 @@
-//! 员工看板工位卡片的测试。
-//! fixture 包含缺失任务、失败原因与 Unicode 标识，验证紧凑和宽屏构建。
 use iced::{Element, Length};
 
 use crate::control::test_support::{TestApp as App, assert_element_draws};

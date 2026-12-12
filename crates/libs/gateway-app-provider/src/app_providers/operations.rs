@@ -1,4 +1,3 @@
-//! Fixed provider operation endpoints; raw worker errors never leave the host.
 use gateway_app_read::AgentAppsReadError as Error;
 use super::GatewayAppProviderClient;
 use vw_api_app_aggregation::operations::*;

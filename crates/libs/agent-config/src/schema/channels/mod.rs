@@ -1,5 +1,3 @@
-//! 通道配置类型、凭据处理与运行期隔离。
-
 pub mod chat;
 pub mod email;
 pub mod helpers;

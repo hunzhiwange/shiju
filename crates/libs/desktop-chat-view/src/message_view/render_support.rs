@@ -1,4 +1,3 @@
-//! Compose local message widgets and map their events without a host dependency.
 use super::markdown_selection::{FragmentStyle, SelectionMessage, selectable_readonly_text_with_style};
 use super::render_snapshot::{Action, MessageViewSnapshot};
 use desktop_chat_tools::tool_text_support::ToolTextTarget;

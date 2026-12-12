@@ -1,13 +1,8 @@
-//! agents.defaults editing under the existing OpenClaw configuration transaction.
-//! Callers authorize the executor and config action before opening OpenClawFiles.
-//! JSON5 comments, quote styles and non-target tokens are preserved by the shared parser.
 use app_config_patch::patch_json5::{object_value, replace_object_preserving_trivia};
 use app_config_write::write_guard::WriteError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// Complete section, including unknown extensions and model/catalog fields.
-/// Avoid Debug: extensions may contain sensitive application configuration.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct OpenClawAgentsDefaults(pub Map<String, Value>);
@@ -32,8 +27,6 @@ impl OpenClawAgentsDefaults {
         }
     }
 
-    /// Empty controls remove their fields. Invalid/non-finite numbers reject the
-    /// entire edit; no partial section escapes. Other fields remain untouched.
     pub fn with_form(&self, form: &OpenClawDefaultsForm) -> Result<Self, WriteError> {
         let mut next = self.clone();
         let workspace = form.workspace.trim();
@@ -75,8 +68,6 @@ pub fn get_agents_defaults(pre: Option<&[u8]>) -> Result<Option<OpenClawAgentsDe
     Ok(value.pointer("/agents/defaults").and_then(Value::as_object).cloned().map(OpenClawAgentsDefaults))
 }
 
-/// Full-section replacement; callers carry extensions from get_agents_defaults.
-/// Only the known numeric legacy timeout is migrated, never unrelated old data.
 pub fn prepare_agents_defaults(
     pre: Option<&[u8]>,
     defaults: &OpenClawAgentsDefaults,

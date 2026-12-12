@@ -190,8 +190,6 @@ fn managed_acp_bound_connection_admission_checks_native_protocol() {
 
     let mut model = bound_model("bound-provider", "anthropic");
     let mut info = bound_provider(&model);
-    // Claude is outside the old Codex/OpenCode allowlist. Its existing macOS
-    // arm64 driver uses Messages with the same selected Provider and no legacy key.
     let supported = cfg!(all(target_os = "macos", target_arch = "aarch64"));
     assert_eq!(validate_acp_model_connection(&model, Some("claude")).is_ok(), supported);
     assert_eq!(validate_session_model("claude", &model, &info, None).is_ok(), supported);
@@ -777,7 +775,6 @@ for line in sys.stdin:
         .await
     };
     EMPLOYEE_EXECUTABLE.scope(executable, REQUEST_CONFIG.scope(config, async {
-        // The backend name and a configured command give no launch authority.
         let error = request("employee-acp", "employee-chat", &messages, "session_model", None)
             .await.unwrap_err();
         assert!(error.to_string().contains("authorized session binding"));

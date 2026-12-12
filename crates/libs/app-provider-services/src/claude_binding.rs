@@ -1,4 +1,3 @@
-//! Scoped official Claude references in the existing supplier catalog.
 use super::{AppId, AppProviderStore, NAMESPACE, Path};
 use agent_app_services::auth_accounts::AuthAccountScope;
 use serde_json::Value;
@@ -12,15 +11,12 @@ use vw_api_app_auth::{AuthErrorCode, AuthService};
 
 const FIELD: &str = "managedClaudeLogin";
 
-/// Paths supplied together by the authorized execution host policy.
 pub struct ClaudeBindingHost<'a> {
     pub home: &'a Path,
     pub private_root: &'a Path,
 }
 
 impl AppProviderStore {
-    /// Update a saved official card under the same directory and account leases as checkout.
-    /// An active card must first be switched away from before its reference is edited.
     pub fn bind_claude_account(
         &self,
         scope: AuthAccountScope<'_>,
@@ -62,7 +58,6 @@ impl AppProviderStore {
             current_id.map(|id| accounts.managed_official_lease(scope, id)).transpose()?;
         let _new_lease = if let Some(id) = account_id {
             let lease = accounts.managed_official_lease(scope, id)?;
-            // A valid directory marker is required, even though actual checkout re-verifies OAuth.
             accounts.claude_managed_directory(&lease)?;
             let reference = ClaudeManagedLogin {
                 tenant: scope.tenant.clone(),
@@ -100,9 +95,6 @@ impl AppProviderStore {
         Ok(scoped_binding(&row, scope)?.map(|binding| binding.account_id))
     }
 
-    /// Run a caller-owned account mutation after checking all references, including
-    /// cards invisible to that caller and the independently retained native login.
-    /// The callback uses the supplied lease and must not reacquire either lock.
     pub fn with_claude_provider_unreferenced<T>(
         &self,
         scope: AuthAccountScope<'_>,

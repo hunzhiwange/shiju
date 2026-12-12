@@ -1,4 +1,3 @@
-//! Capture before inserting; creation never selects or applies a profile.
 use vw_api_project_profiles::{ProjectProfile, ProjectProfileId, ProjectProfileSkillRef};
 use vw_api_app_provider_environment::mode_state::ProviderModeStatus;
 
@@ -16,7 +15,6 @@ impl<E: std::fmt::Display> std::fmt::Display for CreateError<E> {
         match self {
             Self::EmptyName => f.write_str("empty project profile name"),
             Self::Snapshot(error) => error.fmt(f),
-            // Storage errors may carry backend payloads; do not expose them.
             Self::Storage(_) => f.write_str("project profile storage failed"),
         }
     }
@@ -24,10 +22,6 @@ impl<E: std::fmt::Display> std::fmt::Display for CreateError<E> {
 
 impl<E: std::error::Error + 'static> std::error::Error for CreateError<E> {}
 
-/// The executor supplies authorized readers and an atomic insert-only persistence
-/// callback (store.save with expected_version=None). No apply/selection callback
-/// is accepted. A failed read never reaches persistence. The callback must not
-/// publish a record before its transaction commits.
 pub fn create_from_current<P, M, S, W, E>(
     name: &str,
     scope: &SnapshotScope<'_>,

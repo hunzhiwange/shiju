@@ -41,8 +41,6 @@ fn child_soft_preference_does_not_bypass_profile_fit() {
     assert_eq!(delegated_model_override(&agent, None), None);
 }
 
-// 历史整理保留角色与工具结果，只把最后一个用户输入提升为本轮查询。
-
 #[tokio::test]
 async fn resolve_main_request_overrides_preserves_registered_tool_selection() {
     let overrides = resolve_delegate_policy(

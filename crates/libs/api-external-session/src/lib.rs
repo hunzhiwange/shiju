@@ -1,12 +1,9 @@
-//! External application history contracts. Source locators are data, never read authority.
-
 use vw_api_transport::ProjectScope;
 use serde::{Deserialize, Serialize};
 
 mod model;
 pub use model::*;
 
-/// Kept distinct from ShiJu SessionId and ACP resume identities.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ExternalSessionId(pub String);
@@ -29,7 +26,6 @@ pub enum SessionProvider {
     Agy,
 }
 
-/// Resolved again by the execution host under its trusted application roots.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum SessionSource {
@@ -37,7 +33,6 @@ pub enum SessionSource {
     Sqlite { database: String, record_id: String },
 }
 
-/// Every operation is bound to a project, execution host and native application instance.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExternalSessionIdentity {
@@ -66,10 +61,8 @@ pub struct SessionMeta {
     pub title: Option<String>,
     pub summary: Option<String>,
     pub project_dir: Option<String>,
-    /// Unix milliseconds.
     pub created_at: Option<i64>,
     pub last_active_at: Option<i64>,
-    /// Display only. Never accepted as an operation's path or command.
     pub source_path: Option<String>,
 }
 
@@ -88,7 +81,6 @@ pub enum ExternalSessionErrorCode {
     Cancelled,
 }
 
-/// Safe public error; no SQL, filesystem contents or nested error chain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalSessionError {
@@ -118,7 +110,6 @@ pub struct DeleteSessionOutcome {
     pub result: DeleteSessionResult,
 }
 
-/// Metadata-only directory query. Execution roots are never request inputs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionCatalogQuery {
@@ -150,7 +141,6 @@ pub struct SessionCatalogGroup {
     pub count: usize,
 }
 
-/// One-shot history read. Source fields are matched against host-discovered records.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionMessagesRequest {
@@ -169,7 +159,6 @@ pub struct SessionMessagesResponse {
     pub max_messages: usize,
 }
 
-/// Client-generated opaque read ID; scoped to the authenticated principal and session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionStreamRequest {
@@ -185,8 +174,6 @@ pub struct SessionStreamFrame {
     pub chunk: TranscriptChunk,
 }
 
-/// Reference must match a text reference in the host-resolved transcript.
-/// Offsets and lengths count Unicode scalar values, not UTF-8 bytes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionContentRequest {
@@ -205,7 +192,6 @@ pub struct SessionContentResponse {
     pub next_offset: Option<u32>,
 }
 
-/// Image reference must belong to the host-resolved transcript.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionImageRequest {
@@ -213,14 +199,12 @@ pub struct SessionImageRequest {
     pub image: ImageRef,
 }
 
-/// Native SDK result; the HTTP endpoint transports raw bytes with Content-Type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionImageResponse {
     pub bytes: Vec<u8>,
     pub media_type: String,
 }
 
-/// Terminal choice only; templates and native commands remain execution-host owned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionTerminal { Terminal, Iterm2, Ghostty, Kitty, Wezterm, Kaku, Otty, Alacritty, Warp, Custom }
@@ -237,7 +221,6 @@ pub struct SessionResumeResponse { pub completed: bool }
 mod maintenance;
 pub use maintenance::*;
 
-/// Native compression state and stored bytes from the authorized Codex instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCompressionState {
@@ -252,7 +235,6 @@ pub struct SessionCompressionUpdate {
     pub enabled: bool,
 }
 
-/// Export host-resolved history; saving and clipboard access belong to the client.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionMarkdownRequest {
@@ -268,7 +250,6 @@ pub struct SessionMarkdownResponse {
     pub markdown: String,
 }
 
-/// Host-built POSIX command for manual use on the authorized host; contains no credentials.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionResumeCommandResponse { pub command: String }

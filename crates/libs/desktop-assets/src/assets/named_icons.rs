@@ -1,6 +1,3 @@
-//! 提供桌面端命名图标查找。
-//! 模块将用户可读图标名映射到内置资源，避免 UI 层直接依赖文件名。
-
 use iced::{Color, widget::image};
 use include_dir::{Dir, include_dir};
 use once_cell::sync::Lazy;
@@ -16,12 +13,9 @@ static NAMED_ICON_IMAGES: Lazy<Mutex<HashMap<String, image::Handle>>> =
 static NAMED_ICON_FAMILY_JSONS: Lazy<HashMap<&'static str, &'static str>> =
     Lazy::new(|| super::named_icon_generated::NAMED_ICON_FAMILY_JSONS.iter().copied().collect());
 
-/// NamedIconFamily 表示该模块对外暴露的结构化状态。
 #[derive(Debug, Clone, Deserialize)]
 pub struct NamedIconFamily {
-    /// family 字段保存该结构体对外暴露的同名状态。
     pub family: String,
-    /// icons 字段保存该结构体对外暴露的同名状态。
     pub icons: Vec<String>,
 }
 
@@ -112,16 +106,10 @@ fn named_icon_svg_text(
     None
 }
 
-/// 执行 canonical_named_icon_family 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn canonical_named_icon_family(family: &str) -> Option<String> {
     sanitize_icon_token(family)
 }
 
-/// 执行 named_icon_family_label 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn named_icon_family_label(family: &str) -> String {
     sanitize_icon_token(family)
         .unwrap_or_else(|| family.trim().to_ascii_lowercase())
@@ -189,16 +177,10 @@ fn rasterize_svg_to_image_handle(svg_data: &str) -> Option<image::Handle> {
     Some(image::Handle::from_bytes(png))
 }
 
-/// 执行 get_named_icon_image 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn get_named_icon_image(family: &str, name: &str, color: Color) -> Option<image::Handle> {
     get_named_icon_image_with_weight(family, name, None, color)
 }
 
-/// 执行 get_named_icon_image_with_weight 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn get_named_icon_image_with_weight(
     family: &str,
     name: &str,
@@ -226,16 +208,10 @@ pub fn get_named_icon_image_with_weight(
     Some(handle)
 }
 
-/// 执行 named_icon_catalog 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn named_icon_catalog() -> &'static [NamedIconFamily] {
     NAMED_ICON_CATALOG.as_slice()
 }
 
-/// 执行 named_icon_family_json 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn named_icon_family_json(family: &str) -> Option<&'static str> {
     let family = canonical_named_icon_family(family)?;
     NAMED_ICON_FAMILY_JSONS.get(family.as_str()).copied()

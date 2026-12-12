@@ -1,7 +1,3 @@
-//! 渲染工作流节点执行进度。
-//!
-//! 聊天流只保留节点标题、状态与短摘要；完整节点输出统一交给工具详情弹窗。
-
 use iced::widget::text::Wrapping;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, container, mouse_area, row, text};
@@ -393,7 +389,6 @@ fn workflow_node_value(raw: &str) -> Option<Value> {
     serde_json::from_str(payload.trim()).ok()
 }
 
-/// 读取父会话中工作流子任务的标题与执行状态。
 pub fn plan_run_subtask_activity(raw: &str) -> Option<(String, String, WorkflowNodeState)> {
     let value = workflow_node_value(raw)?;
     let status = tool_status(&value);
@@ -407,7 +402,6 @@ pub fn plan_run_subtask_activity(raw: &str) -> Option<(String, String, WorkflowN
     ))
 }
 
-/// 渲染聊天中的工作流节点执行卡片及其会话入口。
 pub fn tool_workflow_view<'a>(
     app: &CardInput<'a>,
     msg_idx: usize,
@@ -478,7 +472,6 @@ pub fn tool_workflow_view<'a>(
     })
 }
 
-/// 供详情弹窗复用的节点正文（pretty JSON / 错误文本）。
 pub fn workflow_node_detail_body(i18n: desktop_i18n::I18n, value: &Value) -> String {
     let state = workflow_node_state(tool_status(value));
     workflow_detail_content(i18n, value, state)

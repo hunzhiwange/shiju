@@ -1,4 +1,3 @@
-//! Expose the request-owned snapshot only to the reviewed read-only loader.
 use super::super::{
     Error, acp_option_error, host::SkillLease, model_source::profile::AcpLaunchProfile,
     to_api_error,

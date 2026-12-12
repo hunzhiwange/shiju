@@ -1,4 +1,3 @@
-//! Fixed actions run on the authorized gateway executor, never the desktop client.
 use axum::{extract::Query, http::{HeaderMap, StatusCode}, routing::post, Extension, Json, Router};
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -30,8 +29,6 @@ async fn open(
     Json(body): Json<WorkspaceOpenDirectoryRequest>,
 ) -> Result<StatusCode, StatusCode> {
     tokio::task::spawn_blocking(move || {
-        // Creation requires workspace write permission, including project scope.
-        // authorize_workspace rejects offline and remote bindings before any IO.
         let (host, _) = authorize(policy.0.as_deref(), &headers,
             &ProjectScope::new(tenant, scope.project_id).map_err(|_| StatusCode::BAD_REQUEST)?, &scope.target_host_id, true)?;
         let area = match body.subdir {

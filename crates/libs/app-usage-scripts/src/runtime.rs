@@ -1,5 +1,3 @@
-//! Bounded JavaScript execution for the two host-side stages of a usage query.
-
 use std::{fmt, time::Duration};
 
 use rquickjs::{
@@ -14,8 +12,6 @@ const CPU_BUDGET: Duration = Duration::from_secs(5);
 pub(super) const MEMORY_LIMIT: usize = 16 * 1024 * 1024;
 const STACK_LIMIT: usize = 256 * 1024;
 
-/// Errors contain only a stable classification. Script text, exceptions, and
-/// response payloads can contain credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeError {
     Cancelled,
@@ -46,7 +42,6 @@ impl fmt::Display for RuntimeError {
 impl std::error::Error for RuntimeError {}
 
 impl PreparedUsageScript<'_> {
-    /// Produce a request candidate for host-side authorization and validation.
     pub async fn build_request(&self) -> Result<Value, RuntimeError> {
         self.build_request_for(None).await
     }
@@ -68,7 +63,6 @@ impl PreparedUsageScript<'_> {
         .map_err(|_| RuntimeError::Unavailable)?
     }
 
-    /// Extract a JSON candidate from the response received by the host.
     #[cfg(test)]
     pub(super) async fn extract(&self, response: &str) -> Result<Value, RuntimeError> {
         self.extract_for(response, None).await
@@ -93,8 +87,6 @@ impl PreparedUsageScript<'_> {
                     ctx.json_parse(response).map_err(|_| RuntimeError::InvalidResponse)?;
                 let result: JsValue =
                     extractor.call((response,)).map_err(|_| RuntimeError::InvalidResult)?;
-                // JSON.stringify would turn non-finite numbers into null, hiding them
-                // from validation of the optional quantities.
                 let replacer = Function::new(ctx.clone(), reject_non_finite)
                     .map_err(|_| RuntimeError::InvalidResult)?;
                 to_json(ctx.json_stringify_replacer(result, replacer), RuntimeError::InvalidResult)
@@ -132,8 +124,6 @@ fn run_stage(
         let config = ctx.eval(source).map_err(|_| RuntimeError::Evaluation)?;
         execute(ctx, config)
     });
-    // Check after native engine operations as well, since they may not poll the
-    // interrupt handler before returning.
     check_stage_budget(started, operation.as_ref())?;
     result
 }
@@ -173,8 +163,6 @@ fn check_stage_budget(
 
 fn thread_cpu_time() -> Result<Duration, RuntimeError> {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: time is a valid writable timespec, and the clock tracks only the
-    // current blocking worker, excluding queue time and other gateway work.
     if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) } != 0 {
         return Err(RuntimeError::Unavailable);
     }

@@ -1,7 +1,3 @@
-//! Versioned ShiJu session mount extension (not an ACP standard field).
-//!
-//! These types validate wire shapes only. Execution-side directory canonicalization,
-//! tenant/project/session binding and skill audit remain mandatory before activation.
 use std::{
     collections::HashSet,
     path::{Component, Path},
@@ -13,7 +9,6 @@ use vw_api_mcp_management::{McpCatalogScope, McpRecordRef};
 
 pub const SESSION_MOUNTS_META_KEY: &str = "shiju.mounts";
 pub const SESSION_SKILL_MOUNTS_META_KEY: &str = "shiju.skillMounts";
-/// Pass this to SDK ext_method; the SDK adds `_` on the wire.
 pub const SET_SESSION_MOUNTS_METHOD: &str = "shiju/session/set_mounts";
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -37,8 +32,6 @@ pub enum SessionMountError {
 }
 
 fn validate_name(name: &str) -> Result<(), SessionMountError> {
-    // Preserve existing skill identifiers (including Unicode and underscores),
-    // following skills/cli.rs's rejection of traversal and path separators.
     if name.trim().is_empty()
         || name == "."
         || name.contains("..")
@@ -137,15 +130,12 @@ fn validate_skills(skills: &[SessionSkillMount]) -> Result<(), SessionMountError
 }
 
 impl SessionMountSelection {
-    /// Missing key is distinct from an explicitly empty skill collection; null is invalid.
     pub fn from_meta(meta: Option<&Meta>) -> Result<Option<Self>, serde_json::Error> {
         meta.and_then(|m| m.get(SESSION_SKILL_MOUNTS_META_KEY))
             .map(|value| serde_json::from_value(value.clone()))
             .transpose()
     }
 
-    /// For new sessions pass None; for load pass the saved directory descriptions.
-    /// MCP credentials are deliberately absent from this restoration API.
     pub fn resolve(
         selection: Option<&Self>,
         saved: Option<&[SessionSkillMount]>,
@@ -162,7 +152,6 @@ impl SessionMountSelection {
 pub struct SessionMountRevision(pub u64);
 
 impl SessionMountRevision {
-    /// Validate before preparing an atomic replacement; publish only after it succeeds.
     pub fn next(self, expected: Self) -> Result<Self, SessionMountError> {
         if self != expected {
             return Err(SessionMountError::RevisionConflict);
@@ -209,8 +198,6 @@ impl SessionMountCapabilities {
     }
 }
 
-/// A managed server selected by exact revision. The backend authorizes the
-/// requested scope against the session before resolving its connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpCatalogMount {
@@ -266,8 +253,6 @@ impl TryFrom<SetMountsWire> for SetSessionMountsRequest {
 }
 
 impl SetSessionMountsRequest {
-    /// The sole outgoing builder requires explicit capability negotiation.
-    /// Do not call this for third-party agents without their verified contract.
     pub fn to_ext_request(
         &self,
         capabilities: Option<&SessionMountCapabilities>,
@@ -275,7 +260,6 @@ impl SetSessionMountsRequest {
         if !capabilities.is_some_and(|c| c.version == 1 && c.set_mounts) {
             return Err(serde_json::Error::custom(SessionMountError::UnsupportedUpdate));
         }
-        // Re-validate because callers may construct public structs directly.
         let value = serde_json::to_value(self)?;
         let _: Self = serde_json::from_value(value)?;
         Ok(ExtRequest::new(
@@ -285,7 +269,6 @@ impl SetSessionMountsRequest {
     }
 }
 
-/// Also used in new/load response _meta["shiju.mounts"]. Contains names only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "ResponseWire", rename_all = "camelCase")]
 pub struct SetSessionMountsResponse {

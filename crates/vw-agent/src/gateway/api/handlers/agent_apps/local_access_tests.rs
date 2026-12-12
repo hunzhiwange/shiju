@@ -72,7 +72,6 @@ async fn verify_local_auth(home: &std::path::Path, app_token: &str) {
     let host = local_app_auth::HOST_ID;
     let service = AuthService::CodexOauth;
     assert!(client.agent_apps_auth_accounts(host, service, &auth).await.unwrap().is_empty());
-    // An unknown flow reaches the authorized handler without calling a provider.
     let unknown_flow = AuthFlowId(uuid::Uuid::new_v4().to_string());
     assert!(matches!(
         client.agent_apps_auth_poll(host, service, &auth, &unknown_flow).await,

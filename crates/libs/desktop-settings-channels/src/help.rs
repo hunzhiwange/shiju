@@ -1,4 +1,3 @@
-//! Channel help reuses selectable text and the shared hover/pin overlay.
 use crate::messages::Message;
 use desktop_i18n::I18n;
 use iced::{

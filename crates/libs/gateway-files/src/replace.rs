@@ -4,12 +4,10 @@ use crate::{DirectoryTextMatch, GatewayFilesClient};
 pub struct ReplaceFailure {
     pub completed: usize,
     pub path: String,
-    /// None means the reviewed line or byte range is stale.
     pub gateway_error: Option<String>,
 }
 
 impl GatewayFilesClient {
-    /// Apply only the reviewed byte ranges. The gateway checks the original bytes under its file lock.
     pub async fn replace_directory_matches(
         &self,
         root: &str,
@@ -59,7 +57,6 @@ fn replace_matches(
     let mut offset = 0;
     let mut copied = 0;
     for (index, raw) in source.split_inclusive('\n').enumerate() {
-        // Match str::lines() while retaining the exact original line endings in the output.
         let line = raw.lines().next()?;
         while pending.peek().is_some_and(|hit| hit.line_number == index + 1) {
             let hit = pending.next()?;

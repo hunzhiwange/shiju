@@ -1,7 +1,3 @@
-//! 桌面应用入口模块，负责启动 iced 应用并注册窗口、字体、主题和渲染器配置。
-
-// Apple ld's large __eh_frame note is misclassified by rustc (rust-lang/rust#159105).
-// Preserve default unwind metadata: disabling compact unwind breaks catch_unwind.
 #![cfg_attr(target_os = "macos", allow(linker_messages, reason = "Apple ld compact unwind size note; rust-lang/rust#159105"))]
 
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
@@ -48,7 +44,6 @@ fn main_window_platform_settings() -> iced::window::settings::PlatformSpecific {
 fn main_window_settings() -> iced::window::Settings {
     let window = iced::window::Settings {
         size: MAIN_WINDOW_SIZE,
-        // Winit may show a Windows window when maximizing it. Install its frame first.
         maximized: cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))),
         position: iced::window::Position::Centered,
         platform_specific: main_window_platform_settings(),
@@ -71,8 +66,6 @@ fn main_window_settings() -> iced::window::Settings {
 fn configure_native_graphics_backend() {
     #[cfg(windows)]
     {
-        // 已确认 Mesa/GLES 会在 fence_sync 中原生崩溃，Windows 固定使用 DX12。
-        // SAFETY: 入口第一步执行，此时尚未创建任何事件循环或工作线程。
         unsafe {
             std::env::set_var("ICED_BACKEND", "wgpu");
             std::env::set_var("WGPU_BACKEND", "dx12");
@@ -219,9 +212,6 @@ fn boot_app() -> (app::App, iced::Task<app::Message>) {
     }
 }
 
-/// 启动桌面应用。
-///
-/// 返回 iced 运行结果，窗口或渲染器初始化失败时将错误交给进程入口处理。
 pub fn main() -> iced::Result {
     #[cfg(target_os = "macos")]
     if std::env::args_os().nth(1).is_some_and(|arg| arg == config_runtime_paths::INSTALL_COMPUTER_USE_ARG) {
@@ -245,7 +235,6 @@ pub fn main() -> iced::Result {
         return Ok(());
     }
 
-    // Helpers bypass the desktop instance gate; every GUI launch acquires it before App::new.
     #[cfg(any(unix, windows))]
     let _instance = match app::single_instance::acquire_or_forward() {
         Ok(Some(guard)) => guard,

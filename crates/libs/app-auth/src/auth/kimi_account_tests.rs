@@ -73,7 +73,6 @@ async fn auth6_kimi_account_commits_expected_scoped_result() {
             |request| match request.url().path() {
                 "/api/oauth/token" => {
                     assert!(fixture.lock().is_dir());
-                    // A second process has already prepared the next generation.
                     assert!(
                         Command::new("/bin/mv")
                             .arg(&staged)

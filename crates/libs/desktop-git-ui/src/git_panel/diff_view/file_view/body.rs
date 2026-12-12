@@ -1,4 +1,3 @@
-//! 工作区变更与提交历史共用的 diff 内容渲染。
 use super::{
     DiffRenderCtx, FileStatus, Lang, added_deleted, gaps, hunk_ops, lang_for_file, start_end,
 };
@@ -47,8 +46,6 @@ pub fn view_file_body(
             .into();
     }
 
-    // 确定文件的语言类型（用于语法高亮）
-    // 新增、未跟踪、删除的文件不进行语法高亮
     let lang = if matches!(status, FileStatus::Added | FileStatus::Untracked | FileStatus::Deleted)
     {
         Lang::Other
@@ -56,14 +53,11 @@ pub fn view_file_body(
         lang_for_file(file)
     };
 
-    // 悬停高亮颜色设置
     let hover_color = Color::from_rgba8(255, 210, 0, 1.0);
     let hover_mix: f32 = 0.22;
     let hover_alpha: f32 = 0.22;
     let hover_tint = Color::from_rgba(hover_color.r, hover_color.g, hover_color.b, hover_alpha);
 
-    // 检查是否有选中的行（影响某些交互行为）
-    // ========== 处理新增文件（纯绿色显示） ==========
     if matches!(status, FileStatus::Added | FileStatus::Untracked) {
         let col = added_deleted::render_added_lines(
             app,
@@ -86,7 +80,6 @@ pub fn view_file_body(
             .into();
     }
 
-    // ========== 处理删除文件（纯红色显示） ==========
     if matches!(status, FileStatus::Deleted) {
         let col = added_deleted::render_deleted_lines(
             app,
@@ -108,22 +101,16 @@ pub fn view_file_body(
             .into();
     }
 
-    // ========== 处理修改/重命名文件（标准差异视图） ==========
     let groups = diff.grouped_ops(desktop_git::DIFF_CONTEXT);
 
-    // 检查是否有手动展开的差异块
     let has_hunk_manual_expanded = app.expanded_hunks.iter().any(|(f, _)| f.as_str() == file);
 
-    // 自动展开预算：小于等于这个行数的差异块会自动展开
     let mut auto_expanded_budget: usize = 500;
 
-    // 追踪上一个差异块结束的行号（用于计算间隙区域）
     let mut last_old_end = 0;
     let mut last_new_end = 0;
 
-    // 遍历每个差异块（hunk）并渲染
     for (i, group) in groups.iter().enumerate() {
-        // 估算当前差异块的行数（用于决定是否自动展开）
         let group_line_estimate = group.iter().fold(0usize, |acc, op| match op {
             similar::DiffOp::Equal { len, .. } => acc + len,
             similar::DiffOp::Delete { old_len, .. } => acc + old_len,
@@ -131,8 +118,6 @@ pub fn view_file_body(
             similar::DiffOp::Replace { old_len, new_len, .. } => acc + old_len + new_len,
         });
 
-        // 判断差异块是否展开
-        // 展开条件：手动展开 或 （没有手动展开过且行数在预算内）
         let hunk_expanded =
             app.expanded_hunks.iter().any(|(f, idx)| f.as_str() == file && *idx == i)
                 || (!has_hunk_manual_expanded && group_line_estimate <= auto_expanded_budget && {
@@ -140,12 +125,10 @@ pub fn view_file_body(
                     true
                 });
 
-        // 计算当前差异块在旧文件和新文件中的范围
         let mut current_old_start = usize::MAX;
         let mut current_old_end = last_old_end;
         let mut current_new_end = last_new_end;
 
-        // 遍历差异块中的所有操作，确定行号范围
         for op in group.iter() {
             match op {
                 similar::DiffOp::Equal { old_index, new_index, len } => {
@@ -169,11 +152,9 @@ pub fn view_file_body(
             }
         }
 
-        // 如果没有找到起始位置（例如只有插入操作），使用上一个块的结束位置
         if current_old_start == usize::MAX {
             current_old_start = last_old_end;
         }
-        // 渲染差异块之间的间隙区域（折叠的内容）
         let gap_elems = gaps::render_gap(
             app,
             render_ctx,
@@ -195,10 +176,8 @@ pub fn view_file_body(
             list.push(elem);
         }
 
-        // 创建差异块列容器
         let mut col = column![].spacing(0);
 
-        // 如果差异块未展开，显示折叠摘要
         if !hunk_expanded {
             col = col.push(
                 container(
@@ -241,13 +220,11 @@ pub fn view_file_body(
             );
             list.push(col.into());
 
-            // 更新最后一个差异块的结束位置
             last_old_end = current_old_end;
             last_new_end = current_new_end;
             continue;
         }
 
-        // 差异块已展开，渲染详细的差异操作
         let hunk_col = hunk_ops::render_hunk_ops(
             app,
             render_ctx,
@@ -270,19 +247,16 @@ pub fn view_file_body(
             is_modified,
         );
 
-        // 将差异操作行添加到列容器
         for elem in hunk_col {
             col = col.push(elem);
         }
 
-        // 更新最后一个差异块的结束位置
         last_old_end = current_old_end;
         last_new_end = current_new_end;
 
         list.push(container(col).padding([4, 0]).into());
     }
 
-    // 渲染最后一个差异块之后到文件末尾的间隙区域
     let gap_elems = gaps::render_gap(
         app,
         render_ctx,

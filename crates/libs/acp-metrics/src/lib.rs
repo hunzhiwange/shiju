@@ -1,5 +1,3 @@
-//! ACP 进程内性能指标与捕获落盘。
-
 pub mod perf_metrics;
 pub mod perf_metrics_capture;
 

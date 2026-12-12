@@ -1,8 +1,5 @@
-//! 持久化记录键名策略的检查与约束。
-
 use serde_json::Value;
 
-// Map keys are protocol/user identifiers; nested values still obey local field rules.
 const MAP_OBJECT_PATHS: &[&str] = &[
     "request_token_usage",
     "messages.Agent.tool_results",

@@ -1,4 +1,3 @@
-//! Authorization aggregate; concrete account types belong to the account domain.
 use tokio::sync::{mpsc, oneshot};
 use gateway_endpoint::GatewayEndpoint;
 use vw_api_app_auth::{AuthService, AuthPasteRequest};
@@ -102,5 +101,4 @@ impl<U: Usage> State<U> {
     }
 }
 
-/// Usage cache invalidation stays with its concrete owner.
 pub trait Usage: Default { fn clear(&mut self); }

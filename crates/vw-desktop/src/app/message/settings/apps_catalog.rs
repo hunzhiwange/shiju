@@ -1,4 +1,3 @@
-//! Catalog requests use only SDK reads and reject stale gateway/host responses.
 use super::SettingsMessage;
 use crate::app::components::system_settings_apps::catalog::CatalogRow;
 use crate::app::{App, Message, state::AgentAppsContext};

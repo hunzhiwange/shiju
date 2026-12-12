@@ -1,5 +1,3 @@
-//! Stage original packages and provenance before publishing a complete, non-overwriting install.
-
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,8 +42,6 @@ pub fn install_package_with_source(
         .prefix(".plugin-install-")
         .tempdir_in(&canonical_parent)
         .context("failed to create temporary plugin installation directory")?;
-    // The outer staging directory must never resemble a manifest root, even when an existing
-    // native plugin name is itself a reserved manifest-directory name such as `.codex-plugin`.
     let staged = transaction.path().join("payload").join(identity.as_key());
     let result = (|| {
         copy_dir_recursive_secure(&source.root, &staged)?;
@@ -85,8 +81,6 @@ pub fn install_package_with_source(
         }
         rebase_manifest(&mut manifest, &canonical_parent.join(identity.as_key()))?;
 
-        // Metadata is complete before the package becomes discoverable. An exclusive hard link
-        // also claims this identity between concurrent installers without replacing any state.
         let _guard = plugin_install::installed_state::lock(plugins_dir, crate::load_plugin_manifest)?;
         ensure_absent(&destination, "Destination plugin")?;
         ensure_absent(&destination_metadata, "Plugin installation metadata")?;
@@ -111,8 +105,6 @@ pub fn install_package_with_source(
     }
 }
 
-// Check an existing ancestor before creating any directory: rejecting a nested destination must
-// not add directories to the original package, and staging there could recursively copy itself.
 fn reject_installation_inside_source(source: &Path, destination: &Path) -> Result<()> {
     let absolute = if destination.is_absolute() {
         destination.to_path_buf()
@@ -156,7 +148,6 @@ fn ensure_absent(path: &Path, kind: &str) -> Result<()> {
     }
 }
 
-/// Rebase every audited component before publication, so success needs no fallible path reload.
 fn rebase_manifest(manifest: &mut PluginManifest, destination: &Path) -> Result<()> {
     let old_root = manifest.root.clone();
     let relocate = |path: &mut PathBuf| -> Result<()> {
@@ -198,8 +189,6 @@ fn rebase_manifest(manifest: &mut PluginManifest, destination: &Path) -> Result<
 }
 
 fn publish_directory(source: &Path, destination: &Path) -> Result<()> {
-    // A plain Unix rename can replace a concurrently-created empty directory; the kernel must
-    // enforce no-replace in the same operation which publishes the staged tree.
     #[cfg(any(target_vendor = "apple", target_os = "linux"))]
     {
         use std::ffi::CString;
@@ -208,11 +197,9 @@ fn publish_directory(source: &Path, destination: &Path) -> Result<()> {
         let source = CString::new(source.as_os_str().as_bytes())?;
         let destination = CString::new(destination.as_os_str().as_bytes())?;
         #[cfg(target_vendor = "apple")]
-        // SAFETY: both C strings are NUL-terminated and live throughout the no-replace rename.
         let result =
             unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
         #[cfg(target_os = "linux")]
-        // SAFETY: paths are valid C strings; AT_FDCWD and RENAME_NOREPLACE are kernel constants.
         let result = unsafe {
             libc::syscall(
                 libc::SYS_renameat2,
@@ -231,7 +218,6 @@ fn publish_directory(source: &Path, destination: &Path) -> Result<()> {
     }
     #[cfg(windows)]
     {
-        // Windows directory rename refuses an existing directory, including an empty one.
         fs::rename(source, destination)
             .context("failed to publish plugin directory without overwriting")
     }

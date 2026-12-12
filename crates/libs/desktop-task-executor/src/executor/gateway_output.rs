@@ -1,5 +1,3 @@
-//! 任务执行网关输出过滤。
-
 #[derive(Default)]
 pub struct GatewayVisibleOutputFilter {
     buffered: String,

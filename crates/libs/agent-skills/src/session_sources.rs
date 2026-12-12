@@ -1,10 +1,8 @@
-//! Session skill leases and revocation state shared by native execution and ACP.
 use crate::{Skill, session_mounts::SessionSkillView};
 use acp_types::SessionSkillMount;
 use anyhow::{Result, ensure};
 use std::{path::Path, sync::Arc};
 
-/// Audited skill directories owned by one inbound session and retained across tool rounds.
 #[derive(Clone, Default)]
 pub struct SessionSkillSources {
     view: Option<Arc<SessionSkillView>>,
@@ -21,7 +19,6 @@ impl SessionSkillSources {
     pub fn new(view: SessionSkillView, mounts: Vec<SessionSkillMount>) -> Self {
         Self { view: Some(Arc::new(view)), runtime_tenant: None, mounts: Arc::new(mounts), revoked: Default::default() }
     }
-    /// Runtime owner includes the authenticated user without changing persisted fingerprints.
     pub fn with_runtime_tenant(mut self, tenant: String) -> Self {
         self.runtime_tenant = Some(tenant.into());
         self

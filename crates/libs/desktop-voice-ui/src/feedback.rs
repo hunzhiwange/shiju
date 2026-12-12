@@ -1,4 +1,3 @@
-//! Resolve application voice feedback at display time. Service diagnostics stay literal.
 use desktop_i18n::{I18n, format::Message};
 
 fn source(raw: &str) -> Option<&'static str> {

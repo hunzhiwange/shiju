@@ -1,12 +1,9 @@
-//! Codex standalone search: endpoint selection only, without generation bridges.
 use axum::http::{StatusCode, Uri};
 
 pub fn is_path(path: &str) -> bool {
     matches!(path, "/alpha/search" | "/v1/alpha/search" | "/v1/v1/alpha/search" | "/codex/v1/alpha/search")
 }
 
-/// Only Responses publications have an unambiguous search sibling. Preserve
-/// the original prefix (including escaped segments) and both query strings.
 pub fn url(target: &reqwest::Url, incoming: &Uri) -> Result<reqwest::Url, StatusCode> {
     let path = target.path().trim_end_matches('/');
     let lower = path.to_ascii_lowercase();

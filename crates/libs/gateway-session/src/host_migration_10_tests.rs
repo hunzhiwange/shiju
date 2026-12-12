@@ -1,5 +1,3 @@
-//! Domain handler coverage migrated from the agent host. The message port uses
-//! real project context and persistence; process bootstrap remains a host boundary.
 mod messages;
 mod shared;
 

@@ -1,7 +1,3 @@
-//! attachment_tests.rs 测试模块。
-//!
-//! 这些测试固定相邻解析器、视图辅助函数或状态计算的行为，防止后续 UI 重排时破坏边界契约。
-
 use super::{
     AttachmentDisplayItem, AttachmentDisplayKind, attachment_chip,
     attachment_preview_strip, attachment_thumbnail, chip_close_style, chip_style,
@@ -24,8 +20,6 @@ fn truncate_attachment_name_middle_preserves_short_name() {
     assert_eq!(truncate_attachment_name_middle("short-name.png", 20), "short-name.png");
 }
 
-/// 验证 truncate attachment name middle preserves extension and total length 这一行为，确保对应解析或视图契约稳定。
-
 #[test]
 fn truncate_attachment_name_middle_preserves_extension_and_total_length() {
     let result = truncate_attachment_name_middle("1234567890abcdefghidef.png", 20);
@@ -33,8 +27,6 @@ fn truncate_attachment_name_middle_preserves_extension_and_total_length() {
     assert_eq!(result, "1234567890...def.png");
     assert_eq!(result.chars().count(), 20);
 }
-
-/// 验证 truncate attachment name middle falls back without extension 这一行为，确保对应解析或视图契约稳定。
 
 #[test]
 fn truncate_attachment_name_middle_falls_back_without_extension() {

@@ -184,7 +184,6 @@ impl Ui {
             &self.viewport,
             Vector::ZERO,
         ) {
-            // Match Iced's draw path so text in the base layer stays below the menu.
             let mut overlay = iced::advanced::overlay::Nested::new(overlay);
             let menu = overlay.layout(&self.renderer, self.viewport.size());
             overlay.draw(&mut self.renderer, theme, &defaults, Layout::new(&menu), cursor);
@@ -318,7 +317,7 @@ async fn shared_form_controls_preserve_native_input_events() {
     let mut editor = settings_text_editor(&content).on_action(editor_action);
     let mut ui = Ui::new(&mut editor, form_renderer().await);
     ui.click_trigger(&mut editor);
-    ui.messages.clear(); // The native editor also reports the cursor movement on click.
+    ui.messages.clear();
     ui.update(&mut editor, ime_commit("第一行\nSecond line"), mouse::Cursor::Unavailable);
     assert!(matches!(
         ui.messages.as_slice(),
@@ -472,7 +471,6 @@ async fn ui_refresh_01_wheel_and_keyboard_scroll_select_the_visible_value() {
     ui.press(&mut control, Named::Space);
     ui.press(&mut control, Named::End);
     let bounds = ui.menu_bounds(&mut control).unwrap();
-    // End must scroll the last row under the pointer, even in a newly created overlay.
     let cursor =
         mouse::Cursor::Available(Point::new(bounds.center_x(), bounds.y + bounds.height - 24.0));
     ui.click(&mut control, cursor);

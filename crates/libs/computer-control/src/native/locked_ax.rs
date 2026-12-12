@@ -1,4 +1,3 @@
-//! Same-process-instance AX commands. No global events, activation or authentication.
 use super::*;
 use std::ffi::c_void;
 type Ref = *const c_void;
@@ -41,13 +40,11 @@ impl Owned {
     }
     fn string(value: &str) -> Result<Self, NativeObservationError> {
         let chars: Vec<_> = value.encode_utf16().collect();
-        // SAFETY: CF copies the valid buffer; Owned releases the retained result.
         Self::new(unsafe { CFStringCreateWithCharacters(std::ptr::null(), chars.as_ptr(), chars.len() as isize) })
     }
     fn attribute(&self, name: &str) -> Result<Self, NativeObservationError> {
         let key = Self::string(name)?;
         let mut value = std::ptr::null();
-        // SAFETY: Live references and writable output, Copy ownership on success.
         let code = unsafe { AXUIElementCopyAttributeValue(self.0, key.0, &mut value) };
         if code != 0 { return Err(unsupported()); }
         Self::new(value)
@@ -55,8 +52,6 @@ impl Owned {
     fn optional_attribute(&self, name: &str) -> Result<Option<Self>, NativeObservationError> {
         let key = Self::string(name)?;
         let mut value = std::ptr::null();
-        // SAFETY: Same Copy ownership as attribute. Only documented absent/unsupported
-        // attribute errors are optional; messaging and permission errors fail closed.
         match unsafe { AXUIElementCopyAttributeValue(self.0, key.0, &mut value) } {
             0 => Self::new(value).map(Some),
             -25205 | -25212 => Ok(None),
@@ -64,7 +59,6 @@ impl Owned {
         }
     }
     fn units(&self) -> Result<Vec<u16>, NativeObservationError> {
-        // SAFETY: Verify CF type and bound length before allocation and extraction.
         unsafe {
             if CFGetTypeID(self.0) != CFStringGetTypeID() { return Err(unsupported()); }
             let length = CFStringGetLength(self.0);
@@ -76,7 +70,6 @@ impl Owned {
     }
     fn belongs_to(&self, pid: u32) -> Result<(), NativeObservationError> {
         let mut actual = 0;
-        // SAFETY: AX type is checked before calling AX routines on copied objects.
         if unsafe { CFGetTypeID(self.0) != AXUIElementGetTypeID()
             || AXUIElementGetPid(self.0, &mut actual) != 0 } || actual <= 0 || actual as u32 != pid {
             return Err(ControlErrorCode::TargetChanged.into());
@@ -85,8 +78,6 @@ impl Owned {
     }
 }
 
-/// Called while the observer gate is held; every effect has a fresh live guard.
-/// AX timeout is an ambiguous outcome: never retry automatically.
 pub(super) fn execute(observer: &NativeObserver, input: &NativeInput) -> Result<(), NativeObservationError> {
     if matches!(input, NativeInput::Drag { .. }) { return Err(unsupported()); }
     observer.check(false)?;
@@ -96,7 +87,6 @@ pub(super) fn execute(observer: &NativeObserver, input: &NativeInput) -> Result<
         if locked_session::lock_state() != state { return Err(ControlErrorCode::Cancelled.into()); }
         Ok(())
     };
-    // SAFETY: PID is revalidated against process start time by observer.check.
     let app = Owned::new(unsafe { AXUIElementCreateApplication(observer.app.process_id as i32) })?;
     if unsafe { AXUIElementSetMessagingTimeout(app.0, 0.2) } != 0 { return Err(failed()); }
     match input {
@@ -109,8 +99,6 @@ pub(super) fn execute(observer: &NativeObserver, input: &NativeInput) -> Result<
             let role = element.attribute("AXRole")?.units()?;
             if role != "AXTextField".encode_utf16().collect::<Vec<_>>()
                 && role != "AXTextArea".encode_utf16().collect::<Vec<_>>() { return Err(unsupported()); }
-            // Ordinary text controls may have no subrole. Other read errors close.
-            // Check secure subtype before requesting any text value.
             let subrole = match element.optional_attribute("AXSubrole")? {
                 Some(value) => value.units()?,
                 None => Vec::new(),
@@ -172,7 +160,6 @@ pub(super) fn execute(observer: &NativeObserver, input: &NativeInput) -> Result<
             check()?;
             if unsafe { AXUIElementPerformAction(element.0, action.0) } != 0 { return Err(failed()); }
             check()?;
-            // Require a fresh, same-instance observation after the application action.
             observer.backend.read(&observer.app)?;
         }
         _ => return Err(unsupported()),

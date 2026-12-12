@@ -1,4 +1,3 @@
-//! 目录选择与补丁形状属于配置领域；宿主端口仅执行传入的真实领域操作。
 use crate::handlers::{config_patch, has_explicit_directory};
 use crate::host::{ConfigHost, HostFuture, InstanceQuery};
 use agent_config::runtime::Config;

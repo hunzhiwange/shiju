@@ -1,4 +1,3 @@
-//! Deferred tests: no execution is authorized during task 1.
 use super::*;
 use app_usage_store::{groups, retention, store::*, summary};
 use rusqlite::Connection;

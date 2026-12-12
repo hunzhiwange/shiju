@@ -1,13 +1,3 @@
-//! 系统设置 — 提供商已连接视图
-//!
-//! 本模块提供“模型提供商”设置中已连接与热门提供商的管理视图。
-//!
-//! # 功能
-//! - 渲染页面头部：标题、同步按钮与刷新按钮
-//! - 已连接提供商列表：展示卡片并支持断开连接（含二次确认）
-//! - 热门提供商列表：根据模式匹配目录或现有提供商，展示连接/已连接/未发现状态
-//! - 自定义提供商：提供添加入口
-
 use crate::view_style::ViewStyle;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, danger_action_btn_style, primary_action_btn_style,
@@ -124,7 +114,6 @@ pub(super) fn popular_provider_match(
     PopularProviderMatch { display: pattern.to_string(), provider_id: None, is_connected: false }
 }
 
-/// 渲染“模型提供商”设置页面的已连接/热门/自定义提供商视图。
 pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: ViewStyle<'a>) -> Element<'a, Message> {
     let header_busy = s.loading || s.models_syncing;
 

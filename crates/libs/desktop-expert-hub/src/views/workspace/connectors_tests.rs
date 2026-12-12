@@ -1,4 +1,3 @@
-//! 验证三列卡片留白与中文配置弹窗在明暗主题中的实际绘制。
 use super::fixture::Fixture;
 use desktop_skill_hub::skill_hub::{
     ExpertHubSection, LoadState,

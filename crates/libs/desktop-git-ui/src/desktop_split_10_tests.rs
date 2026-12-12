@@ -1,4 +1,3 @@
-//! Local Git widget tests migrated from the desktop host.
 mod discard;
 mod header;
 mod layout;

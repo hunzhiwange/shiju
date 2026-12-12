@@ -1,4 +1,3 @@
-//! Resident Gemini JSON differences; strict decoding remains owned by the bridge.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use model_protocols::ModelProtocol;
@@ -18,7 +17,6 @@ pub fn convert(body: &Value, model: &str) -> Result<Value, StatusCode> {
         }
     };
     if blocked {
-        // Never relay a candidate or tool from a blocked prompt.
         normalized["candidates"] = json!([{"content":{"parts":[]},"finishReason":"STOP"}]);
     }
     normalized.as_object_mut().ok_or(INVALID)?.remove("promptFeedback");
@@ -69,7 +67,6 @@ pub fn convert(body: &Value, model: &str) -> Result<Value, StatusCode> {
     } else if normalized["responseId"].as_str().is_none_or(str::is_empty) {
         return Err(INVALID);
     }
-    // Match the source's total-minus-prompt output accounting, including thoughts.
     let usage = body.get("usageMetadata");
     if usage.is_some_and(|u| !u.is_object()) {
         return Err(INVALID);
@@ -90,8 +87,6 @@ pub fn convert(body: &Value, model: &str) -> Result<Value, StatusCode> {
     let chat = super::protocol_bridge::response(ModelProtocol::Gemini, &normalized)
         .map_err(|_| INVALID)?;
     let mut result = super::messages_chat_result::from_chat(&chat, model).map_err(|_| INVALID)?;
-    // The shared Chat representation groups text before tools. Restore Gemini order
-    // using already validated tool blocks rather than decoding tools a second time.
     let tools: Vec<_> = result["content"]
         .as_array()
         .ok_or(INVALID)?
@@ -117,7 +112,6 @@ pub fn convert(body: &Value, model: &str) -> Result<Value, StatusCode> {
     Ok(result)
 }
 
-/// Applies only after the common bounded upstream decoder has accepted JSON.
 pub async fn response(
     response: axum::response::Response,
     model: &str,

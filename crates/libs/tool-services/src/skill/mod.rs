@@ -1,8 +1,3 @@
-//! 技能调用工具
-//!
-//! 加载并执行预定义的技能脚本。技能是可重用的工作流模板，
-//! 用于封装常见的任务模式和最佳实践。
-
 use tool_context::context::{ToolUseContext, current_tool_use_context};
 use tool_context::host::{ContextHost, HostFuture};
 use std::marker::PhantomData;
@@ -24,7 +19,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub mod invocation;
-/// Raw host queries; invocation policy and result assembly remain in this crate.
 pub trait SkillHost: ContextHost<InvokedSkillRecord = skills::invoked::InvokedSkillRecord> {
     fn load_session_skills(workspace: &Path, config: &config::Config, sources: &Self::SessionSkillSources, full: bool) -> anyhow::Result<Vec<skills::Skill>>;
     fn load_skills_with_config(workspace: &Path, config: &config::Config) -> Vec<skills::Skill>;
@@ -42,96 +36,30 @@ pub fn description_for_skills(workspace_dir: &Path, skills: Vec<skills::Skill>) 
     prompt::build_description_text_for_skills(workspace_dir, skills)
 }
 
-/// skill 工具的参数结构体
-///
-/// 用于接收技能名称参数，通过反序列化从 JSON 值构造
 #[derive(Debug, Clone, Deserialize)]
 pub struct Args {
-    /// 要加载的技能名称
     #[serde(alias = "name", alias = "skill_name")]
     pub skill: String,
-    /// 可选的技能调用参数。
     #[serde(default)]
     pub args: Option<String>,
 }
 
-/// 技能调用工具
-///
-/// 提供技能加载和执行功能。技能是预定义的工作流模板，
-/// 用于封装常见的任务模式和最佳实践，可以通过此工具动态加载到对话上下文中。
-///
-/// # 功能特性
-///
-/// - 加载预定义的技能脚本和工作流
-/// - 权限检查和用户确认机制
-/// - 技能文件列表抽样展示
-/// - 支持不同运行模式（普通模式和强制提示模式）
-///
-/// # 示例
-///
-/// ```rust
-/// use std::sync::Arc;
-/// use tool_services::skill::SkillTool;
-/// use agent_security::SecurityPolicy;
-///
-/// let security = Arc::new(SecurityPolicy::default());
-/// let tool = SkillTool::new(security, "session-123".to_string());
-/// ```
 #[derive(Clone)]
 pub struct SkillTool<H: SkillHost> {
     pub _host: PhantomData<H>,
-    /// 安全策略，用于检查工具操作权限
     pub security: Arc<SecurityPolicy>,
-    /// 会话ID，用于权限确认交互
     pub session_id: String,
-    /// 是否在 Allow 模式下强制提示用户确认
     pub force_prompt_on_allow: bool,
-    /// 当前工具运行的工作区目录，用于解析本地技能配置。
     pub workspace_dir: PathBuf,
-    /// 当前运行时配置，用于读取技能开关、目录与提示注入模式。
     pub root_config: Arc<config::Config>,
-    /// 当前实例的工具描述文本。
     pub description_text: Arc<str>,
 }
 
 impl<H: SkillHost> SkillTool<H> {
-    /// 创建新的 SkillTool 实例（普通模式）
-    ///
-    /// # 参数
-    ///
-    /// - `security`: 安全策略的 Arc 引用，用于权限检查
-    /// - `session_id`: 会话标识符，用于权限确认时的交互
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置为普通模式的 SkillTool 实例（force_prompt_on_allow = false）
-    ///
-    /// # 示例
-    ///
-    /// ```rust
-    /// let tool = SkillTool::new(security, "session-123".to_string());
-    /// ```
     pub fn new(security: Arc<SecurityPolicy>, session_id: String) -> Self {
         Self::new_with_mode(security, session_id, false)
     }
 
-    /// 创建新的 SkillTool 实例（可配置强制提示模式）
-    ///
-    /// # 参数
-    ///
-    /// - `security`: 安全策略的 Arc 引用，用于权限检查
-    /// - `session_id`: 会话标识符，用于权限确认时的交互
-    /// - `force_prompt_on_allow`: 是否在 Allow 模式下强制提示用户确认
-    ///   - `true`: 即使权限规则允许，也会提示用户确认（用于 wildcard "*" 规则）
-    ///   - `false`: 按权限规则正常处理
-    ///
-    /// # 返回值
-    ///
-    /// 返回配置好的 SkillTool 实例
-    ///
-    /// # 使用场景
-    ///
-    /// 当需要对通配符权限规则（如 "skill": "*"）进行额外的用户确认时使用
     pub fn new_with_mode(
         security: Arc<SecurityPolicy>,
         session_id: String,
@@ -152,7 +80,6 @@ impl<H: SkillHost> SkillTool<H> {
         )
     }
 
-    /// 使用指定工作区和运行时配置创建 SkillTool。
     pub fn new_with_runtime_config(
         security: Arc<SecurityPolicy>,
         session_id: String,
@@ -173,7 +100,6 @@ impl<H: SkillHost> SkillTool<H> {
         }
     }
 
-    /// 用请求边界已确定的策略刷新模型可见的技能目录。
     pub fn with_skill_directory_context(mut self, context: &ToolUseContext<H>) -> Self {
         let skills = match H::load_session_skills(
             &self.workspace_dir,
@@ -198,27 +124,6 @@ impl<H: SkillHost> SkillTool<H> {
         self
     }
 
-    /// 生成工具参数的 JSON Schema
-    ///
-    /// # 返回值
-    ///
-    /// 返回 JSON Schema 格式的参数定义，包含：
-    /// - type: "object"
-    /// - properties.name: 字符串类型的技能名称
-    /// - required: ["name"] - name 为必填字段
-    ///
-    /// # 示例
-    ///
-    /// 返回值示例：
-    /// ```json
-    /// {
-    ///     "type": "object",
-    ///     "properties": {
-    ///         "name": { "type": "string" }
-    ///     },
-    ///     "required": ["name"]
-    /// }
-    /// ```
     pub fn schema() -> serde_json::Value {
         json!({
             "type": "object",
@@ -230,38 +135,6 @@ impl<H: SkillHost> SkillTool<H> {
         })
     }
 
-    /// 请求技能使用权限
-    ///
-    /// 根据安全策略和权限规则，检查是否允许使用指定的技能。
-    /// 如果需要用户确认，会通过问答系统提示用户进行授权决策。
-    ///
-    /// # 参数
-    ///
-    /// - `skill`: 已审计技能及其插件限定调用身份
-    ///
-    /// # 返回值
-    ///
-    /// - `Ok(())`: 权限检查通过，允许使用该技能
-    /// - `Err(String)`: 权限被拒绝，返回错误信息说明原因
-    ///
-    /// # 权限处理流程
-    ///
-    /// 1. 完全访问请求直接允许；否则获取当前代理的权限规则集
-    /// 2. 评估 "skill" 类型的权限规则
-    /// 3. 如果启用了 force_prompt_on_allow 且规则为通配符允许，则强制转为 Ask 模式
-    /// 4. 根据评估结果执行：
-    ///    - Allow: 直接返回成功
-    ///    - Deny: 返回权限不足错误
-    ///    - Ask: 提示用户选择 once/always/reject
-    ///      - once: 本次允许
-    ///      - always: 将权限规则写入配置文件
-    ///      - reject: 拒绝授权
-    ///
-    /// # 错误情况
-    ///
-    /// - 权限规则为 Deny
-    /// - 用户选择拒绝
-    /// - 配置更新失败
     #[cfg(not(target_arch = "wasm32"))]
     async fn ask_skill_permission(
         &self,
@@ -273,7 +146,6 @@ impl<H: SkillHost> SkillTool<H> {
         if context.as_deref().is_some_and(|context| skill_is_denied_by_context(context, skill)) {
             return Err(format!("Denied: 权限不足：不允许使用权限：skill（目标：{name}）"));
         }
-        // 完全访问由请求上下文授权，不能再被全局代理的交互审批规则覆盖。
         if context.as_deref().is_some_and(ToolUseContext::full_access_enabled) {
             return Ok(());
         }
@@ -291,7 +163,6 @@ impl<H: SkillHost> SkillTool<H> {
             None => Default::default(),
         };
 
-        // 评估权限规则
         let mut rule = skill_permission_rule(skill, &ruleset);
         if let Some(context) = context.as_deref() {
             for inherited in context.delegated_skill_rules() {
@@ -304,8 +175,6 @@ impl<H: SkillHost> SkillTool<H> {
             }
         }
 
-        // 如果启用了强制提示模式，且规则为通配符允许，则转为 Ask 模式
-        // 这确保了即使有宽松的权限规则，也会让用户明确确认
         if self.force_prompt_on_allow
             && rule.action == permission_next::Action::Allow
             && rule.pattern == "*"
@@ -320,7 +189,6 @@ impl<H: SkillHost> SkillTool<H> {
             }
             permission_next::Action::Ask if explicitly_requested => Ok(()),
             permission_next::Action::Ask => {
-                // 构造用户询问信息
                 let question_text = format!("需要使用权限：skill\n\n目标:\n{}\n\n是否允许？", name);
                 let questions = vec![question::Info {
                     question: question_text,
@@ -346,7 +214,6 @@ impl<H: SkillHost> SkillTool<H> {
                     custom: Some(false),
                 }];
 
-                // 发起权限确认询问
                 let answers = H::ask(question::AskInput {
                     session_id: self.session_id.clone(),
                     questions,
@@ -355,13 +222,11 @@ impl<H: SkillHost> SkillTool<H> {
                 .await
                 .map_err(|e| format!("Denied: {e}"))?;
 
-                // 处理用户选择
                 let choice =
                     answers.first().and_then(|a| a.first()).map(|s| s.as_str()).unwrap_or("reject");
                 match choice {
                     "once" => Ok(()),
                     "always" => {
-                        // 将权限规则持久化到配置文件
                         let mut map = serde_json::Map::new();
                         map.insert(name.to_string(), Value::String("allow".to_string()));
                         let patch =
@@ -415,7 +280,6 @@ impl<H: SkillHost> SkillTool<H> {
                     return failure_result(format!("Session skill sources unavailable: {error}"));
                 }
             };
-            // Resolve namespace ambiguity before delegation hides other identities.
             if skills.iter().filter(|skill| skill_matches_name(skill, &args.skill)).take(2).count()
                 > 1
             {
@@ -496,7 +360,6 @@ fn filter_delegate_skills_for_context<H: SkillHost>(
         .collect()
 }
 
-/// Resolve explicit mentions from the current user input against the request catalog.
 pub fn explicitly_referenced_skill_names<'a>(
     skills: &[skills::Skill],
     sources: impl IntoIterator<Item = &'a str>,
@@ -512,7 +375,6 @@ pub fn explicitly_referenced_skill_names<'a>(
     for source in sources {
         let (text, plugin_ids) = reference_text(source);
         let (mut names, paths) = skill_mentions(&text);
-        // The desktop sends explicit picker selections in this user-input block.
         if let Some((_, selection)) = text.rsplit_once("<session_control_selection>\n")
             && let Some((selection, _)) = selection.split_once("\n</session_control_selection>")
         {
@@ -550,7 +412,6 @@ pub fn skill_request_is_explicit<H: SkillHost>(name: &str) -> bool {
         .is_some_and(|context| context.is_skill_explicitly_requested(name))
 }
 
-/// A fixed agent approval policy still applies to explicitly mentioned skills.
 pub fn explicit_preload_names<H: tool_context::host::ContextHost>(
     skills: &[skills::Skill],
     context: &ToolUseContext<H>,
@@ -579,20 +440,11 @@ fn failure_result(error: String) -> ToolCallResult {
     }
 }
 
-/// 生成工具描述文本（非 WASM 平台）
 #[cfg(not(target_arch = "wasm32"))]
 fn build_description_text<H: SkillHost>(workspace_dir: &Path, root_config: &config::Config) -> String {
     prompt::build_description_text::<H>(workspace_dir, root_config)
 }
 
-/// 生成工具描述文本（WASM 平台）
-///
-/// 在 WebAssembly 环境下返回简化的英文描述。
-/// 由于 WASM 版本不支持技能加载，仅返回基本说明。
-///
-/// # 返回值
-///
-/// 返回简化的英文工具描述
 #[cfg(target_arch = "wasm32")]
 fn build_description_text<H: SkillHost>(_workspace_dir: &Path, _root_config: &config::Config) -> String {
     prompt::build_description_text::<H>(_workspace_dir, _root_config)
@@ -636,7 +488,6 @@ fn skill_is_denied_by_context<H: SkillHost>(context: &ToolUseContext<H>, skill: 
         })
 }
 
-// A qualified allow must not bypass a pre-existing denial on the raw skill name.
 pub fn skill_permission_rule(
     skill: &skills::Skill,
     ruleset: &permission_next::Ruleset,
@@ -705,26 +556,6 @@ pub fn xml_escape(value: &str) -> String {
     escaped
 }
 
-/// 在同步上下文中执行异步操作（非 WASM 平台）
-///
-/// 提供在同步环境中执行异步代码的能力，用于在 Lazy 初始化等场景中调用异步函数。
-///
-/// # 参数
-///
-/// - `fut`: 要执行的 Future
-///
-/// # 返回值
-///
-/// 返回 Future 的执行结果
-///
-/// # 实现策略
-///
-/// 1. 如果当前已经在 Tokio 运行时中，使用独立作用域线程承载临时运行时
-/// 2. 如果不在运行时中，创建新的单线程运行时执行 Future
-///
-/// # Panics
-///
-/// 当无法创建新的 Tokio 运行时可能 panic
 #[cfg(not(target_arch = "wasm32"))]
 pub fn block_on<H: SkillHost, F>(fut: F) -> F::Output
 where
@@ -755,130 +586,39 @@ where
     }
 }
 
-/// 将文件路径转换为 file:// URL 格式（非 WASM 平台）
-///
-/// 将相对或绝对文件路径转换为标准的 file:// URL 格式，
-/// 用于在技能描述中提供可点击的文件链接。
-///
-/// # 参数
-///
-/// - `path`: 文件路径字符串
-///
-/// # 返回值
-///
-/// 返回 file:// URL 格式的字符串
-///
-/// # 示例
-///
-/// ```rust
-/// let url = file_url("/path/to/file.md");
-/// // 返回: "file:///path/to/file.md"
-/// ```
 pub fn file_url(path: &Path) -> String {
     let p = path.to_path_buf();
-    // 转换为绝对路径
     let abs = if p.is_absolute() {
         p
     } else {
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(p)
     };
-    // 构造 file:// URL，统一使用正斜杠
     format!("file:///{}", abs.to_string_lossy().replace('\\', "/"))
 }
 
-/// 将目录路径转换为 file:// URL 格式（带尾部斜杠）（非 WASM 平台）
-///
-/// 将目录路径转换为 file:// URL，并确保以斜杠结尾，
-/// 用于表示技能的基础目录 URL。
-///
-/// # 参数
-///
-/// - `dir`: 目录路径的 PathBuf 引用
-///
-/// # 返回值
-///
-/// 返回以斜杠结尾的 file:// URL 字符串
-///
-/// # 示例
-///
-/// ```rust
-/// let url = base_dir_url(&PathBuf::from("/path/to/skill"));
-/// // 返回: "file:///path/to/skill/"
-/// ```
 pub fn base_dir_url(dir: &Path) -> String {
     let mut s = format!("file:///{}", dir.to_string_lossy().replace('\\', "/"));
-    // 确保以斜杠结尾
     if !s.ends_with('/') {
         s.push('/');
     }
     s
 }
 
-/// 为 SkillTool 实现 Tool trait
-///
-/// 提供技能工具的标准接口实现，包括工具名称、描述、参数 schema 和执行逻辑。
-/// 该实现区分 WASM 和非 WASM 平台，在 WebAssembly 环境下禁用技能加载功能。
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl<H: SkillHost> Tool for SkillTool<H> {
-    /// 返回工具名称
-    ///
-    /// # 返回值
-    ///
-    /// 固定返回 "skill"
     fn name(&self) -> &str {
         "skill"
     }
 
-    /// 返回工具描述
-    ///
-    /// # 返回值
-    ///
-    /// 返回动态生成的工具描述文本，包含可用技能列表和使用指南
     fn description(&self) -> &str {
         self.description_text.as_ref()
     }
 
-    /// 返回工具参数的 JSON Schema
-    ///
-    /// # 返回值
-    ///
-    /// 返回定义了 "name" 参数的 JSON Schema
     fn parameters_schema(&self) -> serde_json::Value {
         Self::schema()
     }
 
-    /// 执行技能加载操作
-    ///
-    /// 根据提供的参数加载指定的技能，并将技能内容注入到对话上下文中。
-    ///
-    /// # 参数
-    ///
-    /// - `args`: JSON 格式的参数，必须包含 "name" 字段
-    ///
-    /// # 返回值
-    ///
-    /// 返回 ToolResult，包含：
-    /// - success: true 表示成功，false 表示失败
-    /// - output: 成功时返回技能内容（XML 格式）
-    /// - error: 失败时返回错误信息
-    ///
-    /// # 执行流程（非 WASM 平台）
-    ///
-    /// 1. 检查安全策略，验证是否有执行权限
-    /// 2. 解析参数，获取技能名称
-    /// 3. 查找技能，如果不存在则返回可用技能列表
-    /// 4. 请求权限确认（如需要）
-    /// 5. 加载技能内容和相关文件列表
-    /// 6. 返回格式化的技能内容
-    ///
-    /// # 错误情况
-    ///
-    /// - WASM 平台：返回 "skill 在 Web 版本不可用"
-    /// - 安全策略拒绝：返回权限错误
-    /// - 参数无效：返回参数错误信息
-    /// - 技能不存在：返回可用技能列表
-    /// - 权限被拒绝：返回权限拒绝信息
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let result = self.invoke(args).await;
         if result.is_success() {

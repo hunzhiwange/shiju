@@ -1,4 +1,3 @@
-//! 轨迹视图的局部交互更新；仅返回复制文本效果。
 use super::model::{TrajectoryControlsState, TrajectoryDetailsState, TrajectoryDetailsTab, TrajectoryDetailsAction, TrajectoryProjection};
 use super::details::trajectory_detail_values;
 use iced::widget::text_editor;
@@ -6,50 +5,36 @@ use iced::widget::text_editor;
 pub enum Message {
     TrajectorySearchChanged(String),
 
-    /// 在真实耗时与等宽时间线间切换。
     TrajectoryDurationToggled,
 
-    /// 按全局规则展开或折叠所有轮次。
     TrajectoryTurnsToggled,
 
-    /// 按全局规则展开或折叠所有工具调用步骤。
     TrajectoryCallsToggled,
 
-    /// 独立展开或折叠一个轮次。
     TrajectoryTurnToggled(u32),
 
-    /// 独立展开或折叠一个工具调用步骤。
     TrajectoryToolStepToggled(u32),
 
-    /// 选中一条稳定轨迹记录。
     TrajectoryRecordSelected(String),
 
-    /// 切换轨迹详情标签。
     TrajectoryDetailsTabSelected(TrajectoryDetailsTab),
 
-    /// 关闭轨迹详情。
     TrajectoryDetailsClosed,
 
-    /// 在只读轨迹详情中移动光标或更新选区。
     TrajectoryDetailsEditorAction(usize, text_editor::Action),
 
-    /// 在指定详情字段上打开右键复制菜单。
     TrajectoryDetailsContextMenuOpened {
         index: usize,
         x: f32,
         y: f32,
     },
 
-    /// 关闭轨迹详情的右键菜单。
     TrajectoryDetailsContextMenuClosed,
 
-    /// 复制轨迹详情的当前选区，未选中时复制整个字段。
     TrajectoryDetailsContextMenuCopy,
 
-    /// 展开或折叠当前详情标签中的 JSON 路径。
     TrajectoryDetailsJsonToggled(String),
 
-    /// 复制 JSON 树节点或完整树。
     TrajectoryDetailsJsonCopied(serde_json::Value),
 }
 

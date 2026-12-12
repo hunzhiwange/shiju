@@ -292,7 +292,6 @@ pub fn help_open_for_tab(open_tab: Option<SystemTab>, active_tab: SystemTab) -> 
     open_tab == Some(active_tab) && help_content(active_tab).is_some()
 }
 
-/// 为有通用帮助内容的页面提供标题栏入口。
 pub fn help_button<Message: SelectionMessage + 'static>(
     locale: config_ui::DesktopLocale,
     tab: SystemTab,

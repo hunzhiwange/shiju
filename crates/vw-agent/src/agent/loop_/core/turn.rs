@@ -1,5 +1,3 @@
-//! 将宿主技能能力与非 CLI 审批上下文传入共享轮次编排。
-
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::hooks::HookRunner;
 use crate::app::agent::observability::Observer;

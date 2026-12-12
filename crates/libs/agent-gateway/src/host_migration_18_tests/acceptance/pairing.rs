@@ -1,6 +1,3 @@
-// 覆盖网关配对流程在未配对、已配对和无效令牌下的访问结果。
-
-// 回环引导码仅服务本机未配对流程，远程地址始终必须被拒绝。
 use super::*;
 use agent_config::runtime_schema::ConfigExt;
 use crate::pairing::{handle_pair, handle_pair_code, persist_pairing_tokens};
@@ -50,7 +47,6 @@ async fn persist_pairing_tokens_writes_config_tokens() {
     let shared_config = Arc::new(Mutex::new(config));
     persist_pairing_tokens(shared_config.clone(), &guard).await.unwrap();
 
-    // 正式加载入口读取默认租户数据库配置并解密配对令牌。
     let parsed = agent_config::runtime::get_global_for_tenant_without_env(
         &vw_api_transport::TenantScope::default(),
     )
@@ -66,13 +62,6 @@ async fn persist_pairing_tokens_writes_config_tokens() {
     assert_eq!(&in_memory.gateway.paired_tokens[0], persisted);
 }
 
-// ---------------------------------------------------------------------------
-// handle_pair HTTP handler — unit tests with error-code assertions
-// ---------------------------------------------------------------------------
-
-/// Build a minimal [`AppState`] suitable for `handle_pair` unit tests.
-/// `rate_limit` is the per-minute pair request limit (0 = unlimited).
-// 每个配对用例创建独立状态，令牌持久化断言不会复用其它测试的缓存。
 fn make_pair_state(pairing: PairingGuard, rate_limit: u32) -> AppState {
     AppState {
         config: Arc::new(Mutex::new(Config::default())),
@@ -97,7 +86,6 @@ fn make_pair_state(pairing: PairingGuard, rate_limit: u32) -> AppState {
     }
 }
 
-/// Helper: extract the HTTP status and JSON body from a `handle_pair` call.
 async fn call_pair(
     state: AppState,
     code_header: Option<&str>,
@@ -126,8 +114,6 @@ async fn call_pair_code(
     (status, body)
 }
 
-// --- 200 OK: valid one-time code ----------------------------------------
-
 #[tokio::test]
 async fn handle_pair_returns_200_with_token_on_valid_code() {
     let guard = PairingGuard::new(true, &[]);
@@ -141,8 +127,6 @@ async fn handle_pair_returns_200_with_token_on_valid_code() {
     let token = body["token"].as_str().expect("response must contain 'token' field");
     assert!(!token.is_empty(), "token must not be empty");
 }
-
-// --- 200 OK: already-paired token is re-accepted after a second pair -----
 
 #[tokio::test]
 async fn handle_pair_token_authenticates_after_pairing() {
@@ -181,8 +165,6 @@ async fn handle_pair_code_rejects_non_loopback_clients() {
     assert!(body["error"].is_string());
 }
 
-// --- 403 FORBIDDEN: wrong pairing code ----------------------------------
-
 #[tokio::test]
 async fn handle_pair_returns_403_on_wrong_code() {
     let guard = PairingGuard::new(true, &[]);
@@ -195,21 +177,16 @@ async fn handle_pair_returns_403_on_wrong_code() {
     assert!(!error.is_empty());
 }
 
-// --- 403 FORBIDDEN: missing X-Pairing-Code header -----------------------
-
 #[tokio::test]
 async fn handle_pair_returns_403_when_no_code_header() {
     let guard = PairingGuard::new(true, &[]);
     let state = make_pair_state(guard, 100);
 
-    // No header — handler treats empty string as invalid code.
     let (status, body) = call_pair(state, None).await;
 
     assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
     assert!(body["error"].as_str().is_some());
 }
-
-// --- 403 FORBIDDEN: empty X-Pairing-Code header -------------------------
 
 #[tokio::test]
 async fn handle_pair_returns_403_on_empty_code() {
@@ -221,12 +198,8 @@ async fn handle_pair_returns_403_on_empty_code() {
     assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
 }
 
-// --- 403 FORBIDDEN: pairing disabled (no code generated) ----------------
-
 #[tokio::test]
 async fn handle_pair_returns_403_when_pairing_mode_disabled() {
-    // PairingGuard::new(false, &[]) means pairing_code() returns None;
-    // any code will be treated as invalid.
     let guard = PairingGuard::new(false, &[]);
     let state = make_pair_state(guard, 100);
 
@@ -235,18 +208,13 @@ async fn handle_pair_returns_403_when_pairing_mode_disabled() {
     assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
 }
 
-// --- 429 TOO_MANY_REQUESTS: rate limiter exhausted ----------------------
-
 #[tokio::test]
 async fn handle_pair_returns_429_when_rate_limit_exceeded() {
     let guard = PairingGuard::new(true, &[]);
-    // limit = 1: the first call consumes the budget; the second is rejected.
     let state = make_pair_state(guard, 1);
 
-    // First call: burns the single allowed slot.
     call_pair(state.clone(), Some("irrelevant")).await;
 
-    // Second call from the same IP must be rate-limited.
     let (status, body) = call_pair(state, Some("irrelevant")).await;
 
     assert_eq!(status, axum::http::StatusCode::TOO_MANY_REQUESTS);
@@ -258,18 +226,13 @@ async fn handle_pair_returns_429_when_rate_limit_exceeded() {
     );
 }
 
-// --- 429 TOO_MANY_REQUESTS: brute-force lockout -------------------------
-
 #[tokio::test]
 async fn handle_pair_returns_429_after_brute_force_lockout() {
-    // MAX_PAIR_ATTEMPTS is 5 (private const in security::pairing).
-    // We submit 6 attempts (5 + 1) to guarantee lockout is triggered.
     const ATTEMPTS_TO_LOCKOUT: usize = 6;
 
     let guard = PairingGuard::new(true, &[]);
     let state = make_pair_state(guard, 1_000);
 
-    // Submit ATTEMPTS_TO_LOCKOUT wrong codes to trigger per-client lockout.
     let wrong_code = "wrong-brute-force-code";
     let mut last_status = axum::http::StatusCode::FORBIDDEN;
     let mut last_body = serde_json::Value::Null;
@@ -279,7 +242,6 @@ async fn handle_pair_returns_429_after_brute_force_lockout() {
         last_body = b;
     }
 
-    // After exhausting attempts the handler must return 429 with retry_after.
     assert_eq!(last_status, axum::http::StatusCode::TOO_MANY_REQUESTS);
     assert!(
         last_body["retry_after"].as_u64().is_some(),
@@ -287,20 +249,15 @@ async fn handle_pair_returns_429_after_brute_force_lockout() {
     );
 }
 
-// --- 200 OK: pre-seeded token is accepted (restart scenario) -----------
-
 #[tokio::test]
 async fn handle_pair_accepts_pre_seeded_token_immediately() {
     let pre_token = "pre_seeded_hex_token_aabbccdd1122334455".to_string();
-    // PairingGuard::new(true, &[pre_token]) loads a pre-paired token.
     let guard = PairingGuard::new(true, std::slice::from_ref(&pre_token));
     assert!(
         guard.is_authenticated(&pre_token),
         "pre-seeded token must be immediately authenticated"
     );
 }
-
-// --- JSON body contract: paired=true contains token field ---------------
 
 #[tokio::test]
 async fn handle_pair_success_body_has_paired_true_and_token() {
@@ -314,8 +271,6 @@ async fn handle_pair_success_body_has_paired_true_and_token() {
     assert_eq!(body["paired"], serde_json::Value::Bool(true), "success body must have paired=true");
     assert!(body["token"].is_string(), "success body must contain a string 'token'");
 }
-
-// --- JSON body contract: failed attempt has error field -----------------
 
 #[tokio::test]
 async fn handle_pair_failure_body_has_error_field() {

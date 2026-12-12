@@ -13,7 +13,6 @@ fn busy(app: &App) -> bool {
     desktop_provider_apps::message::leave::busy(app.app_providers.form.as_ref(),app.app_providers.editor.as_ref())
 }
 
-/// Runs before dispatch so cancelling never mutates the current page or host.
 pub(crate) fn intercept(app: &mut App, message: &Message) -> bool {
     use EditMessage as E;
     use ListMessage as L;

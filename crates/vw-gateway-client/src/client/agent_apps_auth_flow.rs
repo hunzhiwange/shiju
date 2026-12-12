@@ -1,4 +1,3 @@
-//! 应用授权兼容门面，行为由 gateway-app-auth 拥有。
 use super::{GatewayClient, AgentAppsAuthCredentials};
 use vw_api_app_auth::*;
 pub use gateway_app_auth::{AgentAppsAuthError};

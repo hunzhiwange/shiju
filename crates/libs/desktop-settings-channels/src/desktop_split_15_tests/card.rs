@@ -86,7 +86,6 @@ async fn ui_refresh_17_channel_card_content_fits_and_is_vertically_centered() {
         .unwrap();
     let mut card =
         china_channel_card(DesktopLocale::English, &descriptor, ChannelsSettingsTab::Global);
-    // 640px content, page gutters and two gaps between three cards.
     let width = (640.0 - 24.0 - 24.0) / 3.0;
     let node = layout(&mut card, &renderer, Size::new(width, 120.0));
     let card_layout = iced::advanced::Layout::new(&node);

@@ -1,11 +1,7 @@
-//! Oh My Pi file and owned sidecar deletion on the authorized execution host.
 use std::{fs, io, path::{Path, PathBuf}};
 use crate::{cache::TranscriptCache, providers::omp::verify_omp_session_id, source::{SourceRegistry, ValidatedSource}};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires gateway authorization, explicit confirmation, and a caller-held
-/// application lifecycle guard. Activity must come from trusted host state.
-/// Partial cleanup is an error and invalidates the transcript cache.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -37,7 +33,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     if check_optional_tree(&artifacts)? { remove_tree(&artifacts, 0)?; }
     for backup in backups {
         registry.resolve(identity)?;
-        // Backups are sibling files, never directories or links.
         let meta = fs::symlink_metadata(&backup).map_err(storage)?;
         if !meta.is_file() || meta.file_type().is_symlink() { return Err(forbidden()); }
         fs::remove_file(backup).map_err(storage)?;

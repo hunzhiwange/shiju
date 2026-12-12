@@ -1,4 +1,3 @@
-//! Git 文件列表布局、主题和虚拟窗口计算。
 use iced::Color;
 use std::collections::{HashMap, HashSet};
 use crate::DiffTheme;

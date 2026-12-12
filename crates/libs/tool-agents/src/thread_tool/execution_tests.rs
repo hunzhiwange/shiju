@@ -1,5 +1,3 @@
-//! Exercise thread commands through the synchronous runtime registry boundary.
-
 use super::CreateThreadTool;
 use crate::session::runtime::{
     CreateSessionInput, SessionScope, SessionToolset, create_session, create_visible_task_session,

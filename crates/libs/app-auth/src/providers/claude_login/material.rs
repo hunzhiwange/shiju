@@ -1,7 +1,6 @@
 use super::*;
 
 impl LoginMaterial {
-    /// The same normalized OAuth generation used by the native rotation check.
     pub fn credential_generation(&self) -> Result<Option<vw_api_transport::TimestampMs>, WriteError> {
         crate::auth::claude_rotation::expiry(self.oauth().and_then(|oauth| oauth.get("expiresAt")))
     }
@@ -14,17 +13,14 @@ impl LoginMaterial {
         self.oauth().or_else(|| self.secret.as_ref()?.get("claude.ai_oauth"))
     }
 
-    /// An MCP-only keychain item does not represent the Claude login in this slot.
     pub fn with_usage_fallback(mut self) -> Self {
         if self.keychain.is_some() && self.usage_oauth().is_none() {
-            // read already validated the file; select the token and plan together.
             self.secret =
                 self.fallback.as_deref().and_then(|bytes| serde_json::from_slice(bytes).ok());
         }
         self
     }
 
-    /// Snapshot the parked login under the same CLI locks as account checkout.
     pub fn locked_account(
         path: &Path,
         keychain: &dyn ClaudeKeychain,
@@ -98,8 +94,6 @@ impl LoginMaterial {
         }
         Ok(Self { secret, keychain: native, profile: profile.read(".claude.json")?, fallback })
     }
-    /// The caller holds the scoped account lease. Recheck the destination after
-    /// taking Claude's locks because its CLI can change the directory independently.
     pub fn archive(&self, path: &Path, keychain: &dyn ClaudeKeychain) -> Result<(), WriteError> {
         let owner = self.identity()?.ok_or(WriteError::InvalidResource)?;
         let (directory, _locks) = lock_account(path)?;
@@ -117,8 +111,6 @@ impl LoginMaterial {
             return Err(WriteError::Conflict);
         }
         if existing.is_none() {
-            // Establish ownership before publishing credentials so an interrupted
-            // first archive can be retried against a recognizable destination.
             directory.write(".claude.json", after.profile.as_deref())?;
         }
         if before.keychain != after.secret {

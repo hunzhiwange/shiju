@@ -1,4 +1,3 @@
-//! Fixed Linux Harn installer. Review gates stay empty until native acceptance.
 use super::super::{
     self as runtime,
     linux_profiles::{Profile, Reviewed},
@@ -73,7 +72,6 @@ fn supports_target() -> bool {
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,
     discover,
-    // Host discovery requires its own native model-isolation receipt.
     discover_host: Some(discover_model),
     install: |log| Box::pin(install(log)),
     verify_launch,
@@ -89,7 +87,6 @@ fn discover_model(root: &Path) -> Result<Option<(String, Vec<String>)>, String> 
     if !model_reviewed(&review) {
         return Ok(None);
     }
-    // Reuse all independent engine/installation checks, not a mutable receipt.
     discover(root)
 }
 
@@ -223,7 +220,6 @@ fn install_prebuilt(root: &Path, manifest: &Manifest) -> Result<(), String> {
     }
     let cache = root.join("candidates");
     let candidate = cache.join(&manifest.directory);
-    // As with siGit, the cache is only a transport for the compiled-in pins.
     if !runtime::installed_runtime_exists(&candidate)? {
         return if runtime::installed_runtime_exists(&destination)? {
             verify_bundle(&destination, manifest)
@@ -241,7 +237,7 @@ fn install_prebuilt(root: &Path, manifest: &Manifest) -> Result<(), String> {
             }
         }
         Err(error) if !runtime::installed_runtime_exists(&destination)? => return Err(error),
-        Err(_) => {} // A concurrent installer may have consumed this candidate.
+        Err(_) => {}
     }
     verify_bundle(&destination, manifest)
 }

@@ -1,5 +1,3 @@
-//! 技能 Markdown 审计逻辑，负责检查文档链接、脚本引用和提示注入风险。
-
 use anyhow::{Context, Result};
 use regex::Regex;
 use std::fs;
@@ -14,7 +12,6 @@ use super::support::{
     strip_query_and_fragment, url_scheme,
 };
 
-/// 执行 audit_markdown_file 操作，并返回调用方需要的结果。
 pub(super) fn audit_markdown_file(
     root: &Path,
     path: &Path,
@@ -24,10 +21,6 @@ pub(super) fn audit_markdown_file(
     audit_markdown_content(root, path, security, report, true)
 }
 
-/// 审计附加 Markdown 资源。
-///
-/// 附加资料常包含示例链接、上游文档路径或占位文件名。运行时不会自动展开这些链接，
-/// 因此这里保留高风险文本检测，但不把链接完整性作为技能加载的阻断条件。
 pub(super) fn audit_markdown_resource_file(
     root: &Path,
     path: &Path,
@@ -151,7 +144,6 @@ fn audit_markdown_link_target(
     }
 }
 
-/// 执行 is_cross_skill_reference 操作，并返回调用方需要的结果。
 pub(super) fn is_cross_skill_reference(target: &str) -> bool {
     let path = Path::new(target);
 

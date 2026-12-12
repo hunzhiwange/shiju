@@ -1,4 +1,3 @@
-//! Fail-closed host for input/specification checks; no permission or runtime mocks.
 use std::{path::{Path, PathBuf}, sync::Arc};
 use serde_json::Value;
 use tool_context::{context::ToolUseContext, host::ContextHost, PermissionDecision};

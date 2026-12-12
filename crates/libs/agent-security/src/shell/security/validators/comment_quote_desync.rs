@@ -1,8 +1,3 @@
-//! 注释与引号边界错位 validator。
-//!
-//! 当命令同时包含注释字符和未闭合 shell 边界时，审阅者看到的注释范围可能不同于
-//! shell 实际解析结果，因此按注入风险阻断。
-
 use super::{SecurityCategory, SecurityValidator, block, looks_unbalanced_shell, raw};
 use crate::shell::ast::ParsedCommand;
 

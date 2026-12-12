@@ -1,9 +1,3 @@
-//! ACP 客户端缓存与会话记录管理。
-//!
-//! 本模块把“如何复用 ACP 客户端”和“如何找到或创建 ACP 会话记录”集中在一处，
-//! 请求入口只需要按本地会话 id 获取可用记录。这里会写入 vwacp 会话记录，因此错误会
-//! 向上包装为统一 API 错误。
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -43,9 +37,6 @@ pub struct CachedAcpClientEntry {
     pub client: Arc<CachedAcpClient>,
 }
 
-/// 复制非空工具名列表。
-///
-/// 返回 `None` 表示没有有效工具名，调用方据此避免写入空白白名单。
 fn clone_non_empty_tools(entries: &[String]) -> Option<Vec<String>> {
     let allowed_tools = entries
         .iter()
@@ -57,22 +48,15 @@ fn clone_non_empty_tools(entries: &[String]) -> Option<Vec<String>> {
     (!allowed_tools.is_empty()).then_some(allowed_tools)
 }
 
-/// 检查取消信号是否已经触发。
-///
-/// 没有传入接收端时返回 `false`；调用方仍需在异步等待点继续监听变化。
 pub fn should_abort(rx: Option<&tokio::sync::watch::Receiver<bool>>) -> bool {
     rx.is_some_and(|r| *r.borrow())
 }
 
-/// 将本地会话 id 转为 ACP 会话名。
-///
-/// 空白输入返回 `None`，非空输入会加上 `vw-session:` 前缀，确保和用户手动命名空间区分。
 pub fn acp_session_name(session_id: &str) -> Option<String> {
     let trimmed = session_id.trim();
     (!trimmed.is_empty()).then(|| format!("vw-session:{trimmed}"))
 }
 
-/// Use the server's spelling for recovery keys even when the caller uses a cwd alias.
 pub fn desktop_workspace(
     context: &super::host::DesktopContext,
     session: &str,
@@ -109,10 +93,6 @@ pub fn bind_desktop_access<S>(
     options.full_access = mode == PermissionMode::ApproveAll;
 }
 
-/// 生成 ACP 客户端缓存键。
-///
-/// 缓存键包含命令、参数、环境、cwd 和会话权限选项；这些值任一变化都可能改变代理行为，
-/// 因此必须使用独立客户端。
 pub fn acp_client_cache_key<H: Host>(
     acp_agent_name: &str,
     acp_cfg: &config::schema::AcpAgentConfig,
@@ -121,7 +101,6 @@ pub fn acp_client_cache_key<H: Host>(
 ) -> String {
     let mut env = acp_cfg.env.iter().collect::<Vec<_>>();
     env.sort_by(|left, right| left.0.cmp(right.0));
-    // Tool allowlists are sets; inventory iteration order must not restart a peer.
     let mut session_options = parsed_options.session_options.clone();
     if let Some(tools) = session_options.as_mut().and_then(|options| options.allowed_tools.as_mut())
     {
@@ -161,15 +140,11 @@ pub(super) fn record_command(cfg: &config::schema::AcpAgentConfig) -> String {
     launch_reference(cfg).map(str::to_owned).unwrap_or_else(|| build_acp_command_line(cfg))
 }
 
-/// 标准化会话名。
 fn normalize_session_name(value: Option<&str>) -> Option<String> {
     let trimmed = value?.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-/// 构造可缓存的 ACP 客户端。
-///
-/// 输出回调只把原始 JSON-RPC 消息转发到当前请求通道，真正的事件解释由 updates 模块处理。
 pub fn build_cached_acp_client<H: Host>(
     acp_agent_name: &str,
     acp_cfg: &config::schema::AcpAgentConfig,
@@ -311,9 +286,6 @@ fn build_cached_acp_client_with_approval<H: Host>(
     })
 }
 
-/// 获取或创建与配置完全匹配的 ACP 客户端。
-///
-/// 返回值是共享 `Arc`；函数本身不执行网络请求，错误处理发生在后续会话和 prompt 调用中。
 pub fn get_cached_acp_client<H: Host>(
     acp_agent_name: &str,
     acp_cfg: &config::schema::AcpAgentConfig,
@@ -351,7 +323,6 @@ pub(super) fn get_cached_acp_client_with_approval<H: Host>(
 ) -> CachedAcpClientEntry {
     let mut key = acp_client_cache_key::<H>(acp_agent_name, acp_cfg, cwd, parsed_options);
     if let Some(sandbox) = profile.and_then(|profile| profile.vtcode_linux_sandbox.as_ref()) {
-        // The stable launch reference is persisted, but the sandbox files belong to this request.
         key.push_str(&super::model_source::fingerprint(
             sandbox.model_config.as_os_str().as_encoded_bytes(),
         ));
@@ -381,8 +352,6 @@ pub(super) fn get_cached_acp_client_with_approval<H: Host>(
     CachedAcpClientEntry { request_owned: launch_reference(acp_cfg).is_some(), key, client }
 }
 
-/// The logical session lease is held by the caller. Retire its old process before
-/// restoring that same native thread with a different or invalidated skill view.
 pub async fn stop_incompatible_cached_clients<H: Host>(
     agent: &str,
     config: &config::schema::AcpAgentConfig,
@@ -411,8 +380,6 @@ pub async fn stop_incompatible_cached_clients<H: Host>(
         {
             continue;
         }
-        // Keep a failed shutdown reachable so a retry cannot leave an executable
-        // old process behind while constructing a replacement with lower access.
         client.client.close().await.map_err(to_api_error)?;
         let mut cache = ACP_CLIENT_CACHE.lock();
         if cache.get(&candidate).is_some_and(|current| Arc::ptr_eq(current, &client)) {
@@ -445,7 +412,6 @@ fn logical_session_clients(
         .collect()
 }
 
-/// An idle cached peer may have exited since the last prompt completed.
 pub fn logical_session_exited(
     tenant: &vw_api_transport::TenantScope,
     session_id: &str,
@@ -462,7 +428,6 @@ pub fn logical_session_exited(
     exited
 }
 
-/// Close the cached peer processes belonging to one gateway session.
 pub async fn close_logical_session(
     tenant: &vw_api_transport::TenantScope,
     session_id: &str,
@@ -481,10 +446,6 @@ pub async fn close_logical_session(
     Ok(())
 }
 
-/// 关闭一次性 ACP 客户端缓存项。
-///
-/// 托管启动由请求独占，选项读取方的临时引用不能阻止进程退出；原生共享连接则只在
-/// 没有其他请求持有时移除并关闭。
 pub async fn close_cached_acp_client_if_unshared(entry: &CachedAcpClientEntry) {
     let removed = {
         let mut cache = ACP_CLIENT_CACHE.lock();
@@ -500,10 +461,6 @@ pub async fn close_cached_acp_client_if_unshared(entry: &CachedAcpClientEntry) {
     }
 }
 
-/// 为会话记录构造事件日志配置。
-///
-/// 当默认路径推导失败时仍返回一个可写入记录的保守配置，保证记录创建路径不因日志目录
-/// 推导失败而整体中断。
 fn session_event_log_for_record(session_id: &str) -> SessionEventLog {
     default_session_event_log(session_id).unwrap_or_else(|| SessionEventLog {
         active_path: session_event_log(session_id, PathBuf::new()).active_path,
@@ -515,9 +472,6 @@ fn session_event_log_for_record(session_id: &str) -> SessionEventLog {
     })
 }
 
-/// 从 ACP 会话选项中提取需要持久化的状态选项。
-///
-/// 没有模型、工具或最大轮次时返回 `None`，避免在会话记录里写入空状态对象。
 fn session_state_options(
     session_options: Option<&AcpSessionOptions>,
 ) -> Option<SessionStateOptions> {
@@ -539,10 +493,6 @@ fn session_state_options(
     })
 }
 
-/// 在当前 ACP 客户端上创建新的会话记录。
-///
-/// 会调用 ACP 代理创建会话，并把本地记录写入 vwacp 存储。ACP 调用或记录写入失败时，
-/// 返回统一的 `Error`。
 async fn create_cached_session_record<H: Host>(
     cached_client: &CachedAcpClient,
     acp_agent_name: &str,
@@ -597,8 +547,6 @@ async fn create_cached_session_record<H: Host>(
         vwacp: None,
     };
 
-    // desired_mode/session_options 先写入记录，后续请求入口会再向 ACP 代理应用实际值。
-    // 这样即使代理生命周期快照稍后才更新，本地记录也能表达用户期望状态。
     set_desired_mode_id(&mut record, parsed_options.session_mode.as_deref());
     if let Some(session_options) = session_state_options(parsed_options.session_options.as_ref()) {
         let state = record.vwacp.get_or_insert(SessionAcpxState {
@@ -634,11 +582,9 @@ async fn create_cached_session_record<H: Host>(
 pub(super) enum CachedRecordPolicy {
     Reuse,
     Replace,
-    // The prior request owned its worker and cleaned it up independently of this record.
     NewWorker,
 }
 
-/// Find a reusable record in the current directory boundary or create a new session.
 pub(super) async fn find_or_create_cached_session_record<H: Host>(
     cached_client: &CachedAcpClient,
     acp_agent_name: &str,
@@ -686,9 +632,6 @@ pub(super) async fn find_or_create_cached_session_record<H: Host>(
     .await
 }
 
-/// 构造未找到 ACP 会话时的用户可读错误。
-///
-/// 返回值包含建议执行的 `vwacp sessions new` 命令；该函数不检查命令是否存在，也不执行 IO。
 pub fn missing_session_error(
     walk_boundary: &str,
     acp_agent_name: &str,
@@ -707,7 +650,6 @@ pub fn missing_session_error(
 }
 
 
-/// Cancelling the owning future must also retire a managed process/cache entry.
 pub struct RequestClientCleanup {
     key: String,
     client: Option<Arc<CachedAcpClient>>,

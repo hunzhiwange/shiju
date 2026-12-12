@@ -1,5 +1,3 @@
-//! PostgreSQL 知识向量缓存的读写与淘汰操作。
-
 use anyhow::{Context, Result};
 use vw_api_transport::TenantScope;
 
@@ -8,7 +6,6 @@ use super::PostgresKnowledgeStore;
 use super::datasets::i64_from_u64;
 
 impl PostgresKnowledgeStore {
-    /// 读取租户内的向量缓存，并在命中时刷新最近访问时间。
     pub fn read_embedding_cache(
         &self,
         tenant: &TenantScope,
@@ -43,7 +40,6 @@ impl PostgresKnowledgeStore {
         Ok(embedding)
     }
 
-    /// 写入或更新租户向量缓存，并按容量上限淘汰最久未访问记录。
     pub fn write_embedding_cache(
         &self,
         tenant: &TenantScope,

@@ -1,4 +1,3 @@
-//! Production source handlers over a real loopback HTTP boundary and isolated database.
 use axum::Router;
 use super::profile_acceptance_host::ProfileAcceptanceHost;
 use crate::session_host::PreparedTurnFork;
@@ -116,8 +115,6 @@ pub async fn acp_model_source_ui_http_persists_and_rejects_without_local_fallbac
     assert_eq!(preview.acp_model_source, vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal);
     assert!(!preview.connected);
 
-    // Use a real connection selected through the provider API, with a catalog
-    // model that cannot satisfy ACP's tool requirements on any transport.
     agent_config::runtime::update(json!({"providers":{"acp-bound-fixture":{
         "api":upstream_url, "adapter":"openai-compatible",
         "models":{"text-only":{"status":"active","tool_call":false}}
@@ -168,7 +165,6 @@ pub async fn acp_model_source_ui_http_persists_and_rejects_without_local_fallbac
         .unwrap();
     assert_eq!(recovered.selected_model, managed.selected_model);
     assert_eq!(upstream.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
-    // A durable fork with inherited history can choose a different ACP before running.
     let source_id = id.to_owned();
     let forked = agent_project::instance::provide(workspace.path(), None, move || {
         Box::pin(async move {

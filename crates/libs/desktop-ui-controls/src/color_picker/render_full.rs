@@ -1,5 +1,3 @@
-//! 颜色选择器属性模块，负责颜色解析、格式转换和拾色控件渲染。
-
 use iced::widget::{
     Image, Space, button, canvas, column, container, row, stack, svg, text, text_input,
 };
@@ -107,7 +105,6 @@ fn parse_hsla_channel_input(input: &str) -> Option<u16> {
     input.parse::<u16>().ok()
 }
 
-/// Reuses the color tracks for settings that store opaque RGB values.
 pub fn render_opaque_color_picker<'a>(
     color: Color,
     on_change: impl Fn(Color) -> Message + Clone + 'static,
@@ -116,7 +113,6 @@ pub fn render_opaque_color_picker<'a>(
     column![saturation, hue].spacing(10).into()
 }
 
-/// Preview the hue and commit the selection upon release on the saturation/value plane.
 pub fn render_opaque_color_picker_with_commit<'a>(color: Color) -> Element<'a, Message> {
     let (saturation, hue) =
         color_tracks(Color { a: 1.0, ..color }, Message::ColorChanged, true);
@@ -185,9 +181,6 @@ fn color_tracks<'a>(
     (sv_picker.into(), hue_picker.into())
 }
 
-/// 渲染对应的设计界面片段。
-///
-/// 返回 Iced 元素；输入为空或不支持时由调用方保留现有界面兜底。
 pub fn render_color_picker<'a, F, F2>(
     color: Color,
     format: ColorFormat,

@@ -1,4 +1,3 @@
-//! Resident-only tool-search differences. Namespace/custom mapping stays in ChatTools.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
@@ -9,7 +8,6 @@ pub fn normalize(body: &mut Value) -> Result<bool, StatusCode> {
         Some(value) => value.as_array().ok_or(StatusCode::BAD_REQUEST)?.clone(),
         None => Vec::new(),
     };
-    // Discovered tools are declarations supplied by the client, never executed here.
     if let Some(items) = body["input"].as_array() {
         for item in items {
             if item["type"] == "tool_search_output"
@@ -38,7 +36,6 @@ pub fn normalize(body: &mut Value) -> Result<bool, StatusCode> {
             "description":tool.get("description").cloned().unwrap_or_else(|| json!("Search and load client tools and namespaces.")),
             "parameters":parameters});
     }
-    // ChatTools rejects duplicate names, including a function named tool_search.
     if !definitions.is_empty() {
         body["tools"] = definitions.into();
     }

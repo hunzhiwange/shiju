@@ -1,5 +1,3 @@
-//! 活动自定义主题的运行时皮肤快照（背景路径与 chrome）。
-
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -7,25 +5,18 @@ use anyhow::{Context, Result};
 use super::model::{ThemeChrome, ThemeDefinition};
 use super::store::ThemeStore;
 
-/// 当前活动自定义主题的运行时皮肤。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveThemeSkin {
     pub theme_id: String,
-    /// 背景图绝对路径；定义有资源但文件缺失时为 `None`。
     pub background_path: Option<PathBuf>,
-    /// 封面绝对路径；缺失时为 `None`。
     pub cover_path: Option<PathBuf>,
-    /// 聊天顶栏分区背景绝对路径；缺失时为 `None`。
     pub chat_header_path: Option<PathBuf>,
-    /// 消息区分区背景绝对路径；缺失时为 `None`。
     pub chat_body_path: Option<PathBuf>,
-    /// 输入区分区背景绝对路径；缺失时为 `None`。
     pub chat_input_path: Option<PathBuf>,
     pub chrome: ThemeChrome,
 }
 
 impl ActiveThemeSkin {
-    /// 从主题定义与仓库解析绝对资源路径。
     pub fn from_definition(store: &ThemeStore, definition: &ThemeDefinition) -> Self {
         let background_path = absolute_asset_if_present(
             store,
@@ -101,7 +92,6 @@ fn absolute_asset_if_present(
     path.is_file().then_some(path)
 }
 
-/// 加载指定 id 的活动皮肤快照。
 pub fn resolve_active_theme_skin(store: &ThemeStore, theme_id: &str) -> Result<ActiveThemeSkin> {
     let definition = store
         .load(theme_id)
@@ -109,7 +99,6 @@ pub fn resolve_active_theme_skin(store: &ThemeStore, theme_id: &str) -> Result<A
     Ok(ActiveThemeSkin::from_definition(store, &definition))
 }
 
-/// 按当前活动自定义主题 id 刷新或清空皮肤缓存。
 pub fn sync_active_theme_skin(
     active_custom_theme_id: Option<&str>,
     active_theme_skin: &mut Option<ActiveThemeSkin>,
@@ -138,7 +127,6 @@ pub fn sync_active_theme_skin(
     }
 }
 
-/// 清空活动皮肤缓存（切换到内置主题时）。
 pub fn clear_active_theme_skin(active_theme_skin: &mut Option<ActiveThemeSkin>) {
     *active_theme_skin = None;
 }

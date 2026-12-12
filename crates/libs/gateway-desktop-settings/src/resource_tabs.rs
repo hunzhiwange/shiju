@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// A patch replaces only the listed projects' ordered panel tabs. An empty list clears a project.
 pub const PROJECT_RESOURCE_TABS_PREF_KEY: &str = "project_resource_tabs";
 
 #[derive(Serialize, Deserialize)]
@@ -18,7 +17,6 @@ impl ProjectResourceTab {
         Self::deserialize(value).ok()?.sanitized()
     }
 
-    /// Only persist navigation targets, even when an older client supplies extra fields.
     pub fn sanitized(self) -> Option<Self> {
         match self {
             Self::Browser { mut url } => {

@@ -1,4 +1,3 @@
-//! Request-local tenant propagation through the production middleware.
 use crate::native_ui::session_tenant_scope;
 use axum::{Router, routing::get, middleware::from_fn};
 use axum::body::{Body, to_bytes};

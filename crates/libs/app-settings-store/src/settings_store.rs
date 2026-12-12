@@ -1,7 +1,3 @@
-//! 租户网关设置存储门面，按命名空间管理 SQLite 或 PostgreSQL 数据。
-//!
-//! 命名空间和配置键在进入 SQL 前拒绝空白值，列表结果按配置键稳定排序。
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -32,15 +28,11 @@ COMMIT;
 "#;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 单条网关设置的键和值。
 pub struct GatewaySetting {
-    /// 命名空间内的配置键。
     pub config_key: String,
-    /// 原始 JSON 载荷。
     pub payload_json: String,
 }
 
-/// Executor-owned preimage. Never serialized or logged because payloads may contain credentials.
 pub struct GatewaySettingPreimage {
     pub namespace: &'static str,
     pub config_key: String,
@@ -48,7 +40,6 @@ pub struct GatewaySettingPreimage {
 }
 
 #[derive(Debug, Clone)]
-/// 后端无关的租户网关设置仓库。
 pub struct GatewaySettingsStore {
     provider: GatewaySettingsStoreProvider,
 }
@@ -60,7 +51,6 @@ enum GatewaySettingsStoreProvider {
 }
 
 impl GatewaySettingsStore {
-    /// 初始化与数据库提供者匹配的表结构。
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         let provider = match database.provider() {
             DatabaseProvider::Sqlite => {
@@ -84,7 +74,6 @@ impl GatewaySettingsStore {
         matches!(self.provider, GatewaySettingsStoreProvider::Postgres(_))
     }
 
-    /// Observe an already initialized store without schema locks, DDL or database creation.
     pub fn read_existing(
         database: &GlobalDatabase,
         tenant: &TenantScope,
@@ -106,7 +95,6 @@ impl GatewaySettingsStore {
             }
         }
     }
-    /// 读取单条设置；不存在时返回 `None`。
     pub fn get(
         &self,
         tenant: &TenantScope,
@@ -127,7 +115,6 @@ impl GatewaySettingsStore {
         }
     }
 
-    /// 新增或覆盖一条设置并刷新时间戳。
     pub fn upsert(
         &self,
         tenant: &TenantScope,
@@ -163,7 +150,6 @@ impl GatewaySettingsStore {
         Ok(())
     }
 
-    /// Hold referenced configurations stable through the same write transaction.
     pub fn update_with_preimages<T>(
         &self,
         tenant: &TenantScope,
@@ -233,9 +219,6 @@ impl GatewaySettingsStore {
         self.apply_catalog_migration(tenant, namespace, expected, replacements)
     }
 
-    /// Catalog migration compares the complete observed namespace before publishing
-    /// its prepared batch. PostgreSQL is explicitly unsupported until its batch
-    /// locking contract is implemented; no sequential fallback is safe.
     #[cfg(target_os = "macos")]
     pub fn apply_catalog_migration(
         &self,
@@ -276,7 +259,6 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    /// Atomically insert a new scoped key; conflicts leave payload and timestamp unchanged.
     pub fn insert_if_absent(
         &self,
         tenant: &TenantScope,
@@ -308,7 +290,6 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    /// Record a one-time initialization and its default setting in the same transaction.
     pub fn initialize_default(
         &self,
         tenant: &TenantScope,
@@ -342,7 +323,6 @@ impl GatewaySettingsStore {
         Ok(())
     }
 
-    /// Conditional scoped update: stale readers cannot replace newer fields or metadata.
     pub fn compare_exchange(
         &self,
         tenant: &TenantScope,
@@ -394,7 +374,6 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    /// Remove only the exact scoped record checked by the domain reference guard.
     pub fn compare_delete(
         &self,
         tenant: &TenantScope,
@@ -422,7 +401,6 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    /// 删除单条设置并返回是否命中记录。
     pub fn delete(
         &self,
         tenant: &TenantScope,
@@ -463,8 +441,6 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    /// Remove a record and its matching reference together. A failed host
-    /// cleanup leaves both settings available for diagnosis and retry.
     #[cfg(target_os = "macos")]
     pub fn delete_with_reference<E>(
         &self,
@@ -515,7 +491,6 @@ impl GatewaySettingsStore {
         Ok(result)
     }
 
-    /// SELECT-only catalog snapshot for scoped native configuration revisions.
     pub fn list_existing(
         database: &GlobalDatabase,
         tenant: &TenantScope,
@@ -551,7 +526,6 @@ impl GatewaySettingsStore {
             }
         }
     }
-    /// 按配置键排序列出命名空间内全部设置。
     pub fn list(
         &self,
         tenant: &TenantScope,

@@ -1,5 +1,3 @@
-//! 运行时会话标识提取的轻量包装层。
-
 use serde_json::Value;
 
 use crate::agent_session_id::{

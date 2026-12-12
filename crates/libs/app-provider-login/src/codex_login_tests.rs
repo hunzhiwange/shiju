@@ -98,7 +98,6 @@ fn cc04_codex_login_logout_is_not_resurrected() {
     let empty = json!({});
     let old = login("alice", "plus", "old");
     f.write(STASH_FILENAME,&json!({"version":1,"last":"sub:alice|account:plus","logins":{"sub:alice|account:plus":old}}));
-    // CLI logged out on the official card; old row/stash must not revive it.
     f.apply(AuthTarget::ThirdParty { preserve: false }, Some(&empty));
     f.apply(AuthTarget::Official { row_auth: &old }, None);
     assert!(!f.live.path().join("auth.json").exists());

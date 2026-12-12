@@ -1,4 +1,3 @@
-//! Plain LLM nodes retry DSML responses and only publish recovered task results.
 use super::*;
 use model_types::{StreamChunk, StreamOptions, StreamResult, TokenUsage};
 use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
@@ -56,7 +55,6 @@ impl Provider for DsmlProvider {
     ) -> futures_util::stream::BoxStream<'static, StreamResult<StreamChunk>> {
         self.messages.lock().unwrap().push(messages.to_vec());
         let index = self.calls.fetch_add(1, Ordering::SeqCst);
-        // Split every character so DSML markers span multiple transport chunks.
         let chunks: Vec<_> = self.responses[index.min(self.responses.len() - 1)]
             .chars()
             .map(|c| Ok(StreamChunk { delta: c.to_string(), is_final: false, token_count: 1 }))

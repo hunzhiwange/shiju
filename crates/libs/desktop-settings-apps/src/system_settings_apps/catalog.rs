@@ -5,7 +5,6 @@ use vw_api_app_identity::{
     AppReadResponse,
     AppRuntimeKind,
 };
-// Presentation of observations returned by the SDK; no local discovery.
 use iced::futures::{StreamExt, stream};
 use {gateway_http::AgentAppsReadError, vw_gateway_client::GatewayClient};
 
@@ -22,8 +21,6 @@ pub async fn load(
 ) -> Result<Vec<CatalogRow>, AgentAppsReadError> {
     let client = gateway_app_read::GatewayAppReadClient::new(client.transport().clone());
     let catalog = client.agent_apps_catalog_authorized(&host, &token).await?;
-    // Version probes can take seconds; bound host load without serializing every app.
-    // buffered preserves catalog order even when requests finish out of order.
     Ok(stream::iter(catalog.apps)
         .map(|entry| {
             let (client, host, token) = (&client, &host, &token);
@@ -60,7 +57,6 @@ pub fn runtime_label(kind: AppRuntimeKind) -> &'static str {
 }
 
 pub fn runtime_status(i18n: desktop_i18n::I18n, row: &CatalogRow, kind: AppRuntimeKind) -> String {
-    // Native observations do not prove an adapter or editor runtime works.
     match kind {
         AppRuntimeKind::AcpAdapter => return i18n.__("未验证（请在 ACP 页管理）").into(),
         AppRuntimeKind::ReviewRuntime | AppRuntimeKind::EditorIntegration => {

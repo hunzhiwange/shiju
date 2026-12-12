@@ -6,11 +6,6 @@ use crate::shell::git_std_command;
 use directories::UserDirs;
 use std::path::{Path, PathBuf};
 
-/// 获取未配置根目录时的 worktree 默认位置。
-///
-/// 未配置时，普通 worktree 与任务池共用 `task-worktrees` 根目录；
-/// 普通/fork 创建的租户覆盖由 creation_policy 处理，任务池不读取该覆盖。
-/// 任务池只接管 `slot-*` 槽位，避免误重置手动或 fork worktree。
 pub fn worktree_root(project: &project::Info) -> Result<PathBuf, Error> {
     if project.worktree.trim().is_empty() {
         return Err(Error::MissingProject("missing project worktree root".to_string()));
@@ -20,7 +15,6 @@ pub fn worktree_root(project: &project::Info) -> Result<PathBuf, Error> {
     Ok(config_runtime_paths::task_worktrees_dir(base))
 }
 
-/// 验证并获取当前 Git 项目信息
 pub fn ensure_git_project() -> Result<project::Info, Error> {
     let Some(project) = instance::project() else {
         return Err(Error::MissingProject("missing project context".to_string()));
@@ -31,19 +25,13 @@ pub fn ensure_git_project() -> Result<project::Info, Error> {
     Ok(project)
 }
 
-/// Worktree 列表条目结构
-///
-/// 用于解析 `git worktree list --porcelain` 的输出
 #[derive(Debug, Clone)]
 pub struct WorktreeEntry {
-    /// Worktree 的文件系统路径
     pub path: String,
 
-    /// 关联的分支引用（如 `refs/heads/shiju/brave-eagle`）
     pub branch: Option<String>,
 }
 
-/// 解析 git worktree list 的 porcelain 格式输出
 pub fn parse_worktree_list(input: &str) -> Vec<WorktreeEntry> {
     let mut out: Vec<WorktreeEntry> = Vec::new();
     for line in input.lines().map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -59,7 +47,6 @@ pub fn parse_worktree_list(input: &str) -> Vec<WorktreeEntry> {
     out
 }
 
-/// 在 worktree 条目列表中查找指定路径的条目
 pub async fn find_entry(entries: &[WorktreeEntry], target: &Path) -> Option<WorktreeEntry> {
     let target = canonical(target).await;
     for entry in entries {
@@ -71,12 +58,10 @@ pub async fn find_entry(entries: &[WorktreeEntry], target: &Path) -> Option<Work
     None
 }
 
-/// 检查路径是否存在
 pub async fn path_exists(path: &Path) -> bool {
     tokio::fs::metadata(path).await.is_ok()
 }
 
-/// 生成候选 worktree 信息
 pub async fn candidate(root: &Path, base: Option<&str>) -> Result<Info, Error> {
     let primary = instance::worktree();
     for attempt in 0..26 {
@@ -103,21 +88,16 @@ pub async fn candidate(root: &Path, base: Option<&str>) -> Result<Info, Error> {
     Err(Error::Invalid("Failed to generate a unique worktree name".to_string()))
 }
 
-/// Git 命令执行结果
 #[derive(Debug, Clone)]
 pub struct CmdResult {
-    /// 命令是否成功执行（退出码为 0）
     pub success: bool,
 
-    /// 标准输出内容
     pub stdout: String,
 
-    /// 标准错误内容
     pub stderr: String,
 }
 
 impl CmdResult {
-    /// 生成错误文本
     pub fn error_text(&self, fallback: &str) -> String {
         let message = [self.stderr.trim(), self.stdout.trim()]
             .into_iter()
@@ -128,7 +108,6 @@ impl CmdResult {
     }
 }
 
-/// 执行 git 命令
 pub async fn run_git(args: &[&str], cwd: &str) -> Result<CmdResult, Error> {
     run_git_guarded(args, cwd, None).await
 }
@@ -156,7 +135,6 @@ pub async fn run_git_guarded(
     Ok(CmdResult { success: output.status.success(), stdout, stderr })
 }
 
-/// 将路径转换为规范路径
 pub async fn canonical(input: impl AsRef<Path>) -> PathBuf {
     let path = input.as_ref().to_path_buf();
     let fallback = path.clone();
@@ -177,7 +155,6 @@ pub async fn canonical(input: impl AsRef<Path>) -> PathBuf {
     .unwrap_or(fallback)
 }
 
-/// 运行 worktree 的启动脚本
 pub async fn run_start_scripts(
     worktree_dir: &str,
     project_id: &str,
@@ -190,7 +167,6 @@ pub async fn run_start_scripts(
 }
 
 pub async fn project_start(project_id: &str) -> Result<String, Error> {
-    // Retain the legacy extra-only helper for callers without a project identifier.
     if project_id.trim().is_empty() {
         return Ok(String::new());
     }
@@ -206,19 +182,14 @@ pub async fn project_start(project_id: &str) -> Result<String, Error> {
     Ok(project.commands.and_then(|commands| commands.start).unwrap_or_default())
 }
 
-/// 默认重置目标信息
 pub struct DefaultTarget {
-    /// 重置目标引用（分支名、标签或远程分支）
     pub target: String,
 
-    /// 远程名称（如果是远程分支）
     pub remote: Option<String>,
 
-    /// 远程分支名称（如果是远程分支）
     pub remote_branch: Option<String>,
 }
 
-/// 解析重置目标
 pub async fn resolve_reset_target(
     primary: &Path,
     base_ref: Option<&str>,
@@ -246,7 +217,6 @@ pub async fn resolve_reset_target(
     Ok(DefaultTarget { target: base_ref.to_string(), remote, remote_branch })
 }
 
-/// 确定项目的默认分支目标
 async fn default_branch_target(primary: &Path) -> Result<DefaultTarget, Error> {
     let primary_s = primary.to_string_lossy().to_string();
 

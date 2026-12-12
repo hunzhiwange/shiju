@@ -1,4 +1,3 @@
-//! Terminal settings, state and deferred native runtime retirement.
 #[cfg(not(target_arch = "wasm32"))]
 use iced::widget::pane_grid::{Direction, Pane};
 #[cfg(not(target_arch = "wasm32"))]
@@ -7,7 +6,6 @@ use std::path::PathBuf;
 mod spawn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 终端配色策略；当前仅跟随应用主题。
 pub enum TerminalTheme {
     System,
 }
@@ -40,7 +38,6 @@ fn to_hex(color: iced::Color) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 从应用主题生成保证前景、背景和 ANSI 色可读的终端调色板。
 pub fn build_palette(theme: &iced::Theme) -> iced_term::ColorPalette {
     let mut p = iced_term::ColorPalette::default();
     let palette = theme.extended_palette();
@@ -77,7 +74,6 @@ pub fn build_palette(_theme: &iced::Theme) -> () {
     ()
 }
 
-/// 限制 Web 端文本终端内容长度，保留最新尾部并避免无限增长。
 pub fn truncate_terminal_content(c: &mut iced::widget::text_editor::Content) {
     const LIMIT: usize = 4_000;
     let s = c.text();
@@ -92,7 +88,6 @@ pub fn truncate_terminal_content(c: &mut iced::widget::text_editor::Content) {
     *c = iced::widget::text_editor::Content::with_text(&new);
 }
 
-/// 按 UTF-8 字符边界保留字符串尾部，使结果字节数不超过上限。
 pub fn truncate_string_to_limit(s: &str, limit: usize) -> String {
     if s.len() <= limit {
         return s.to_string();
@@ -124,7 +119,6 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 新启动 PTY 的终端实例及后台读写任务。
 pub struct TerminalRuntime {
     pub writer: Arc<Mutex<Box<dyn std::io::Write + Send>>>,
     pub output: Arc<Mutex<VecDeque<u8>>>,
@@ -132,7 +126,6 @@ pub struct TerminalRuntime {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 创建 PTY、启动 Shell 并返回终端实例与后台任务。
 pub fn spawn_pty_terminal(
     cwd: Option<&str>,
     #[cfg_attr(windows, allow(unused_variables))] shell_choice: &'static str,
@@ -187,8 +180,6 @@ pub fn spawn_pty_terminal(
     })
 }
 
-/// 多标签终端的活动项、字体、主题与待回收后台任务。
-/// `S` 保留调用方拥有的 Shell 类型，通过标准转换提供启动路径。
 pub struct TerminalState<S> {
     pub is_visible: bool,
     pub is_fullscreen: bool,
@@ -227,10 +218,6 @@ pub struct TerminalState<S> {
     pub tab_context_menu_pos: Option<(f32, f32)>,
     #[cfg(not(target_arch = "wasm32"))]
     pub content_menu: Option<(u64, iced::Point)>,
-    /// Closed terminals kept alive until iced cancels their subscriptions.
-    ///
-    /// Dropping `iced_term::Terminal` while its subscription stream is still
-    /// running can panic with "terminal event channel closed unexpected".
     #[cfg(not(target_arch = "wasm32"))]
     retiring: Vec<iced_term::Terminal>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -238,7 +225,6 @@ pub struct TerminalState<S> {
 }
 
 impl<S: Copy + Into<&'static str>> TerminalState<S> {
-    /// Toggle the dock using its existing minimum opening height.
     pub fn toggle_panel(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         { self.content_menu = None; }
@@ -249,7 +235,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         if self.is_dragging { self.is_dragging = false; self.drag_anchor_y = None; }
     }
 
-    /// Continue resizing outside the handle. False means this event only set the anchor.
     pub fn pointer_resize(&mut self, y: f32, window_height: f32) -> bool {
         let Some(anchor) = self.drag_anchor_y else {
             self.drag_anchor_y = Some(y);
@@ -336,18 +321,13 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     ) -> Self {
         let mut state =
             Self::blank_with_settings(is_visible, shell, theme, font_family, font_size, 200.0);
-        // Only spawn a PTY when the panel will be shown; keep hidden sessions empty.
         if is_visible {
             let _ = state.ensure_default_terminal(initial_cwd);
         }
         state
     }
 
-    /// Create the first interactive terminal tab if none exist yet.
-    ///
-    /// Returns `true` when a new PTY tab was created.
     #[cfg(not(target_arch = "wasm32"))]
-    /// 在没有标签时创建默认终端；已存在标签时不重复创建。
     pub fn ensure_default_terminal(&mut self, cwd: Option<std::path::PathBuf>) -> bool {
         if !self.panes.is_empty() {
             return false;
@@ -524,7 +504,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         }
     }
 
-    /// 关闭指定标签并选择相邻标签；找不到 ID 时返回 `false`。
     pub fn close_terminal(&mut self, id: u64) -> bool {
         if let Some(pos) = self.tabs.iter().position(|t| t.id == id) {
             let tab = self.tabs.remove(pos);
@@ -560,9 +539,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         }
     }
 
-    /// Absorb terminals from a replaced [`TerminalState`] so they are not dropped
-    /// while iced may still be running their subscriptions.
-    /// 接管被替换状态的后台任务，延后到安全时机统一回收。
     pub fn absorb_replaced(&mut self, old: Self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -586,7 +562,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         }
     }
 
-    /// 中止并清空所有已退役终端的后台任务。
     pub fn reap_retired(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         self.retiring.clear();

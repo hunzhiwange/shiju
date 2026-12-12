@@ -1,4 +1,3 @@
-//! Search localization and ordering use actual domain descriptors, without App resources.
 use crate::{
     SystemTab,
     search::{

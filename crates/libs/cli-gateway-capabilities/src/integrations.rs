@@ -1,5 +1,3 @@
-//! Gateway 集成目录的并发加载与稳定 ID 管理边界。
-
 use serde_json::{Value, json};
 use vw_api_mcp_inspect::McpConnectionStatusDto;
 

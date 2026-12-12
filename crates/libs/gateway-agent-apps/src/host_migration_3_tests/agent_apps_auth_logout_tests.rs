@@ -288,7 +288,6 @@ async fn commits(fixture: Fixture) -> anyhow::Result<()> {
     assert!(!fixture.has_credential("c")?);
     assert!(fixture.has_credential("neighbor")?);
 
-    // A foreign issuer can be cleared locally, but must never receive revocation traffic.
     let tenant = TenantScope::new("p", "c")?;
     let id = URL_SAFE_NO_PAD.encode(Sha256::digest(serde_json::to_vec(&(
         &tenant,
@@ -306,7 +305,6 @@ async fn commits(fixture: Fixture) -> anyhow::Result<()> {
             "token":"fixture-private-dsh","issuer":"https://example.invalid"}},
         "unrelated":{"preserve":true}
     }});
-    // Native schema versions are YAML integers; JSON fixture numbers serialize as floats.
     fs::write(
         &credentials,
         r#"version: 1
@@ -439,7 +437,6 @@ model = "kimi-for-coding"
     Ok(())
 }
 
-// Security.framework resolves its user preferences from the isolated child HOME.
 fn prepare_test_keychain(home: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(std::env::var_os("HOME").as_deref() == Some(home.as_os_str()));
     fs::create_dir_all(home.join("Library/Preferences"))?;

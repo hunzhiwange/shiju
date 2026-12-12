@@ -29,7 +29,6 @@ fn matches_shipped_svg(root: &Path, asset: Option<&PluginPath>, shipped: &str) -
         return false;
     }
 
-    // SVGs may reference files on the desktop host. Render only the shipped artwork.
     let mut svg = String::new();
     File::open(asset.canonical_path)
         .and_then(|file| file.take(shipped.len() as u64 + 1).read_to_string(&mut svg))

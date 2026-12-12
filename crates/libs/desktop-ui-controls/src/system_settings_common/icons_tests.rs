@@ -1,6 +1,3 @@
-//! 验证设置图标、提供商标识与提示按钮的尺寸和主题着色。
-//! 未知提供商和零尺寸输入用于确认资源回退不会触发布局异常。
-
 use super::icons::{icon_btn, icon_svg, provider_logo_svg};
 #[derive(Clone)]
 enum Message { None }

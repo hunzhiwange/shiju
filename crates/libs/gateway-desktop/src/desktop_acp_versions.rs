@@ -1,5 +1,3 @@
-//! Look up releases in public metadata only. Installation uses its own fixed contracts.
-
 use acp_agent_registry::BuiltinAcpVersion;
 use config_acp_install::{AcpInstallPlatform, acp_install_command_for_platform};
 use gateway_desktop_settings::{
@@ -175,7 +173,6 @@ fn parse_version(version: &str) -> Option<Version> {
     if version.bytes().all(|byte| byte == b'.' || byte.is_ascii_digit())
         && version.bytes().filter(|&byte| byte == b'.').count() == 1
     {
-        // Junie release tags use major.minor.
         return Version::parse(&format!("{version}.0")).ok();
     }
     Version::parse(version).ok()

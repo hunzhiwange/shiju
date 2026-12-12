@@ -1,5 +1,3 @@
-//! 任务面板模型及配置契约。
-
 mod executor;
 mod task;
 mod board;

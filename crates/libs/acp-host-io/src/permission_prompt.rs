@@ -1,5 +1,3 @@
-//! 终端交互式权限确认提示。
-
 use std::io::{self, IsTerminal as _};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

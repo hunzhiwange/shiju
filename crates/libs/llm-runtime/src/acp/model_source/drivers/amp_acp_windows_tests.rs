@@ -53,7 +53,6 @@ fn windows_amp_acp_refuses_relay_before_publishing_environment_or_state() {
         model: "model".into(),
         generation: 0,
     };
-    // Use GLM's DACL-verified profile to exercise the Amp driver's own gate.
     let mut profile = AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
     profile.model_supports_tool_call = true;
     let original_env = profile.config().env.clone();

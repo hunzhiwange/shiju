@@ -1,5 +1,3 @@
-//! 工作流节点编辑器视图测试模块，覆盖弹窗、标签页和编辑区构建路径。
-
 use super::*;
 use iced::{Point, keyboard, widget::text_editor};
 

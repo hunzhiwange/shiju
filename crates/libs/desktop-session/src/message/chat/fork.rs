@@ -1,4 +1,3 @@
-//! 分叉菜单的业务锚点与局部弹窗状态。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForkSessionAnchor {
     pub session_id: String,

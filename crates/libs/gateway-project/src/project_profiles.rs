@@ -1,4 +1,3 @@
-//! Tenant-shared project compositions; executor identity comes from host policy.
 use axum::{Extension, Json, Router, extract::{Query, DefaultBodyLimit, rejection::{QueryRejection, JsonRejection}}, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}, routing::get};
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -88,8 +87,6 @@ fn execute(policy: Policy, tenant: TenantScope, database: Option<GlobalDatabase>
             Operation::List => serde_json::to_value(op.list(project.tenant_scope())?)?,
             Operation::Current => serde_json::json!({"profileId": op.current(&project, &executor, context.scope)?}),
             Operation::Create => {
-                // Fail closed until effective native-state readers are supplied by
-                // domain owners. Never substitute catalog intent or empty payloads.
                 use vw_agent_apps::project_profiles::snapshot::{SnapshotReadFailure, SnapshotScope};
                 let scope = SnapshotScope { project: &project, target_host_id: &executor, group: context.scope };
                 let profile = op.create_from_current(name.as_deref().unwrap_or_default(), &scope,

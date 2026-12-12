@@ -20,7 +20,6 @@ mod tests;
 
 pub const OVERFLOW_WIDTH: f32 = 30.0;
 
-/// The longest visible prefix that also leaves room for the overflow trigger when needed.
 pub fn visible_tab_count(
     widths: impl IntoIterator<Item = f32>,
     available: f32,
@@ -106,7 +105,6 @@ pub fn menu_item<'a, Message: Clone + 'a>(
     } else {
         label.into()
     };
-    // The close button handles its own clicks while the row paints one hover background.
     button(item)
         .on_press(select)
         .style(|theme, status| menu_option_style(theme, status, false))
@@ -136,7 +134,6 @@ pub fn strip<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// The first `count` children are visible tabs. The optional last child is the overflow trigger.
 pub fn strip_row<'a, Message: Clone + 'a>(
     tabs: &[Tab<'a, Message>],
     width: f32,

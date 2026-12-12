@@ -1,8 +1,3 @@
-//! 向量相似度、字节编码和混合检索合并策略的回归测试。
-//!
-//! 本文件验证向量工具在异常浮点值、维度不匹配、重复结果和归一化边界下保持确定性，
-//! 避免检索排序因输入形态变化而产生不可解释的结果。
-
 use super::*;
 
 #[allow(
@@ -92,7 +87,6 @@ mod cases {
         let vec_results = vec![("a".into(), 0.9)];
         let kw_results = vec![("a".into(), 10.0)];
         let merged = hybrid_merge(&vec_results, &kw_results, 0.7, 0.3, 10);
-        // 同一记忆命中两种检索来源时应合并分数，而不是向用户返回重复条目。
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].id, "a");
         assert!(merged[0].vector_score.is_some());
@@ -119,7 +113,6 @@ mod cases {
         let a = vec![f32::NAN, 1.0, 2.0];
         let b = vec![1.0, 2.0, 3.0];
         let sim = cosine_similarity(&a, &b);
-        // 外部嵌入服务可能返回异常浮点值；相似度必须保持有限值，避免污染排序。
         assert!(sim.is_finite(), "Expected finite, got {sim}");
     }
 
@@ -172,7 +165,6 @@ mod cases {
     fn bytes_to_vec_non_aligned_truncates() {
         let bytes = vec![0u8, 0, 0, 0, 0xFF];
         let result = bytes_to_vec(&bytes);
-        // 旧数据或截断写入可能留下非 4 字节对齐的尾部，解析时只保留完整 f32。
         assert_eq!(result.len(), 1);
         assert!(result[0].abs() < f32::EPSILON);
     }

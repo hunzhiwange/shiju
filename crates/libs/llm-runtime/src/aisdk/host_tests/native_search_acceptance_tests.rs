@@ -1,4 +1,3 @@
-//! Offline acceptance across real Responses HTTP, request conversion and executors.
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
@@ -44,7 +43,6 @@ impl Tool for Ledger {
     }
 }
 
-/// Own the server and join on every exit, including assertion unwinding. No sleeps.
 struct ResponsesFixture {
     url: String,
     requests: Arc<Mutex<Vec<Value>>>,
@@ -164,7 +162,6 @@ async fn configure(
     config
 }
 
-/// Only the model boundary is adapted; search, exposure, execution and history use production code.
 struct HttpProvider {
     model: provider::Model,
     info: provider::Info,
@@ -551,7 +548,6 @@ fn native_tool_search_acceptance_restored_history_and_revocation_do_not_load_old
         true
     });
     assert_eq!(server.requests().len(), 2);
-    // The restored card retains replay data. The current tool catalog grants nothing old.
     let server = ResponsesFixture::new(vec![vec![finished()]]);
     let _restored_config = runtime.block_on(configure(&server.url, true));
     let mut request = desktop_request(workspace.path());
@@ -571,7 +567,6 @@ fn native_tool_search_acceptance_restored_history_and_revocation_do_not_load_old
     assert_eq!(input.iter().filter(|i| i["type"] == "tool_search_call").count(), 1);
     assert_eq!(input.iter().filter(|i| i["type"] == "tool_search_output").count(), 1);
 
-    // Revoke after search completion, before the next request snapshot is assembled.
     let server = ResponsesFixture::new(vec![
         vec![search(true, json!({"query":"ledger"}))],
         vec![read(true)],

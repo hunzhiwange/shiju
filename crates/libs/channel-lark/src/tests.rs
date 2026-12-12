@@ -1,5 +1,3 @@
-//! 飞书/Lark 通道测试入口。
-
 use super::*;
 
 #[path = "tests/ack_tests.rs"]

@@ -1,4 +1,3 @@
-//! OMO variants share the authorized OpenCode slot and native transaction owner.
 use agent_database::GlobalDatabase;
 use axum::{
     Extension, Json, Router,
@@ -156,7 +155,6 @@ mod native {
         pub(super) standard_present: bool,
         pub(super) slim: omo_slim::OmoSlimSnapshot,
         rows: Vec<(String, Value)>,
-        // Standard fallback inputs are included even when no unified file exists.
         standard_view: omo_read::OmoRead,
     }
     pub(super) fn capture(
@@ -218,8 +216,6 @@ mod native {
             self.standard_present == other.standard_present
                 && self.standard == other.standard && self.rows == other.rows
                 && self.standard_view == other.standard_view
-                // The Slim owner validates its own directory identity and exact
-                // files, including a directory it provisions before staging.
                 && (matches!(variant, Some(Variant::Slim)) || self.slim == other.slim)
         }
     }
@@ -238,7 +234,6 @@ mod native {
         }
         let fields =
             row["settingsConfig"].as_object().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?.clone();
-        // Provider references must not turn this endpoint into a credential writer.
         let mut sanitized = fields.clone();
         omo_read::remove_credentials(&mut sanitized);
         if sanitized != fields {

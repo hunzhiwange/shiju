@@ -1,4 +1,3 @@
-//! Agent configuration operations and ACP patch construction.
 use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
 use config_automation::{CronConfig, SchedulerConfig};
@@ -28,10 +27,8 @@ fn channels_config_patch(
     let previous_projects: Vec<_> = config.instance_default_projects.keys().cloned().collect();
     let previous_execution: Vec<_> = config.instance_execution.keys().cloned().collect();
     update(&mut config);
-    // Display names use a per-instance patch so connection saves cannot overwrite them.
     config.wecom_cron_display_names.clear();
     let mut patch = serde_json::to_value(config).map_err(|error| error.to_string())?;
-    // Deleting a map entry requires an explicit null in the JSON merge patch.
     for (field, previous) in [
         ("instance_default_projects", previous_projects),
         ("instance_execution", previous_execution),
@@ -215,7 +212,6 @@ pub async fn save_global_acp_agent_async(&self,
     let mut patch = if icon_change.is_some() && catalog.get(name).is_some_and(|current| {
         current.command == spec.command && current.args == spec.args && current.env == spec.env
     }) {
-        // An icon-only edit can be saved without rewriting the ACP process configuration.
         serde_json::json!({})
     } else {
         build_acp_agent_edit_patch(name, spec, &catalog, configured)?
@@ -370,7 +366,6 @@ async fn fetch_acp_catalog(&self) -> Result<AcpCatalogResponse, String> {
         return Ok(response);
     }
 
-    // Older gateways serve these fields through separate endpoints.
     let (defaults, mut catalog, global) = iced::futures::try_join!(
         client.global_acp_defaults_get(),
         client.global_acp_config_get::<HashMap<String, AcpAgentConfig>>(),

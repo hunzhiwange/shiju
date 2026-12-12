@@ -1,5 +1,3 @@
-//! Agent declarations are exercised through the real plugin skill loader.
-
 use agent_config::runtime::Config;
 use agent_skills::types::SkillLoadMode;
 use sha2::{Digest, Sha256};
@@ -38,7 +36,6 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, String> {
     files
 }
 
-// No turn snapshot is active in these fixtures; the host selects real discovery.
 fn load_plugin_skill_inventory(
     workspace: &Path,
     config: &Config,
@@ -264,7 +261,6 @@ fn codex_plugin_compat_t12_reads_portable_metadata_in_both_load_modes_and_honors
 fn codex_plugin_compat_t12_refuses_metadata_and_asset_symlinks_without_reading_outside() {
     use std::os::unix::fs::symlink;
     let mut fixture = Fixture::new();
-    // Exercise the plugin metadata boundary even when the surrounding optional audit allows links.
     fixture.config.skills.security.reject_symlinks = false;
     let outside = fixture._temp.path().join("outside");
     write(&outside.join("openai.yaml"), b"interface:\n  display_name: outside-payload\n");

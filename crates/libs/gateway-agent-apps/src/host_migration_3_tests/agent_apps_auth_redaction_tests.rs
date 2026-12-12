@@ -78,7 +78,6 @@ impl Subscriber for Capture {
     fn record_follows_from(&self, _: &Id, _: &Id) {}
 
     fn event(&self, event: &Event<'_>) {
-        // Keep each event together so service, code and correlation can be matched.
         let mut fields = Fields::default();
         event.record(&mut fields);
         self.records.lock().unwrap().push(fields.0);
@@ -284,12 +283,9 @@ fn assert_diagnostic(capture: &Capture, id: &str) -> anyhow::Result<()> {
 }
 
 fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
-    // Keep the listener, CLI supervisor and SDK futures under the test subscriber.
     Ok(tokio::runtime::Builder::new_current_thread().enable_all().build()?)
 }
 
-// Runtime paths are process-wide; isolate them before initialization so the real
-// CLI lookup and credential store cannot reach the developer's home.
 fn check_isolated_redaction(postgres: bool, success: bool) -> anyhow::Result<()> {
     const CHILD_ROOT: &str = "SHIJU_AUTH_REDACTION_TEST_ROOT";
     if let Some(root) = std::env::var_os(CHILD_ROOT) {

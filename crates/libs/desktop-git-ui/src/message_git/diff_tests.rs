@@ -1,4 +1,3 @@
-//! 原局部状态断言，使用仅含被测领域字段的中性夹具。
 use crate::git_panel::diff_view::GitDiffCommentDraft;
 use crate::git_panel::diff_view::GitDiffContextMenuState;
 use crate::git_panel::diff_view::GitDiffLineRange;

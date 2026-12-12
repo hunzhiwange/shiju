@@ -6,7 +6,6 @@ use vw_api_transport::id::TaskId;
 #[tokio::test]
 async fn cc_apps_lifecycle_sdk_roundtrip_preserves_ids_and_recovers_by_reading() {
     let request = json!({"appId":"codex","action":"install","target":{"kind":"environment","environment":{"kind":"macos"}}});
-    // Use the shared environment wire shape, not a client-side installation recipe.
     let request = serde_json::from_value::<AppActionPreviewRequest>(request).unwrap();
     let preview = json!({"previewId":"preview-1","request":request,"source":"native","confirmationRequired":true,"summary":"Review","displayCommand":null});
     let status = json!({"operationId":"op /?","status":"running","phase":"executing"});
@@ -129,7 +128,6 @@ async fn cc_apps_lifecycle_sdk_roundtrip_dropped_reply_and_redirect_never_repeat
                         if redirect {
                             write!(stream,"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{port}/replayed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                         }
-                        // Closing without a reply models an accepted write whose acknowledgement was lost.
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         if first_seen

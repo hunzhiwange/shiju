@@ -1,5 +1,3 @@
-//! Append-only context checkpoints. Original chat messages are never rewritten.
-
 use agent_storage as storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,7 +31,6 @@ pub fn scope_for_directory(tenant: &vw_api_transport::TenantScope, directory: &s
 }
 
 pub fn message_hash(message: &Value) -> String {
-    // Exclude transient timing, model selection and input-source annotations.
     let value = json!({"role": message["role"], "content": message["content"],
         "tool_calls": message["tool_calls"], "tool_call_id": message["tool_call_id"], "name": message["name"]});
     hex::encode(Sha256::digest(value.to_string().as_bytes()))
@@ -73,8 +70,6 @@ pub async fn save_with_retained(
         .map_err(|e| e.to_string())
 }
 
-/// Use only checkpoints whose entire source prefix still matches. A rewind or
-/// edited history therefore falls back to an older matching checkpoint or raw history.
 pub async fn restore(scope: &str, session: &str, history: &[Value]) -> Result<Vec<Value>, String> {
     validate_session(session)?;
     let mut keys =

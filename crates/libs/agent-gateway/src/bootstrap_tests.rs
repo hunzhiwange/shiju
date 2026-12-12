@@ -1,6 +1,3 @@
-// 验证网关启动时的路由注册、可选能力开关与路由摘要。
-
-// 路由摘要既要反映已启用能力，也不能暴露被配置关闭的可选入口。
 use super::*;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
 use std::time::Duration;
@@ -14,7 +11,6 @@ use axum::http::{Request, StatusCode};
 use std::sync::Arc;
 use tower::util::ServiceExt;
 
-// 启动路由测试只需可构造的 provider，所有响应均在进入模型前完成。
 struct StaticProvider;
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -31,7 +27,6 @@ impl Provider for StaticProvider {
     }
 }
 
-// 状态 fixture 关闭外部依赖，只保留路由装配所需的最小共享组件。
 fn state() -> AppState {
     AppState {
         config: Arc::new(Mutex::new(Config::default())),
@@ -335,7 +330,6 @@ async fn dynamic_tools_gateway_bootstrap_mounts_authenticated_host_routes() {
     assert_eq!(app.oneshot(unauthenticated).await.unwrap().status(), StatusCode::UNAUTHORIZED);
 }
 
-// Reuse the production authenticated route assembly for cross-module acceptance.
 pub(crate) fn dynamic_tools_acceptance_router() -> Router {
     let mut state = state();
     state.pairing = Arc::new(PairingGuard::new(true, &["dynamic-acceptance-skey".into()]));

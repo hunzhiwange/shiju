@@ -1,4 +1,3 @@
-//! Desktop configuration access with an explicitly supplied endpoint and local path.
 pub mod access;
 mod config_agent;
 pub use config_agent::*;

@@ -1,4 +1,3 @@
-//! 真实网关授权与消息ID接线。
 use super::SessionRunRequest;
 
 #[tokio::test]

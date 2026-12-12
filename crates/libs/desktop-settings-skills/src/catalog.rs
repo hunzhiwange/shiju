@@ -1,5 +1,3 @@
-//! 系统设置中技能管理页面的浏览、目录或帮助视图。
-
 use super::Event as Message;
 use super::Event;
 use crate::types::{SkillsCatalogItem as CatalogSkillMeta, SkillsCatalogKind as CatalogSkillKind};

@@ -1,8 +1,3 @@
-//! 会话对话模型持久化测试。
-//!
-//! 该文件验证 ACP 会话更新被转换为可持久化的对话 DTO 后，仍满足持久化 key
-//! 策略，并保留工具结果的结构化渲染信息。
-
 use std::collections::HashMap;
 
 use agent_client_protocol::{

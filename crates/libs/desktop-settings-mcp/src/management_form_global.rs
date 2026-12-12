@@ -1,4 +1,3 @@
-//! Persist edits to the global configuration through the gateway.
 use super::Draft;
 use crate::configuration::{editor_value, loaded_mcp_servers, validate_mcp_servers};
 use serde_json::{Value, json};
@@ -117,7 +116,6 @@ pub async fn persist(
         }
         (None, Some(server)) => json!({ "mcpServerToAdd": server }),
         (Some(original), None) => {
-            // A row can come from an unsaved JSON draft. Publish only a persisted definition.
             let config =
                 client.global_config_get().await.map_err(|_| "网关不可用，请刷新后重试")?;
             let servers = loaded_mcp_servers(config);

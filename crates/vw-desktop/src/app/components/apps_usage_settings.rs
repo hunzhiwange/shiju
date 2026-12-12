@@ -1,4 +1,3 @@
-//! Maps provider selection and toast effects to the usage settings owner.
 pub use desktop_usage::apps_usage_settings::Event;
 use desktop_usage::apps_usage_settings::{self as domain, Message as LocalMessage};
 use crate::app::{App, Message, message::app_providers::list::{ListMessage, message}};

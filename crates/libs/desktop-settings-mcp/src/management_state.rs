@@ -6,7 +6,6 @@ pub struct McpSettingsState {
     pub extensions: crate::extensions::State,
 }
 
-// Preserve existing callers until the update slices migrate; state has one owner.
 impl std::ops::Deref for McpSettingsState {
     type Target = crate::state::State;
     fn deref(&self) -> &Self::Target {

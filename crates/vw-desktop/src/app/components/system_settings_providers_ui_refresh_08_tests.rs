@@ -1,5 +1,3 @@
-// 宿主契约：可选择帮助菜单的 CopyCode/OpenUrlExternal 映射，以及提交校验错误投影。
-// 列表、目录、连接弹窗的局部渲染迁至 desktop_split_11_tests::providers。
 use super::{connect, custom_provider};
 use crate::app::message::SettingsMessage;
 use crate::app::state::ProviderConnectState;

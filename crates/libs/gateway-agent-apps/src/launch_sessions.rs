@@ -1,4 +1,3 @@
-//! Bounded, principal-scoped status for the actual execution-host CLI lifetime.
 use axum::http::StatusCode;
 use std::{
     collections::HashMap,
@@ -61,7 +60,6 @@ impl Sessions {
             }
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
-        // No retries: acknowledgement is only sent after the real CLI was spawned on its PTY.
         rx.recv_timeout(Duration::from_secs(35)).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         if let Ok(mut entries) = self.0.lock()
             && let Some((_, phase)) = entries.get_mut(&id)

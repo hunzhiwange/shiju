@@ -1,4 +1,3 @@
-//! Project MCP definitions for reviewed ACP mounts.
 use agent_database::GlobalDatabase;
 use axum::{
     Extension, Json, Router,

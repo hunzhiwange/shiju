@@ -1,7 +1,3 @@
-//! 项目工作区布局模块，负责侧栏、主区域、右侧面板和拖拽提示的组合。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use iced::widget::container;
 use iced::{Element, Length, Theme};
 
@@ -13,7 +9,6 @@ pub fn right_column_chrome<'a, Message: 'a>(
     corner_radius: f32,
     work_mode: bool,
 ) -> Element<'a, Message> {
-    // 描边由各面板绘制，右栏只提供底色和裁切。
     container(right_column)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -28,9 +23,6 @@ pub fn right_column_chrome<'a, Message: 'a>(
         .into()
 }
 
-/// 计算遮罩分割线的宽度。
-///
-/// 分割线宽度由交互区域宽度减去间距计算，确保最小宽度为 1px。
 fn overlay_divider_width(spacing: f32) -> f32 {
     (HResizeHandle::HIT_WIDTH - spacing).max(1.0)
 }

@@ -1,5 +1,3 @@
-//! 所有插件格式共享的组件路径词法边界；文件系统审计仍由 plugins::audit 完成。
-
 use anyhow::{Result, bail};
 
 pub fn validate_component_path(field: &str, raw: &str) -> Result<()> {
@@ -26,7 +24,6 @@ pub fn validate_component_path(field: &str, raw: &str) -> Result<()> {
     let Some(first) = resource else {
         bail!("Plugin manifest field {field} path must name a resource below plugin root: {raw}");
     };
-    // Apply the same admission rule on every host: a Windows drive is never a POSIX resource name.
     if matches!(first.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()) {
         bail!("Plugin manifest field {field} path must not use a Windows drive: {raw}");
     }

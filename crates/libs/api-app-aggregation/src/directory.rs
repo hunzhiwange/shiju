@@ -2,7 +2,6 @@ use crate::AggregationQuery;
 use vw_api_transport::id::ProjectId;
 use serde::{Deserialize, Serialize};
 
-/// OMO writes accept references to saved provider profiles, never raw configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OmoApplyRequest {
@@ -40,7 +39,6 @@ pub struct OmoSlimState {
     pub other_fields: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// The active native profile is selected by the execution host, never the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmpDirectoryState {
@@ -66,7 +64,6 @@ pub struct OmpDirectoryWrite {
     pub change: OmpDirectoryChange,
 }
 
-/// Public directory metadata only; native login and active settings remain Pi-owned.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PiDirectoryState {
@@ -90,7 +87,6 @@ pub struct PiDirectoryWrite {
     pub expected_revision: String,
     pub change: PiDirectoryChange,
 }
-/// Compatibility keeps the existing tenant-only read separate from the scoped view.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum PiDirectoryRead {

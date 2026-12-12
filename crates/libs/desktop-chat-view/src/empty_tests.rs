@@ -1,6 +1,3 @@
-//! 验证空会话占位内容、工作区标题及明暗主题。
-//! 亮度阈值两侧和恰好位于阈值的主题 fixture 用于锁定严格比较语义。
-
 use super::{empty_session_title, is_dark_theme, login_greeting};
 use iced::{Color, Theme, theme::Palette};
 

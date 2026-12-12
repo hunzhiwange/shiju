@@ -1,4 +1,3 @@
-//! General appearance persistence, with gateway access supplied by the shell.
 use config_ui::{DesktopLocale, QuickMessageConfig};
 use desktop_config::ConfigAccess;
 
@@ -26,7 +25,6 @@ pub async fn save_quick_messages(
         .await
 }
 
-/// Local tab selection; the caller schedules the gallery refresh effect.
 pub fn select_tab(
     current: &mut desktop_ui_controls::settings_navigation::GeneralSettingsTab,
     error: &mut Option<String>,
@@ -40,7 +38,6 @@ pub fn select_tab(
         false
     }
 }
-/// Reject unknown timezones before changing the displayed value or persisting it.
 pub fn select_timezone(current: &mut String, timezone: &str) -> bool {
     if !config_ui::timezone_options().contains(&timezone) {
         return false;
@@ -48,7 +45,6 @@ pub fn select_timezone(current: &mut String, timezone: &str) -> bool {
     *current = timezone.to_owned();
     true
 }
-/// Serialize locale persistence while allowing immediate display updates.
 pub fn select_locale(
     current: &mut DesktopLocale,
     selected: &mut bool,
@@ -68,7 +64,6 @@ pub fn locale_saved(current: DesktopLocale, saving: &mut bool, saved: DesktopLoc
     *saving = current != saved;
     *saving
 }
-/// Native startup registration stays a platform effect; its busy guard is local state.
 pub fn begin_launch_at_login(busy: &mut bool, supported: bool) -> bool {
     if *busy || !supported {
         return false;
@@ -95,7 +90,6 @@ pub fn launch_at_login_saved(
     }
 }
 
-/// Immediate notification display update and serialized persistence request.
 pub fn select_notification(current: &mut bool, saving: &mut bool, enabled: bool) -> bool {
     *current = enabled;
     if *saving {

@@ -1,4 +1,3 @@
-//! 窗口恢复的坐标边界用例；本轮仅编写，未执行。
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::constrain_saved_frame;
@@ -13,7 +12,6 @@ fn desktop_integration_25_preserves_expected_behavior() {
     let saved = rect(-1800.0, 100.0, 1000.0, 700.0);
     assert_eq!(constrain_saved_frame(saved, visible), saved);
 
-    // 显示器断开或分辨率降低后，完整窗口仍位于可用区域。
     assert_eq!(
         constrain_saved_frame(rect(4000.0, -300.0, 1000.0, 700.0), visible),
         rect(-1000.0, 40.0, 1000.0, 700.0),

@@ -1,6 +1,3 @@
-//! 测试审批策略的自治级别、白名单、审计和非命令行授权。
-//! 优先级组合明确验证始终询问覆盖自动批准，临时授权不会越过会话边界。
-
 use config_security::AutonomyConfig;
 use config_security::AutonomyLevel;
 

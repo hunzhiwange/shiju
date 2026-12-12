@@ -99,8 +99,6 @@ impl Widget<Message, Theme, Renderer> for ObserveInput<'_> {
                 )
                 && let Some(character) = direct_input(event)
             {
-                // Winit's macOS IME path sends composing text as IME events. A plain
-                // printable key here means the canvas's remaining preedit is stale.
                 shell.publish(Message::ImeClosed);
                 shell.publish(Message::CharacterInput(character));
                 shell.capture_event();
@@ -108,7 +106,6 @@ impl Widget<Message, Theme, Renderer> for ObserveInput<'_> {
             }
         }
 
-        // The editor leaves external focus changes to the host.
         if self.editor.inner.is_focused()
             && pressed_outside(event, cursor, layout.bounds(), viewport)
         {

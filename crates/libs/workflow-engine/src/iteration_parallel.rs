@@ -1,4 +1,3 @@
-//! Restricted parallel iteration. Each item has its own pool; only leaves hold permits.
 use super::*;
 
 pub(super) fn parallel_limit(node: &WorkflowNode) -> Result<Option<usize>, String> {
@@ -168,7 +167,6 @@ async fn execute_item(
             return Err("parallel iteration subgraph blocked".into());
         }
         let batch = workflow_execution_batch(graph, ready, runtime.run_budget.limit());
-        // Futures stay owned by this item. Dropping an item cancels all its branches.
         let mut futures = futures_util::stream::FuturesUnordered::new();
         for id in batch {
             let node = graph.nodes.get(&id).ok_or("parallel iteration node missing")?.clone();

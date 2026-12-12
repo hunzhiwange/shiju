@@ -1,22 +1,3 @@
-//! 会话压缩（Compaction）模块
-//!
-//! 本模块提供了会话历史消息的压缩和修剪功能，用于在会话上下文接近模型限制时
-//! 通过独立检查点缩短模型上下文，保留原始聊天记录。
-//!
-//! # 核心功能
-//!
-//! - **溢出检测**：判断当前会话是否接近上下文限制，需要执行压缩
-//! - **消息修剪**：移除旧的、已完成的工具调用输出，减少上下文占用
-//! - **摘要生成**：通过统一模型请求生成单次交接摘要，成功后原子保存检查点
-//! - **压缩请求创建**：创建新的压缩请求消息，触发压缩流程
-//!
-//! # 压缩策略
-//!
-//! 1. 当会话使用率达到 总上下文的 90%（受输入和输出预算约束）时，触发溢出检测
-//! 2. 修剪时会保护最近 2 轮对话和所有 skill 工具调用
-//! 3. 只有当可修剪的 token 数量超过最小阈值时才执行实际修剪
-//! 4. 压缩后会发布 `session.compacted` 事件通知相关组件
-
 pub use session_engine::compaction::{ProcessInput, CreateInput, CompactionStats, CompactionOutcome, PRUNE_MINIMUM, PRUNE_PROTECT, event, is_overflow, prune, create, restore_invoked_skills_after_compaction};
 type Host = crate::tools::context::AgentContextHost;
 impl session_engine::compaction::CompactionHost for Host {

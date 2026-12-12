@@ -1,4 +1,3 @@
-//! Git 提交表单、过滤与暂存选择的局部状态转换。
 use crate::git_panel::types::ConventionalCommitType;
 use iced::widget::text_editor;
 use std::collections::HashSet;

@@ -1,4 +1,3 @@
-//! List acceptance uses the shared isolated tiny-skia harness and real mouse events.
 use config_ui::DesktopLocale;
 use iced::Theme;
 use super::*;
@@ -57,7 +56,6 @@ fn assert_single_content_scroll(positions: &Geometry) {
     );
 }
 
-// Every scene goes through redraw, draw and screenshot, including the hostile text fixture.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cron_list_render_theme_and_width_matrix() {
     if !isolated("list_tests::cron_list_render_theme_and_width_matrix") {

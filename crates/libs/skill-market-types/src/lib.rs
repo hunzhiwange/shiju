@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// Skill-market response envelope shared by every source.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkillMarketEnvelope<T> {
     pub code: i32,
@@ -8,14 +7,12 @@ pub struct SkillMarketEnvelope<T> {
     pub message: String,
 }
 
-/// A registered skill-market source exposed to clients.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSourceDto {
     pub source: String,
     pub display_name: String,
 }
 
-/// Source-aware locator used to request the latest skill metadata or file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SkillMarketSkillLocatorDto {
     pub source: String,
@@ -23,7 +20,6 @@ pub struct SkillMarketSkillLocatorDto {
     pub slug: String,
 }
 
-/// Canonical identity of one immutable skill version.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SkillMarketCoordinateDto {
     #[serde(flatten)]
@@ -31,7 +27,6 @@ pub struct SkillMarketCoordinateDto {
     pub version: String,
 }
 
-/// Supported Agent skill directories for explicit market installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillMarketInstallTargetDto {
@@ -93,7 +88,6 @@ impl SkillMarketInstallTargetDto {
         self == Self::VibeWindow || self.relative_directory(scope).is_some()
     }
 
-    // ShiJu resolves its own root in the caller because its project layouts differ.
     pub fn relative_directory(self, scope: SkillMarketInstallScopeDto) -> Option<&'static str> {
         use SkillMarketInstallScopeDto::{Global, Project};
         Some(match (self, scope) {
@@ -124,7 +118,6 @@ impl SkillMarketInstallTargetDto {
     }
 }
 
-/// Filesystem scope for one explicit market installation target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillMarketInstallScopeDto {
@@ -132,7 +125,6 @@ pub enum SkillMarketInstallScopeDto {
     Project,
 }
 
-/// One explicit Agent target selected by a market user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillMarketInstallSelectionDto {
@@ -169,7 +161,6 @@ pub struct SkillMarketSkillSetInstallRequest {
     pub slug: String,
 }
 
-/// Sort orders supported by the unified skill catalog.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillMarketSort {
@@ -180,7 +171,6 @@ pub enum SkillMarketSort {
     Installs,
 }
 
-/// Source-independent catalog query.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSkillQuery {
     pub keyword: Option<String>,
@@ -204,7 +194,6 @@ impl Default for SkillMarketSkillQuery {
     }
 }
 
-/// Skill summary used by recommended and catalog pages.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkillMarketSkillDto {
     #[serde(flatten)]
@@ -221,7 +210,6 @@ pub struct SkillMarketSkillDto {
     pub updated_at: String,
 }
 
-/// Paginated skill catalog.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SkillMarketSkillPageDto {
     pub skills: Vec<SkillMarketSkillDto>,
@@ -230,7 +218,6 @@ pub struct SkillMarketSkillPageDto {
     pub page_size: u32,
 }
 
-/// One source-independent skill category.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketCategoryDto {
     pub slug: String,
@@ -238,14 +225,12 @@ pub struct SkillMarketCategoryDto {
     pub skill_count: u64,
 }
 
-/// Security assessment fields displayed on a skill detail page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSecurityDto {
     pub status: String,
     pub summary: Option<String>,
 }
 
-/// Extended metadata for one skill.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkillMarketSkillDetailDto {
     #[serde(flatten)]
@@ -257,7 +242,6 @@ pub struct SkillMarketSkillDetailDto {
     pub security: Option<SkillMarketSecurityDto>,
 }
 
-/// Markdown file belonging to one canonical skill version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSkillFileDto {
     #[serde(flatten)]
@@ -265,7 +249,6 @@ pub struct SkillMarketSkillFileDto {
     pub content: String,
 }
 
-/// Skill-set summary used by suite catalog pages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSkillSetDto {
     pub source: String,
@@ -278,7 +261,6 @@ pub struct SkillMarketSkillSetDto {
     pub updated_at: String,
 }
 
-/// Paginated skill-set catalog.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSkillSetPageDto {
     pub skillsets: Vec<SkillMarketSkillSetDto>,
@@ -287,7 +269,6 @@ pub struct SkillMarketSkillSetPageDto {
     pub page_size: u32,
 }
 
-/// Skill-set metadata, member coordinates, and meta-skill content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillMarketSkillSetDetailDto {
     #[serde(flatten)]

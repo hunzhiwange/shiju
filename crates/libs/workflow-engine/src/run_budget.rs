@@ -1,4 +1,3 @@
-//! Shared limits and cancellation for a workflow run and its parallel branches.
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},

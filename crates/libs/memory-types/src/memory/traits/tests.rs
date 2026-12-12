@@ -1,8 +1,3 @@
-//! 内存领域基础数据结构的序列化契约测试。
-//!
-//! 这些测试锁定 `MemoryCategory` 与 `MemoryEntry` 面向存储层和外部接口的 JSON
-//! 表达，确保新增类别或可选字段时不会破坏既有持久化数据。
-
 use super::*;
 
 #[test]
@@ -25,7 +20,6 @@ fn memory_category_serde_roundtrip_uses_plain_strings() {
     assert_eq!(conversation, "\"conversation\"");
     assert_eq!(custom, "\"travel\"");
 
-    // 类别在存储层使用普通字符串，便于不同后端共享同一份迁移/导出格式。
     assert_eq!(serde_json::from_str::<MemoryCategory>("\"core\"").unwrap(), MemoryCategory::Core);
     assert_eq!(serde_json::from_str::<MemoryCategory>("\"daily\"").unwrap(), MemoryCategory::Daily);
     assert_eq!(

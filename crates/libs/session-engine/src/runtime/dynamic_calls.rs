@@ -1,5 +1,3 @@
-//! Server-owned client connections and bounded, single-use callback rendezvous.
-
 use session_port::SessionScope;
 use tool_types::ToolSpec;
 use serde_json::Value;
@@ -15,7 +13,6 @@ pub const MAX_CLIENT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_CLIENT_ARGUMENT_BYTES: usize = 1024 * 1024;
 const CLIENT_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Constructed by the authenticated server, never from callback payload fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DynamicCallOwner {
     pub scope: SessionScope,
@@ -42,14 +39,12 @@ enum ConnectionState {
     Closed,
 }
 
-/// One authenticated host connection. Reconnecting creates a new instance.
 pub struct ClientToolHost {
     owner: DynamicCallOwner,
     state: Mutex<ConnectionState>,
     requests: mpsc::Sender<DynamicToolCallRequest>,
 }
 
-/// Dropping the transport receiver disconnects the host and wakes all waiters.
 pub struct ClientToolRequests {
     host: Weak<ClientToolHost>,
     receiver: mpsc::Receiver<DynamicToolCallRequest>,
@@ -90,7 +85,6 @@ impl ClientToolHost {
             ConnectionState::Closed;
     }
 
-    /// The caller supplies the owner derived from its authenticated connection.
     pub fn respond(
         &self,
         owner: &DynamicCallOwner,

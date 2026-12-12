@@ -1,8 +1,6 @@
-//! Validate on the execution host, using freshly discovered, host-scoped observations.
 use std::path::PathBuf;
 use vw_api_app_identity::{AppInstallation, AppInstallationRuntimeStatus, LaunchRequest};
 
-/// Internal material only; never deserialize this from a client or execute it as a shell string.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LaunchMaterial {
     pub program: PathBuf,
@@ -11,9 +9,6 @@ pub struct LaunchMaterial {
     pub skip_permissions: bool,
 }
 
-/// `installations`, `authorized_roots` and permission decision must come from the
-/// authenticated execution-host caller, never from request fields. Revalidate
-/// immediately before execution; this validation does not grant authorization.
 pub fn validate_launch_request(
     request: &LaunchRequest,
     target_host_id: &str,
@@ -36,8 +31,6 @@ pub fn validate_launch_request(
     if !request.app_id.is_standard_catalog_app() {
         return Err("application is not a terminal launch target".into());
     }
-    // Filesystem checks must execute in the installation's own environment.
-    // WSL materialization belongs to its host adapter, never the Windows filesystem.
     let local_environment = match installation.environment {
         vw_api_app_identity::AppInstallationEnvironment::Macos => cfg!(target_os = "macos"),
         vw_api_app_identity::AppInstallationEnvironment::Windows => cfg!(windows),
@@ -71,9 +64,6 @@ pub fn validate_launch_request(
     }
     if request.args.len() > 32
         || request.args.iter().any(|arg| {
-            // No generic option forwarding: CLI flags can override sandbox, config,
-            // cwd or permission policy through aliases. Reviewed application-specific
-            // options belong in the materializer, not in this untrusted argument list.
             arg.starts_with('-')
                 || arg.len() > 8192
                 || arg.chars().any(|c| {

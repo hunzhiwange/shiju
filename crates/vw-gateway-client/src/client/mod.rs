@@ -1,8 +1,3 @@
-//! 网关客户端主模块。
-//!
-//! 本模块负责聚合各业务 API 子模块，并提供统一的 [`GatewayClient`] 入口。
-//! [`GatewayClient`] 显式持有共享 HTTP 传输。
-
 #[cfg(not(target_arch = "wasm32"))]
 mod agent_apps_auth_accounts;
 #[cfg(not(target_arch = "wasm32"))]
@@ -168,9 +163,6 @@ pub use provider_api::{
     ProviderConnectionSummary, ProviderListResponse,
 };
 
-/// 网关客户端，封装统一的 reqwest 实例与端点配置。
-///
-/// 该类型是所有业务 API 的宿主。调用方创建一次后，可以重复复用，避免为每个请求重复构建 HTTP 客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayClient {
     transport: gateway_http::GatewayTransport,
@@ -178,12 +170,10 @@ pub struct GatewayClient {
 }
 
 impl GatewayClient {
-    /// 使用共享传输创建兼容客户端。
     pub fn new(endpoint: GatewayEndpoint) -> Result<Self, String> {
         Ok(Self { transport: gateway_http::GatewayTransport::new(endpoint)?, workbench_employee: None })
     }
 
-    /// 返回共享传输，供领域客户端复用连接池。
     pub fn transport(&self) -> &gateway_http::GatewayTransport {
         &self.transport
     }
@@ -193,9 +183,6 @@ impl GatewayClient {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// 以阻塞方式建立聊天流，并逐条回调返回事件。
-    ///
-    /// 适用于不方便引入异步运行时的调用点，语义与异步版本保持一致。
     pub fn stream_chat_blocking(
         endpoint: &GatewayEndpoint,
         directory: Option<&str>,
@@ -206,9 +193,6 @@ impl GatewayClient {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// 以阻塞方式建立聊天流，并在连续无响应超过 `idle_timeout` 时结束请求。
-    ///
-    /// 该超时只限制响应空窗，不限制整次流的最长运行时间。
     pub fn stream_chat_blocking_with_idle_timeout(
         endpoint: &GatewayEndpoint,
         directory: Option<&str>,
@@ -225,9 +209,6 @@ impl GatewayClient {
         )
     }
 
-    /// 以异步方式建立聊天流，并逐条回调返回事件。
-    ///
-    /// 回调返回 `false` 时会主动结束消费，常用于 UI 已停止监听或调用方拿到终止事件后提前退出。
     pub async fn stream_chat(
         endpoint: &GatewayEndpoint,
         directory: Option<&str>,
@@ -237,7 +218,6 @@ impl GatewayClient {
         crate::stream::stream_chat(endpoint, directory, body, on_event).await
     }
 
-    /// 执行一次可恢复聊天流订阅，并返回明确的尝试结束原因。
     pub async fn stream_chat_resumable(
         endpoint: &GatewayEndpoint,
         directory: Option<&str>,
@@ -251,9 +231,6 @@ impl GatewayClient {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    /// 以异步方式建立聊天流，并在连续无响应超过 `idle_timeout` 时结束请求。
-    ///
-    /// 该超时面向任务执行这类自动化场景，只限制响应空窗，不限制整次流的最长运行时间。
     pub async fn stream_chat_with_idle_timeout(
         endpoint: &GatewayEndpoint,
         directory: Option<&str>,

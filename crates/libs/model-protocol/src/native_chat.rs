@@ -1,4 +1,3 @@
-//! Registered source Chat paths for the resident listener only.
 pub fn is_path(path: &str) -> bool {
     matches!(
         path,

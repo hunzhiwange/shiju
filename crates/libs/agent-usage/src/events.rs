@@ -1,6 +1,3 @@
-//! Scope-local invalidations over the gateway's existing SSE transport.
-//! Durable ledger revisions are read after commit; no mutation hooks can emit
-//! rolled-back data. A new subscription always sends a recovery snapshot.
 use std::{collections::BTreeMap, sync::OnceLock};
 use vw_api_transport::ProjectScope;
 use app_usage_store::cache::UsageCacheKey;
@@ -34,7 +31,6 @@ pub fn cache_updated(key: &UsageCacheKey, revision: uuid::Uuid) {
 pub fn revisions(database: &agent_database::GlobalDatabase, scope: &ProjectScope, host: &str) -> anyhow::Result<BTreeMap<String, u64>> {
     let connection = rusqlite::Connection::open_with_flags(database.sqlite_path()?,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    // Read one committed SQLite snapshot. Structured keys prevent delimiter collisions.
     let mut statement = connection.prepare("SELECT scope_key, revision FROM usage_statistics_revisions")?;
     let mut rows = statement.query([])?;
     let mut result = BTreeMap::new();

@@ -1,4 +1,3 @@
-//! Map native events and inject the desktop configuration directory.
 use crate::app::message::GeneralSettingsMessage;
 use desktop_platform::native_lifecycle as native;
 pub(crate) use native::{ensure_tray, remove_tray, refresh_tray_locale, refresh_tray_state,

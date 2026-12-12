@@ -7,7 +7,6 @@ use vw_api_app_diagnostics::*;
 use vw_api_app_provider_base::{AppProviderWrite, ProviderProtocol};
 use vw_api_transport::id::TenantScope;
 
-/// Also exercise bootstrap-owned extensions in the real standalone gateway process.
 #[tokio::test]
 async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
     use super::diagnostic_gateway_fixture::{
@@ -69,7 +68,7 @@ async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
     })
     .await?;
     assert_eq!(tokio::time::timeout(Duration::from_secs(5), socket.read(&mut [0])).await??, 0);
-    drop(gateway); // GatewayProcess::drop kills and waits for the standalone child.
+    drop(gateway);
     eprintln!(
         "standalone gateway: SDK POST=202, GET running=200, cancel=200, cancelled=200, actual TCP EOF, gateway reaped"
     );

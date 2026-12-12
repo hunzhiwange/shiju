@@ -1,7 +1,3 @@
-//! # Workflow 数据模型
-//!
-//! 该模块集中声明工作流数据模型、节点与连线类型、系统变量以及模型层导出接口。
-
 use iced::{Color, Point, Rectangle, Size};
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};

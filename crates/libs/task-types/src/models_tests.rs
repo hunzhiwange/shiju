@@ -475,7 +475,6 @@ fn task_status_next_advances_through_pipeline() {
 
 #[test]
 fn generated_task_id_uses_date_prefixed_format() {
-    // generate_task_id 经 Task::new/default 间接触发，验证稳定格式 `T{8位日期}.{4位序号}`。
     let task = super::Task::default();
     let id = task.id;
     assert!(id.starts_with('T'), "id should start with T: {id}");

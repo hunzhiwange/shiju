@@ -1,4 +1,3 @@
-//! Shared Codex TOML projection, with a separate editor display step. No file publication.
 use super::codex_route::{CodexProjection, Route, RowInput, requires_openai_auth};
 use super::{Error, Projected, fields, patch, toml, value};
 use app_config_patch::patch_toml::TomlPatch;
@@ -29,7 +28,6 @@ pub fn project(
     login: bool,
     official: bool,
 ) -> Result<Projected, Error> {
-    // Predicting official login and generated catalog requires the account/catalog owners.
     if official {
         return Err(Error::Unavailable(PreviewUnavailable::OfficialLogin));
     }
@@ -86,7 +84,6 @@ fn profile_references(before: &Value, id: &str) -> bool {
         .is_some_and(|p| p.values().any(|v| v["model_provider"] == id))
 }
 
-/// Strict native path: no draft placeholder or display credential removal.
 pub fn native(
     live: DocumentMut,
     row: &Value,
@@ -179,7 +176,6 @@ fn apply(
             }
         }
     }
-    // Reserved provider tables must be renamed; unproven user tables/profile references survive.
     if let Some(container) = live.get_mut("model_providers") {
         let providers = container.as_table_like_mut().ok_or(Error::Shape)?;
         for key in ["openai", "ollama", "lmstudio"] {
@@ -232,8 +228,6 @@ fn apply(
         .filter(|name| !name.is_empty())
         .and_then(|name| output.get("profiles").and_then(|v| v.get(name)))
     {
-        // With no top-level selector, Codex uses built-in openai. A profile that
-        // explicitly selects the same route does not redirect requests.
         let selector = output.get("model_provider").and_then(Value::as_str).unwrap_or("openai");
         let overridden = ["model_provider", "openai_base_url", "experimental_bearer_token"]
             .into_iter()

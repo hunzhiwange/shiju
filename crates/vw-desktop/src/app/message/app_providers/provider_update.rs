@@ -1,4 +1,3 @@
-//! Host projection and cross-domain effect wiring for provider forms.
 use crate::app::{App, Message, message::SettingsMessage};
 use desktop_provider_apps::{Scope, message::provider_update::{Effect, State}};
 use iced::Task;

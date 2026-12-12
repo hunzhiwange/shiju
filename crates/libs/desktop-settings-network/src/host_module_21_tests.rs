@@ -1,4 +1,3 @@
-//! Network page regressions using only domain-owned state and renderers.
 #![cfg(not(target_arch = "wasm32"))]
 use crate::Message;
 use crate::Message as SettingsMessage;

@@ -1,5 +1,3 @@
-//! 终端事件循环与绘制。
-
 use std::time::Instant;
 
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
@@ -103,7 +101,6 @@ pub(crate) fn apply_ready_terminal_events(
             }
         }
 
-        // Once the editor owns terminal input, leave remaining events to it.
         if runner.editor_in_flight()
             || runner.native_copy_requested
             || outcome.processed == TERMINAL_EVENT_BUDGET
@@ -158,7 +155,6 @@ pub(super) fn run_event_loop(mut app: V3GatewayApp) -> io::Result<()> {
             }
         }
 
-        // The external editor owns stdout as well as stdin until completion.
         if runner.editor_in_flight() {
             continue;
         }
@@ -167,7 +163,6 @@ pub(super) fn run_event_loop(mut app: V3GatewayApp) -> io::Result<()> {
             let result = super::native_copy::run(&mut app, &mut runner);
             runner.native_copy_requested = false;
             result?;
-            // The static view wrote outside the diff renderer. Invalidate its cache.
             terminal.clear()?;
         }
 

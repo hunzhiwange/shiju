@@ -73,7 +73,6 @@ class LiveBootstrapTests(unittest.TestCase):
         self.assertEqual(headers.get("x-platform-id"), "10001")
         self.assertEqual(headers.get("x-company-id"), "100000001")
         self.assertIn("live requires configured dictation and realtime services", result.stderr)
-        # Disabled synthetic services stop preflight before permissions, capture or playback.
         self.assertNotIn("VOICE_EVIDENCE", result.stderr)
 
     def test_invalid_live_bootstrap_fails_before_gateway_request(self):

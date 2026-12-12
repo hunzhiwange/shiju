@@ -1,4 +1,3 @@
-//! Per-rollout Codex usage projection. No filesystem discovery or cross-file replay.
 use std::{collections::HashMap, io::{self, BufRead}};
 
 use serde_json::Value;
@@ -85,21 +84,17 @@ struct SnapshotSignature {
     last: Option<Counters>,
 }
 
-/// One billable token_count event; line identity remains stable on a full reparse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexUsageDelta {
     pub line_number: u64,
     pub session_id: Option<String>,
     pub timestamp: Option<String>,
-    /// Exact source model is retained separately from its normalized pricing name.
     pub request_model: Option<String>,
     pub pricing_model: Option<String>,
     pub usage: ParsedUsage,
     pub timing: CodexTiming,
 }
 
-/// Keep one state per rollout, in file order. A new file requires a new state;
-/// continuation/fork baseline recovery belongs to the scanner, not this parser.
 #[derive(Debug, Default)]
 pub struct CodexDeltaParser {
     high_water: Counters,
@@ -116,8 +111,6 @@ impl CodexDeltaParser {
         Self::default()
     }
 
-    /// Restore a preceding segment only when the new segment has not reset its
-    /// cumulative input counter. Exact per-request usage still takes precedence.
     pub(super) fn inherit_baseline(&mut self, baseline: &Counters, first: &Value) {
         let current = first
             .pointer("/payload/info/total_token_usage")
@@ -163,15 +156,12 @@ impl CodexDeltaParser {
         }
         let signature = SnapshotSignature { total: total.clone(), last: last.clone() };
         let source = payload.get("rate_limits").and_then(|v| label(v, "limit_id"));
-        // Last-only events can represent equal-sized consecutive requests. Only
-        // a cumulative snapshot provides evidence for signature deduplication.
         let duplicate = total.is_some() && (self.previous.as_ref() == Some(&signature)
             || self.source_signatures.get(&source) == Some(&signature));
         if total.is_some() {
             self.source_signatures.insert(source, signature.clone());
         }
         self.previous = Some(signature);
-        // Exact last usage wins: independent rate-limit lanes can regress total.
         let request_usage = last.clone();
         let delta = last.or_else(|| total.as_ref().map(|t| t.delta(&self.high_water)));
         if let Some(total) = &total {
@@ -200,7 +190,6 @@ impl CodexDeltaParser {
     }
 }
 
-/// Decode a single rollout, ignoring non-JSON lines without losing line identity.
 pub fn parse_reader(mut reader: impl BufRead) -> io::Result<Vec<CodexUsageDelta>> {
     let mut parser = CodexDeltaParser::new();
     let mut result = Vec::new();
@@ -222,7 +211,6 @@ fn label(value: &Value, key: &str) -> Option<String> {
     value.get(key)?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// Codex's provider prefix and dated revision do not change the pricing family.
 pub fn normalize_codex_model(raw: &str) -> String {
     let lower = raw.trim().to_lowercase();
     let mut name = lower.rsplit('/').next().unwrap_or(&lower).to_owned();

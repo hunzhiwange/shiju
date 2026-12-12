@@ -1,4 +1,3 @@
-//! Dispatch configured OS shortcuts through the existing voice lifecycle.
 use super::{
     voice::{self, Event},
     voice_draft::Phase,

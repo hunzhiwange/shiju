@@ -33,7 +33,6 @@ define_class!(
 
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, _event: &NSEvent) {
-            // The find bar can cover part of the tracking area.
             self.update_hover();
         }
 
@@ -75,7 +74,6 @@ impl ContentHover {
             | NSTrackingAreaOptions::InVisibleRect
             | NSTrackingAreaOptions::MouseEnteredAndExited
             | NSTrackingAreaOptions::MouseMoved;
-        // The observer outlives the tracking area and implements its mouse callbacks.
         let area = unsafe {
             NSTrackingArea::initWithRect_options_owner_userInfo(
                 mtm.alloc(),
@@ -106,7 +104,6 @@ fn hovered_window(view: &NSView) -> Option<Retained<NSWindow>> {
     }
     let root = window.contentView()?;
     let point = window.mouseLocationOutsideOfEventStream();
-    // SAFETY: The retained window keeps its content view hierarchy alive on the main thread.
     let parent = unsafe { root.superview() };
     let point = parent.map_or(point, |parent| parent.convertPoint_fromView(point, None));
     if !root.hitTest(point)?.isDescendantOf(view)

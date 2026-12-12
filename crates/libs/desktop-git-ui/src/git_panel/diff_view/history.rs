@@ -1,10 +1,8 @@
-//! 历史差异快照参数与只读交互边界。
 use super::DiffRenderCtx;
 use crate::{DiffTheme, git_panel::utils::FileStatus};
 use iced::{Color, Element};
 use vw_api_git::{GitFileStatus, GitHistoryFileDto};
 
-/// 尚由桌面组合的文件卡片所需的只读参数。
 pub struct HistoryDiff {
     pub context: DiffRenderCtx<'static>,
     pub status: FileStatus,
@@ -12,7 +10,6 @@ pub struct HistoryDiff {
     pub colors: [Color; 5],
 }
 
-/// 文件卡片事件在历史视图中的有限投影。
 pub enum HistoryEvent<Message> {
     ToggleFile, OpenMenu, CloseMenu, PreviewFile, CopyFile,
     Browse(Message), Blocked,
@@ -33,7 +30,6 @@ pub fn history_event<Message>(index: usize, event: HistoryEvent<Message>) -> His
     }
 }
 
-/// 组合历史快照与文件卡片；卡片适配器仅负责尚未迁移的桌面头部。
 pub fn view_history_diff<Message: 'static>(
     app_theme: &iced::Theme, selected_commit: Option<&str>, index: usize,
     file: &GitHistoryFileDto,

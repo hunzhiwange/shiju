@@ -1,4 +1,3 @@
-//! Native home and authorized catalog-read ports.
 use agent_acp::host_migration_53_catalog_contracts as contracts;
 struct NativeCatalogPorts;
 #[async_trait::async_trait]

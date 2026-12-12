@@ -1,5 +1,3 @@
-//! 聊天消息规范化与工具结果序列的库内契约。
-
 use super::{build_chat_messages, ensure_openai_tool_call_sequence};
 use model_types as provider;
 use serde_json::{Value, json};
@@ -72,7 +70,6 @@ fn build_chat_messages_prepends_system_messages_and_preserves_user_messages() {
 }
 
 #[test]
-// 缺失工具结果会破坏 OpenAI 调用序列，因此发送前补齐占位结果。
 fn build_chat_messages_fills_missing_openai_tool_results() {
     let model = test_model("test-provider", "custom-model", "openai-compatible");
     let messages = vec![
@@ -175,7 +172,6 @@ fn build_chat_messages_keeps_declared_reasoning_field_for_routed_model() {
 }
 
 #[test]
-// 仅 DeepSeek 推理模型保留 reasoning_content，其他模型发送前移除。
 fn build_chat_messages_keeps_reasoning_content_for_deepseek_reasoner_model_id() {
     let model = test_model("test-provider", "deepseek-reasoner-v3", "openai-compatible");
     let messages = vec![json!({

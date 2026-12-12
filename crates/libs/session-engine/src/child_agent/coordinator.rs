@@ -1,7 +1,3 @@
-//! 子智能体后台任务的会话级生命周期协调器。
-//!
-//! 调用者须先校验当前租户及会话归属；此处仅持有已授权任务的运行状态。
-
 #[path = "mailbox.rs"]
 pub mod mailbox;
 use mailbox::Mailbox;
@@ -74,13 +70,11 @@ struct CoordinatorInner {
     max_terminal_per_parent: usize,
 }
 
-/// 可在多个 AgentTool 实例之间共享的子任务协调器。
 #[derive(Debug, Clone)]
 pub struct ChildAgentCoordinator {
     inner: Arc<CoordinatorInner>,
 }
 
-/// A registered child turn whose runtime entry belongs to its execution scope.
 pub struct ScopedChildExecution {
     coordinator: ChildAgentCoordinator,
     parent: String,
@@ -167,12 +161,10 @@ impl ChildAgentCoordinator {
             .or_insert_with(|| TeamCapacity::new(limit));
     }
 
-    /// 根会话不占额度。已注册的后代共享根会话团队的执行许可。
     pub fn team_capacity(&self, session_id: &str) -> Arc<Semaphore> {
         self.team_capacity_with_ceiling(session_id, MAX_PARALLEL_SUBAGENTS)
     }
 
-    /// Set a ceiling before starting the team. In-flight permits retain their semaphore.
     pub fn cap_team_capacity(&self, root: &str, max: usize) -> Arc<Semaphore> {
         self.team_capacity_with_ceiling(root, max.clamp(1, MAX_PARALLEL_SUBAGENTS))
     }
@@ -191,7 +183,6 @@ impl ChildAgentCoordinator {
             .or_insert_with(|| TeamCapacity::new(DEFAULT_MAX_PARALLEL_SUBAGENTS));
         capacity.ceiling = capacity.ceiling.min(ceiling);
         let limit = capacity.configured_limit.min(capacity.ceiling);
-        // Existing permits and waiters must stay on the same semaphore.
         if let Some(semaphore) = Arc::get_mut(&mut capacity.semaphore)
             && semaphore.available_permits() != limit
         {
@@ -259,7 +250,6 @@ impl ChildAgentCoordinator {
         permit
     }
 
-    /// 等待后代期间让出许可，避免满额团队中的父子互相等待。
     pub fn pause_execution(&self, session: &str) -> bool {
         let state = self.lock_state();
         if let Some(execution) = state.execution.get(session) {
@@ -321,8 +311,6 @@ impl ChildAgentCoordinator {
         self.publish_change(version);
     }
 
-    /// Stop live workers in this subtree, including completed sessions that can accept follow-ups.
-    /// Their worker guards remove the execution records only after the runtime has stopped.
     pub async fn close_descendant_runtimes(&self, parent: &str, timeout: Duration) -> bool {
         let mut changed = self.inner.changed.subscribe();
         tokio::time::timeout(timeout, async {
@@ -531,7 +519,6 @@ impl ChildAgentCoordinator {
             .map(|entry| entry.snapshot.clone())
     }
 
-    /// Look up a workflow execution after the caller has authorized its stored session.
     pub fn scoped_child_snapshot(&self, child: &str) -> Option<ChildAgentTaskSnapshot> {
         self.lock_state()
             .tasks
@@ -540,17 +527,12 @@ impl ChildAgentCoordinator {
             .map(|entry| entry.snapshot.clone())
     }
 
-    /// The trusted child executor uses this identity to publish its existing chat stream.
     pub fn running_child_turn(&self, child: &str) -> Option<u64> {
         self.lock_state().tasks.get(child)
             .filter(|entry| entry.snapshot.state == ChildAgentTaskState::Running && !entry.cancellation.is_cancelled())
             .map(|entry| entry.snapshot.turn)
     }
 
-    /// 查找当前会话父链中与候选任务相同的既有委派。
-    ///
-    /// 子智能体启动时，其自身会话 ID 对应协调器中的一条子任务记录。沿该记录
-    /// 向上遍历即可在创建新 Session 前拒绝把祖先交下来的同一任务再次委派。
     pub fn matching_ancestor_task(
         &self,
         parent_session_id: &str,
@@ -579,7 +561,7 @@ impl ChildAgentCoordinator {
         Ok(None)
     }
 
-    #[allow(dead_code)] // 后续 plan-run 接线前先提供可复用的递归查询边界。
+    #[allow(dead_code)]
     pub fn descendant_snapshots(
         &self,
         parent_session_id: &str,
@@ -616,7 +598,7 @@ impl ChildAgentCoordinator {
         }
     }
 
-    #[allow(dead_code)] // 后续 plan-run 接线前先提供可复用的递归等待边界。
+    #[allow(dead_code)]
     pub async fn wait_for_descendants(
         &self,
         parent_session_id: &str,
@@ -650,10 +632,6 @@ impl ChildAgentCoordinator {
         }
     }
 
-    /// 阻塞等待指定子树进入稳定终态。
-    ///
-    /// 普通会话处理器运行在同步线程中，不能直接等待 Tokio `watch`。
-    /// 条件变量与异步等待共享同一个 `CoordinatorState::version` 真源。
     pub fn wait_for_descendants_blocking(
         &self,
         parent_session_id: &str,
@@ -712,7 +690,7 @@ impl ChildAgentCoordinator {
         }
     }
 
-    #[allow(dead_code)] // 后续 plan-run 接线前先提供可复用的递归取消边界。
+    #[allow(dead_code)]
     pub fn cancel_descendants(
         &self,
         parent_session_id: &str,

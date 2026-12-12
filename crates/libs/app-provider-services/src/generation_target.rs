@@ -1,5 +1,3 @@
-//! Saved generation target parsing shared by routing and diagnostics.
-//! Callers authorize tenant, execution host, application and provider before reading credentials.
 use model_protocols::ModelProtocol as GenerationProtocol;
 use serde_json::Value;
 use vw_agent_apps::providers;
@@ -23,7 +21,6 @@ pub struct SavedProfile {
 }
 
 impl SavedProfile {
-    /// Caller authorizes this saved provider and execution host before resolving secrets.
     pub fn read_for_host(
         app: AppId,
         _host: &str,
@@ -56,8 +53,6 @@ impl SavedProfile {
                 (base_url, profile.model, api_key, GenerationProtocol::Messages, !api_key_header)
             }
             AppId::ClaudeDesktop => {
-                // The Desktop mapping owner treats this as a managed identity.
-                // A static saved token cannot stand in for its account proof.
                 if row.pointer("/meta/providerType").is_some() {
                     return Err(unsupported);
                 }

@@ -1,4 +1,3 @@
-//! Gateway channel factory composition (including the host test transport).
 use super::state::{AppState, GatewayChannels};
 use crate::config::{ChannelsConfig, Config};
 pub(super) fn build_gateway_channels(config: &ChannelsConfig) -> GatewayChannels {

@@ -1,6 +1,3 @@
-//! 实现 PostgreSQL 运行记录的原子认领、心跳与收尾，并检查任务依赖和活动租约。
-//! 认领先锁定项目，再锁定任务，串行复核编排、工作流与依赖。
-
 use ::postgres::{GenericClient, Row};
 use anyhow::{Context, Result};
 use vw_api_agent_scheduler::AgentSchedulerScope;

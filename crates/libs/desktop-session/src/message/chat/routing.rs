@@ -1,4 +1,3 @@
-//! Exhaustive routing of local chat events, independent of host effects.
 use super::events::ChatMessage;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
@@ -22,7 +21,6 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AcpOptionsLoaded { .. } => Route::AcpOptions,
             #[cfg(not(target_arch = "wasm32"))]
             ChatMessage::SelectComputerControl => Route::Input,
-            // 输入相关消息：文本编辑、悬停状态、滚动、文件搜索、任务模式输入等
             ChatMessage::InputChanged(_)
             | ChatMessage::QuickMessageSelected(_)
             | ChatMessage::QuickMessageGroupChanged(_)
@@ -155,7 +153,6 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::TrajectoryRawLoaded { .. }
             | ChatMessage::TrajectorySnapshotLoaded { .. } => Route::Trajectory,
 
-            // 流式响应相关消息：Agent 增量更新、步骤状态、会话标题、问题应答等
             ChatMessage::AgentStreamDelta(_, _)
             | ChatMessage::AgentToolLifecycle(_, _)
             | ChatMessage::McpAppPanelTick
@@ -213,7 +210,6 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::SessionFullAccessSaved { .. }
             | ChatMessage::PermissionReplySubmitted(_) => Route::Stream,
 
-            // 上下文插入相关消息：文件路径、代码片段、位置选择等
             ChatMessage::InsertPosition(_, _, _)
             | ChatMessage::InsertActiveMatch
             | ChatMessage::InsertSelectionRange
@@ -221,7 +217,6 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::InsertSelected
             | ChatMessage::AppendText(_) => Route::Context,
 
-            // 会话管理相关消息：发送、取消、模型选择、队列操作等
             ChatMessage::SendPressed
             | ChatMessage::NewSessionProjectResolved { .. }
             | ChatMessage::SendToSession { .. }

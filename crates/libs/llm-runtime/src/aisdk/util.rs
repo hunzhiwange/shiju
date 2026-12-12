@@ -1,8 +1,3 @@
-//! AI SDK 适配层的消息、工具和流式事件辅助函数。
-//!
-//! 这些工具负责在 OpenAI 兼容消息结构、VibeWindow UI 模型和 `aisdk` 核心类型之间做
-//! 局部转换。所有逻辑都限制在非 wasm 目标下，因为当前 AI SDK 后端依赖原生运行时能力。
-
 #[cfg(not(target_arch = "wasm32"))]
 use aisdk::core::ToolCallInfo as AiToolCallInfo;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,10 +17,6 @@ use crate::Error;
 use session_ui_types as models;
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 将 JSON schema 规范化为严格对象模式。
-///
-/// 参数会被原地修改：对象 schema 会设置 `additionalProperties=false`，并把所有
-/// properties 键写入 `required`。该函数递归处理嵌套对象、数组和组合 schema。
 pub fn normalize_strict_object_required(schema: &mut Value) {
     let Some(obj) = schema.as_object_mut() else { return };
 
@@ -45,7 +36,6 @@ pub fn normalize_strict_object_required(schema: &mut Value) {
         );
     }
 
-    // 组合 schema 中的子项同样需要严格化，否则模型仍可能从嵌套分支输出未声明字段。
     if let Some(props) = obj.get_mut("properties").and_then(Value::as_object_mut) {
         for (_, v) in props.iter_mut() {
             normalize_strict_object_required(v);
@@ -65,10 +55,6 @@ pub fn normalize_strict_object_required(schema: &mut Value) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 合并 assistant 文本和 DeepSeek 风格 reasoning 字段。
-///
-/// 返回值为空表示两类内容都不存在；当 reasoning 存在时会用显式标签隔开，避免和普通
-/// assistant 文本混淆。
 pub fn assistant_text_with_reasoning(obj: &Map<String, Value>) -> String {
     let text = openai_message_content_to_text(obj.get("content"));
     let reasoning =
@@ -82,9 +68,6 @@ pub fn assistant_text_with_reasoning(obj: &Map<String, Value>) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 将 OpenAI message content 转成纯文本。
-///
-/// 支持字符串和 `[{ type: "text", text: ... }]` 数组；其他内容块会被跳过。
 pub fn openai_message_content_to_text(content: Option<&Value>) -> String {
     let Some(content) = content else { return String::new() };
     if let Some(s) = content.as_str() {
@@ -116,10 +99,6 @@ fn image_url_from_content_part(part: &Value) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 将用户 content（字符串或 OpenAI parts）转为 aisdk 多模态 `UserMessage`。
-///
-/// 字符串中的 `[IMAGE:...]` 标记、以及 `image_url` / `image` content parts 会变成
-/// `UserContentPart::Image`；纯文本路径保持兼容。
 pub fn openai_user_content_to_aisdk_message(
     content: Option<&Value>,
 ) -> Option<aisdk::core::UserMessage> {
@@ -177,10 +156,6 @@ pub fn openai_user_content_to_aisdk_message(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 将 OpenAI 兼容消息数组转换为 AI SDK 消息列表。
-///
-/// `messages` 不是数组时返回空列表；无法识别的消息或空文本会被跳过。DeepSeek reasoner
-/// 不支持标准工具消息链路时，会把工具结果降级为用户文本，从而保持上下文可读。
 pub fn openai_messages_to_aisdk_messages(
     messages: &Value,
     model: &provider::Model,
@@ -200,7 +175,6 @@ pub fn openai_messages_to_aisdk_messages(
         || model.provider_id.to_ascii_lowercase().contains("deepseek");
     let uses_anthropic_instructions = model.api.adapter.trim() == "anthropic"
         || model.api.url.trim().trim_end_matches('/').ends_with("/messages");
-    // Responses 保留 developer；第三方 Chat 接口默认使用通用的 system 指令通道。
     let url = reqwest::Url::parse(model.api.url.trim()).ok();
     let responses = model.api.adapter.trim() == "openai-responses"
         || url.as_ref().is_some_and(|url| url.path().trim_end_matches('/').ends_with("/responses"));
@@ -285,7 +259,6 @@ pub fn openai_messages_to_aisdk_messages(
             }
 
             if responses {
-                // Responses keeps parallel calls together, followed by outputs in history order.
                 out.extend(tool_calls.into_iter().map(|(_, call)| call));
                 message_index += 1;
                 continue;
@@ -338,7 +311,6 @@ pub fn openai_messages_to_aisdk_messages(
             "system" | "developer" if uses_anthropic_instructions || !preserves_developer => {
                 let text = openai_message_content_to_text(obj.get("content"));
                 if !text.trim().is_empty() {
-                    // 仅在不支持 developer 的协议边界合并指令，用户消息仍保持用户角色。
                     if let Some(aisdk::core::Message::System(system)) = out
                         .iter_mut()
                         .find(|message| matches!(message, aisdk::core::Message::System(_)))
@@ -371,8 +343,6 @@ pub fn openai_messages_to_aisdk_messages(
                 let id = obj.get("tool_call_id").and_then(Value::as_str).unwrap_or_default();
                 let content = openai_message_content_to_text(obj.get("content"));
                 if is_deepseek_reasoner {
-                    // DeepSeek reasoner 会把 reasoning 和文本放在同一消息链路里；将工具结果
-                    // 转为用户文本可避免构造它不理解的 Tool message，同时保留执行结果。
                     let text = if id.trim().is_empty() {
                         format!("[tool_result]\n{}", content)
                     } else {
@@ -400,9 +370,6 @@ pub fn openai_messages_to_aisdk_messages(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 从 JSON 值解析 stop sequences。
-///
-/// 字符串会转为单元素列表，字符串数组会过滤空白项；其他类型返回 `None`。
 pub fn stop_sequences_from_value(v: &Value) -> Option<Vec<String>> {
     match v {
         Value::String(s) => {
@@ -422,10 +389,6 @@ pub fn stop_sequences_from_value(v: &Value) -> Option<Vec<String>> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 从 OpenAI 兼容 usage 对象提取 UI token 用量。
-///
-/// 同时兼容传统 `prompt_tokens`/`completion_tokens` 和新式 `input_tokens`/`output_tokens`
-/// 字段。缺失字段按 0 处理。
 pub fn token_usage_from_openai_usage(v: &Value) -> models::TokenUsage {
     models::TokenUsage {
         input_tokens: v
@@ -452,7 +415,6 @@ pub fn token_usage_from_openai_usage(v: &Value) -> models::TokenUsage {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 从 AI SDK usage 结构提取 UI token 用量。
 pub fn token_usage_from_aisdk_usage(
     u: &aisdk::core::language_model::Usage,
 ) -> models::TokenUsage {
@@ -465,9 +427,6 @@ pub fn token_usage_from_aisdk_usage(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 从缓冲区中取出下一帧 SSE 事件。
-///
-/// 支持 `\r\n\r\n` 和 `\n\n` 两种帧分隔符；成功取出时会从缓冲区移除对应内容。
 pub fn take_next_sse_event(buffer: &mut String) -> Option<String> {
     if let Some(pos) = buffer.find("\r\n\r\n") {
         let frame = buffer[..pos].to_string();
@@ -483,21 +442,14 @@ pub fn take_next_sse_event(buffer: &mut String) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 流式工具调用的增量聚合状态。
 #[derive(Default)]
 pub struct StreamingToolCallState {
-    /// 工具调用 id。
     pub id: String,
-    /// 工具函数名。
     pub name: String,
-    /// 流式拼接后的 JSON 参数文本。
     pub arguments: String,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 合并 OpenAI 流式工具调用 delta。
-///
-/// `states` 会按 `idx` 自动扩展；缺少 id 时使用 `fallback_idx` 生成稳定占位 id。
 pub fn merge_tool_call_delta(
     states: &mut Vec<StreamingToolCallState>,
     idx: usize,
@@ -531,7 +483,6 @@ pub fn merge_tool_call_delta(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 检查请求取消信号是否已经触发。
 pub fn should_abort(rx: Option<&tokio::sync::watch::Receiver<bool>>) -> bool {
     rx.is_some_and(|r| *r.borrow())
 }

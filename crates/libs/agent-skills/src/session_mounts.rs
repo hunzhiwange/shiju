@@ -1,5 +1,3 @@
-//! Private session directory leases. Sources stay live: validate before handing a view
-//! to an executor and retain the lease until that executor has stopped using it.
 use anyhow::{Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,10 +33,7 @@ struct Source {
     digest: String,
 }
 
-/// Dropping a lease removes only its private directory and projection.
-/// Replacements are prepared separately; callers swap leases only after success.
 pub struct SessionSkillView {
-    // Release the read locks before the private directory tries to remove its contents.
     #[cfg(windows)]
     projected_files: std::collections::HashMap<PathBuf, fs::File>,
     _directory: ViewDirectory,
@@ -130,7 +125,6 @@ impl SessionSkillView {
             sources.push(source);
         }
         sources.sort_by(|a, b| a.mount.name.cmp(&b.mount.name));
-        // Length-prefixed structured encoding keeps collection and binding boundaries unambiguous.
         let entries: Vec<_> = sources
             .iter()
             .map(|source| (&source.mount.name, &source.canonical, &source.identity, &source.digest))
@@ -163,7 +157,6 @@ impl SessionSkillView {
         Ok(view)
     }
 
-    /// Validate live sources immediately before passing this path to an executor.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -201,7 +194,6 @@ impl SessionSkillView {
         path.canonicalize().is_ok_and(|path| self.projected_files.contains_key(&path))
     }
 
-    /// Publish a verified snapshot for a request-owned read-only adapter.
     #[cfg(unix)]
     pub fn snapshot(&self, destination: &Path) -> Result<()> {
         use std::os::unix::fs::DirBuilderExt;
@@ -317,8 +309,6 @@ fn hash_tree(root: &Path, path: &Path, hasher: &mut Sha256) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     #[cfg(windows)]
     windows::verify_ordinary(&metadata)?;
-    // Conservatively reject even in-tree links: linked sources must not acquire
-    // unaudited files through a later symlink replacement.
     ensure!(
         !metadata.file_type().is_symlink(),
         "symbolic links inside skill sources are unsupported"

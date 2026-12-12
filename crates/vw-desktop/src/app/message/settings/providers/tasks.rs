@@ -1,4 +1,3 @@
-//! Inject the gateway and configuration access into provider refresh work.
 use crate::app::{App, Message, config};
 use super::super::messages::SettingsMessage;
 use desktop_settings_providers::provider_message::{Message as Effect, SettingsMessage as Local};

@@ -1,4 +1,3 @@
-//! Maintenance confirmation uses the shared settings modal and server-owned snapshots.
 use crate::project_profiles::{State, Action};
 use super::Event;
 use desktop_ui_controls::system_settings_common::*;

@@ -1,4 +1,3 @@
-//! 领域测试使用真实会话存储；策略端口不调用模型服务。
 use std::sync::Once;
 
 pub(crate) fn install() {

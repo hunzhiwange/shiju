@@ -1,4 +1,3 @@
-//! 流事件控制器的领域契约；宿主仅保留真实跨域效果的装配断言。
 use crate::message::chat::stream::{draft, projection};
 use crate::session::agent::SessionRuntimeState;
 

@@ -1,6 +1,3 @@
-//! 本地任务输入解析辅助函数的测试。
-//! 覆盖首个非空行的 Unicode 空白处理，以及项目目录的规范化与类型检查。
-
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 

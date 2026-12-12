@@ -1,7 +1,3 @@
-//! # Workflow 模型创建
-//!
-//! 该模块提供空白工作流创建、节点创建以及节点 YAML 重建能力。
-
 use super::*;
 
 pub fn create_blank_workflow(

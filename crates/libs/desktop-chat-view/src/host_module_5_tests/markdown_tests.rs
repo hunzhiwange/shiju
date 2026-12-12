@@ -1,8 +1,3 @@
-//! markdown 模块的单元测试。
-//!
-//! 覆盖块级解析（标题/代码块/列表/引用）与行内标记清理，并确认链接点击
-//! 会映射为外部打开消息。
-
 use super::fixture::ViewMessage;
 use super::fixture::{Message, RenderFixture};
 use super::markdown::*;

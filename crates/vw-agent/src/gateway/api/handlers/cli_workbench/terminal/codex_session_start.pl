@@ -28,5 +28,4 @@ exit 0 unless $socket;
 alarm 4;
 $socket->autoflush(1);
 print $socket encode_json(\%report), "\n";
-# Stay alive while the gateway verifies our kernel-supplied process identity.
 sysread($socket, my $ack, 1);

@@ -1,4 +1,3 @@
-//! Auggie's GNU/Linux model driver slot.
 use super::LinuxDriver;
 
 pub(super) fn driver() -> Option<LinuxDriver> {
@@ -20,8 +19,6 @@ pub(super) fn driver() -> Option<LinuxDriver> {
     })
 }
 
-/// Availability only, for a config constructed from this invocation's reviewed
-/// registry discovery. This never authorizes a launch or accepts request input.
 pub(super) fn verify_discovered_entry(
     config: &agent_config::schema::AcpAgentConfig,
 ) -> anyhow::Result<()> {

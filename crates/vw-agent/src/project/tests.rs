@@ -1,4 +1,3 @@
-//! 宿主快照初始化组合测试。
 use super::*;
 
 #[tokio::test]
@@ -25,7 +24,6 @@ async fn instance_bootstrap_records_worktree_once() {
 }
 
 #[tokio::test]
-// 全局注册表锁中毒后仍要恢复，避免一次测试或线程崩溃永久阻断项目启动。
 async fn instance_bootstrap_recovers_from_poisoned_worktree_registry() {
     let poisoned = std::panic::catch_unwind(|| {
         let _guard = BOOTSTRAPPED_WORKTREES.lock().unwrap_or_else(|error| error.into_inner());

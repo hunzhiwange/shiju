@@ -1,6 +1,3 @@
-//! 原生菜单动作测试，覆盖稳定动作标识、菜单快照和窗口标签路由。
-//! 重点确认项目与非项目屏幕只暴露合法动作，动态标签标识可以无损往返。
-
 use crate::components::top_bar::menus::MenuEntry;
 use crate::components::top_bar::menus::Message;
 use crate::components::top_bar::types::WorkspaceMode;
@@ -238,7 +235,6 @@ fn mini_companion_native_theme_clears_transparently_in_both_modes() {
             crate::window_lifecycle::window_style(&mini_theme).background_color,
             iced::Color::TRANSPARENT
         );
-        // Menus and input backgrounds must remain opaque even on the transparent surface.
         assert_eq!(mini_theme.base().background_color, theme.base().background_color);
         assert_eq!(mini_theme.base().text_color, theme.base().text_color);
         assert_eq!(

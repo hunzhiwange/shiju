@@ -1,10 +1,5 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
-//! 任务执行器的 worktree_admin.rs 子模块。
-//!
-//! 任务池 slot 的租约、回收和合并锁已迁移到 gateway/agent。桌面端这里仅保留
-//! 选定工作区解析、进程内路径占用保护，以及普通 git worktree 的批量管理入口。
-
 use super::git::{
     abort_git_in_progress_states, git_branch_name, git_has_staged_changes,
     git_output_failure_detail, git_repo_root, run_git_logged, run_git_maintenance_logged,

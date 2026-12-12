@@ -130,7 +130,6 @@ async fn cc04_editor_merge_sdk_api_keeps_external_fields_and_requires_fresh_choi
     assert_eq!(std::fs::read(f.file()).unwrap(), external);
     request.choice = EditorChoice::KeepMine;
     request.resolution = conflict.resolution;
-    // A second external edit invalidates the choice, even if the conflict key is the same.
     std::fs::write(f.file(), br#"{"x":4,"untouched":"external-secret","z":true}"#).unwrap();
     let renewed = f.save("saved", &request).await;
     assert!(!renewed.saved);
@@ -215,7 +214,6 @@ async fn cc04_editor_merge_rejects_wrong_binding_stale_record_and_invalid_projec
     assert!(gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_editor_save(AppId::Claude, "saved", &req, TOKEN).await.is_err());
     assert_eq!(std::fs::read(f.file()).unwrap(), bytes);
     assert_eq!(f.record("saved"), row.to_string());
-    // Invalid projection must fail at open, without returning a usable context or changing live.
     row["settingsConfig"]["apiBaseUrl"] = json!("invalid endpoint");
     store.upsert(&tenant, "app_providers.records", "\"claude\":saved", &row.to_string()).unwrap();
     assert!(
@@ -247,7 +245,6 @@ async fn cc04_editor_merge_symlink_and_state_change_are_rejected() {
     std::fs::write(&state_path, serde_json::to_vec(&changed).unwrap()).unwrap();
     assert!(gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_editor_save(AppId::Claude, "saved", &req, TOKEN).await.is_err());
     assert_eq!(std::fs::read(f.file()).unwrap(), before);
-    // A never-activated catalog does not provision transaction state or touch live.
     std::fs::remove_dir_all(f.root.path().join("private/provider-live")).unwrap();
     let inactive = f.open("inactive").await;
     assert!(f.save("inactive", &f.request(&inactive)).await.saved);

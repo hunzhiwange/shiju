@@ -1,4 +1,3 @@
-//! Authorized Kimi membership and read-only native import.
 use super::*;
 use axum::{
     http::HeaderMap,

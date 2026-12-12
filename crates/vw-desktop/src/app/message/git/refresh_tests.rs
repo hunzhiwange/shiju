@@ -1,9 +1,6 @@
-// 验证工作树选项刷新、过期结果过滤及默认选项回退。
-
 use crate::app::message::git::GitMessage;
 use crate::app::state::GitWorktreeOption;
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn refresh_worktree_options_for_non_git_project_clears_state_without_error() {
     let temp = tempfile::TempDir::new().expect("tempdir");
@@ -30,9 +27,6 @@ fn refresh_worktree_options_for_non_git_project_clears_state_without_error() {
     assert_eq!(app.input_feedback.error_message, None);
 }
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
-
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn worktree_options_ready_error_resets_options_and_reports_error() {
     let (mut app, _task) = crate::app::App::new();
@@ -59,9 +53,6 @@ fn worktree_options_ready_error_resets_options_and_reports_error() {
     assert_eq!(app.input_feedback.error_message.as_deref(), Some("读取 Git worktree 失败: boom"));
 }
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
-
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn changed_files_ready_updates_files_and_clears_selection() {
     let (mut app, _task) = crate::app::App::new();
@@ -110,7 +101,6 @@ fn changed_files_ready_updates_files_and_clears_selection() {
     );
 }
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn changed_files_ready_expands_change_list_dirs_when_showing_changes() {
     let (mut app, _task) = crate::app::App::new();
@@ -131,7 +121,6 @@ fn changed_files_ready_expands_change_list_dirs_when_showing_changes() {
     assert!(!app.workspace_state.file_tree_expanded.contains(&"src".to_string()));
 }
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn changed_files_ready_without_manual_refresh_does_not_create_toast() {
     let (mut app, _task) = crate::app::App::new();
@@ -150,7 +139,3 @@ fn changed_files_ready_without_manual_refresh_does_not_create_toast() {
     assert_eq!(app.git.git_changed_files, vec!["README.md"]);
     assert!(app.toast_state.active_toast.is_none());
 }
-
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
-
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。

@@ -1,5 +1,3 @@
-//! Gateway 配置读取、目录查询与受控写入命令。
-
 use std::io::{Read, Write};
 
 use anyhow::Result;
@@ -10,56 +8,38 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// 配置接口命令。
 #[derive(Subcommand, Debug)]
 pub enum ConfigCommands {
-    /// 读取当前目录作用域的生效配置。
     Get,
-    /// 用 JSON 补丁更新当前目录作用域的配置。
     Patch {
-        /// JSON 文件路径；使用 `-` 从 stdin 读取。
         #[arg(long)]
         input: String,
     },
-    /// 读取或更新当前租户的全局配置。
     Global {
-        /// 全局配置操作。
         #[command(subcommand)]
         command: GlobalConfigCommands,
     },
-    /// 读取当前租户的 ACP 配置。
     Acp,
-    /// 读取或替换 dashboard 完整配置。
     Dashboard {
-        /// Dashboard 配置操作。
         #[command(subcommand)]
         command: DashboardConfigCommands,
     },
-    /// 读取当前目录作用域的 provider 配置目录。
     Providers,
 }
 
-/// 全局配置操作。
 #[derive(Subcommand, Debug)]
 pub enum GlobalConfigCommands {
-    /// 读取当前租户的全局配置。
     Get,
-    /// 用 JSON 补丁更新当前租户的全局配置。
     Patch {
-        /// JSON 文件路径；使用 `-` 从 stdin 读取。
         #[arg(long)]
         input: String,
     },
 }
 
-/// Dashboard 配置操作。
 #[derive(Subcommand, Debug)]
 pub enum DashboardConfigCommands {
-    /// 读取 dashboard 完整配置。
     Get,
-    /// 用用户提供的 JSON 替换 dashboard 完整配置。
     Put {
-        /// JSON 文件路径；使用 `-` 从 stdin 读取。
         #[arg(long)]
         input: String,
     },

@@ -1,7 +1,3 @@
-//! # Workflow 画布渲染
-//!
-//! 该模块负责网格、节点、连线以及临时连线草稿的具体画布渲染逻辑。
-
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

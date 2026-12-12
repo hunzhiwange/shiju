@@ -1,8 +1,6 @@
-//! 规划与执行会话的处理器选项转换。
 use crate::SessionRunRequest;
 use serde_json::{Map, Value, json};
 
-/// 构建规划/执行子会话的 processor options。
 pub fn gateway_session_options(
     request: &SessionRunRequest,
     acp_full_access: bool,
@@ -39,7 +37,6 @@ fn selected_acp_agent(agent: Option<&str>) -> Option<&str> {
     agent.map(str::trim).filter(|agent| !agent.is_empty())
 }
 
-/// Apply only orchestration flags when the host owns routing and permissions.
 pub fn enable_plan_modes(options: &mut Map<String, Value>) {
     options.insert("goal_mode".into(), json!(true));
     options.insert("workflow_mode".into(), json!(true));

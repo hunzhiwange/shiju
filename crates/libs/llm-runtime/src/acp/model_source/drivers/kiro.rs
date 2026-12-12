@@ -2,8 +2,6 @@ use super::AcpLaunchProfile;
 use serde_json::json;
 use std::{collections::HashMap, io::Write, path::Path};
 
-/// The pinned 3.0.0 native V3 engine uses its existing Responses transport.
-/// Keep durable history separate from the request-owned bearer capability.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(profile.config().args == ["acp"], "Kiro requires plain native ACP launch");
     anyhow::ensure!(

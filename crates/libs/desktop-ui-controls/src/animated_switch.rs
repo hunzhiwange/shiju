@@ -140,7 +140,6 @@ fn draw_border_beam(frame: &mut Frame, theme: &Theme, radius: f32, progress: f32
     for index in 1..=SUBDIVISIONS {
         let (from, from_normal, from_color) = previous;
         let (to, to_normal, to_color) = sample(index);
-        // Adjacent strips share their edge and color as the light rounds each corner.
         let strip = Path::new(|path| {
             path.move_to(from + from_normal);
             path.line_to(to + to_normal);
@@ -186,7 +185,6 @@ impl RoundedBorder {
             (Point::new(right, top), down, rightward, vertical),
         ];
 
-        // Distance zero is the bottom midpoint, so the peak stays there during the pause.
         let mut remaining = (distance + horizontal * 0.5).rem_euclid(self.perimeter);
         let corner_length = FRAC_PI_2 * radius;
         for (start, tangent, normal, length) in edges {

@@ -1,7 +1,3 @@
-//! 退出 worktree 工具测试。
-//!
-//! 覆盖工具元数据、上下文错误、工作树阻断、移除失败，以及真实 Git worktree 的退出路径。
-
 use super::ExitWorktreeTool;
 use agent_project::instance;
 use crate::app::agent::tools::context::{

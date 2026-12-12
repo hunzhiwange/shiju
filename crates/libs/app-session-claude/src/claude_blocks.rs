@@ -48,7 +48,6 @@ fn tool_call_block(item: RawItem<'_>, index: usize, line: JsonlSpan) -> SessionB
         server: normalized.server,
         input_preview: p.text,
         input_total_len: p.total_len,
-        // 指向参数对象（不是字符串），取全文时由命令层序列化
         input_full: p
             .truncated
             .then(|| line.content_ref(format!("/message/content/{index}/input"))),
@@ -57,7 +56,6 @@ fn tool_call_block(item: RawItem<'_>, index: usize, line: JsonlSpan) -> SessionB
     }
 }
 
-/// 按 §3.3 提炼 Claude 工具的 kind（Bash 细化为 search）、标题与次要信息。
 fn claude_tool_title(
     raw_name: &str,
     normalized: &NormalizedTool,
@@ -151,7 +149,6 @@ fn claude_tool_title(
     }
 }
 
-/// 从工具参数估算的 diff；结果记录到来后用 `structuredPatch` 修正（见 `backfill_call`）。
 fn input_diff(raw_name: &str, input: &Value) -> Option<DiffSummary> {
     fn s<'v>(value: &'v Value, key: &str) -> &'v str {
         value.get(key).and_then(Value::as_str).unwrap_or_default()
@@ -215,7 +212,6 @@ fn image_ref(source: Option<&RawSource<'_>>, pointer: String, line: JsonlSpan) -
     })
 }
 
-/// 用户 `!cmd`：`<bash-input>cmd</bash-input><bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>`
 fn user_bash_blocks(text: &str, uuid: Option<&str>) -> Vec<SessionBlock> {
     let command = tag_content(text, "bash-input").unwrap_or_default();
     let id = format!("user-bash-{}", uuid.unwrap_or_default());
@@ -247,7 +243,6 @@ fn user_bash_blocks(text: &str, uuid: Option<&str>) -> Vec<SessionBlock> {
         let p = preview(&output);
         blocks.push(SessionBlock::ToolResult {
             call_id: id,
-            // 只有 stderr 不代表失败，状态未知
             status: if stderr.is_empty() {
                 ToolStatus::Success
             } else {
@@ -272,7 +267,6 @@ fn message_meta(
     usage: Option<&Value>,
     stop_reason: &LStr<'_>,
 ) -> Option<MessageMeta> {
-    // 0 视为缺省，省掉序列化体积
     let tokens = |key: &str| {
         usage
             .and_then(|u| u.get(key))
@@ -294,7 +288,6 @@ fn message_meta(
     (meta != MessageMeta::default()).then_some(meta)
 }
 
-/// 同一回复拆成的多条记录：后到的非空字段覆盖先前的（usage 以最后一块为准）。
 fn merge_meta(target: &mut Option<MessageMeta>, next: Option<MessageMeta>) {
     let Some(next) = next else { return };
     let Some(current) = target.as_mut() else {
@@ -318,9 +311,6 @@ fn merge_meta(target: &mut Option<MessageMeta>, next: Option<MessageMeta>) {
     );
 }
 
-// ─── 文本规则 ────────────────────────────────────────────────────────────
-
-/// 去掉所有 `<system-reminder>…</system-reminder>` 片段；没有闭合标签时去到末尾。
 fn strip_system_reminders(text: &str) -> String {
     if !text.contains(SYSTEM_REMINDER_OPEN) {
         return text.to_string();
@@ -339,7 +329,6 @@ fn strip_system_reminders(text: &str) -> String {
     out.trim().to_string()
 }
 
-/// 系统/工具注入、不是用户亲手输入的文本。
 fn is_injected_text(text: &str) -> bool {
     text.contains("<local-command-caveat>")
         || text.starts_with("<local-command-stdout>")
@@ -347,7 +336,6 @@ fn is_injected_text(text: &str) -> bool {
         || text.starts_with("<task-notification>")
 }
 
-/// `<command-name>/compact</command-name><command-args>…</command-args>` → `/compact …`
 fn slash_command(text: &str) -> Option<String> {
     if !text.starts_with("<command-") {
         return None;
@@ -364,7 +352,6 @@ fn slash_command(text: &str) -> Option<String> {
     })
 }
 
-/// 取 `<tag>…</tag>` 之间的内容（第一处）。
 fn tag_content<'t>(text: &'t str, tag: &str) -> Option<&'t str> {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
@@ -373,7 +360,6 @@ fn tag_content<'t>(text: &'t str, tag: &str) -> Option<&'t str> {
     Some(&text[start..end])
 }
 
-/// `Exit code N` 开头的工具输出（Claude Bash 失败时的格式）
 fn parse_exit_code(text: &str) -> Option<i32> {
     let first = text.trim_start().lines().next()?;
     let rest = first.strip_prefix("Error: ").unwrap_or(first);
@@ -403,5 +389,3 @@ fn as_u64(value: &Value) -> Option<u64> {
         .as_u64()
         .or_else(|| value.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64))
 }
-
-// ─── 原始记录（只声明用到的字段，其余由 serde 跳过）──────────────────────

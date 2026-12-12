@@ -1,12 +1,9 @@
-//! 破坏性命令警告逻辑，负责为高风险 Shell 操作生成用户可读提醒。
-
 use regex::Regex;
 
 use crate::shell::ast::ParsedCommand;
 
 use super::RulePattern;
 
-/// 执行 get_destructive_warning 操作，并返回调用方需要的结果。
 pub fn get_destructive_warning(cmd: &ParsedCommand) -> Option<String> {
     let raw = cmd.raw().trim();
     let patterns = [

@@ -1,4 +1,3 @@
-//! Selecting a library entry copies its inline PNG, so later deletion cannot dangle a reference.
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

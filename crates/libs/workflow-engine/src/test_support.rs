@@ -1,4 +1,3 @@
-//! Workflow assertion drivers using the caller's real native tool runtime.
 mod actions;
 mod binding;
 mod provider;

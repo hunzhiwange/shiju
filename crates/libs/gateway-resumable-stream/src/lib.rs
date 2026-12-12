@@ -1,8 +1,3 @@
-//! 网关可恢复 SSE 运行存储。
-//!
-//! 运行按租户、流类型和客户端请求标识隔离。生产者写入的 JSON 事件会获得单调
-//! SSE 序号，并保存在内存中供后续订阅从 `Last-Event-ID` 之后继续读取。
-
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::HashMap;
@@ -225,7 +220,6 @@ impl ResumableStreamStore {
                     && run.request_signature == project_id
                     && run.chat_session_id.as_deref() == Some(session_id)
             })
-            // The producer allocates a monotonically ordered assistant message ID per turn.
             .max_by(|left, right| left.key.request_id.cmp(&right.key.request_id))?;
         let cursor = resume
             .filter(|(request_id, _)| *request_id == run.key.request_id.as_str())
@@ -318,9 +312,6 @@ impl ResumableStreamStore {
         self.prune_locked(&mut store_state, Instant::now());
     }
 
-    /// 请求停止一个仍在运行的可恢复流。
-    ///
-    /// 返回 `false` 表示目标流不存在；重复请求保持幂等并返回 `true`。
     pub fn cancel(&self, tenant: TenantScope, kind: StreamKind, request_id: &str) -> bool {
         let key = StreamKey { tenant, kind, request_id: request_id.to_string() };
         let run = {
@@ -373,7 +364,6 @@ impl ResumableStreamStore {
 }
 
 impl ResumableProducer {
-    /// 注册显式停止回调。若停止请求先于注册到达，会在注册后立即触发。
     pub fn install_cancellation(&self, cancel: impl Fn() + Send + Sync + 'static) {
         let cancellation = StreamCancellation(Arc::new(cancel));
         let invoke_now = {
@@ -389,9 +379,6 @@ impl ResumableProducer {
         }
     }
 
-    /// 发布已编码的 JSON 事件。
-    ///
-    /// 返回 `false` 只表示该运行已经到达终态；订阅断开不会停止生产者。
     pub fn publish(&self, data: impl Into<String>, terminal: bool) -> bool {
         let mut state = lock_or_recover(&self.run.state);
         if state.terminal {
@@ -403,8 +390,6 @@ impl ResumableProducer {
         if terminal {
             state.terminal = true;
             state.completed_at = Some(Instant::now());
-            // Chat turns can leave owned shell processes running after their
-            // stream terminates. Retain their explicit stop hook until eviction.
             if self.run.key.kind != StreamKind::Chat {
                 state.cancellation = None;
             }
@@ -438,8 +423,6 @@ impl Drop for ResumableProducer {
             }
             !state.events.is_empty()
         };
-        // Rejected admission can retry the ID. Keep partial runs replayable
-        // because starting those again could execute tools twice.
         if !started {
             let mut store = lock_or_recover(&self.store.state);
             if store.runs.get(&self.run.key).is_some_and(|run| Arc::ptr_eq(run, &self.run)) {

@@ -1,5 +1,3 @@
-//! 记忆契约、后端分类与空实现。
-
 pub mod backend;
 pub mod embeddings;
 pub mod none;

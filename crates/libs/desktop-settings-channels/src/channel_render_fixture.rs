@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Shared real Iced rendering and event fixture for channel form tests.
 use crate::messages::Message;
 use iced::advanced::{
     clipboard,

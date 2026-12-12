@@ -1,4 +1,3 @@
-//! OpenClaw member operations; execution paths and process commands are never accepted.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]
@@ -49,7 +48,6 @@ pub use vw_api_app_provider_base::claude::{ClaudeLiveResult as OpenClawLiveResul
 macro_rules! concealed { ($($t:ty),*) => {$(impl std::fmt::Debug for $t { fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result { f.write_str("OpenClaw([redacted])") } })*}; }
 concealed!(OpenClawProfile, OpenClawWrite, OpenClawFormWrite);
 
-/// Redacted desktop projection of a single native provider node.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenClawFormView {

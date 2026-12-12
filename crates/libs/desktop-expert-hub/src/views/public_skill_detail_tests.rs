@@ -1,7 +1,3 @@
-//! 公共技能详情测试，覆盖 Markdown 内容及按安装范围生成的平台动作。
-//! 项目上下文缺失或安装正忙时，操作可用性必须收敛到安全状态。
-
-
 use gateway_desktop_settings::DesktopSkillCatalogEntryDto;
 use super::public_skill_detail::installed_in_catalog;
 use desktop_skill_hub::skill_hub::{LoadState, PublicDetailTarget, PublicSkillMarketState};

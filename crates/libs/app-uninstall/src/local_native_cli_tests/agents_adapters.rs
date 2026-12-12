@@ -128,7 +128,6 @@ fn fixture_archive(root: &Path, official: &Archive) -> (Archive, PathBuf) {
             r#"#!/bin/sh
 # {}
 [ "$#" = 0 ] && read -r request || exit 1
-# A server may stop its writer when stdin closes. Require a reply before EOF.
 (
     sleep 0.05
     touch replied

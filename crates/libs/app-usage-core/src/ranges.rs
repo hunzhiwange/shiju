@@ -1,17 +1,9 @@
-//! Shared UTC query boundaries for logs, summaries, trends and heatmaps.
-//!
-//! Call once per query with a captured clock value. Rolling/custom-live ranges
-//! must be resolved again on each query; calendar days use an explicit IANA zone.
-
 use chrono::{DateTime, Datelike, Days, NaiveDate, TimeZone, Utc};
 use runtime_time::zones::NamedTimeZone as Tz;
 use vw_api_usage::{
     UsageCalendarPeriod, UsageRange, UsageResolvedRange, UsageUnixSeconds,
 };
 
-/// Resolve the wire range to a half-open UTC interval. `time_zone` controls
-/// presentation for non-calendar ranges; calendar ranges carry their own zone.
-/// Invalid zones, timestamps, empty/reversed intervals and overflow are errors.
 pub fn resolve_usage_range(
     range: &UsageRange,
     time_zone: &str,
@@ -78,7 +70,6 @@ pub fn resolve_usage_range(
     timestamp(end)?;
     if let Some(start) = start {
         timestamp(start)?;
-        // A calendar query exactly at midnight is a valid empty live interval.
         if start > end || (start == end && !matches!(range, UsageRange::Calendar { .. })) {
             return Err("usage range start must precede end".into());
         }
@@ -105,9 +96,6 @@ fn previous_date(date: NaiveDate, days: u64) -> Result<NaiveDate, String> {
         .ok_or_else(|| "calendar date out of range".into())
 }
 
-/// Choose the earliest occurrence of an ambiguous midnight. When a DST change
-/// skips midnight, the first valid wall-clock second is the day's actual start.
-/// A wholly skipped date is rejected instead of silently adding a calendar day.
 pub fn start_of_day(date: NaiveDate, zone: Tz) -> Result<i64, String> {
     let midnight = date.and_hms_opt(0, 0, 0).ok_or("invalid calendar date")?;
     for seconds in 0..86_400 {

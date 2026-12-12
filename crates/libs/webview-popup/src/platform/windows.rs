@@ -28,7 +28,6 @@ pub(super) struct Host(HWND);
 impl HasWindowHandle for Host {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let handle = NonZeroIsize::new(self.0.0 as isize).ok_or(HandleError::Unavailable)?;
-        // The host owns the HWND for the duration of WebView construction.
         Ok(unsafe { WindowHandle::borrow_raw(Win32WindowHandle::new(handle).into()) })
     }
 }
@@ -40,8 +39,6 @@ impl Host {
         on_close: F,
         owner: Owner,
     ) -> wry::Result<(WebView, Self)> {
-        // Wry dispatches NewWindowRequested after the WebView2 COM callback
-        // returns, on the thread that owns the opener and this HWND.
         let (width, height) = features.size.map_or((960, 720), |size| {
             (size.width.max(320.0) as i32, size.height.max(240.0) as i32)
         });
@@ -62,8 +59,6 @@ impl Host {
             )?
         });
         let webview = builder.with_environment(features.opener.environment).build(&host)?;
-        // The WebView2 close event destroys Wry's container HWND. Watch that
-        // HWND so both script close and closing the host frame free the entry.
         let mut child = HWND::default();
         unsafe { webview.controller().ParentWindow(&mut child).map_err(std::io::Error::other)? };
         let data = Box::into_raw(Box::new(on_close));
@@ -87,7 +82,6 @@ unsafe extern "system" fn close_subclass<F: Fn()>(
     data: usize,
 ) -> LRESULT {
     if message == WM_NCDESTROY {
-        // Windows delivers the terminal notification once for this HWND.
         let callback = unsafe { Box::from_raw(data as *mut F) };
         callback();
     }
@@ -96,7 +90,6 @@ unsafe extern "system" fn close_subclass<F: Fn()>(
 
 impl Drop for Host {
     fn drop(&mut self) {
-        // The native close button may already have destroyed the host HWND.
         if unsafe { IsWindow(Some(self.0)) }.as_bool() {
             let _ = unsafe { DestroyWindow(self.0) };
         }

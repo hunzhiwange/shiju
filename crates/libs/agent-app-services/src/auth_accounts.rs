@@ -1,4 +1,3 @@
-//! Official account owner: metadata in shared tenant storage, secrets in private host files.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use serde::{Deserialize, Serialize};
@@ -53,10 +52,8 @@ mod removal;
 #[cfg(not(target_arch = "wasm32"))]
 pub use defaults::NativeAccountDefault;
 
-// Launch-only rows lack a principal and are never read as managed accounts.
 const MANAGED_ACCOUNT_NAMESPACE: &str = "agent_apps.auth_accounts.v2";
 
-/// Persisted account identity from a verified upstream login, without credential material.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthAccountMetadata {
@@ -71,7 +68,6 @@ pub struct AuthAccountMetadata {
 }
 
 impl AuthAccountMetadata {
-    /// Hash the service's verified, canonical identity, including issuer or region if applicable.
     pub fn new(
         external_identity: &str,
         authenticated_at: TimestampMs,
@@ -89,12 +85,10 @@ impl AuthAccountMetadata {
     }
 }
 
-/// Internal authorized-host service. Not a client-selected directory or account discovery API.
 pub struct AuthAccountStore {
     metadata: GatewaySettingsStore,
     credentials: CredentialFileStore,
 }
-/// Holds the auth-owner lease through child exit, rotation writeback and temporary cleanup.
 pub struct AuthAccountLaunch {
     launch: AccountLaunch,
     lease: CredentialLease,
@@ -136,7 +130,6 @@ impl AuthAccountStore {
             credentials: CredentialFileStore::new_chatgpt(credential_root)?,
         })
     }
-    /// Open a host-private ChatGPT registration through the managed credential owner.
     pub fn chatgpt_lease(
         &self,
         scope: AuthAccountScope<'_>,
@@ -152,7 +145,6 @@ impl AuthAccountStore {
         })
     }
 
-    /// Publish metadata after the authorized login verifies the service identity.
     pub fn insert_metadata(
         &self,
         scope: &AuthAccountScope<'_>,
@@ -172,7 +164,6 @@ impl AuthAccountStore {
         Ok(())
     }
 
-    /// Read a managed account in the authorized scope.
     pub fn read_metadata(
         &self,
         scope: &AuthAccountScope<'_>,
@@ -187,7 +178,6 @@ impl AuthAccountStore {
         serde_json::from_str(&payload).map_err(|_| AuthErrorCode::StorageUnavailable)
     }
 
-    /// Resolve a managed Copilot account for host-internal requests.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn copilot_session(
         &self,
@@ -207,7 +197,6 @@ impl AuthAccountStore {
         adapter.session(&self.credentials, scope, account_id, &authority).await
     }
 
-    /// Pin the login metadata and OAuth credential used by a managed model probe.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn copilot_diagnostic_generation(
         &self,
@@ -228,7 +217,6 @@ impl AuthAccountStore {
         Ok((metadata, Sha256::digest(token.as_bytes()).into()))
     }
 
-    /// Resolve a managed Codex account's access token on the authorized execution host.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn codex_access_token(
         &self,
@@ -244,7 +232,6 @@ impl AuthAccountStore {
         adapter.access_token(&self.credentials, scope, account_id).await
     }
 
-    /// Resolve a managed xAI account's access token on the authorized execution host.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn xai_access_token(
         &self,
@@ -260,7 +247,6 @@ impl AuthAccountStore {
         adapter.access_token(&self.credentials, scope, account_id).await
     }
 
-    /// Advance a due Codex attempt and publish its token bundle on the execution host.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn poll_codex_device(
         &self,
@@ -276,7 +262,6 @@ impl AuthAccountStore {
             .await
     }
 
-    /// Advance a browser callback using the same scoped Codex account transaction.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn poll_codex_browser(
         &self,
@@ -327,7 +312,6 @@ impl AuthAccountStore {
             .for_owner(scope.principal)
             .map_err(|_| AuthErrorCode::StorageUnavailable)?;
         let canonical_id = codex_account_id(scope, identity)?;
-        // Serialize commits for this identity even when an existing account uses a different ID.
         let acquire = |id| {
             owner
                 .lease(scope.tenant, scope.host, AppId::Codex, id, true)
@@ -364,7 +348,6 @@ impl AuthAccountStore {
             if saved.authenticated_at > authenticated_at {
                 return Err(AuthErrorCode::Conflict);
             }
-            // Identity, display preferences and bindings belong to the existing account.
             let updated = AuthAccountMetadata { authenticated_at, ..saved };
             let updated =
                 serde_json::to_string(&updated).map_err(|_| AuthErrorCode::StorageUnavailable)?;
@@ -439,8 +422,6 @@ impl AuthAccountStore {
             Err(_) => match self.metadata.get(tenant, MANAGED_ACCOUNT_NAMESPACE, key) {
                 Ok(Some(current)) if current == updated => return Ok(()),
                 Ok(_) => AuthErrorCode::StorageUnavailable,
-                // Publication may have succeeded. As with new accounts, keep the file when
-                // the database cannot confirm the state of its metadata.
                 Err(_) => return Err(AuthErrorCode::StorageUnavailable),
             },
         };
@@ -452,7 +433,6 @@ impl AuthAccountStore {
         Err(error)
     }
 
-    /// Advance a due Copilot attempt on the authorized execution host.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn poll_copilot(
         &self,
@@ -517,7 +497,6 @@ impl AuthAccountStore {
         }
     }
 
-    /// Advance xAI device authorization and publish the scoped account and private tokens.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn poll_xai_device(
         &self,
@@ -536,7 +515,6 @@ impl AuthAccountStore {
             .await
     }
 
-    /// Select an existing Kimi profile on the authorized execution host.
     #[cfg(target_os = "macos")]
     pub async fn use_kimi_account(
         &self,
@@ -626,7 +604,6 @@ impl AuthAccountStore {
             .await
     }
 
-    /// Resolve a targeted re-login only from the same authorized host account.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn start_kimi_device(
         &self,
@@ -665,7 +642,6 @@ impl AuthAccountStore {
         Ok(KimiLoginTarget { region: saved.region, device_id: saved.device_id })
     }
 
-    /// Advance the device exchange and publish the authorized account and private tokens.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn poll_kimi_device(
         &self,
@@ -797,15 +773,12 @@ impl AuthAccountStore {
     ) -> Result<(), AuthErrorCode> {
         lease.save(credential).map_err(|_| AuthErrorCode::StorageUnavailable)?;
         if let Err(error) = self.insert_metadata(scope, id, metadata) {
-            // Confirm ambiguous database errors before removing a published credential.
             match self.read_metadata(scope, id) {
                 Ok(saved) if saved == *metadata => return Ok(()),
                 Ok(_) | Err(AuthErrorCode::NotFound) => lease
                     .remove_unpublished_oauth()
                     .map_err(|_| AuthErrorCode::StorageUnavailable)?,
                 Err(_) => {
-                    // Preserve the private file if the database cannot tell us whether
-                    // it committed. A later attempt checks the same account under its lease.
                 }
             }
             return Err(error);
@@ -832,8 +805,6 @@ impl AuthAccountStore {
         serde_json::to_string(&(host, app, account_id))
             .map_err(|_| "invalid official account identity".into())
     }
-    /// Read scoped metadata through the unique owner and validate its private material.
-    /// Unsupported account services and missing records produce no selectable identities.
     pub fn list(
         &self,
         tenant: &TenantScope,
@@ -857,7 +828,6 @@ impl AuthAccountStore {
                 && entry.payload_json == "{\"configured\":true}"
             {
                 Self::key(host, app, &id)?;
-                // Invalid/missing material is not advertised as an available account.
                 if self.credentials.read(tenant, host, app, &id).is_ok() {
                     ids.push(id);
                 }
@@ -866,7 +836,6 @@ impl AuthAccountStore {
         ids.sort();
         Ok(ids)
     }
-    /// Caller must authorize this explicit import for the tenant/host; no ambient adoption.
     pub fn save(
         &self,
         tenant: &TenantScope,
@@ -896,7 +865,6 @@ impl AuthAccountStore {
             .map_err(|_| "official account metadata unavailable")?;
         Ok(())
     }
-    /// An explicit scoped selection; never interprets the machine's current login as a default.
     pub fn set_default(
         &self,
         tenant: &TenantScope,
@@ -1075,7 +1043,6 @@ impl AuthAccountStore {
         Ok(AuthAccountLaunch { launch, lease })
     }
 
-    /// Resolve only a pre-existing tenant/host account and retain the owner's launch lease.
     pub fn claude_login_account(
         &self,
         tenant: &TenantScope,
@@ -1101,7 +1068,6 @@ impl AuthAccountStore {
         };
         Ok((lease, directory))
     }
-    /// Preserve a rotated/previous default in the same owner before overwriting the OS slot.
     pub fn archive_claude_default(
         &self,
         tenant: &TenantScope,
@@ -1136,7 +1102,6 @@ impl AuthAccountStore {
                 .map(|b| format!("{b:02x}"))
                 .collect::<String>()
         );
-        // This is an auth-owner import, not a second account registry or a client path.
         self.register_claude_directory(tenant, host, &id).map_err(|_| WriteError::Io)?;
         let (_lease, dir) =
             self.claude_login_account(tenant, host, &id).map_err(|_| WriteError::Conflict)?;

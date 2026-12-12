@@ -1,4 +1,3 @@
-//! Concrete domain construction shared by real application factories.
 use crate::factory::{ToolConstruction, ConstructionContext};
 use crate::Tool;
 use std::sync::Arc;
@@ -15,7 +14,6 @@ use tool_files::{file_read::FileReadTool, file_edit::FileEditTool, file_write::F
 use tool_web::{HttpRequestTool, WebFetchTool, WebSearchTool};
 #[cfg(not(target_arch = "wasm32"))]
 use tool_services::apply_patch::ApplyPatchTool;
-/// None means this construction needs a concrete application port.
 pub fn construct_domain_tool<H>(tool: &ToolConstruction, context: &ConstructionContext<'_>) -> Option<Arc<dyn Tool>>
 where H: tool_files::FileToolHost<SecurityPolicy = agent_security::SecurityPolicy> {
  let result: Arc<dyn Tool> = match tool {
@@ -179,7 +177,6 @@ _ => return None,
  }; Some(result)
 }
 
-/// Thread metadata and execution keep the application's existing typed host.
 pub fn construct_thread_tool<H: tool_agents::thread_tool::ThreadHost>(tool: &ToolConstruction, context: &ConstructionContext<'_>) -> Option<Arc<dyn Tool>> {
  use tool_agents::thread_tool::*;
  let result: Arc<dyn Tool> = match tool {

@@ -1,4 +1,3 @@
-//! Shell 运行时适配器。
 pub mod docker;
 pub mod native;
 pub mod traits {

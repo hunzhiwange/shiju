@@ -1,5 +1,3 @@
-//! plan-run 确定性会话预留与首次成功回复提交。
-
 use agent_installation as installation;
 use agent_project as project;
 use session_info::{Info, TimeInfo};
@@ -11,7 +9,6 @@ use session_ui_types::{
 use std::path::Path;
 use vw_api_transport::id::TenantScope;
 
-/// 按固定 ID 预留 plan-run 会话，重试复用原会话及其提交状态。
 pub async fn ensure_plan_run_session_info(
     session_id: &str,
     parent_id: Option<&str>,
@@ -60,8 +57,6 @@ pub async fn ensure_plan_run_session_info(
     .map_err(|error| format!("plan-run Info 存储线程异常: {error}"))?
 }
 
-/// 原子提交本次成功的 user/assistant 历史和阶段标题。
-/// 已通过任务清单校验的规划可传入开始时间，同步保存规划终态。
 pub async fn persist_plan_run_session_history(
     session_id: &str,
     root: &str,
@@ -196,7 +191,6 @@ pub async fn persist_plan_run_session_history(
     .map_err(|error| format!("plan-run ChatSession 存储线程异常: {error}"))?
 }
 
-// 旧版会把失败摘要当作两条聊天消息写入，重跑成功后需要替换占位。
 fn is_legacy_failure_history(messages: &[ChatMessage]) -> bool {
     matches!(messages, [user, assistant]
         if user.role == ChatRole::User && assistant.role == ChatRole::Assistant
@@ -210,7 +204,6 @@ async fn resolve_project_id(tenant: &TenantScope, root: &str) -> Result<String, 
     if !root_path.is_dir() {
         return Err(format!("plan-run root 不是目录: {root}"));
     }
-    // 与 with_tenant_scope / save_*_for_tenant 使用同一租户，避免默认租户与请求租户不一致导致绑定失败。
     project::from_directory(tenant, root_path)
         .await
         .map(|(info, _)| info.id)

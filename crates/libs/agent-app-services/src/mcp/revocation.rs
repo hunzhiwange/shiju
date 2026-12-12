@@ -1,5 +1,3 @@
-//! Revalidate managed runtime selections before using a cached MCP connection.
-
 use agent_client_protocol::McpServer;
 use serde::{Deserialize, Serialize};
 use {
@@ -45,7 +43,6 @@ impl RuntimeSelectionLease {
 }
 
 impl McpCatalogStore {
-    /// Disable the selected revision in a project already authorized by the caller.
     pub fn disable_for_runtime(
         &self,
         authorized_project: &ProjectScope,
@@ -76,7 +73,6 @@ impl McpCatalogStore {
         if current.disabled {
             return Ok(());
         }
-        // A later selection of the same revision must not revive its old executors.
         current.generation =
             current.generation.checked_add(1).ok_or(McpFailureCode::StorageUnavailable)?;
         current.disabled = true;

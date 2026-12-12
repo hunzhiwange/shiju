@@ -1,4 +1,3 @@
-//! 搜索效果的桌面跨域适配。
 use crate::app::{App, Message, components::search_panel};
 use desktop_search::FileTarget;
 pub use desktop_search::SearchMessage;

@@ -1,5 +1,3 @@
-//! Cache expensive session projections across geometry-only UI events.
-//! Unknown messages invalidate conservatively, including nested batches.
 use std::collections::HashSet;
 #[cfg(test)]
 use std::sync::Arc;
@@ -18,7 +16,6 @@ use desktop_session::session::ui_projection::{load_pins, write_pin};
 fn preserves_projection(message: &Message) -> bool {
     match message {
         Message::Chat(event) if crate::app::message::chat::input::is_composer_event(event) => true,
-        // These handlers update local UI/transport state, not session metadata.
         #[cfg(not(target_arch = "wasm32"))]
         Message::GitWorkbench(_) => true,
         #[cfg(not(target_arch = "wasm32"))]
@@ -46,9 +43,6 @@ fn preserves_projection(message: &Message) -> bool {
         | Message::SessionPinsLoaded(..)
         | Message::SessionDetailsHovered { .. }
         | Message::SessionDetailsLoaded(..) => true,
-        // Queued tokens and save acknowledgements do not change either view.
-        // Applying a delta invalidates the agent projection at the mutation site;
-        // sidebar metadata remains unchanged until a lifecycle/session event.
         Message::Chat(
             ChatMessage::AgentStreamDelta(..)
             | ChatMessage::AgentStreamDeltaFlush(_)
@@ -180,7 +174,6 @@ impl App {
             ProjectionChange::All
         };
         if self.session_ui_projection.prepare(change) {
-            // Log enum tags only, never message contents.
             match message {
                 Message::Chat(event) => {
                     tracing::debug!(target: "vw_desktop::session_ui", family = "chat", event = ?std::mem::discriminant(event), "sidebar invalidated")

@@ -1,13 +1,11 @@
 use super::*;
 
-// 策略默认保持监督模式，独立于配置枚举的完全自治默认值。
 #[test]
 fn autonomy_default_is_supervised() {
     assert_eq!(SecurityPolicy::default().autonomy, AutonomyLevel::Supervised);
     assert_eq!(AutonomyLevel::default(), AutonomyLevel::Full);
 }
 
-// 测试自治级别的 JSON 序列化/反序列化往返正确性
 #[test]
 fn autonomy_serde_roundtrip() {
     let json = serde_json::to_string(&AutonomyLevel::Full).unwrap();
@@ -18,32 +16,27 @@ fn autonomy_serde_roundtrip() {
     assert_eq!(parsed2, AutonomyLevel::Supervised);
 }
 
-// 测试只读模式下 can_act 返回 false
 #[test]
 fn can_act_readonly_false() {
     assert!(!readonly_policy().can_act());
 }
 
-// 测试监督模式下 can_act 返回 true
 #[test]
 fn can_act_supervised_true() {
     assert!(default_policy().can_act());
 }
 
-// 测试完全自治模式下 can_act 返回 true
 #[test]
 fn can_act_full_true() {
     assert!(full_policy().can_act());
 }
 
-// 测试只读模式下读取操作被允许
 #[test]
 fn enforce_tool_operation_read_allowed_in_readonly_mode() {
     let p = readonly_policy();
     assert!(p.enforce_tool_operation(ToolOperation::Read, "memory_recall").is_ok());
 }
 
-// 测试只读模式下执行操作被阻止
 #[test]
 fn enforce_tool_operation_act_blocked_in_readonly_mode() {
     let p = readonly_policy();
@@ -51,7 +44,6 @@ fn enforce_tool_operation_act_blocked_in_readonly_mode() {
     assert!(err.contains("read-only mode"));
 }
 
-// 测试只读模式即使在 allowlist 中也只允许只读命令
 #[test]
 fn readonly_only_allows_safe_readonly_commands() {
     let p = SecurityPolicy {
@@ -65,7 +57,6 @@ fn readonly_only_allows_safe_readonly_commands() {
     assert!(!p.can_act());
 }
 
-// 测试监督模式允许白名单中的命令
 #[test]
 fn supervised_allows_listed_commands() {
     let p = SecurityPolicy {

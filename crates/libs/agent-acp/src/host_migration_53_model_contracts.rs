@@ -1,5 +1,3 @@
-//! 通过原生配置和运行时请求验证模型选择与会话隔离。
-
 use crate::protocol::{VibeWindowBackend, Host};
 use agent_client_protocol::SessionModelState;
 use serde_json::json;

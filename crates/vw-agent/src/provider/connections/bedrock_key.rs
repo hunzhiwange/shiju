@@ -1,5 +1,3 @@
-//! Gateway-owned Bearer connections for the regional Bedrock Mantle API.
-
 use super::ApiError;
 use agent_provider::model_catalog::{AuthorizedModels, ConnectionModel};
 use model_protocol::generation::GenerationTransport;
@@ -11,7 +9,6 @@ pub(in crate::provider) const PROVIDER: &str = "amazon-bedrock";
 pub(super) const ENVIRONMENT_KEY: &str = "AWS_BEARER_TOKEN_BEDROCK";
 const ADAPTER: &str = "openai-compatible";
 
-// Regions documented for both Mantle endpoints and Bedrock API keys.
 const REGIONS: &[&str] = &[
     "ap-northeast-1",
     "ap-south-1",
@@ -87,7 +84,6 @@ pub(in crate::provider) async fn discover(
     let models = provider_model_discovery::discover_catalog_models(&[url], &headers).await.ok()?;
     let overrides: std::collections::BTreeMap<_, _> = models
         .into_iter()
-        // The Mantle catalog also lists models requiring other APIs and base paths.
         .filter(|model| matches!(model.id.as_str(), "openai.gpt-oss-120b" | "openai.gpt-oss-20b"))
         .map(|model| {
             let metadata = ConnectionModel {

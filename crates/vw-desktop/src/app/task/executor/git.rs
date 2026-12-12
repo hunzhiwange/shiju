@@ -1,4 +1,3 @@
-//! 桌面配置到任务 Git 执行器的窄适配。
 pub fn build_review_diff_context(
     project_path: &str,
     source_branch: Option<&str>,

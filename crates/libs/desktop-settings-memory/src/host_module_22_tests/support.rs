@@ -1,4 +1,3 @@
-//! Local fixtures use the real domain state, reducer and embedded route view.
 use crate::messages::PageMessage;
 pub use crate::system_settings_memory::memory_tab_label;
 pub use crate::{

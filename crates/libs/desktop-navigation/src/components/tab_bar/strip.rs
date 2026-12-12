@@ -70,7 +70,6 @@ impl TabStrip {
             hovered_tab_id: app.hovered_tab_id.clone(),
             add_label: i18n.__("新增标签页"),
             overflow_label: i18n.__("更多标签页"),
-            // In a project the workspace panel owns the same shortcut.
             add_shortcut: (cfg!(not(target_arch = "wasm32"))
                 && (app.screen != super::Screen::Project
                     || app
@@ -92,7 +91,6 @@ impl TabStrip {
             .map(|(&index, _)| self.tabs[index].id.as_str())
     }
 
-    // Measure against the original row throughout the drag. Commit only once on release.
     fn drag_slots(&self, layout: Layout<'_>, point: Point, id: &str) -> Option<(usize, usize)> {
         let from = self.visible.iter().position(|&index| self.tabs[index].id == id)?;
         if !layout.bounds().contains(point)
@@ -138,7 +136,6 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
     }
 
     fn diff(&self, _tree: &mut widget::Tree) {
-        // The row is reconciled after its visible prefix is known during layout.
     }
 
     fn layout(
@@ -158,7 +155,6 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 tab.active,
                 self.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
             );
-            // Measure before the row can compress a label to fit the remaining space.
             let mut state = widget::Tree::new(button.as_widget());
             let width = button
                 .as_widget_mut()
@@ -179,7 +175,6 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         buttons.truncate(prefix);
         self.visible.clear();
         self.visible.extend(0..prefix);
-        // Keep Home and the selected tab visible without changing the saved or drag order.
         if let Some(selected) = self.tabs.iter().position(|tab| tab.active).filter(|&i| i >= prefix)
         {
             let (width, button) = measure(&self.tabs[selected]);
@@ -239,7 +234,6 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         let Some((from, to, dx)) = preview else {
             return row.draw(state, renderer, theme, style, layout, cursor, viewport);
         };
-        // Slide neighbours into the vacated slot, keeping controls and hit boxes fixed.
         let source = layout.child(from).bounds();
         let target = layout.child(to).bounds();
         let step = source.width + TAB_SPACING;
@@ -369,7 +363,6 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
             }
             _ => {}
         }
-        // Resolve one hover target for the row, including when it relayouts under a still cursor.
         let hover_cursor = match event {
             _ if press.as_ref().is_some_and(|press| press.dragging) => None,
             Event::Mouse(mouse::Event::CursorLeft) => Some(mouse::Cursor::Unavailable),
@@ -400,7 +393,6 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
             shell,
             viewport,
         );
-        // Nested close buttons and the add/overflow controls own their own presses.
         if shell.is_event_captured() {
             return;
         }

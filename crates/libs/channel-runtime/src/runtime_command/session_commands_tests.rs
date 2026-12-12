@@ -1,5 +1,3 @@
-// 本文件验证会话提供者和模型的展示、切换、持久化与历史清理。
-
 use super::super::*;
 use super::session_commands::{
     handle_clear_session, handle_new_session, handle_set_model, handle_set_provider,
@@ -115,7 +113,6 @@ async fn handle_set_model_rejects_blank_model_without_mutating_route() {
 }
 
 #[tokio::test]
-// 模型切换同步持久化路由并清空旧历史，避免上下文串用。
 async fn handle_set_model_trims_backticks_persists_route_and_clears_history() {
     let temp = tempfile::tempdir().expect("temp dir");
     let ctx = context(temp.path(), "catalog", "default-model");
@@ -482,7 +479,6 @@ pub(crate) async fn channel_session_lifecycle_resume_reloads_persisted_state() {
         "persisted old history"
     );
     assert_eq!(get_route_selection(&ctx, &key), route("default-provider", "default-model", false));
-    // 模拟重启后映射和路由均丢失，持久化所有权仍提供候选。
     sender_session_store().lock().unwrap().remove(&ctx.message_snapshot.as_ref().unwrap().scope);
     ctx.route_overrides.lock().unwrap().clear();
     let list = lifecycle_call(&ctx, &msg, "/resume").await;
@@ -736,7 +732,6 @@ pub(crate) async fn channel_session_lifecycle_invalid_saved_model_preserves_curr
     save_channel_session_route(snapshot, &old, &route("missing-provider", "missing-model", false))
         .await
         .unwrap();
-    // 移除当前映射，避免离开旧会话时写回其当前合法设置。
     sender_session_store().lock().unwrap().remove(&snapshot.scope);
     lifecycle_call(&ctx, &msg, "/new").await;
     let current = lifecycle_id(&ctx);

@@ -1,4 +1,3 @@
-//! Run only saved project commands, with durable progress in Git's checkout metadata.
 use super::Error;
 use crate::shell::tokio_system_command;
 use crate::host as termination;
@@ -64,12 +63,10 @@ fn save(path: &Path, progress: &Progress) -> Result<(), Error> {
     result
 }
 
-/// Called under the existing repository lifecycle lock, before the checkout is exposed.
 pub fn pending(directory: &str) -> Result<(), Error> {
     save(&state_path(directory)?, &Progress::default())
 }
 
-/// Read checkout initialization status; existing/external trees have no managed setup state.
 pub fn status(directory: &str) -> Result<Option<Status>, Error> {
     if directory.is_empty() {
         return Ok(None);
@@ -86,7 +83,6 @@ pub fn status(directory: &str) -> Result<Option<Status>, Error> {
     }
 }
 
-/// Block chat creation until all saved setup stages succeed.
 pub fn ensure_ready(directory: &str) -> Result<(), Error> {
     match status(directory)? {
         None | Some(Status::Ready) => Ok(()),
@@ -96,7 +92,6 @@ pub fn ensure_ready(directory: &str) -> Result<(), Error> {
     }
 }
 
-// Persist cancellation as Error as well as ordinary failures; child/tree drop kills descendants.
 struct Attempt {
     path: PathBuf,
     progress: Progress,
@@ -134,7 +129,6 @@ async fn initialize(
 ) -> Result<(), Error> {
     let _lease = super::registry::use_lease_locked(Path::new(directory))?;
     let path = state_path(directory)?;
-    // Independent OS lock also protects direct retries and duplicate requests.
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -199,7 +193,6 @@ pub async fn run_command(
     if command.trim().is_empty() {
         return Ok(());
     }
-    // Preserve the existing saved-command execution boundary and shell selection.
     let mut process = if cfg!(windows) {
         let mut process = tokio_system_command("cmd");
         process.arg("/c").arg(command);

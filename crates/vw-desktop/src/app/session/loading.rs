@@ -1,4 +1,3 @@
-//! 会话加载的桌面状态重置与消息映射。
 use super::{App, ChatMessage, ChatSession, ChatSessionStep, PreparedChatUiChunk, TokenUsage};
 pub use desktop_session::session::loading::{
     SharedChatMessages, build_session_previews, prepare_timeline_page, session_content_signature,
@@ -67,7 +66,6 @@ impl App {
         path: Option<String>,
         restore_tab_at_generation: Option<u64>,
     ) -> iced::Task<crate::app::Message> {
-        // The workspace project ID may still belong to the tab we just left.
         self.reload_project_sessions(path, None, restore_tab_at_generation)
     }
 

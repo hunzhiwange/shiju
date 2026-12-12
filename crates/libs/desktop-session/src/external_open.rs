@@ -1,4 +1,3 @@
-//! External project opening, with local reveal safety delegated to desktop-config.
 pub async fn open_project(
     endpoint: gateway_endpoint::GatewayEndpoint,
     path: &str,

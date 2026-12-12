@@ -1,4 +1,3 @@
-//! Apply Qoder's advertised ACP permission control without changing model routing.
 use super::*;
 use crate::access_policy::qoder::{
     FULL_MODE, RESTRICTED_MODE, advertises_mode, current_mode, restricted_mode,
@@ -48,7 +47,6 @@ impl AcpClient {
             .and_then(|info| info.modes.as_ref())
             .map(|modes| modes.current_mode_id.0.as_ref());
         let unrestricted = self.full_access && self.permission_mode == PermissionMode::ApproveAll;
-        // Closing access must preserve planning; opening it cannot silently exit planning.
         if config_mode.or(legacy_mode) == Some("plan") {
             if unrestricted {
                 return self.block_qoder_access(session_id, "Qoder full access cannot replace plan mode; explicitly leave planning before retrying");
@@ -66,7 +64,6 @@ impl AcpClient {
             if [config_mode, legacy_mode].into_iter().flatten().any(|mode| !restricted_mode(mode)) {
                 return self.block_qoder_access(session_id, "Qoder session has elevated permissions but no advertised default config control; restore default mode before prompting");
             }
-            // Older or custom entries retain normal ACP client approvals.
             return Ok(());
         }
         let response = self.confirmed_config_control(conn, session_id, "mode", desired).await?;

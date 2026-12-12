@@ -1,13 +1,3 @@
-//! Shell 工具的单元测试模块
-//!
-//! 本模块包含对 `ShellTool` 的全面测试用例，覆盖以下功能领域：
-//! - 基本命令执行与结果捕获
-//! - 安全策略验证（命令白名单、路径访问控制、重定向策略）
-//! - 环境变量隔离与敏感信息保护
-//! - 系统调用异常检测集成
-//!
-//! 所有测试均遵循最小权限原则，使用独立的安全策略配置。
-
 use super::*;
 
 #[allow(dead_code)]
@@ -23,13 +13,6 @@ mod cases {
     use tempfile::TempDir;
     use syscall_anomaly::SyscallAnomalyDetector;
 
-    /// 创建用于测试的基础安全策略
-    ///
-    /// # 参数
-    /// - `autonomy`: 自主级别，决定代理的执行权限范围
-    ///
-    /// # 返回
-    /// 返回配置了指定自主级别的 `SecurityPolicy`，工作目录设置为系统临时目录
     fn test_security(autonomy: AutonomyLevel) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy,
@@ -77,14 +60,6 @@ mod cases {
         assert!(tool.docker_sandbox.is_none());
     }
 
-    /// 创建带有自定义重定向策略的测试安全策略
-    ///
-    /// # 参数
-    /// - `autonomy`: 自主级别
-    /// - `shell_redirect_policy`: Shell 重定向策略（Allow/Strip/Block）
-    ///
-    /// # 返回
-    /// 返回配置了指定重定向策略的 `SecurityPolicy`
     fn test_security_with_redirect_policy(
         autonomy: AutonomyLevel,
         shell_redirect_policy: ShellRedirectPolicy,
@@ -97,26 +72,10 @@ mod cases {
         })
     }
 
-    /// 创建本机运行时适配器用于测试
-    ///
-    /// # 返回
-    /// 返回封装了 `NativeRuntime` 的 trait 对象
     fn test_runtime() -> Arc<dyn RuntimeAdapter> {
         Arc::new(NativeRuntime::new())
     }
 
-    /// 创建用于测试的系统调用异常检测器
-    ///
-    /// # 参数
-    /// - `tmp`: 临时目录引用，用于存储日志文件
-    ///
-    /// # 返回
-    /// 返回配置了基准系统调用列表和日志路径的 `SyscallAnomalyDetector`
-    ///
-    /// # 配置说明
-    /// - 基准系统调用：仅包含 read/write
-    /// - 告警冷却时间：1 秒
-    /// - 每分钟最大告警数：50
     fn test_syscall_detector(tmp: &TempDir) -> Arc<SyscallAnomalyDetector> {
         let log_path = tmp.path().join("shell-syscall-anomalies.log");
         let cfg = SyscallAnomalyConfig {
@@ -132,14 +91,12 @@ mod cases {
         Arc::new(SyscallAnomalyDetector::new(cfg, tmp.path(), audit))
     }
 
-    /// 测试 Shell 工具的名称是否正确
     #[test]
     fn shell_tool_name() {
         let tool = ShellTool::new(test_security(AutonomyLevel::Supervised), test_runtime());
         assert_eq!(tool.name(), "shell");
     }
 
-    /// 测试模型侧工具规格是否统一暴露为 bash
     #[test]
     fn shell_tool_spec_uses_bash_id() {
         let tool = ShellTool::new(test_security(AutonomyLevel::Supervised), test_runtime());
@@ -149,19 +106,12 @@ mod cases {
         assert!(spec.aliases.iter().any(|alias| alias == "shell"));
     }
 
-    /// 测试 Shell 工具的描述是否非空
     #[test]
     fn shell_tool_description() {
         let tool = ShellTool::new(test_security(AutonomyLevel::Supervised), test_runtime());
         assert!(!tool.description().is_empty());
     }
 
-    /// 测试 Shell 工具的参数 schema 是否包含必需字段
-    ///
-    /// 验证内容：
-    /// - schema 包含 `command` 属性
-    /// - `command` 被标记为必需字段
-    /// - schema 包含 `approved` 属性
     #[test]
     fn shell_tool_schema_has_command() {
         let tool = ShellTool::new(test_security(AutonomyLevel::Supervised), test_runtime());
@@ -185,12 +135,6 @@ mod cases {
         assert!(schema["properties"]["approved"].is_object());
     }
 
-    /// 测试命令参数提取是否支持多种别名
-    ///
-    /// 验证 `extract_command_argument` 函数能够识别：
-    /// - `cmd` 字段
-    /// - `script` 字段
-    /// - 直接传入字符串值
     #[test]
     fn extract_command_argument_supports_aliases() {
         assert_eq!(
@@ -296,10 +240,6 @@ mod cases {
         );
     }
 
-    /// 测试 Shell 工具能够执行允许的命令
-    ///
-    /// 验证在 Supervised 模式下，`echo hello` 命令能够成功执行，
-    /// 且输出包含预期内容，无错误信息
     #[tokio::test]
     async fn shell_executes_allowed_command() {
         let context = Arc::new(ToolUseContext::new(
@@ -319,9 +259,6 @@ mod cases {
         .await
     }
 
-    /// 测试通过 cmd 别名执行命令
-    ///
-    /// 验证使用 `cmd` 字段而非 `command` 字段时，命令仍能正确执行
     #[tokio::test]
     async fn shell_executes_command_from_cmd_alias() {
         let context = Arc::new(ToolUseContext::new(
@@ -412,10 +349,6 @@ mod cases {
         .await
     }
 
-    /// 测试 Shell 工具阻止高风险命令
-    ///
-    /// 验证 `rm -rf /` 等危险命令被安全策略拦截，
-    /// 返回失败结果且错误信息包含"not allowed"或"high-risk"
     #[tokio::test]
     async fn shell_blocks_disallowed_command() {
         let context = Arc::new(ToolUseContext::new(
@@ -435,9 +368,6 @@ mod cases {
         .await
     }
 
-    /// 测试只读模式下显式只读命令自动放行
-    ///
-    /// 验证在 ReadOnly 自主级别下，`ls` 这类只读命令仍然可以执行
     #[tokio::test]
     async fn shell_allows_readonly_command_in_readonly_mode() {
         let context = Arc::new(ToolUseContext::new(
@@ -455,7 +385,6 @@ mod cases {
         .await
     }
 
-    /// 测试只读模式下写命令仍然被阻止
     #[tokio::test]
     async fn shell_blocks_non_readonly_command_in_readonly_mode() {
         let context = Arc::new(ToolUseContext::new(
@@ -474,10 +403,6 @@ mod cases {
         .await
     }
 
-    /// 测试缺少命令参数时返回错误
-    ///
-    /// 验证当输入 JSON 不包含 `command` 字段时，执行失败
-    /// 且错误信息包含"command"
     #[tokio::test]
     async fn shell_missing_command_param() {
         let context = Arc::new(ToolUseContext::new(
@@ -493,9 +418,6 @@ mod cases {
         .await
     }
 
-    /// 测试命令参数类型错误时的处理
-    ///
-    /// 验证当 `command` 字段不是字符串类型时，执行失败
     #[tokio::test]
     async fn shell_wrong_type_param() {
         let context = Arc::new(ToolUseContext::new(
@@ -510,9 +432,6 @@ mod cases {
         .await
     }
 
-    /// 测试命令执行失败时正确捕获退出码
-    ///
-    /// 验证当命令访问不存在的路径时，返回失败结果
     #[tokio::test]
     async fn shell_captures_exit_code() {
         let context = Arc::new(ToolUseContext::new(
@@ -530,10 +449,6 @@ mod cases {
         .await
     }
 
-    /// 测试阻止绝对路径参数
-    ///
-    /// 验证命令参数中包含绝对路径（如 /etc/passwd）时被阻止，
-    /// 防止访问工作目录外的敏感文件
     #[tokio::test]
     async fn shell_blocks_absolute_path_argument() {
         let context = Arc::new(ToolUseContext::new(
@@ -552,9 +467,6 @@ mod cases {
         .await
     }
 
-    /// 测试阻止选项赋值形式的路径参数
-    ///
-    /// 验证以 `--file=` 形式传递的绝对路径也被正确拦截
     #[tokio::test]
     async fn shell_blocks_option_assignment_path_argument() {
         let context = Arc::new(ToolUseContext::new(
@@ -573,9 +485,6 @@ mod cases {
         .await
     }
 
-    /// 测试阻止短选项紧贴形式的路径参数
-    ///
-    /// 验证以 `-f/etc/passwd` 形式（无空格）传递的绝对路径也被拦截
     #[tokio::test]
     async fn shell_blocks_short_option_attached_path_argument() {
         let context = Arc::new(ToolUseContext::new(
@@ -594,10 +503,6 @@ mod cases {
         .await
     }
 
-    /// 测试阻止波浪号用户路径参数
-    ///
-    /// 验证 `~root/.ssh/id_rsa` 等波浪号用户路径被拦截，
-    /// 防止访问其他用户的敏感文件
     #[tokio::test]
     async fn shell_blocks_tilde_user_path_argument() {
         let context = Arc::new(ToolUseContext::new(
@@ -616,9 +521,6 @@ mod cases {
         .await
     }
 
-    /// 测试阻止输入重定向绕过
-    ///
-    /// 验证通过 `</etc/passwd` 形式的输入重定向访问敏感文件被阻止
     #[tokio::test]
     async fn shell_blocks_input_redirection_path_bypass() {
         let context = Arc::new(ToolUseContext::new(
@@ -637,11 +539,6 @@ mod cases {
         .await
     }
 
-    /// 测试 Strip 重定向策略允许常见的 stderr 重定向
-    ///
-    /// 验证在 Strip 策略下：
-    /// - `2>&1`（合并 stderr 到 stdout）被允许
-    /// - `2>/dev/null`（丢弃 stderr）被允许
     #[tokio::test]
     async fn shell_strip_policy_allows_common_stderr_redirects() {
         let context = Arc::new(ToolUseContext::new(
@@ -657,7 +554,6 @@ mod cases {
                 test_runtime(),
             );
 
-            // 测试 stderr 合并到 stdout
             let merged = tool
                 .execute(json!({"command": "echo redirect-ok 2>&1"}))
                 .await
@@ -665,7 +561,6 @@ mod cases {
             assert!(merged.success);
             assert!(merged.output.contains("redirect-ok"));
 
-            // 测试 stderr 重定向到 /dev/null
             let devnull = tool
                 .execute(json!({"command": "ls definitely_missing_shell_redirect 2>/dev/null"}))
                 .await
@@ -682,10 +577,6 @@ mod cases {
         .await
     }
 
-    /// 测试 Strip 策略仍阻止不支持的输出重定向
-    ///
-    /// 验证即使在 Strip 策略下，文件输出重定向（如 `> out.txt`）
-    /// 仍然被阻止
     #[tokio::test]
     async fn shell_strip_policy_still_blocks_unsupported_redirects() {
         let context = Arc::new(ToolUseContext::new(
@@ -744,7 +635,6 @@ mod cases {
         .await
     }
 
-    /// 创建允许 env 和 echo 命令的测试安全策略
     fn test_security_with_env_cmd() -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
@@ -754,10 +644,6 @@ mod cases {
         })
     }
 
-    /// 创建带有环境变量透传配置的测试安全策略
-    ///
-    /// # 参数
-    /// - `vars`: 允许透传到 shell 环境的变量名列表
     fn test_security_with_env_passthrough(vars: &[&str]) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
@@ -768,31 +654,12 @@ mod cases {
         })
     }
 
-    /// 环境变量 RAII 守卫
-    ///
-    /// 在创建时设置环境变量，在销毁时自动恢复原始值。
-    /// 即使测试发生 panic，也能确保环境变量被正确清理。
-    ///
-    /// # 字段说明
-    /// - `key`: 环境变量名
-    /// - `original`: 变量的原始值（若存在）
     struct EnvGuard {
         key: &'static str,
         original: Option<String>,
     }
 
     impl EnvGuard {
-        /// 设置环境变量并返回守卫
-        ///
-        /// # 参数
-        /// - `key`: 环境变量名（必须是静态生命周期）
-        /// - `value`: 要设置的值
-        ///
-        /// # 返回
-        /// 返回一个 `EnvGuard`，在其生命周期结束后会自动恢复环境变量
-        ///
-        /// # 安全性
-        /// 在多线程环境中修改环境变量是不安全的，仅在单线程测试中使用
         fn set(key: &'static str, value: &str) -> Self {
             let original = std::env::var(key).ok();
             unsafe { std::env::set_var(key, value) };
@@ -801,7 +668,6 @@ mod cases {
     }
 
     impl Drop for EnvGuard {
-        /// 析构时恢复环境变量到原始状态
         fn drop(&mut self) {
             match &self.original {
                 Some(val) => unsafe { std::env::set_var(self.key, val) },
@@ -810,10 +676,6 @@ mod cases {
         }
     }
 
-    /// 测试 Shell 不泄露 API 密钥
-    ///
-    /// 验证 `API_KEY` 和 `VIBEWINDOW_API_KEY` 等敏感环境变量
-    /// 不会出现在 `env` 命令的输出中
     #[tokio::test(flavor = "current_thread")]
     async fn shell_does_not_leak_api_key() {
         let context = Arc::new(ToolUseContext::new(
@@ -843,10 +705,6 @@ mod cases {
         .await
     }
 
-    /// 测试 Shell 环境保留 PATH 和 HOME 变量
-    ///
-    /// 验证在默认配置下，`PATH` 和 `HOME` 等基本环境变量
-    /// 在 shell 环境中可用
     #[tokio::test]
     async fn shell_preserves_path_and_home_for_env_command() {
         let context = Arc::new(ToolUseContext::new(
@@ -871,9 +729,6 @@ mod cases {
         .await
     }
 
-    /// 测试阻止普通变量展开
-    ///
-    /// 验证 `$HOME` 等变量展开语法被阻止，防止信息泄露
     #[tokio::test]
     async fn shell_blocks_plain_variable_expansion() {
         let context = Arc::new(ToolUseContext::new(
@@ -892,9 +747,6 @@ mod cases {
         .await
     }
 
-    /// 测试配置的环境变量透传功能
-    ///
-    /// 验证在 `shell_env_passthrough` 中配置的变量能够传递到 shell 环境
     #[tokio::test(flavor = "current_thread")]
     async fn shell_allows_configured_env_passthrough() {
         let context = Arc::new(ToolUseContext::new(
@@ -919,10 +771,6 @@ mod cases {
         .await
     }
 
-    /// 测试无效的环境变量名被过滤
-    ///
-    /// 验证 `collect_allowed_shell_env_vars` 函数过滤掉不符合
-    /// 环境变量命名规则的名称（如包含连字符、以数字开头）
     #[test]
     fn invalid_shell_env_passthrough_names_are_filtered() {
         let security = SecurityPolicy {
@@ -969,10 +817,6 @@ mod cases {
         .await
     }
 
-    /// 测试中风险命令需要显式批准
-    ///
-    /// 验证 `touch` 命令（在 allowed_commands 中）首次执行被拒绝，
-    /// 需要通过 `approved: true` 参数才能执行
     #[tokio::test]
     async fn shell_requires_approval_for_medium_risk_command() {
         let context = Arc::new(ToolUseContext::new(
@@ -989,7 +833,6 @@ mod cases {
 
             let tool = ShellTool::new(security.clone(), test_runtime());
 
-            // 未批准时应该被拒绝
             let denied = tool
                 .execute(json!({"command": "touch vibewindow_shell_approval_test"}))
                 .await
@@ -997,7 +840,6 @@ mod cases {
             assert!(!denied.success);
             assert!(denied.error.as_deref().unwrap_or("").contains("explicit approval"));
 
-            // 批准后应该成功执行
             let allowed = tool
                 .execute(json!({
                     "command": "touch vibewindow_shell_approval_test",
@@ -1007,15 +849,12 @@ mod cases {
                 .expect("approved command execution should succeed");
             assert!(allowed.success);
 
-            // 清理测试文件
             let _ =
                 tokio::fs::remove_file(std::env::temp_dir().join("vibewindow_shell_approval_test"))
                     .await;
         })
         .await
     }
-
-    // ── §5.2 Shell 超时执行测试 ─────────────────
 
     #[test]
     fn shell_initial_wait_defaults_to_thirty_seconds() {
@@ -1025,19 +864,12 @@ mod cases {
         assert_eq!(tool.parameters_schema()["properties"]["yield_time_ms"]["default"], 30_000);
     }
 
-    /// 等待期限越界时明确拒绝。
     #[test]
     fn shell_yield_rejects_out_of_range_values() {
         assert!(parse_yield_time_ms(&json!({"yield_time_ms": 249}), 30_000).is_err());
         assert!(parse_yield_time_ms(&json!({"yield_time_ms": 30001}), 30_000).is_err());
     }
 
-    // ── §5.3 非 UTF-8 二进制输出测试 ────────────────────
-
-    /// 测试安全环境变量列表不包含敏感词
-    ///
-    /// 验证 `SAFE_ENV_VARS` 中的所有变量名都不包含
-    /// "key"、"secret"、"token" 等敏感关键词
     #[test]
     fn shell_safe_env_vars_excludes_secrets() {
         for var in SAFE_ENV_VARS {
@@ -1049,9 +881,6 @@ mod cases {
         }
     }
 
-    /// 测试安全环境变量列表包含基本变量
-    ///
-    /// 验证 `SAFE_ENV_VARS` 包含 PATH、HOME、TERM 等基本环境变量
     #[test]
     fn shell_safe_env_vars_includes_essentials() {
         assert!(SAFE_ENV_VARS.contains(&"PATH"), "PATH must be in safe env vars");
@@ -1059,9 +888,6 @@ mod cases {
         assert!(SAFE_ENV_VARS.contains(&"TERM"), "TERM must be in safe env vars");
     }
 
-    /// 测试处理不存在的命令
-    ///
-    /// 验证执行不存在的命令时返回失败结果，而非 panic
     #[tokio::test]
     async fn shell_handles_nonexistent_command() {
         let context = Arc::new(ToolUseContext::new(
@@ -1082,9 +908,6 @@ mod cases {
         .await
     }
 
-    /// 测试捕获 stderr 输出
-    ///
-    /// 验证命令的 stderr 输出会合并到 output 中，并进行 CRLF 归一化
     #[tokio::test]
     async fn shell_captures_stderr_output() {
         let context = Arc::new(ToolUseContext::new(
@@ -1108,10 +931,6 @@ mod cases {
         .await
     }
 
-    /// 测试系统调用异常检测器写入异常日志
-    ///
-    /// 验证当命令触发不在基准列表中的系统调用时，
-    /// 异常检测器将记录写入日志文件
     #[tokio::test]
     async fn shell_syscall_detector_writes_anomaly_log() {
         let context = Arc::new(ToolUseContext::new(
@@ -1128,7 +947,6 @@ mod cases {
                 Some(detector),
             );
 
-            // 执行会触发 openat 系统调用的命令
             let result = tool
                 .execute(json!({"command": "echo seccomp denied syscall=openat"}))
                 .await
@@ -1136,7 +954,6 @@ mod cases {
             assert!(result.success);
             assert!(result.output.contains("openat"));
 
-            // 验证异常日志被正确写入
             let log = tokio::fs::read_to_string(&log_path)
                 .await
                 .expect("syscall anomaly log should be written");

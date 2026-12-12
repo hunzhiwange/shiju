@@ -17,7 +17,6 @@ pub struct ProjectAccess {
 }
 
 impl ProjectAccess {
-    /// Only call with the identity resolved by the gateway's credential middleware.
     pub fn allows(&self, user: &UserId) -> bool {
         self.visibility == ProjectVisibility::All
             || (user.as_ref() != DEFAULT_USER_ID

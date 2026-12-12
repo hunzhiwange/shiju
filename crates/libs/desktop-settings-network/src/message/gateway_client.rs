@@ -1,6 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
-
 use config_ui::GatewayClientSystemSettingsConfig;
 use vw_api_transport::id::{DEFAULT_USER_ID, TenantScope, UserId};
 
@@ -89,7 +86,6 @@ fn show_save_error(app: &mut GatewayClientSettingsState, error: Feedback) -> Eff
     Effect::Error(error)
 }
 
-/// 返回领域效果，由宿主执行持久化或平台动作。
 pub fn update(app: &mut GatewayClientSettingsState, message: SettingsMessage) -> Effect {
     let SettingsMessage::GatewayClient(message) = message else {
         return Effect::None;

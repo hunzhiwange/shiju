@@ -1,4 +1,3 @@
-//! Host composition for the plugin HTTP routes.
 use anyhow::Result;
 use std::{collections::HashMap, path::Path, sync::{Mutex, OnceLock}};
 use axum::{Router, http::HeaderMap};

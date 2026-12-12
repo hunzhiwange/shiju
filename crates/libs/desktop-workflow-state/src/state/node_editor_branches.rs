@@ -1,7 +1,3 @@
-//! # Workflow 分支节点编辑
-//!
-//! 该模块处理条件分支与知识检索节点的可视化草稿字段编辑更新。
-
 use super::*;
 
 impl WorkflowState {

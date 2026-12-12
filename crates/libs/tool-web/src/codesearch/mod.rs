@@ -1,8 +1,3 @@
-//! 代码搜索工具
-//!
-//! 使用 Exa AI 搜索引擎在代码库中搜索相关代码和信息。
-//! 支持自然语言查询和返回内容大小控制。
-
 use tool_types::{Tool, ToolResult};
 use network_policy::{DomainPolicy, UrlSchemePolicy, validate_url};
 use agent_security::SecurityPolicy;

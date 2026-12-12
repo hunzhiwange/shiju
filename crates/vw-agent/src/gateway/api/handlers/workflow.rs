@@ -1,7 +1,5 @@
-//! Workflow 路由组合与宿主工具适配。
 use std::sync::Arc;
 use axum::Router;
-// Workflow value conversion is owned by gateway-workflow.
 
 use vw_api_transport::TenantScope;
 use vw_api_workflow::WorkflowRunRequest;
@@ -14,7 +12,6 @@ pub(crate) fn router() -> Router<AppState> {
     gateway_workflow::server::router(gateway_workflow::server::RuntimeFactory(workflow_runtime))
 }
 pub(crate) use gateway_workflow::server::applications_router;
-// Workflow input policy is owned by gateway-workflow::tool_provider.
 fn workflow_runtime(
     state: &AppState,
     tenant: TenantScope,
@@ -47,8 +44,6 @@ fn workflow_tool_runtime_context(request: &WorkflowRunRequest) -> ToolRuntimeCon
     gateway_workflow::tool_provider::workflow_tool_runtime_context::<crate::tools::context::AgentContextHost>(request)
 }
 
-// Keep host integration tests on the same implementation source, with crate-local
-// visibility; the production library does not expose protocol internals for tests.
 #[cfg(test)]
 #[path = "../../../../../libs/gateway-workflow/src/server.rs"]
 mod server_test_source;

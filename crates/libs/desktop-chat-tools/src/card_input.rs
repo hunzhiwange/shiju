@@ -1,4 +1,3 @@
-//! 工具卡片实际使用的只读输入与交互。
 use std::collections::HashSet;
 #[derive(Clone)]
 pub struct CardInput<'a> {

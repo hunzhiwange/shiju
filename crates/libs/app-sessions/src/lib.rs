@@ -1,5 +1,3 @@
-//! Authorized native session catalog, resume, deletion and maintenance services.
-
 use app_session_content::cache;
 use app_session_core::source;
 use app_session_codex::rollout;

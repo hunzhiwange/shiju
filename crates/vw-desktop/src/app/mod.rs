@@ -1,5 +1,3 @@
-//! 汇总应用层模块声明和对外导出，是桌面应用核心模块的入口。
-
 pub(crate) mod account;
 #[cfg(not(target_arch = "wasm32"))]
 mod chat_image_preview;
@@ -40,7 +38,6 @@ pub mod installer_update;
 pub mod lsp;
 pub mod message;
 pub(crate) mod models;
-/// 原生系统菜单（macOS）。
 pub(crate) mod native_menu;
 mod main_tabs;
 mod page_history;
@@ -65,7 +62,6 @@ pub mod theme_catalog;
 pub mod ui;
 mod ui_types;
 pub mod views;
-/// 本机语音能力与权限边界。
 pub mod voice;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod web_install;
@@ -89,8 +85,6 @@ pub(crate) fn project_dirs() -> Option<directories::ProjectDirs> {
     #[cfg(not(debug_assertions))]
     const APP_NAME: &str = "vibe-window";
 
-    // UI tests can persist project state from background threads. Keep their default
-    // storage separate from the running desktop, including in those threads.
     #[cfg(all(test, not(target_arch = "wasm32")))]
     {
         static TEST_PROJECT_ROOT: std::sync::LazyLock<tempfile::TempDir> =
@@ -165,7 +159,6 @@ mod tests;
 
 pub(crate) mod mcp_form;
 
-/// MCP Apps host identity and RPC boundary.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_app_bridge;
 #[cfg(not(target_arch = "wasm32"))]

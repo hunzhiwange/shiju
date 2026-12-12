@@ -1,4 +1,3 @@
-//! A local Azure CLI connection binds one Entra user and one Azure resource.
 use std::{path::PathBuf, time::Duration};
 
 use gateway_provider::AzureCliBinding;
@@ -137,7 +136,6 @@ impl AzureCli {
             .map_err(|_| azure_error(StatusCode::GATEWAY_TIMEOUT, "Azure CLI timed out"))?
             .map_err(|_| ApiError::not_implemented("Azure CLI is unavailable on the gateway"))?;
         if !output.status.success() {
-            // Azure CLI stderr can contain account details. Return only a fixed classification.
             let error = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
             if ["az login", "aadsts", "interaction_required", "invalid_grant"]
                 .iter()
@@ -529,7 +527,6 @@ pub(super) fn authorize<'a>(
     Ok(binding)
 }
 
-// Match the Azure CLI login without persisting its account name.
 fn principal(tenant_id: &str, user: &str) -> String {
     let mut hash = Sha256::new();
     hash.update(tenant_id.as_bytes());

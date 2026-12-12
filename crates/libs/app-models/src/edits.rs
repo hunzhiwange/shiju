@@ -1,4 +1,3 @@
-//! Prepare scoped catalog edits for the caller's provider-record transaction.
 use app_provider_validation::{validate_identity, validation::endpoint};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -41,7 +40,6 @@ pub(super) fn deployment_key(deployment: &ModelCatalogIdentity) -> Result<String
     validate_identity(&deployment.target_host_id)?;
     validate_identity(&deployment.provider_id)?;
     endpoint(&deployment.endpoint)?;
-    // Tenant, application and provider are already part of the provider record key.
     serde_json::to_string(&(&deployment.target_host_id, &deployment.endpoint))
         .map_err(|_| "invalid model catalog deployment".into())
 }
@@ -74,7 +72,6 @@ pub(super) fn load(
     })
 }
 
-/// Read the complete catalog for one authorized deployment from its provider record.
 pub fn read(
     tenant: &TenantScope,
     deployment: &ModelCatalogIdentity,
@@ -102,8 +99,6 @@ pub fn read(
     })
 }
 
-/// Commit once, after validating the whole batch. The callback must conditionally
-/// replace the exact provider record read by the caller, returning false on conflict.
 pub fn edit(
     tenant: &TenantScope,
     stored: &Value,
@@ -150,7 +145,6 @@ pub fn edit(
                         row.display_alias = alias;
                         changed = true;
                     }
-                    // A selection containing only the model ID leaves saved metadata alone.
                     if **metadata != ModelMetadataDto::default() && row.metadata != **metadata {
                         row.metadata = (**metadata).clone();
                         changed = true;
@@ -255,7 +249,6 @@ fn validate_metadata(metadata: &ModelMetadataDto) -> Result<(), String> {
     Ok(())
 }
 
-// Keep explicit limits representable in the native JSON and TOML projections.
 pub(super) fn valid_limit(limit: u64) -> bool {
     (1..=i64::MAX as u64).contains(&limit)
 }

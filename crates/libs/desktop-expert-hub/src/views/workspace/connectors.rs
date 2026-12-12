@@ -1,4 +1,3 @@
-//! 桌面只注入专家状态和主题，并映射局部消息。
 use crate::views::workspace::{Message, ViewInput as WorkspaceInput};
 use crate::views::{self, ViewInput};
 use iced::Element;

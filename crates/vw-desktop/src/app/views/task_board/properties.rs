@@ -1,5 +1,3 @@
-//! 类型化任务属性控件，由任务编辑和工作视图共用。
-
 use crate::app::components::system_settings::task_settings::{catalog, properties::property_icon};
 use crate::app::components::system_settings_common::*;
 use crate::app::i18n::I18n;

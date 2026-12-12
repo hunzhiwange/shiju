@@ -1,5 +1,3 @@
-//! 主题编辑器：草稿构造、校验与表单视图。
-
 use crate::headings::{
     settings_flexible_row_with_help, settings_group_heading_with_help, settings_page_heading_with_help,
 };
@@ -26,7 +24,6 @@ use super::View;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Background, Color, Element, Length, Theme};
 
-/// 将显示名 slug 化为合法主题 id 基底。
 pub fn slugify_theme_id(name: &str) -> String {
     let mut out = String::new();
     let mut pending_sep: Option<char> = None;
@@ -50,7 +47,6 @@ pub fn slugify_theme_id(name: &str) -> String {
     out.chars().take(64).collect()
 }
 
-/// 在已占用 id 集合中分配唯一 id；冲突时追加 `-2`、`-3`…
 pub fn allocate_unique_theme_id(base: &str, existing: &[String]) -> String {
     let base = if base.is_empty() { "theme" } else { base };
     if !existing.iter().any(|id| id == base) {
@@ -69,7 +65,6 @@ pub fn allocate_unique_theme_id(base: &str, existing: &[String]) -> String {
     }
 }
 
-/// 新建主题草稿（id 可编辑并由名称派生）。
 pub fn new_theme_draft(existing_ids: &[String]) -> ThemeEditorDraft {
     let id = allocate_unique_theme_id("theme", existing_ids);
     ThemeEditorDraft {
@@ -112,7 +107,6 @@ fn draft_optional_u8(field: &str, value: &str) -> Result<Option<u8>, String> {
         .map_err(|_| format!("invalid {field}: expected 0-255, got `{trimmed}`"))
 }
 
-/// 解析可选 image fit；空表示未设置（运行时默认 cover）。
 fn draft_optional_image_fit(value: &str) -> Result<Option<String>, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -122,7 +116,6 @@ fn draft_optional_image_fit(value: &str) -> Result<Option<String>, String> {
     Ok(Some(trimmed.to_ascii_lowercase()))
 }
 
-/// 从已有定义进入编辑（id 只读）。
 pub fn draft_from_definition(definition: &ThemeDefinition) -> ThemeEditorDraft {
     ThemeEditorDraft {
         id: definition.id.clone(),
@@ -192,7 +185,6 @@ pub fn draft_from_definition(definition: &ThemeDefinition) -> ThemeEditorDraft {
     }
 }
 
-/// 从内置主题（合并覆盖层）进入编辑。
 pub fn draft_from_builtin(
     builtin_name: &str,
     palette: &ThemePaletteHex,
@@ -223,7 +215,6 @@ pub fn draft_from_builtin(
     }
 }
 
-/// 校验草稿并构造可保存的主题定义。
 pub fn try_definition_from_draft(
     draft: &ThemeEditorDraft,
 ) -> Result<ThemeDefinition, String> {
@@ -283,7 +274,6 @@ pub fn try_definition_from_draft(
     Ok(definition)
 }
 
-/// 收集当前已占用的自定义主题 id（可选排除自身）。
 pub fn existing_custom_ids<Message: Clone + 'static>(app: &View<'_, Message>, exclude: Option<&str>) -> Vec<String> {
     app.themes_settings
         .entries
@@ -617,7 +607,6 @@ fn zone_image_fit_select<Message: Clone + 'static>(app: &View<'_, Message>,
     .into()
 }
 
-/// 窗口背景卡：选图 + 默认透明度（分区未单独设置时回退）。
 fn background_asset_card<'a, Message: Clone + 'static>(app: &View<'_, Message>, draft: &'a ThemeEditorDraft) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     theme_form_group(
@@ -652,7 +641,6 @@ fn background_asset_card<'a, Message: Clone + 'static>(app: &View<'_, Message>, 
     )
 }
 
-/// 分区资源卡：选图 + 该区透明度 + 该区缩放下拉。
 fn zone_asset_card<'a, Message: Clone + 'static>(
     app: &View<'_, Message>,
     title: &'static str,
@@ -696,7 +684,6 @@ fn zone_asset_card<'a, Message: Clone + 'static>(
     )
 }
 
-/// 主题编辑器分段 Tab 标签（与现有 section 分组一致）。
 pub fn editor_tab_labels() -> &'static [(&'static str, ThemeEditorTab)] {
     &[
         ("基本信息", ThemeEditorTab::Basics),
@@ -1013,7 +1000,6 @@ fn editor_tab_content<'a, Message: Clone + 'static>(
     }
 }
 
-/// 渲染主题编辑弹窗，固定标题、标签和底部操作。
 pub fn view<'a, Message: Clone + 'static>(app: &View<'a, Message>) -> Element<'a, Message> {
     let map = app.map;
     let i18n = I18n::new(app.desktop_locale);

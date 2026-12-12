@@ -1,4 +1,3 @@
-//! 会话状态借用投影与详情动作映射。
 use crate::app::{App, Message, message::ChatMessage};
 use desktop_chat_tools::tools::{
     detail_input::{DetailInput, DialogInput, Message as Local},

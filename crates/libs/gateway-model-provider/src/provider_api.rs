@@ -8,22 +8,16 @@ use std::collections::HashMap;
 use super::GatewayModelProviderClient;
 use gateway_http::directory_query;
 
-/// Provider 列表接口的聚合响应。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderListResponse {
-    /// 当前可见的全部 provider 信息。
     pub all: Vec<Info>,
-    /// 各能力对应的默认 provider 映射。
     pub default: HashMap<String, String>,
-    /// Effective chat model for this tenant and directory.
     #[serde(default)]
     pub default_model: Option<String>,
-    /// 已完成连接校验的 provider 标识列表。
     pub connected: Vec<String>,
 }
 
 impl GatewayModelProviderClient {
-    /// 获取指定目录上下文下可用的 provider 列表。
     pub async fn provider_list(
         &self,
         directory: Option<&str>,

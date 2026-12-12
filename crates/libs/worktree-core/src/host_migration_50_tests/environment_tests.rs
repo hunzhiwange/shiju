@@ -214,7 +214,6 @@ async fn worktree_environment_creation_and_fork_publish_ready_after_setup() {
             .unwrap();
             assert!(std::path::Path::new(&normal.directory).join("extra.txt").exists());
             environment::ensure_ready(&normal.directory).unwrap();
-            // New chats in an existing successful environment cannot repeat setup.
             environment::prepare(&normal.directory, &info.id, "exit 99").await.unwrap();
             assert_eq!(
                 std::fs::read_to_string(std::path::Path::new(&normal.directory).join("setup.txt"))

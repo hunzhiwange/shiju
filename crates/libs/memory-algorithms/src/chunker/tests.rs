@@ -1,23 +1,11 @@
-//! Markdown 分块器单元测试模块
-//!
-//! 本模块提供 `chunk_markdown` 函数的全面测试覆盖，验证以下方面：
-//! - 空输入和边界条件处理
-//! - 标题层级识别与内容关联
-//! - 最大 token 限制遵守
-//! - 分块索引顺序性
-//! - Unicode 和特殊字符支持
-//! - 内容完整性（无丢失）
-
 use super::*;
 
-/// 测试空文本和纯空白文本的处理
 #[test]
 fn empty_text() {
     assert!(chunk_markdown("", 512).is_empty());
     assert!(chunk_markdown("   ", 512).is_empty());
 }
 
-/// 测试单个短段落的处理
 #[test]
 fn single_short_paragraph() {
     let chunks = chunk_markdown("Hello world", 512);
@@ -26,7 +14,6 @@ fn single_short_paragraph() {
     assert!(chunks[0].heading.is_none());
 }
 
-/// 测试标题分节的正确处理
 #[test]
 fn heading_sections() {
     let text = "# Title\nSome intro.\n\n## Section A\nContent A.\n\n## Section B\nContent B.";
@@ -35,7 +22,6 @@ fn heading_sections() {
     assert!(chunks[0].heading.is_none() || chunks[0].heading.as_deref() == Some("# Title"));
 }
 
-/// 测试最大 token 限制的遵守
 #[test]
 fn respects_max_tokens() {
     let long_text: String = (0..200).fold(String::new(), |mut s, i| {
@@ -50,7 +36,6 @@ fn respects_max_tokens() {
     }
 }
 
-/// 测试分割后的分块保留标题信息
 #[test]
 fn preserves_heading_in_split_sections() {
     let mut text = String::from("## Big Section\n");
@@ -67,7 +52,6 @@ fn preserves_heading_in_split_sections() {
     }
 }
 
-/// 测试分块索引的顺序性
 #[test]
 fn indexes_are_sequential() {
     let text = "# A\nContent A\n\n# B\nContent B\n\n# C\nContent C";
@@ -77,7 +61,6 @@ fn indexes_are_sequential() {
     }
 }
 
-/// 测试短文本的分块数量合理性
 #[test]
 fn chunk_count_reasonable() {
     let text = "Hello world. This is a test document.";
@@ -85,7 +68,6 @@ fn chunk_count_reasonable() {
     assert_eq!(chunks.len(), 1);
 }
 
-/// 测试仅包含标题的文档
 #[test]
 fn headings_only_no_body() {
     let text = "# Title\n## Section A\n## Section B\n### Subsection";
@@ -93,7 +75,6 @@ fn headings_only_no_body() {
     assert!(!chunks.is_empty());
 }
 
-/// 测试深层嵌套标题的处理
 #[test]
 fn deeply_nested_headings_ignored() {
     let text = "# Top\nIntro\n#### Deep heading\nDeep content";
@@ -104,7 +85,6 @@ fn deeply_nested_headings_ignored() {
     assert!(all_content.contains("Deep content"));
 }
 
-/// 测试极长单行（无换行符）文本的处理
 #[test]
 fn very_long_single_line_no_newlines() {
     let text = "word ".repeat(5000);
@@ -112,20 +92,17 @@ fn very_long_single_line_no_newlines() {
     assert!(!chunks.is_empty());
 }
 
-/// 测试仅包含换行符和空白字符的文本
 #[test]
 fn only_newlines_and_whitespace() {
     assert!(chunk_markdown("\n\n\n   \n\n", 512).is_empty());
 }
 
-/// 测试 max_tokens 参数为零的边界情况
 #[test]
 fn max_tokens_zero() {
     let chunks = chunk_markdown("Hello world", 0);
     assert!(!chunks.is_empty());
 }
 
-/// 测试 max_tokens 参数为一的极端情况
 #[test]
 fn max_tokens_one() {
     let text = "Line one\nLine two\nLine three";
@@ -133,7 +110,6 @@ fn max_tokens_one() {
     assert!(!chunks.is_empty());
 }
 
-/// 测试 Unicode 内容的正确处理
 #[test]
 fn unicode_content() {
     let text = "# 日本語\nこんにちは世界\n\n## Émojis\n🦀 Rust is great";
@@ -144,7 +120,6 @@ fn unicode_content() {
     assert!(all.contains("🦀"));
 }
 
-/// 测试 FTS5 特殊字符在内容中的处理
 #[test]
 fn fts5_special_chars_in_content() {
     let text = "Content with \"quotes\" and (parentheses) and * asterisks *";
@@ -153,7 +128,6 @@ fn fts5_special_chars_in_content() {
     assert!(chunks[0].content.contains("\"quotes\""));
 }
 
-/// 测试段落间多个空行的处理
 #[test]
 fn multiple_blank_lines_between_paragraphs() {
     let text = "Paragraph one.\n\n\n\n\nParagraph two.\n\n\n\nParagraph three.";
@@ -163,7 +137,6 @@ fn multiple_blank_lines_between_paragraphs() {
     assert!(chunks[0].content.contains("Paragraph three"));
 }
 
-/// 测试文本末尾标题的处理
 #[test]
 fn heading_at_end_of_text() {
     let text = "Some content\n# Trailing Heading";
@@ -171,7 +144,6 @@ fn heading_at_end_of_text() {
     assert!(!chunks.is_empty());
 }
 
-/// 测试仅包含单个标题无内容的情况
 #[test]
 fn single_heading_no_content() {
     let text = "# Just a heading";
@@ -180,7 +152,6 @@ fn single_heading_no_content() {
     assert_eq!(chunks[0].heading.as_deref(), Some("# Just a heading"));
 }
 
-/// 测试分块后内容的完整性（无丢失）
 #[test]
 fn no_content_loss() {
     let text = "# A\nContent A line 1\nContent A line 2\n\n## B\nContent B\n\n## C\nContent C";

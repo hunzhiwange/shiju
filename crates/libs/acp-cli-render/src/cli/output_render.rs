@@ -1,5 +1,3 @@
-//! CLI 文本输出的渲染与格式化辅助。
-
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};

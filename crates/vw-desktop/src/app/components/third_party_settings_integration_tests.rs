@@ -1,4 +1,3 @@
-//! Cross-page scenarios. Run in an isolated child so App startup cannot touch user data.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::*;
@@ -80,7 +79,6 @@ fn authorization_login_stays_open_until_leaving_the_page() {
         Event::StartLogin(LoginTarget::CodexBrowser),
         GatewayEndpoint::new("127.0.0.1", 1),
     );
-    // Keep the task unpolled and exercise the same cleanup that follows a button message.
     let _ = app.update(Message::None);
     assert!(matches!(
         app.agent_apps_auth.login.as_ref().map(|login| &login.phase),
@@ -150,7 +148,6 @@ fn third_party_task_08_search_keeps_mcp_in_system_settings() {
     assert!(entries.iter().all(|entry| entry.label != "本地技能配置"));
 }
 
-/// Shapes and rasterizes dynamic Chinese text; this is not native-window acceptance.
 #[tokio::test(flavor = "multi_thread")]
 async fn third_party_task_08_pages_rasterize_in_both_themes() {
     if !isolated("third_party_task_08_pages_rasterize_in_both_themes") { return; }

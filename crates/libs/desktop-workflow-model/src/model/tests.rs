@@ -1,5 +1,3 @@
-//! 工作流模型测试，验证节点、连接和应用元数据的数据结构行为。
-
 use super::*;
 use iced::{Point, Rectangle, Size};
 use serde_yaml::Value;

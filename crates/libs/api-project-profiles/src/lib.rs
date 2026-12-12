@@ -1,10 +1,7 @@
-//! Shared project configuration snapshots. References are resolved on the authorized
-//! execution host; this payload contains references only.
 use serde::{Deserialize, Serialize};
 
 use vw_api_app_identity::AppId;
 
-/// Only these three applications participate in project profiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProjectProfileScope {
@@ -35,7 +32,6 @@ impl ProjectProfileScope {
     }
 }
 
-/// Application slots are independent; unknown application keys are rejected.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectProfilePerApp<T: Default> {
@@ -63,16 +59,12 @@ impl<T: Default> ProjectProfilePerApp<T> {
     }
 }
 
-/// Installation identity is scoped to the containing application slot. A directory
-/// name alone is not an installation ID. Profiles never trigger implicit downloads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectProfileSkillRef {
     pub installation_id: String,
 }
 
-/// None (including JSON null or an omitted slot) means leave that category alone.
-/// Some([]) means restore the empty enabled set. IDs refer to existing records.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectProfilePayload {
@@ -88,7 +80,6 @@ impl ProjectProfilePayload {
             || self.skills.get(scope).is_some()
     }
 
-    /// Resnapshot only the requested group, preserving the other applications.
     pub fn merge_scope_from(&mut self, other: &Self, scope: ProjectProfileScope) {
         *self.providers.get_mut(scope) = other.providers.get(scope).clone();
         *self.mcp.get_mut(scope) = other.mcp.get(scope).clone();
@@ -96,7 +87,6 @@ impl ProjectProfilePayload {
     }
 }
 
-/// A separate domain identity, never an AgentProfile ID or a filesystem ProjectId.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ProjectProfileId(pub String);
@@ -105,11 +95,8 @@ pub struct ProjectProfileId(pub String);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectProfile {
     pub id: ProjectProfileId,
-    /// Owner validates a trimmed, nonempty name before storage.
     pub name: String,
-    /// Optimistic concurrency token, rechecked before executing a preview.
     pub version: u64,
-    /// Executor UTC Unix seconds of the last metadata update, if recorded.
     #[serde(default)]
     pub updated_at: Option<i64>,
     pub payload: ProjectProfilePayload,
@@ -135,14 +122,12 @@ pub enum ProjectProfileItemStatus {
     Unsupported,
 }
 
-/// A committed item remains successful if a later item fails or is cancelled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectProfileItemResult {
     pub category: ProjectProfileCategory,
     pub reference_id: Option<String>,
     pub status: ProjectProfileItemStatus,
-    /// Stable, sanitized reason code; never native payloads or credentials.
     pub reason_code: Option<String>,
 }
 
@@ -156,8 +141,6 @@ pub enum ProjectProfileApplyStatus {
     Failed,
 }
 
-/// Selection is separate from application. Applied is reserved for confirmation
-/// of every required category; uncaptured/partial/cancelled never imply applied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectProfileApplyResult {

@@ -1,5 +1,3 @@
-//! Gateway PTY 生命周期与 WebSocket 连接接口。
-
 use std::collections::HashMap;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -9,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use super::GatewayPtyClient;
 use gateway_http::directory_query;
 
-/// PTY 运行状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PtyStatusDto {
@@ -17,7 +14,6 @@ pub enum PtyStatusDto {
     Exited,
 }
 
-/// PTY 会话详情。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PtyInfoDto {
     pub id: String,
@@ -29,7 +25,6 @@ pub struct PtyInfoDto {
     pub pid: u32,
 }
 
-/// 创建 PTY 的显式配置。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PtyCreateRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,14 +39,12 @@ pub struct PtyCreateRequest {
     pub env: Option<HashMap<String, String>>,
 }
 
-/// PTY 终端尺寸。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PtySizeDto {
     pub rows: u16,
     pub cols: u16,
 }
 
-/// 更新 PTY 标题或尺寸。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PtyUpdateRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,7 +53,6 @@ pub struct PtyUpdateRequest {
     pub size: Option<PtySizeDto>,
 }
 
-/// PTY WebSocket 收到的协议事件。
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -79,7 +71,6 @@ impl PtyWebSocketEvent {
     }
 }
 
-/// 已升级的 PTY WebSocket 连接。
 #[cfg(not(target_arch = "wasm32"))]
 pub struct PtyConnection {
     socket: tokio_tungstenite::WebSocketStream<
@@ -89,7 +80,6 @@ pub struct PtyConnection {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl PtyConnection {
-    /// 向远程 PTY 写入文本。
     pub async fn send_text(&mut self, text: impl Into<String>) -> Result<(), String> {
         self.socket
             .send(tokio_tungstenite::tungstenite::Message::Text(text.into().into()))
@@ -97,7 +87,6 @@ impl PtyConnection {
             .map_err(|error| format!("PTY WebSocket send failed: {error}"))
     }
 
-    /// 读取下一个 PTY WebSocket 事件。
     pub async fn next_event(&mut self) -> Result<Option<PtyWebSocketEvent>, String> {
         use tokio_tungstenite::tungstenite::Message;
 
@@ -159,7 +148,6 @@ impl GatewayPtyClient {
         self.transport.delete_json(&path, &directory_query(directory), &serde_json::Value::Null).await
     }
 
-    /// 使用真实 WebSocket 协议连接 PTY，不回退为轮询。
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn pty_connect(
         &self,

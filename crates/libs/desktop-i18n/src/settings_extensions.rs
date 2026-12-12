@@ -27,13 +27,10 @@ pub fn archived_chat_updated(locale: DesktopLocale, updated: u64) -> String {
         .expect("valid archive time template")
 }
 
-/// Render locally generated extension feedback at display time. Raw arguments are
-/// never interpreted as templates, so paths, names and backend diagnostics survive.
 pub fn feedback(i18n: super::I18n, raw: &str) -> String {
     feedback_message(raw).render(i18n).expect("valid extension feedback template")
 }
 
-/// Keep the template and its data until the current locale is known.
 pub fn feedback_message(raw: &str) -> crate::format::Message {
     for source in FEEDBACK_TEMPLATES {
         let mut parts = source.split("%s");

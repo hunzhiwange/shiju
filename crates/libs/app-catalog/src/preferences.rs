@@ -1,4 +1,3 @@
-//! Pure execution-host preference validation; persistence belongs to the caller.
 use super::{
     catalog::{app_id_key, catalog},
     wsl::{WslShell, parse_target},
@@ -20,9 +19,6 @@ pub fn default_user_preferences() -> AppUserPreferences {
     }
 }
 
-/// Filters stale/duplicate order entries and inserts missing IDs after their
-/// nearest canonical predecessor. An explicitly empty visibility set is rejected.
-/// Returns an advisory for changed host launch settings; never spawns a process.
 pub fn normalize_preferences(
     mut user: AppUserPreferences,
     host: AppHostPreferences,
@@ -102,8 +98,6 @@ fn normalize_host(
         seen.push(preference.app_id);
         let shell = preference.shell.as_deref().filter(|value| *value != "auto");
         let flag = preference.flag.as_deref().filter(|value| *value != "auto");
-        // Reuse the discovery parser's shell allowlist/default flag rules. This
-        // literal is parsing context only, never a target or execution request.
         let target = parse_target(r"\\wsl$\PreferenceValidation", shell, flag)?;
         match target.shell {
             WslShell::Auto { flag } => {
@@ -116,7 +110,6 @@ fn normalize_host(
             }
         }
     }
-    // Canonical ordering avoids a false advisory when only map entry order changed.
     let ids = default_user_preferences().visible_apps;
     host.wsl_shells.sort_by_key(|entry| ids.iter().position(|id| *id == entry.app_id));
     Ok(host)

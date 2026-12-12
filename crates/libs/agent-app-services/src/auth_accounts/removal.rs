@@ -1,5 +1,3 @@
-//! Publish account and default deletion through the existing tenant store.
-
 use super::{
     AuthAccountScope, AuthAccountStore, AuthErrorCode, AuthService, CredentialLease,
     MANAGED_ACCOUNT_NAMESPACE, defaults::MANAGED_DEFAULT_NAMESPACE,
@@ -26,7 +24,6 @@ impl AuthAccountStore {
         })
     }
 
-    /// The caller holds the scoped lease and has already checked all provider references.
     pub fn remove_managed_file_account(
         &self,
         scope: AuthAccountScope<'_>,

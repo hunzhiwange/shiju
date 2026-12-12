@@ -1,4 +1,3 @@
-//! Host-resolved display preferences; conversions never mutate ledger costs.
 use crate::Identity;
 use std::{path::{Path, PathBuf}, str::FromStr};
 use rust_decimal::Decimal;
@@ -31,9 +30,7 @@ pub enum Event {
     Loaded(u64, Identity, Result<UsageRatesState, String>),
 }
 impl State {
-    /// Display-only local preferences, shared by the trend and sidebar renderers.
     pub fn preferences(&self) -> &Preferences { &self.preferences }
-    /// Resolved host conversion for chart axes; callers keep ledger values in USD.
     pub fn money_display(&self, current: &Identity) -> Option<&gateway_usage_price::MoneyDisplay> {
         (self.scope.as_ref() == Some(current)).then_some(())?;
         self.result.as_ref().map(|result| &result.display)

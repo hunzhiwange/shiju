@@ -1,9 +1,6 @@
-// 本文件验证渠道管理命令分派、配置展示与 Telegram 身份绑定。
-
 use super::*;
 
 #[tokio::test]
-// 运行时专属命令不能落入静态管理路径，避免两套状态来源。
 async fn handle_command_rejects_runtime_owned_commands() {
     let config = Config::default();
 

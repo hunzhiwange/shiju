@@ -1,7 +1,3 @@
-//! 网关密钥元数据的 PostgreSQL 后端。
-//!
-//! 表结构与查询均强制携带平台和公司作用域，且仅保存密钥摘要。
-
 use anyhow::{Context, Result, bail};
 use vw_api_transport::id::TenantScope;
 use config_gateway::GatewaySkey;
@@ -28,13 +24,11 @@ ALTER TABLE gateway_skeys ADD COLUMN IF NOT EXISTS user_id TEXT
 "#;
 
 #[derive(Debug, Clone)]
-/// 网关密钥元数据的 PostgreSQL 存储句柄。
 pub(super) struct PostgresGatewaySkeyStore {
     database: GlobalDatabase,
 }
 
 impl PostgresGatewaySkeyStore {
-    /// 初始化租户化表结构并创建后端。
     pub(super) fn new(database: GlobalDatabase) -> Result<Self> {
         database.initialize_postgres_schema(|transaction| {
             transaction
@@ -45,7 +39,6 @@ impl PostgresGatewaySkeyStore {
         Ok(Self { database })
     }
 
-    /// 加载指定租户的掩码密钥元数据。
     pub(super) fn load(&self, tenant: &TenantScope) -> Result<Vec<GatewaySkey>> {
         let mut connection = self.database.connect_postgres()?;
         connection
@@ -72,7 +65,6 @@ impl PostgresGatewaySkeyStore {
             .collect()
     }
 
-    /// 在单个事务内删除并重建指定租户的密钥元数据。
     pub(super) fn replace_all(
         &self,
         tenant: &TenantScope,

@@ -1,11 +1,6 @@
 #![allow(
-	// 测试目录沿用 `tests/tests.rs` 结构，暂不将 module_inception 作为阻塞项
 	clippy::module_inception
 )]
-
-//! 共享职责库的历史公开路径兼容门面。
-//!
-//! 所有类型与实现均由职责库重导出；仓库内部消费者直接依赖对应职责库。
 
 pub mod auth;
 pub use build_identity;

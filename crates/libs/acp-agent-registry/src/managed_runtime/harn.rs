@@ -1,4 +1,3 @@
-//! Linux Harn source-build identity. The caller verifies the receipt and digests.
 use std::{io::Read, path::Path};
 
 pub(super) fn verify_linux_engine(

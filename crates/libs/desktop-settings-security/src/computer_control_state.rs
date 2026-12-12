@@ -1,4 +1,3 @@
-//! Server-owned control settings; UI snapshots never grant execution authority.
 use vw_api_computer_control::*;
 
 #[derive(Clone, PartialEq, Eq)]

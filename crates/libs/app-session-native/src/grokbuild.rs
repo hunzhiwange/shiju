@@ -1,4 +1,3 @@
-//! Grok Build active and archived history on the selected execution host.
 use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
@@ -28,7 +27,6 @@ struct GrokSessionSummary {
     last_active_at: Option<Value>,
 }
 
-/// The trusted application resolver supplies this instance's absolute configuration root.
 pub fn session_roots(config_dir: &Path) -> Vec<PathBuf> {
     vec![config_dir.join("sessions"), config_dir.join("archived_sessions")]
 }
@@ -92,11 +90,6 @@ fn read_summary(path: &Path) -> Result<GrokSessionSummary, String> {
     serde_json::from_str(&text).map_err(|_| "Invalid Grok Build summary".into())
 }
 
-/// `chat_history.jsonl`：`type ∈ {system, user, assistant, tool}`。
-///
-/// 会话的 sourcePath 是同目录的 `summary.json`；大内容的 Jsonl 引用指向 chat_history.jsonl
-/// 的行（`content::resolve_content_ref` 对 grokbuild 固定改读该文件）。`tool` 记录的配对字段与
-/// assistant 的 `tool_calls` 都是按 OpenAI 形状推断（待核实），缺失时 `callId` 为空串。
 pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     if path.file_name().and_then(|v| v.to_str()) != Some("summary.json") {
         return Err("Unexpected Grok Build session source".into());
@@ -117,8 +110,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
         let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
         let role = match kind {
             "system" | "user" | "assistant" | "tool" => kind,
-            // Reasoning records can contain encrypted/internal state and are not
-            // conversation messages shown by Grok's own history view.
             _ => return Ok(()),
         };
         let text = value.get("content").map(extract_text).unwrap_or_default();
@@ -154,7 +145,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
         if message.is_empty() {
             return Ok(());
         }
-        // system prompt 属于注入内容，默认隐藏
         message.injected = role == "system";
         messages.push(message);
         Ok(())

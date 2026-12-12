@@ -1,4 +1,3 @@
-//! 通用帮助的桌面消息映射。
 use crate::app::{App, Message, message::settings::SettingsMessage};
 use crate::app::components::system_settings::SystemTab;
 use iced::Element;

@@ -1,5 +1,3 @@
-//! Real discovery entry-point checks for manifest formats, priority and rejected-package isolation.
-
 use crate::PluginDiscoveryOptions;
 use std::fs;
 use std::path::{Path, PathBuf};

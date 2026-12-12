@@ -1,4 +1,3 @@
-//! 使用真实宿主的命令目录集成测试。
 use super::*;
 
 use channel_runtime::command_test_support::CatalogChannel;

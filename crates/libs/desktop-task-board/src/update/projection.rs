@@ -1,4 +1,3 @@
-//! 调度快照、日志与本地运行状态的任务投影。
 use desktop_task_model::{StatusRole, Task, TaskLogEntry, TaskLogFieldChanges, TaskLogTitleChange, TaskStatus};
 
 fn task_status_from_agent_scheduler_status(
@@ -116,7 +115,6 @@ pub fn apply_agent_scheduler_task_snapshot(
 ) {
     let next_status = task_status_from_agent_scheduler_snapshot(snapshot);
     let status_changed = task.status != next_status;
-    // 任务快照只包含当前状态，历史改动由任务日志同步。
     task.status = next_status;
 
     if let Some(title) = snapshot.read_model.title.as_ref().filter(|title| !title.trim().is_empty()) {
@@ -259,8 +257,6 @@ pub fn merge_loaded_tasks_preserving_running_state(
     merged
 }
 
-/// 合并权威快照，保留尚未确认持久化的本地结果。
-/// 返回更新任务和需刷新日志的 ID；执行器清理保持原有时序。
 pub fn apply_agent_scheduler_status(
     tasks: &mut Vec<Task>,
     pending_persistence_task_ids: &std::collections::HashSet<String>,
@@ -338,7 +334,6 @@ pub fn task_board_project_matches(current_project_path: Option<&str>, project_pa
     current_project_path == Some(project_path)
 }
 
-/// 局部投影上下文，日志编辑器与缓存继续使用既有领域状态。
 pub struct BoardProjection<'a> {
     pub logs: crate::helpers::logs::TaskLogsState<'a>,
     pub executor: &'a mut desktop_task_executor::executor::state::TaskExecutorState,

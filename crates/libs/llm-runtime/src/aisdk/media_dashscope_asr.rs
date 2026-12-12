@@ -1,5 +1,3 @@
-//! Qwen3-ASR-Flash recording uploads through the DashScope compatible chat API.
-
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{StatusCode, header, redirect, retry};
 use serde_json::{Value, json};
@@ -23,7 +21,6 @@ impl MediaEndpoint {
         if bytes.is_empty() {
             return Err(MediaFailure::InvalidInput);
         }
-        // Only the recording formats accepted by the gateway and Qwen3-ASR-Flash are sent.
         let mime = match mime.as_str() {
             "audio/wav" | "audio/x-wav" | "audio/wave" => "audio/wav",
             "audio/mpeg" | "audio/mp3" => "audio/mpeg",

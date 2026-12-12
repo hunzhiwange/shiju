@@ -1,5 +1,3 @@
-//! Create a definition in the authorized managed MCP catalog.
-
 use axum::{
     Extension, Json,
     extract::rejection::JsonRejection,

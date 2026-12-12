@@ -1,5 +1,3 @@
-//! Trusted models.dev deployment for Ark Coding Plan.
-
 use model_transport::credential::VOLCENGINE_CODING_BASE;
 use model_types::ApiInfo;
 use provider_model_cache::Provider;

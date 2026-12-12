@@ -1,4 +1,3 @@
-//! 组合安全安装服务、现有 npm 获取与租户连接撤销动作。
 use anyhow::Result;
 use std::path::Path;
 #[cfg(any(test, target_arch = "wasm32"))]

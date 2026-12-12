@@ -1,5 +1,3 @@
-//! 原生端本地服务启动期间的根视图。
-
 use iced::widget::{column, container, progress_bar, text};
 use iced::{Background, Element, Length, Theme};
 

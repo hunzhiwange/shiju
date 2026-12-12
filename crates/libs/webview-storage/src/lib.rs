@@ -1,5 +1,3 @@
-//! WebView 数据目录选择与日志追加。
-
 #[cfg(not(target_arch = "wasm32"))]
 pub mod downloads;
 

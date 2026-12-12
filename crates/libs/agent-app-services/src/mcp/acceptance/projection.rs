@@ -1,4 +1,3 @@
-//! Selected record/spec projection driven by the actual host registry.
 use crate::mcp::McpCatalogStore;
 use vw_api_transport::ProjectScope;
 use vw_api_mcp_management::{McpCatalogScope, McpRecordRef, McpRuntimeSelection};

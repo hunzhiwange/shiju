@@ -1,4 +1,3 @@
-//! Bounded decoded output. Cursors count observed chunks, independently of readers.
 use anyhow::bail;
 use std::collections::VecDeque;
 
@@ -18,7 +17,6 @@ pub(super) struct OutputRead {
 }
 impl OutputBuffer {
     pub(super) fn push(&mut self, bytes: &[u8]) {
-        // The decoder supplies valid UTF-8; chunking also bounds individual entries.
         let text = String::from_utf8_lossy(bytes);
         let mut remaining = text.as_ref();
         while !remaining.is_empty() {
@@ -92,8 +90,6 @@ impl OutputDecoder {
     pub(super) fn push(&mut self, bytes: &[u8], eof: bool, output: &mut OutputBuffer) {
         self.pending.extend_from_slice(bytes);
         if self.encoding.is_none() {
-            // Startup errors from Windows PowerShell can be UTF-16LE without a
-            // BOM, before our UTF-8 setup script has had a chance to run.
             if self.pending.len() < 4 && !eof {
                 return;
             }
@@ -133,7 +129,6 @@ impl OutputDecoder {
                 if little_endian { u16::from_le_bytes(bytes) } else { u16::from_be_bytes(bytes) }
             })
             .collect();
-        // Retain a split surrogate pair as well as any incomplete code unit.
         if !eof && units.last().is_some_and(|unit| (0xd800..=0xdbff).contains(unit)) {
             units.pop();
         }

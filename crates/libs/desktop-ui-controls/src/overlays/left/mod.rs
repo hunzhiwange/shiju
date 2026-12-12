@@ -1,7 +1,3 @@
-//! Overlay 定位组件。
-//!
-//! 本模块封装 Iced overlay 的定位、尺寸裁剪和外部点击关闭行为。
-
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::{Element, Length};
 use iced::{Event, Point, Rectangle, Size, Theme, Vector};
@@ -48,7 +44,6 @@ pub struct LeftOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Renderer> 
     overlay: Element<'a, Message, ThemeT, RendererT>,
     show: bool,
     gap: f32,
-    // snap 开关让浮层在靠近窗口边缘时仍保持可见。
     snap_within_viewport: bool,
     on_close: Option<Message>,
 }
@@ -59,10 +54,8 @@ pub struct PointLeftOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Rende
     show: bool,
     anchor: Point,
     gap: f32,
-    // snap 开关让浮层在靠近窗口边缘时仍保持可见。
     snap_within_viewport: bool,
     on_close: Option<Message>,
-    // 被动提示浮层不应拦截底层控件的鼠标移动或滚轮事件。
     capture_events: bool,
 }
 
@@ -76,7 +69,6 @@ impl<'a, Message, ThemeT, RendererT> LeftOverlay<'a, Message, ThemeT, RendererT>
             overlay: overlay.into(),
             show: false,
             gap: 0.0,
-            // snap 开关让浮层在靠近窗口边缘时仍保持可见。
             snap_within_viewport: true,
             on_close: None,
         }
@@ -114,7 +106,6 @@ impl<'a, Message, ThemeT, RendererT> PointLeftOverlay<'a, Message, ThemeT, Rende
             show: false,
             anchor: Point::ORIGIN,
             gap: 0.0,
-            // snap 开关让浮层在靠近窗口边缘时仍保持可见。
             snap_within_viewport: true,
             on_close: None,
             capture_events: true,
@@ -146,7 +137,6 @@ impl<'a, Message, ThemeT, RendererT> PointLeftOverlay<'a, Message, ThemeT, Rende
         self
     }
 
-    /// 设置浮层是否拦截鼠标事件。
     pub fn capture_events(mut self, capture: bool) -> Self {
         self.capture_events = capture;
         self

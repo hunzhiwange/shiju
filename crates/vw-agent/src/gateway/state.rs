@@ -1,4 +1,3 @@
-//! Host bindings for the gateway state contract.
 use std::{collections::HashMap, sync::Arc};
 use parking_lot::Mutex;
 use vw_api_transport::id::TenantScope;
@@ -16,7 +15,6 @@ pub type AppState = gateway_types::state::AppState<
     crate::hooks::HookRuntime,
 >;
 
-// This assertion covers the concrete host bindings, so remains with their owner.
 #[cfg(test)]
 #[path = "state_tests.rs"]
 mod state_tests;

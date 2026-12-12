@@ -1,5 +1,3 @@
-//! 验证会话处理主流程的模型解析、协议注入、重试与分支终止。
-
 #[test]
 fn runner_tests_module_is_wired() {
     let marker = String::from("runner_tests");
@@ -18,7 +16,6 @@ fn request_model_context_keeps_provider_and_model_together() {
 }
 
 #[test]
-// 先确定模型再组装工具上下文，使能力筛选依据最终模型。
 fn processor_resolves_default_model_before_tool_context() {
     let req = request_with_session("default-before-tools");
 
@@ -629,7 +626,6 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
 }
 
 #[test]
-// 临时摘要失败时保留原历史，并允许主流程继续处理。
 fn compaction_lifecycle_keeps_history_and_omits_completion_when_summary_fails() {
     let _guard = super::llm_runner::test_llm_stream_guard();
     super::llm_runner::enqueue_test_llm_stream(vec![
@@ -726,7 +722,6 @@ fn handle_structured_tool_calls_records_denied_result_for_unallowed_tool() {
 }
 
 #[test]
-// 达到最后步骤时即使工具在白名单内也拒绝继续，保证轮次必然收敛。
 fn handle_structured_tool_calls_denies_allowed_tool_on_last_step() {
     let session_id = unique_session_id("structured-last-step-denied");
     let req = request_with_session(&session_id);
@@ -1536,7 +1531,6 @@ fn compaction_lifecycle_checkpoint_write_failure_keeps_raw_history() {
         live_prefix_len: raw.len(),
         hidden_prefetch: 0..0,
     };
-    // Checkpoint directory creation must fail for an overlong path component.
     let id = "checkpoint".repeat(105);
     let mut context = raw.clone();
     let mut events = Vec::new();
@@ -1805,12 +1799,11 @@ fn manual_main_model_save_changes_next_auto_request_in_same_session() {
         req.options["agent"] = serde_json::json!("main");
         let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = events.clone();
-        // 新执行线程没有 task-local 项目状态；必须从请求的 root 恢复。
         std::thread::spawn(move || {
             super::run(req, move |event| {
                 let keep_running = !matches!(event, super::StreamEvent::StepStart { .. });
                 captured.lock().unwrap().push(event);
-                keep_running // 已抵达真实推理步骤入口，不发送外部模型请求。
+                keep_running
             })
         })
         .join()
@@ -3194,7 +3187,6 @@ fn dynamic_tools_processor_replacement_visible_next_step() {
             crate::tools::ToolUseContext::new(session.clone(), req.root.clone())
                 .with_live_tool_catalog(catalog.clone()),
         );
-        // Disable discovery so both versions expose their authorized tools directly.
         let mut req = req;
         req.options["allowed_tools"] = serde_json::json!([DISCOVERY_ALPHA, DISCOVERY_BETA]);
         discovery_stream(&[("old-call", DISCOVERY_ALPHA, serde_json::json!({}))]);

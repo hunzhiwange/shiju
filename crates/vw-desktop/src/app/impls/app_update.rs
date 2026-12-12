@@ -1,5 +1,3 @@
-//! 应用消息分派与跨领域更新收尾。
-
 use iced::Task;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,7 +132,6 @@ fn copy_code(app: &mut App, text: String) -> Task<Message> {
     ])
 }
 
-// Only called by explicit copy actions; never poll or read clipboard contents here.
 fn copy_text_task(text: String, hash: u64) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -149,7 +146,6 @@ fn copy_text_task(text: String, hash: u64) -> Task<Message> {
 }
 
 impl App {
-    /// 分派消息并执行更新后的跨领域状态同步，返回后续异步任务。
     pub fn update(&mut self, message: Message) -> Task<Message> {
         if matches!(message, Message::View(message::ViewMessage::TaskPetMotionTick)) {
             return self.refresh_task_pet_window();
@@ -182,7 +178,6 @@ impl App {
         let task = self.dispatch(message);
         let task = Task::batch([
             task,
-            // Capture the final tab order, including changes made by native menus and workbenches.
             self.sync_tab_preferences(),
             crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
         ]);
@@ -510,12 +505,9 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Message::TaskQuickActions(msg) => message::task_quick_actions::update(self, msg),
 
-            // LSP 心跳消息（仅非 WASM 目标）
-            // 用于定期检查语言服务器协议的状态
             #[cfg(not(target_arch = "wasm32"))]
             Message::PreviewLspTick => message::preview::tick_lsp(self),
 
-            // Route clipboard menu actions to the focused terminal or editor.
             Message::CopyShortcut => route_clipboard_shortcut(self, ClipboardShortcutKind::Copy),
             Message::CutShortcut => route_clipboard_shortcut(self, ClipboardShortcutKind::Cut),
             Message::PasteShortcut => route_clipboard_shortcut(self, ClipboardShortcutKind::Paste),

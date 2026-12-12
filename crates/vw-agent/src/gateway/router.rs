@@ -1,8 +1,3 @@
-//! 宿主路由组合；CORS、认证与租户中间件策略由 `agent-gateway` 持有。
-//!
-//! 业务路由同时挂载无前缀路径与 `/v1`，请求经过 CORS、Basic 认证、租户解析。
-//! 管理认证和会话媒体路由独立挂载，媒体请求自行鉴权；CORS 使用来源白名单。
-
 use axum::Router;
 #[cfg(any(test, target_arch = "wasm32"))]
 use tower_http::cors::AllowOrigin;
@@ -13,7 +8,6 @@ use tower_http::cors::CorsLayer;
 
 use crate::app::agent::gateway::api::handlers;
 
-/// 组合宿主业务路由与管理认证入口，并应用网关中间件策略。
 pub(crate) fn build_router(cors_whitelist: Vec<String>) -> Router {
     build_router_with_auth(cors_whitelist, management_auth_router())
 }
@@ -70,7 +64,6 @@ pub(crate) fn handler_router() -> Router {
         .merge(handlers::desktop::router())
 }
 
-// These tests exercise the real host route registry and middleware composition.
 #[cfg(test)]
 #[path = "router_tests.rs"]
 mod router_tests;

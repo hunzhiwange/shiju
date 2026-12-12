@@ -1,4 +1,3 @@
-//! 验证持久化设置变化、项目覆盖、租户隔离与解密失败后的恢复。
 use crate::runtime_schema::{Config, apply_env_overrides, validate_config};
 use crate::runtime_schema::config_save::save_config_to_store;
 use crate::schema::config_io::merge_config_payload;
@@ -74,7 +73,7 @@ async fn channel_reload_detects_add_edit_and_disable_without_unrelated_reconnect
     assert_eq!(qq.app_secret, "second-token");
     assert_eq!(qq.allowed_users, ["bob"]);
     saved.default_temperature = 0.2;
-    save(&source, &saved); // 加密密文可以变化，但有效通道配置未变。
+    save(&source, &saved);
     assert!(source.poll(&config).await.unwrap().is_none());
 
     saved.channels_config.wecom_cron_display_names.insert(

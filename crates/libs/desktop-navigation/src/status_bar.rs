@@ -1,4 +1,3 @@
-//! Status bar composition and notification entry.
 use iced::{Element, Theme, Background, Color};
 use iced::widget::button;
 pub const STATUS_BAR_HEIGHT: f32 = 30.0;

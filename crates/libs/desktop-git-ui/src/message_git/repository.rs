@@ -1,4 +1,3 @@
-//! 仓库历史和远端同步的局部更新；宿主只映射跨域效果。
 use crate::git_panel::repository_ops;
 use iced::Task;
 
@@ -319,7 +318,6 @@ pub fn update(
             state.remote_busy = true;
             state.remote_action = Some(action);
             state.remote_animation_frame = 0;
-            // 执行前重新读取分支，避免使用刷新前的远端或跟踪配置。
             Task::batch([
                 Task::done(RepositoryMessage::RemoteAnimationTick),
                 Task::perform(

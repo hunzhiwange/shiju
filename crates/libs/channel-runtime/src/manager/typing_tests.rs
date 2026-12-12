@@ -67,7 +67,6 @@ async fn spawn_scoped_typing_task_refreshes_until_cancelled() {
     assert_eq!(channel.stops.load(Ordering::SeqCst), 1);
 }
 
-/// 一个 `start_typing` 与 `stop_typing` 都返回错误的通道，用于覆盖错误日志分支。
 #[derive(Default)]
 struct FailingTypingChannel {
     starts: AtomicUsize,
@@ -111,11 +110,9 @@ async fn spawn_scoped_typing_task_logs_errors_without_failing() {
 
     let handle = spawn_scoped_typing_task(channel.clone(), "recipient".to_string(), token.clone());
     tokio::task::yield_now().await;
-    // 触发一次 tick，命中 start_typing 的错误日志分支。
     tokio::time::advance(Duration::from_secs(CHANNEL_TYPING_REFRESH_INTERVAL_SECS)).await;
     tokio::task::yield_now().await;
     token.cancel();
-    // stop_typing 的错误同样只记录日志，任务正常结束。
     handle.await.expect("typing task should finish even when typing calls fail");
 
     assert!(channel.starts.load(Ordering::SeqCst) >= 1);

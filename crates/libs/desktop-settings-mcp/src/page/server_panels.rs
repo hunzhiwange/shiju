@@ -1,4 +1,3 @@
-//! Server list rows and their expandable inspection details.
 use super::*;
 use desktop_assets::assets::Icon;
 use iced::alignment::Horizontal;

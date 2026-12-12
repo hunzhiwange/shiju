@@ -1,5 +1,3 @@
-//! 工作流画布消息处理，负责节点选择、拖拽和视口交互状态更新。
-
 use super::*;
 use desktop_workflow_state::state::WorkflowState;
 use iced::Task;

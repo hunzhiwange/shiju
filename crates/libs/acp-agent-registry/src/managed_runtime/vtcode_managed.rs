@@ -1,4 +1,3 @@
-//! Reviewed GNU payloads share the stock installer but never trust candidate receipts alone.
 use super::super::{
     Stage, linux_cli,
     linux_profiles::{Profile, Reviewed},
@@ -95,7 +94,6 @@ fn verified_file(path: &Path, expected: &str, executable: bool) -> Result<Vec<u8
             break;
         }
         hash.update(&buffer[..size]);
-        // Only the small receipts need to be parsed; don't retain the ELF in memory.
         if !executable {
             if content.len() + size > 1024 * 1024 {
                 return Err("VT Code receipt exceeds limit".into());
@@ -204,9 +202,6 @@ fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
     )))
 }
 fn discover_native(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
-    // Before release review the stock installation retains its existing entry.
-    // After review the same patched CLI supports native full-access sessions;
-    // session_model still requires the separate request-owned sandbox path.
     if let Some(command) = discover(root)? {
         return Ok(Some(command));
     }
@@ -263,8 +258,6 @@ fn install_packaged(
     fs::set_permissions(&destination, fs::Permissions::from_mode(0o700))
         .map_err(|_| "Cannot protect VT Code stage")?;
     for name in ["vtcode", "build-receipt.json", "isolation-receipt.json"] {
-        // System packages can be root-owned. Copy opened regular files into
-        // the user's private stage, then apply the full pinned payload verifier.
         let mut source = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

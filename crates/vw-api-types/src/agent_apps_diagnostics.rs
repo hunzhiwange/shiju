@@ -1,5 +1,3 @@
-//! Compatibility exports for application diagnostic contracts.
-
 pub use vw_api_app_diagnostics::{
     DiagnosticScopeQuery,
     DiagnosticStartRequest,

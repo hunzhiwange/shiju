@@ -1,4 +1,3 @@
-//! Scoped USD prices on the host-owned SQLite connection. No CC configuration writes.
 use app_models::edits::validate_model_id;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use {
@@ -70,8 +69,6 @@ pub fn list_model_pricing(
     .collect()
 }
 
-/// Explicit user edit: insert or replace one price, marking it as a custom override.
-/// Validate before starting the transaction; a failed write/commit retains the saved price.
 pub fn save_model_pricing(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -95,7 +92,6 @@ pub fn save_model_pricing(
     Ok(saved)
 }
 
-/// Missing rows are distinguishable from successful deletion; failures roll back.
 pub fn delete_model_pricing(
     connection: &mut Connection,
     scope: &ProjectScope,

@@ -1,11 +1,8 @@
-//! 定义技能市场、安装记录、版本详情与下载地址等传输模型。
-
 use gateway_shiju_skill::{ShijuSkillSource, ShijuSkillVisibilityDto};
 use serde::Deserialize;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 技能列表用于筛选和展示的标签。
 pub struct SkillTag {
     pub id: u64,
     pub name: String,
@@ -13,7 +10,6 @@ pub struct SkillTag {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 技能市场列表中的可安装技能摘要。
 pub struct MarketplaceSkill {
     pub id: u64,
     pub slug: String,
@@ -46,7 +42,6 @@ pub struct MarketplaceSkill {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 当前账号已安装技能的版本摘要。
 pub struct InstalledSkill {
     pub skill_id: u64,
     pub slug: String,
@@ -69,7 +64,6 @@ pub struct InstalledSkill {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 系统提供的技能摘要。
 pub struct SystemSkill {
     pub id: u64,
     pub slug: String,
@@ -80,7 +74,6 @@ pub struct SystemSkill {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 公司或当前用户维护的技能摘要及审核状态。
 pub struct TenantSkill {
     pub id: u64,
     pub slug: String,
@@ -98,7 +91,6 @@ pub struct TenantSkill {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 使用页码和总数表示的技能列表页。
 pub struct Page<T> {
     pub items: Vec<T>,
     pub page: u32,
@@ -107,7 +99,6 @@ pub struct Page<T> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 使用不透明游标继续加载的技能列表页。
 pub struct CursorPage<T> {
     pub items: Vec<T>,
     pub next_cursor: Option<String>,
@@ -242,7 +233,6 @@ impl From<gateway_shiju_skill::ShijuSkillPageDto<gateway_shiju_skill::ShijuTenan
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 技能详情及当前版本内容。
 pub struct SkillDetail {
     pub id: u64,
     pub slug: String,
@@ -266,7 +256,6 @@ pub struct SkillDetail {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 已校验下载地址的技能版本内容。
 pub struct SkillVersionContent {
     pub checksum: String,
     pub content_type: String,
@@ -277,7 +266,6 @@ pub struct SkillVersionContent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 可供升级、回滚或下载的技能版本记录。
 pub struct SkillVersion {
     pub id: u64,
     pub skill_id: u64,
@@ -369,7 +357,6 @@ where
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 识矩安装包支持的操作系统与处理器组合。
 pub enum ShijuPackageId {
     DarwinAmd64,
     DarwinArm64,
@@ -408,7 +395,6 @@ impl ShijuPackageId {
         }
     }
 
-    /// 返回当前编译目标对应的安装包，不受支持的平台返回 `None`。
     pub fn current() -> Option<Self> {
         match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "x86_64") => Some(Self::DarwinAmd64),
@@ -421,13 +407,11 @@ impl ShijuPackageId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-/// 技能中心返回的识矩包发布信息。
 pub struct ShijuPackageRelease {
     pub download_url: SkillDownloadUrl,
 }
 
 impl ShijuPackageRelease {
-    /// 从受信任下载路径的 `releases/{version}` 段提取纯数字版本。
     pub fn version(&self) -> Option<&str> {
         let segments = self.download_url.0.path_segments()?.collect::<Vec<_>>();
         let version =
@@ -444,11 +428,9 @@ fn is_numeric_version(version: &str) -> bool {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-/// 仅允许识矩技能下载主机的 HTTPS 地址；调试输出会脱敏。
 pub struct SkillDownloadUrl(reqwest::Url);
 
 impl SkillDownloadUrl {
-    /// 校验协议、主机、端口和用户信息后构造下载地址。
     pub fn parse(value: &str) -> Result<Self, super::SkillHubError> {
         let url = reqwest::Url::parse(value)
             .map_err(|_| super::SkillHubError::localized("技能下载地址格式无效", vec![]))?;

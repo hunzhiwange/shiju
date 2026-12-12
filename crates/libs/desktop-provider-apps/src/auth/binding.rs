@@ -1,4 +1,3 @@
-//! Supplier-to-account selection. The execution host owns the binding transaction.
 use gateway_app_auth::AgentAppsAuthError;
 use gateway_app_auth::AgentAppsAuthCredentials;
 

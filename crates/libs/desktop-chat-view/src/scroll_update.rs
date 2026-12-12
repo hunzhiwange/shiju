@@ -1,4 +1,3 @@
-//! 虚拟列表的滚动与高度回执更新。
 use crate::virtualizer::ChatVirtualizer;
 use std::collections::HashMap;
 
@@ -33,14 +32,9 @@ pub fn apply_scroll_changed(virtualizer: &mut ChatVirtualizer, auto_scroll: &mut
     }
     *auto_scroll = next_auto_scroll;
     if matches_turn_focus {
-        // 内容增长会改变相对偏移，但绝对偏移仍然对齐本轮锚点。
-        // 这类布局回执只确认视口，不释放本轮置顶状态。
     } else if next_auto_scroll {
         virtualizer.snap_to_tail();
     } else {
-        // The widget's laid-out height can differ from the virtualizer's estimates.
-        // Reapplying its relative offset against those estimates moves the render
-        // window on each measurement, even when the user has not scrolled.
         virtualizer.set_scroll_top_px(absolute_offset_y);
     }
 
@@ -72,7 +66,6 @@ pub fn apply_message_measurements(virtualizer: &mut ChatVirtualizer, measured_he
     changed
 }
 
-/// Resolve generation/revision-qualified layout receipts before changing heights.
 pub fn apply_targeted_message_measurements(
     virtualizer: &mut ChatVirtualizer,
     measured: &mut HashMap<usize, f32>,

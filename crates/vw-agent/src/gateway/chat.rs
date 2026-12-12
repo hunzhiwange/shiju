@@ -1,4 +1,3 @@
-//! Gateway chat composition for the real query engine and session store.
 use super::state::{AppState, SharedQueryEngine};
 use crate::multimodal::ocr::SessionImageTextExtractor;
 #[cfg(test)]
@@ -25,8 +24,8 @@ impl GatewayChatHost for Host {
         let system_prompt = crate::app::agent::channels::build_system_prompt(
             &config_guard.workspace_dir,
             model,
-            &[], // tools - 简单聊天不使用工具
-            &[], // skills stay outside the system prompt
+            &[],
+            &[],
             timezone,
         );
         let skills = crate::app::agent::skills::load_skills_with_config(

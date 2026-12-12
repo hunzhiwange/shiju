@@ -63,7 +63,6 @@ fn system_config_view_keeps_project_loading_in_one_panel() {
     let tree = Tree::new(element.as_widget());
 
     assert_eq!(tree.children.len(), 1);
-    // The field rows have controls; separators have no children.
     let fields = tree.children[0].children.iter().filter(|child| !child.children.is_empty());
     assert_eq!(fields.count(), 1);
 }

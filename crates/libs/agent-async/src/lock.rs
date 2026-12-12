@@ -1,6 +1,3 @@
-//! 提供按字符串 key 隔离的异步读写锁。
-//! 实现偏向等待中的写者，避免持续读流量导致写操作长期饥饿。
-
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
@@ -35,7 +32,6 @@ fn get(key: &str) -> Arc<Entry> {
     entry
 }
 
-/// 读锁守卫，丢弃时释放读锁。
 pub struct ReadGuard {
     entry: Arc<Entry>,
 }
@@ -50,7 +46,6 @@ impl Drop for ReadGuard {
     }
 }
 
-/// 写锁守卫，丢弃时优先唤醒等待中的写者。
 pub struct WriteGuard {
     entry: Arc<Entry>,
 }
@@ -67,7 +62,6 @@ impl Drop for WriteGuard {
     }
 }
 
-/// 获取 key 对应的读锁；有等待中的写者时暂停新读者。
 pub async fn read(key: &str) -> ReadGuard {
     let entry = get(key);
     loop {
@@ -88,7 +82,6 @@ pub async fn read(key: &str) -> ReadGuard {
     }
 }
 
-/// 等待 key 对应的所有读者和当前写者退出后获取写锁。
 pub async fn write(key: &str) -> WriteGuard {
     let entry = get(key);
     {

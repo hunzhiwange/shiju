@@ -1,4 +1,3 @@
-//! Authentication declaration rejection through actual plugin discovery and merge.
 use crate::PluginDiscoveryOptions;
 use agent_client_protocol::McpServer;
 use config_plugins::PluginsConfig;
@@ -27,8 +26,6 @@ fn plugin(options: &PluginDiscoveryOptions, name: &str, server: Value) -> PathBu
     root
 }
 
-// Synchronous fixtures have no tool context or turn snapshot. Match the host's
-// context-free selection branch with real discovery, without mocking policy.
 fn merge_enabled_plugin_mcp_servers(
     servers: &mut Vec<McpServer>,
     options: &PluginDiscoveryOptions,

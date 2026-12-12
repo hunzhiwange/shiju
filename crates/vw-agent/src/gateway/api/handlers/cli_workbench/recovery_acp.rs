@@ -1,4 +1,3 @@
-//! ACP recovery in the direct local gateway.
 use std::sync::Arc;
 
 use llm_runtime::acp::recovery::{WorkbenchAnchor, WorkbenchReopenError};

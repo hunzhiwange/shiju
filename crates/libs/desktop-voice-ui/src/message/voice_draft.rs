@@ -1,4 +1,3 @@
-//! Generation and draft ownership checks shared by the composer and its tests.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Scope {
     pub endpoint: String,
@@ -6,7 +5,6 @@ pub struct Scope {
     pub project: Option<String>,
     pub composer: Composer,
 }
-/// A local draft generation is never a gateway session ID.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Composer {
     Session(String),

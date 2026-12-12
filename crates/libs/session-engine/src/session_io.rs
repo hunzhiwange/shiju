@@ -1,16 +1,11 @@
-//! Primitive metadata operations supplied by the current session storage owner.
 use session_info::{Info, Error};
 use std::future::Future;
 use permission_runtime::next as permission_next;
 #[derive(Debug, Clone, Default)]
 pub struct CreateInput {
-    /// 父会话 ID（用于创建子会话）
     pub parent_id: Option<String>,
-    /// 会话标题（可选，未提供则使用默认标题）
     pub title: Option<String>,
-    /// 工作目录路径
     pub directory: String,
-    /// 权限规则集（可选）
     pub permission: Option<permission_next::Ruleset>,
 }
 

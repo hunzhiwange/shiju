@@ -1,12 +1,8 @@
-//! OpenCode legacy storage deletion. SQLite is deliberately a separate operation.
 use std::{collections::BTreeSet, fs, io, path::{Path, PathBuf}};
 use serde_json::Value;
 use crate::{cache::TranscriptCache, source::{SourceRegistry, ValidatedSource}};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires gateway authorization, explicit confirmation and a caller-held
-/// application lifecycle guard throughout this operation. The callback queries
-/// trusted host activity and fails closed. A partial cleanup returns an error.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -27,8 +23,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool>,
         || prepare(&current)? != plan { return Err(changed()); }
     if is_active(identity)? { return Err(active()); }
     cache.remove(identity).map_err(|_| io::Error::other("session cache unavailable"))?;
-    // Activity callbacks may observe/reenter host state; repeat all validation
-    // after the final callback and before performing any filesystem mutation.
     registry.resolve(identity)?;
     if prepare(&source)? != plan { return Err(changed()); }
     for (path, bytes) in &plan.files {
@@ -36,7 +30,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool>,
             || fs::read(path).map_err(storage)? != *bytes { return Err(changed()); }
         fs::remove_file(path).map_err(storage)?;
     }
-    // Children precede parents; never recurse through a newly introduced entry.
     for path in &plan.directories {
         if !safe_path(source.root(), path, true)? { return Err(changed()); }
         fs::remove_dir(path).map_err(storage)?;
@@ -87,8 +80,6 @@ fn prepare(source: &ValidatedSource) -> io::Result<Cleanup> {
     }
     plan.files.extend(messages.files);
     plan.directories.extend(messages.directories);
-    // Discovery reads session metadata recursively. Refuse duplicate locators
-    // instead of selecting the first matching native ID in another project.
     let mut sessions = Cleanup { files: Vec::new(), directories: Vec::new() };
     collect(root, &root.join("session"), &mut sessions, 0)?;
     let filename = format!("{id}.json");
@@ -114,8 +105,6 @@ fn record(path: &Path, bytes: &[u8]) -> io::Result<Value> {
         io::ErrorKind::InvalidData, "invalid OpenCode cleanup record"))
 }
 
-/// Validate every existing ancestor, including ancestors of absent optional
-/// paths. No symlinks or special files are permitted anywhere in cleanup trees.
 fn safe_path(root: &Path, path: &Path, directory: bool) -> io::Result<bool> {
     if path == root || !path.starts_with(root) { return Err(forbidden()); }
     let mut ancestor = PathBuf::new();

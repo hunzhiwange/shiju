@@ -3,7 +3,6 @@ pub use desktop_provider_apps::{Scope, state::list::Snapshot};
 type Usage = crate::app::components::apps_usage_cards::Cards;
 #[cfg(target_arch = "wasm32")]
 type Usage = ();
-/// Desktop fixes the cross-domain slots; lifecycle logic belongs to provider apps.
 pub(crate) type ListState = desktop_provider_apps::state::list::ListState<
     super::leave::LeaveState,
     crate::app::message::settings::aggregation_pi::Form,

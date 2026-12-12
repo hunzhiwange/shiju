@@ -1,4 +1,3 @@
-//! UI handler domain contracts using real scoped persistence.
 mod ui;
 struct InstanceHost;
 type Host = crate::native_ui::NativeUiHost<InstanceHost>;

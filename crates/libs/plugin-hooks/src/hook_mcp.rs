@@ -1,4 +1,3 @@
-//! Plugin hook protocol implementation.
 use anyhow::{Context, Result};
 use serde_json::Value;
 use anyhow::ensure;

@@ -1,5 +1,3 @@
-// 验证提供商异步任务构建及结果消息载荷保持。
-
 use super::*;
 use serde_json::json;
 

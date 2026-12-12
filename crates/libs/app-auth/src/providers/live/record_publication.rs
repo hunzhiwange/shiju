@@ -1,4 +1,3 @@
-//! Saved provider participation in the existing native publication journal.
 use super::{
     commit::{AppState, ExecutionHostId, PendingTarget, ProviderTransactions},
     recovery::RecoveryOutcome,
@@ -12,7 +11,6 @@ use {
     vw_api_transport::id::TenantScope,
 };
 
-/// Private executor input. Payloads can contain credentials: never log this type.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderRecordChange {
@@ -82,9 +80,6 @@ impl ProviderRecordChange {
     }
 }
 
-/// Implemented by the saved-record owner, using tenant-scoped conditional writes.
-/// Reserve must be idempotent for exactly this intent. Finish must never replace
-/// a foreign reservation or a concurrent edit; unpublished intents only unreserve.
 pub trait ProviderRecordParticipant {
     fn reserve(&self, change: &ProviderRecordChange) -> Result<(), WriteError>;
     fn finish(&self, change: &ProviderRecordChange, published: bool) -> Result<(), WriteError>;
@@ -121,8 +116,6 @@ impl ProviderTransactions {
         )
     }
 
-    /// Authorization is repeated by the executor before selecting this participant.
-    /// Unaware legacy/startup recovery rejects version 10 rather than dropping it.
     pub fn recover_project_record(
         &self,
         scope: &ProjectScope,

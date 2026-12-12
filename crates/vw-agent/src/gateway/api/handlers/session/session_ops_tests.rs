@@ -1,5 +1,3 @@
-// 覆盖会话创建、筛选、状态、待办及实例作用域操作。
-
 use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
@@ -74,7 +72,6 @@ async fn create_session_in(directory: &FsPath, title: &str) -> agent_session::se
         .0
 }
 
-// 同名会话在不同目录中创建，验证筛选、修改和删除始终受实例作用域约束。
 #[test]
 fn session_handlers_are_available() {
     let _ = ui_session_list;

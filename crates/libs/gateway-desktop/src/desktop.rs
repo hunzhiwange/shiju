@@ -1,9 +1,3 @@
-//! Desktop 专用网关接口。
-//!
-//! 本模块集中承载桌面端偏好、工具草稿内容、项目偏好以及
-//! 外部应用打开/文件管理器定位等轻量 API。这里的处理器只负责参数校验、
-//! 存储读写和平台命令分发，不承载业务策略，避免桌面 UI 与底层 agent 逻辑耦合。
-
 use axum::Json;
 use axum::Router;
 use axum::extract::{Extension, Path, Query};
@@ -39,16 +33,6 @@ const DEFAULT_CONFIG_KEY: &str = "default";
 const SERVICE_COMMAND_DELAY_ENV: &str = "VIBEWINDOW_INTERNAL_SERVICE_COMMAND_DELAY_MS";
 const RESTART_COMMAND_DELAY_MS: &str = "900";
 
-/// 构建 desktop API 路由表。
-///
-/// # 返回值
-///
-/// 返回挂载了桌面偏好、工具内容、技能、外部应用与项目偏好端点的 Axum 路由。
-///
-/// # 错误处理
-///
-/// 本函数只登记路由，不执行 IO；各端点在自身处理器中将存储或平台命令错误映射为
-/// [`ApiError`]。
 pub fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -202,7 +186,6 @@ fn detach_command(command: &mut Command) {
 #[cfg(not(unix))]
 fn detach_command(_command: &mut Command) {}
 
-/// Mount behind the gateway's authenticated user middleware.
 pub fn preferences_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new().route("/desktop/preferences", get(preferences_get).patch(preferences_patch))
 }
@@ -252,7 +235,6 @@ fn preferences_patch_in_store(
                         .filter(|(key, _)| key.as_str() != COMPOSER_MODES_BY_USER)
                         .map(|(key, value)| (key.clone(), value.clone()))
                         .partition(|(key, _)| USER_PREFERENCE_KEYS.contains(&key.as_str()));
-                    // Merge the shared and account fields in a single settings transaction.
                     if !personal.is_empty() {
                         let mut users = current
                             .get(COMPOSER_MODES_BY_USER)
@@ -326,7 +308,6 @@ fn merge_preferences_patch(current: &mut Value, patch: &Value) {
     };
 
     for (k, v) in patch_obj {
-        // `null` 在偏好补丁里表示删除键，便于前端恢复默认值而不引入额外协议字段。
         if v.is_null() {
             obj.remove(k);
         } else if k == gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY {
@@ -334,7 +315,6 @@ fn merge_preferences_patch(current: &mut Value, patch: &Value) {
             let tabs: Vec<_> = entries.iter()
                 .filter_map(gateway_desktop_settings::SavedTab::from_preference)
                 .collect();
-            // Only a deliberate empty list clears the previous layout.
             if entries.is_empty() || !tabs.is_empty() {
                 obj.insert(k.clone(), serde_json::json!(tabs));
             }
@@ -739,7 +719,6 @@ fn decode_file_url_path(path_or_url: &str) -> String {
         .unwrap_or_else(|_| raw.to_string());
     #[cfg(not(windows))]
     {
-        // macOS/Linux 的 file:///foo 在去前缀后会丢掉根斜杠，这里显式补回绝对路径语义。
         let has_file_scheme = path_or_url.starts_with("file://");
         let has_triple_slash = path_or_url.starts_with("file:///");
         if has_file_scheme && has_triple_slash && !decoded.starts_with('/') {
@@ -1030,7 +1009,6 @@ fn open_project_path_in_external(path: &str, target: &str) -> Result<(), String>
     }
 }
 
-// Probes execute on the authenticated gateway host, never on the UI host.
 fn acp_probes()
 -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>
 {

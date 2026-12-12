@@ -94,7 +94,6 @@ fn acp_platform_cursor_contract() {
                 _ => json!([]),
             }
         );
-        // Only authenticated Chat Completions requests reach the fixture counter.
         assert!(turn["model_requests"].as_u64().unwrap() > calls.len() as u64);
     }
 }

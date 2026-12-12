@@ -1,5 +1,3 @@
-//! Official quota for a managed Codex account, independent of provider bindings.
-
 use std::sync::{Arc, OnceLock};
 
 use axum::{

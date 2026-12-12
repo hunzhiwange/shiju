@@ -1,4 +1,3 @@
-//! 动态工具宿主兼容门面。
 use super::GatewayClient;
 pub use gateway_host_tools::GatewayHostToolsClient;
 use vw_api_tools::{DynamicToolCallRequest, DynamicToolHostBinding, DynamicToolResponse, ReplaceDynamicToolsRequest, ReplaceDynamicToolsResponse};

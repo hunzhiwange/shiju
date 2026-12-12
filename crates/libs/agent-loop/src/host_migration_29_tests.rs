@@ -1,4 +1,3 @@
-//! Memory, history and credential behavior owned by the loop domain.
 use crate::context::build_context;
 use crate::core::constants::DEFAULT_MAX_HISTORY_MESSAGES;
 use crate::core::history::{autosave_memory_key, build_native_assistant_history, build_native_assistant_history_from_parsed_calls};

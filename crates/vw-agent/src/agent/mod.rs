@@ -1,9 +1,3 @@
-//! 代理定义与运行时的宿主组合。
-//!
-//! 内置代理：
-//! - `main`：唯一交互执行代理
-//! - `researcher`、`coder`、`reviewer`、`explore`：专业委托代理
-
 #[allow(clippy::module_inception)]
 pub mod agent;
 pub use agent_config::catalog;

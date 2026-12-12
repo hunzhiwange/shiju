@@ -1,5 +1,3 @@
-// 验证频道顶层更新仅将匹配消息委派给专用模块。
-
 use super::*;
 use crate::app::App;
 use crate::app::message::settings::ChannelsMessage;

@@ -1,4 +1,3 @@
-//! Session runner implementation; instantiated with the concrete IO host.
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -135,8 +134,6 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
             }
             let grouped_calls = &step_out.tool_calls[group_start..call_index];
             let coordinator = crate::child_agent::coordinator::global_child_agent_coordinator();
-            // One worker must not reclaim the parent permit while another worker
-            // from the same AgentTool group is still waiting to run a child.
             let paused = max_parallel_subagent_calls > 1
                 && grouped_calls.len() > 1
                 && grouped_calls.iter().any(|call| {

@@ -1,4 +1,3 @@
-//! Input/specification tests must never invoke runtime capabilities.
 #![allow(unused_variables)]
 use std::{path::{Path, PathBuf}, sync::Arc};
 use tool_context::{context::ToolUseContext, host::ContextHost, PermissionDecision};

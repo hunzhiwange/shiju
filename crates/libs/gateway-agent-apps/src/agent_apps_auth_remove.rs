@@ -1,5 +1,3 @@
-//! Scoped deletion on the management chain.
-
 use super::{
     auth_access::authorize_auth_account_delete,
     agent_apps_auth_read::PolicyFile,
@@ -43,7 +41,6 @@ pub(super) async fn delete(
     let Query(ScopeQuery { host_id, service }) = query.map_err(|_| AuthErrorCode::InvalidInput)?;
     validate_identity(&host_id).map_err(|_| AuthErrorCode::InvalidInput)?;
 
-    // A started blocking transaction runs to completion even if the caller disconnects.
     tokio::task::spawn_blocking(move || {
         let host = authorize_auth_account_delete(
             policy.0.as_deref(),

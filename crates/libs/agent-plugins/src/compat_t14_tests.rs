@@ -1,5 +1,3 @@
-//! 旧版 MCP 原包经实际文件、发现和合并入口加载。
-
 use crate::PluginDiscoveryOptions;
 use crate::mcp::{
     load_plugin_mcp_declarations_from_path, load_plugin_mcp_servers_from_path,
@@ -356,8 +354,6 @@ fn codex_plugin_compat_t14_reaudits_implicit_default_links() {
     }
 }
 
-// These synchronous fixtures have no tool context or turn snapshot; use the same
-// real discovery branch as the host selection callback without a context.
 fn merge_enabled_plugin_mcp_servers(
     servers: &mut Vec<McpServer>,
     options: &PluginDiscoveryOptions,

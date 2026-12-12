@@ -343,7 +343,6 @@ fn cc04_concurrency_replan_to_noop_cleans_staging() {
         )
         .unwrap();
     assert_eq!(fs::read(live.path().join("config")).unwrap(), br#"{"key":"new","user":42}"#);
-    // No rename: preserve the external file including its permissions.
     assert_eq!(
         fs::metadata(live.path().join("config")).unwrap().permissions().mode() & 0o777,
         0o640

@@ -1,4 +1,3 @@
-//! 助手工具块的稳定去重，原始内容与缓存元数据共用同一入口。
 use super::ParsedChatBlock;
 use crate::render_cache::ToolBlockRenderMetadata;
 use desktop_chat_tools::tools::tool_parse::{
@@ -40,7 +39,6 @@ pub fn deduped_tool_last_indices_with_metadata(
     tool_last
 }
 
-/// Host-owned renderers consume this sequence; grouping and block indices stay here.
 pub enum BodyPart {
     Think {
         block_idx: usize,
@@ -63,7 +61,6 @@ pub enum BodyPart {
     },
 }
 
-/// Facts supplied by the owning text, reasoning and permission surfaces.
 #[derive(Default)]
 pub struct BlockPresentation {
     pub show_think: bool,
@@ -87,7 +84,6 @@ pub fn assistant_body_sequence(
     let mut explore = Vec::new();
     let mut force_running = false;
     fn flush(result: &mut Vec<BodyPart>, commands: &mut Vec<CommandItem>) {
-        // Keep empty flushes: host rendering retains the original call order.
         result.push(BodyPart::Commands(std::mem::take(commands)));
     }
     fn close(

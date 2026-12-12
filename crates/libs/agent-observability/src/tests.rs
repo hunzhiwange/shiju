@@ -1,8 +1,3 @@
-//! 观测后端工厂的配置解析测试。
-//!
-//! 本文件验证公开配置值到具体 `Observer` 实现的映射关系，尤其是未知后端、
-//! 空字符串和未启用 feature 时的安全回退行为。
-
 use super::*;
 
 #[test]
@@ -39,7 +34,6 @@ fn factory_otel_returns_otel() {
         ..ObservabilityConfig::default()
     };
     let expected = if cfg!(feature = "observability-otel") { "otel" } else { "noop" };
-    // OTEL feature 未启用时显式回退到 noop，避免配置存在却隐式创建不可用 exporter。
     assert_eq!(create_observer(&cfg).name(), expected);
 }
 

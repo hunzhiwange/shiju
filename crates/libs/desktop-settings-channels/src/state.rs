@@ -1,5 +1,3 @@
-//! 维护系统设置状态及其按领域拆分的派生逻辑。
-
 use std::{
     collections::{BTreeSet, HashMap},
     path::PathBuf,
@@ -174,7 +172,6 @@ pub struct ChannelExecutionChoices {
 }
 
 #[derive(Debug, Clone)]
-/// 表示 ChannelsSettingsState 相关的应用状态或派生数据。
 pub struct ChannelsSettingsState {
     pub execution_provider: std::collections::BTreeMap<String, String>,
     pub execution_choices: std::collections::BTreeMap<String, ChannelExecutionChoices>,
@@ -210,7 +207,6 @@ pub struct ChannelsSettingsState {
     pub wechat_instances: Vec<config_channel_services::WeChatInstanceConfig>,
     pub message_timeout_secs: u32,
     pub active_tab: ChannelsSettingsTab,
-    /// None identifies the default card; Some identifies a named instance by its row index.
     pub(crate) expanded_instances: HashMap<String, BTreeSet<Option<usize>>>,
     pub save_error: Option<String>,
     pub qr_flow: ChannelQrFlowState,

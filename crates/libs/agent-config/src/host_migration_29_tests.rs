@@ -105,7 +105,6 @@ fn agent_catalog_keeps_all_backends_without_installed_clis() {
         assert_eq!(catalog["acp-snow"].runtime, AgentRuntime::Acp { backend: "snow".into() });
         return;
     }
-    // Isolate executable lookup from this process and the developer's installed CLIs.
     let empty_home =
         std::env::temp_dir().join(format!("shiju-catalog-empty-{}", std::process::id()));
     std::fs::create_dir_all(&empty_home).unwrap();

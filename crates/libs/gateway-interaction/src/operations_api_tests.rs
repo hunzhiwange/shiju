@@ -1,5 +1,3 @@
-//! 集成、记忆与诊断运维接口的线协议测试。
-
 use serde_json::json;
 
 use crate::test_support;

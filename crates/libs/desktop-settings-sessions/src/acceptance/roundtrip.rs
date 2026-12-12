@@ -11,7 +11,6 @@ pub async fn roundtrip(
     send(state, Archive::Refresh).await;
     assert_eq!(state.sessions.len(), 1178);
     let row = state.sessions[0].clone();
-    // Persist archive through the real HTTP client before listing and restoring.
     let _: session_info::Info = gateway_session::GatewaySessionClient::new(client.transport().clone())
         .session_update(
             &row.id,

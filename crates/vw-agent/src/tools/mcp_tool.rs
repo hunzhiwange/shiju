@@ -1,4 +1,3 @@
-//! MCP tool composition using the application's scoped session services.
 pub type McpTool = tool_mcp::mcp_tool::McpTool<super::context::AgentContextHost>;
 pub use tool_mcp::mcp_tool::{mcp_tool_id, mcp_tools_to_specs, discover_mcp_tool_specs};
 

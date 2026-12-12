@@ -1,4 +1,3 @@
-//! Diagnostic submission and polling; probes and credentials stay on the execution host.
 use super::{AgentAppsSettingsError, GatewayAppDiagnosticsClient};
 use serde::{Serialize, de::DeserializeOwned};
 use {
@@ -12,7 +11,6 @@ use {
 };
 
 impl GatewayAppDiagnosticsClient {
-    /// Read host-normalized candidates and their sources without probing or saving drafts.
     pub async fn diagnostic_endpoint_candidates(
         &self,
         scope: &DiagnosticScopeQuery,
@@ -29,8 +27,6 @@ impl GatewayAppDiagnosticsClient {
         .await
     }
 
-    /// Submit one probe batch. Acceptance identifies a job, not a successful probe.
-    /// An ambiguous failure must not be retried automatically.
     pub async fn diagnostic_start(
         &self,
         scope: &DiagnosticScopeQuery,
@@ -40,7 +36,6 @@ impl GatewayAppDiagnosticsClient {
         self.diagnostic_request(reqwest::Method::POST, &["jobs"], scope, Some(request), token).await
     }
 
-    /// Read the original task's progress and partial/final evidence in its authorized scope.
     pub async fn diagnostic_status(
         &self,
         scope: &DiagnosticScopeQuery,
@@ -50,8 +45,6 @@ impl GatewayAppDiagnosticsClient {
         self.diagnostic_job(scope, task_id, token, false).await
     }
 
-    /// Request cleanup. Only `Cancelled` confirms cleanup has finished; keep polling
-    /// a `Cancelling` snapshot. Terminal jobs retain their server-issued state.
     pub async fn diagnostic_cancel(
         &self,
         scope: &DiagnosticScopeQuery,

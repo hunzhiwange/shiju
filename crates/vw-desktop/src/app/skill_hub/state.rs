@@ -1,4 +1,3 @@
-//! 领域状态重导出与桌面跨域账号清理。
 pub(crate) use desktop_skill_hub::skill_hub::*;
 
 impl crate::app::App {

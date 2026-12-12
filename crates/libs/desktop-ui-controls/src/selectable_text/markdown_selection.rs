@@ -1,5 +1,3 @@
-//! One mouse selection across the text fragments in a rendered Markdown body.
-
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -16,7 +14,6 @@ use iced::{
 
 use crate::text_editor_context_menu::{TextContextAction, TextContextEffect};
 use desktop_i18n::I18n;
-/// Explicit widget events mapped by the host, without access to application state.
 pub trait SelectionMessage: Clone {
     fn none() -> Self;
     fn copy(text: String) -> Self;
@@ -113,7 +110,6 @@ pub fn read_only_area<'a, Message: SelectionMessage + 'a>(
     })
 }
 
-/// Groups read-only fragments in a widget tree into one independent selection.
 pub fn read_only_block<'a, Message: SelectionMessage + 'a>(
     content: Element<'a, Message>,
     selection: Selection,
@@ -128,7 +124,6 @@ pub fn read_only_block<'a, Message: SelectionMessage + 'a>(
     })
 }
 
-/// Reuses Markdown hit testing and highlights for plain text with an optional bold title.
 pub fn selectable_titled_text<'a, Message: SelectionMessage + 'a>(
     title: &'a str,
     body: impl Into<std::borrow::Cow<'a, str>>,
@@ -167,7 +162,6 @@ pub fn selectable_titled_text<'a, Message: SelectionMessage + 'a>(
     })
 }
 
-/// Select or copy plain text while reusing the chat menu and its search actions.
 pub fn selectable_readonly_text<'a, Message: SelectionMessage + 'a>(
     value: impl Into<std::borrow::Cow<'a, str>>,
     width: Length,
@@ -409,7 +403,6 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
         }
         self.selection.0.set(state.gesture);
 
-        // Let pressed buttons reset on release without treating a text drag as a click.
         let child_cursor = if is_block
             && state.press.is_some()
             && state.gesture.dragged

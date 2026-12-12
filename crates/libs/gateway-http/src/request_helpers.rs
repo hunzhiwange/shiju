@@ -1,5 +1,3 @@
-//! 网关客户端请求辅助模块，封装同步 HTTP 请求、JSON 解析和统一错误映射。
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -83,9 +81,6 @@ impl GatewayTransport {
         parse_json_response("PUT", &self.endpoint, path, response).await
     }
 
-    /// 删除 empty 数据。
-    ///
-    /// 删除失败会通过 I/O 错误返回给调用方，避免静默丢失状态。
     pub async fn delete_empty(
         &self,
         path: &str,
@@ -105,9 +100,6 @@ impl GatewayTransport {
         Ok(())
     }
 
-    /// 删除 json 数据。
-    ///
-    /// 删除失败会通过 I/O 错误返回给调用方，避免静默丢失状态。
     pub async fn delete_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -160,9 +152,6 @@ impl GatewayTransport {
     }
 }
 
-/// 提供 get json blocking 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_json_blocking<T: DeserializeOwned>(
     endpoint: &GatewayEndpoint,

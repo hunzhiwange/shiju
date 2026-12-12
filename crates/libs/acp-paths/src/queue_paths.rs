@@ -1,5 +1,3 @@
-//! 队列目录、锁文件与套接字路径的统一计算。
-
 use std::env;
 use std::path::{Path, PathBuf};
 

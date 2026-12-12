@@ -1,5 +1,3 @@
-//! 文本编辑器组件的上下文菜单或滚动面板控件。
-
 use iced::advanced::layout;
 use iced::advanced::overlay;
 use iced::advanced::renderer;
@@ -132,7 +130,6 @@ where
     Element::new(WheelInterceptor { content: content.into(), on_scroll: Some(Box::new(on_scroll)) })
 }
 
-/// 阻止嵌套控件消费鼠标滚轮或触摸板事件，让外层滚动区域继续处理。
 pub fn pass_wheel_to_parent<'a, Message, Theme, Renderer>(
     content: impl Into<Element<'a, Message, Theme, Renderer>>,
 ) -> Element<'a, Message, Theme, Renderer>

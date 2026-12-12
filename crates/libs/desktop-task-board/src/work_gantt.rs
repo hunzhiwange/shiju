@@ -1,5 +1,3 @@
-//! Calendar geometry for the task board Gantt view.
-
 use crate::work_views::GanttZoom;
 use chrono::{Datelike, NaiveDate};
 use desktop_task_model::{StatusRole, Task, TaskWorkflow, default_task_workflow};
@@ -18,7 +16,6 @@ pub struct TaskSpan {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Timeline {
     pub first_day: i32,
-    /// Exclusive upper bound, including the padding after the last task date.
     pub end_day: i32,
     pub today_day: i32,
     pub day_width: f32,
@@ -110,7 +107,6 @@ impl Timeline {
         (i64::from(day) - i64::from(self.first_day)) as f32 * self.day_width
     }
 
-    /// Returns the days intersecting a horizontal viewport, expressed in calendar ordinals.
     pub fn visible_days(self, left: f32, width: f32) -> Range<i32> {
         if !left.is_finite() || !width.is_finite() || width <= 0.0 {
             return self.first_day..self.first_day;

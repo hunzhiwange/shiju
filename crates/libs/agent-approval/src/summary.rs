@@ -1,4 +1,3 @@
-/// 生成工具参数的简短可读摘要。
 pub(super) fn summarize_args(args: &serde_json::Value) -> String {
     match args {
         serde_json::Value::Object(map) => {

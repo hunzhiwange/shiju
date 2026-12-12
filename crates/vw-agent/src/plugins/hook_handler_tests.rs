@@ -1,4 +1,3 @@
-//! Actual application host binds trusted command handlers into its runner.
 #[cfg(unix)]
 #[tokio::test]
 async fn plugin_hook_host_registers_and_cancels() {

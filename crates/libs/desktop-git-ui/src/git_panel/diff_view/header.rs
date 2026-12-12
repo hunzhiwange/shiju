@@ -1,16 +1,3 @@
-//! Diff 视图头部组件模块
-//!
-//! 本模块提供 Git diff 视图的头部构建功能，包括：
-//! - 构建包含标题和增删统计的头部内容
-//! - 根据增删行数动态设置头部背景颜色
-//! - 支持可选的关闭按钮
-//!
-//! 头部显示效果：
-//! - 仅删除：淡红色背景
-//! - 仅新增：淡绿色背景
-//! - 新增+删除：淡黄色背景
-//! - 无变化：默认背景
-
 use iced::widget::{Space, container, row, text};
 use iced::{Background, Border, Color, Element, Length};
 
@@ -133,7 +120,6 @@ fn diff_stat_badge<'a, Message: 'a>(token: String, positive: bool) -> Element<'a
     .into()
 }
 
-/// 构建差异标题与增删统计，按钮由调用者提供以保留原有消息类型与样式。
 pub fn build_diff_header<Message: 'static>(
     title: String,
     insertions: usize,
@@ -141,7 +127,6 @@ pub fn build_diff_header<Message: 'static>(
     close_control: Option<Element<'static, Message>>,
     fullscreen_button: Option<Element<'static, Message>>,
 ) -> Element<'static, Message> {
-    // 格式化增删统计标记
     let plus_token = format!("+{}", insertions);
     let minus_token = format!("-{}", deletions);
 
@@ -155,9 +140,7 @@ pub fn build_diff_header<Message: 'static>(
             .into()
     });
 
-    // 构建完整的头部内容
     let header_content: Element<'static, Message> = if let Some(close_control) = close_control {
-        // 有关闭按钮的情况：标题 + 统计 + 填充空间 + 关闭按钮
         let title = container(
             text(title_display)
                 .size(12)
@@ -170,12 +153,10 @@ pub fn build_diff_header<Message: 'static>(
 
         let mut r = row![title].spacing(10).width(Length::Fill).align_y(iced::Alignment::Center);
 
-        // 添加统计信息（如果存在）
         if let Some(stats) = stats {
             r = r.push(stats);
         }
 
-        // 添加弹性空间、全屏按钮和关闭按钮
         r = r.push(Space::new().width(Length::Fill));
         if let Some(fullscreen_button) = fullscreen_button {
             r = r.push(fullscreen_button);
@@ -183,7 +164,6 @@ pub fn build_diff_header<Message: 'static>(
         r = r.push(close_control);
         r.into()
     } else {
-        // 无关闭按钮的情况：仅标题 + 统计
         let title = container(
             text(title_display)
                 .size(12)
@@ -196,7 +176,6 @@ pub fn build_diff_header<Message: 'static>(
 
         let mut r = row![title].spacing(10).width(Length::Fill).align_y(iced::Alignment::Center);
 
-        // 添加统计信息（如果存在）
         if let Some(stats) = stats {
             r = r.push(stats);
         }
@@ -210,7 +189,6 @@ pub fn build_diff_header<Message: 'static>(
     header_content
 }
 
-/// 根据增删统计与明暗主题包装差异标题。
 pub fn wrap_diff_header<Message: 'static>(
     header_content: Element<'static, Message>,
     insertions: usize,

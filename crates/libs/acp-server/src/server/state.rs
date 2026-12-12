@@ -1,12 +1,9 @@
-//! 单条 Agent 连接的初始化与会话绑定状态。
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::backend::{BackendCancelHandle, BackendHistoryEntry};
 
-/// 已验证且只属于当前连接的会话绑定。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionBinding {
     backend_session_id: String,
@@ -23,17 +20,14 @@ impl SessionBinding {
         Self { backend_session_id, cwd, history }
     }
 
-    /// 返回宿主原生会话 ID。
     pub fn backend_session_id(&self) -> &str {
         &self.backend_session_id
     }
 
-    /// 返回规范化工作目录。
     pub fn cwd(&self) -> &Path {
         &self.cwd
     }
 
-    /// 返回已完成归属校验的历史。
     pub fn history(&self) -> &[BackendHistoryEntry] {
         &self.history
     }

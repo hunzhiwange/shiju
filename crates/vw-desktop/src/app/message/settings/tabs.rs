@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use crate::app::components::system_settings::{
     SETTINGS_CONTENT_SCROLL, SETTINGS_NAVIGATION_SCROLL, SystemTab, reveal_field,
 };

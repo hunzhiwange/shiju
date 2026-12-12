@@ -100,7 +100,6 @@ fn cc_apps_account_launch_isolation_codex_material_and_failure_cleanup() {
     );
     let path = std::fs::read_to_string(root.path().join("private-path")).unwrap();
     assert!(!std::path::Path::new(&path).exists());
-    // Discarding prepared material and a spawn failure both remove the private profile.
     let launch = prepare_account_launch(
         AppId::Codex,
         codex_auth(),

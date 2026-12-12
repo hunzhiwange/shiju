@@ -1,4 +1,3 @@
-//! 知识客户端兼容门面保留租户上下文。
 use crate::client::test_support;
 use vw_api_transport::id::{COMPANY_ID_HEADER, PLATFORM_ID_HEADER};
 

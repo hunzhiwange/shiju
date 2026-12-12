@@ -457,7 +457,6 @@ async fn listen_ws_uses_fallback_text_when_image_download_fails() {
     .await;
     let mut endpoint =
         TestHttpServer::spawn(200, json!({"code": 0, "data": {"URL": ws_url}})).await;
-    // 指向已关闭端口，使图片下载所需的 token 请求立即失败，触发回退文本分支。
     let channel = test_channel(false).with_api_base("http://127.0.0.1:1".to_string());
     let (tx, mut rx) = mpsc::channel(2);
 
@@ -482,7 +481,6 @@ async fn listen_ws_skips_group_post_when_bot_is_not_mentioned() {
         let initial = next_ws_message(&mut ws).await;
         assert_ping_message(&initial, 0);
 
-        // 群聊 post 未 @ 机器人，应被跳过。
         ws.send(event_frame(
             2,
             "",
@@ -497,7 +495,6 @@ async fn listen_ws_skips_group_post_when_bot_is_not_mentioned() {
         let skipped_ack = next_ws_message(&mut ws).await;
         assert_ack_message(&skipped_ack);
 
-        // 后续 p2p 文本应正常分发，证明上一条被跳过而非阻塞。
         ws.send(event_frame(3, "", text_event("ou_allowed", "delivered", "private hello")))
             .await
             .unwrap();
@@ -528,16 +525,14 @@ async fn listen_ws_breaks_when_downstream_channel_is_closed() {
         ws.send(event_frame(2, "", text_event("ou_allowed", "closed", "dropped"))).await.unwrap();
         let ack = next_ws_message(&mut ws).await;
         assert_ack_message(&ack);
-        // 不主动关闭，等待客户端因发送失败而断开。
         let _ = next_ws_message(&mut ws).await;
     })
     .await;
     let mut endpoint =
         TestHttpServer::spawn(200, json!({"code": 0, "data": {"URL": ws_url}})).await;
-    // 指向已关闭端口，避免后台 ack 反应任务触达真实网络。
     let channel = test_channel(false).with_api_base("http://127.0.0.1:1".to_string());
     let (tx, rx) = mpsc::channel(1);
-    drop(rx); // 关闭接收端，使 tx.send 失败并触发 break。
+    drop(rx);
 
     channel.listen_ws_with_endpoint_base(tx, &endpoint.base_url).await.unwrap();
     let _ = endpoint.next_request().await;
@@ -550,8 +545,6 @@ async fn listen_ws_sends_interval_ping_after_server_configured_floor() {
         let initial = ws.next().await.unwrap().unwrap();
         assert_ping_message(&initial, 0);
 
-        // 真实套接字需要运行中的时钟，避免自动推进时间抢先触发连接超时。
-        // 服务端给出的 1 秒间隔必须被提升到 10 秒，不能提前发送。
         assert!(tokio::time::timeout(Duration::from_secs(9), ws.next()).await.is_err());
         let interval = tokio::time::timeout(Duration::from_secs(6), ws.next())
             .await

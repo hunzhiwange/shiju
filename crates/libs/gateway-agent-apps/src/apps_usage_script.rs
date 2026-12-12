@@ -1,5 +1,3 @@
-//! Authorized usage settings and isolated script trials.
-
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use axum::{
@@ -395,8 +393,6 @@ struct TrialInputs {
     api_key: Option<String>,
 }
 
-/// Cancel work when the HTTP subscriber drops. The runtime also polls this
-/// operation from blocking QuickJS workers.
 struct TrialOperation(Operation);
 
 impl Drop for TrialOperation {

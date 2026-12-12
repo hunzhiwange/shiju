@@ -1,4 +1,3 @@
-//! 员工视图与任务看板更新的集成测试。
 use crate::app::{App, task::{WorktreeSlotSnapshot, WorktreePoolSnapshot, WorktreeState}};
 fn test_app() -> App { App::new().0 }
 fn slot(id: &str, state: WorktreeState) -> WorktreeSlotSnapshot {

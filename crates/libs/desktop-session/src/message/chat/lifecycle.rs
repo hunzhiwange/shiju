@@ -1,4 +1,3 @@
-//! 会话草稿、排队与一次请求的生命周期转换。
 use super::request::{ChatSendBehavior, DispatchKind, QueueItem};
 use super::session::compose_query_with_attachments;
 use crate::session::agent::{SessionDraft, SessionRuntimeState};
@@ -58,8 +57,6 @@ pub struct PreparedRequest {
     pub appended_user_idx: Option<usize>,
 }
 
-// The desktop persists its stopped-recovery notice in Chinese and localizes it at display time.
-// Keep the notice in the transcript, including when continuing sessions saved by older builds.
 fn is_stopped_recovery_notice(message: &ChatMessage) -> bool {
     if message.role != session_ui_types::ChatRole::System || message.model.is_some() {
         return false;
@@ -88,8 +85,6 @@ pub fn prepare_request<R>(
     message_ids: &mut Vec<Option<String>>,
     request_started_ms: u64,
 ) -> PreparedRequest {
-    // 主动停止后续接（包括队列中的“立刻引导”）保留已显示的历史。
-    // 只有普通失败/取消重试才回到草稿的上一稳定边界。
     if item.send_behavior == ChatSendBehavior::StopAndSend {
         let history_len = chat.len();
         if let Some(draft) = runtime.draft.as_mut() {
@@ -103,8 +98,6 @@ pub fn prepare_request<R>(
             item.full_access_enabled = runtime.full_access_enabled;
         }
         item.root = Some(draft.directory);
-        // Failed first responses are still conversation history. Only an explicit
-        // versioned history edit may remove them; retrying a draft must append.
     }
     let mut request_history = item.request_history_override.clone().unwrap_or_else(|| chat.clone());
     request_history.retain(|message| !is_stopped_recovery_notice(message));
@@ -280,7 +273,6 @@ pub fn dispatch<R>(
     }
 }
 
-/// 项目异步解析只允许恢复发起时仍活动的草稿。
 pub fn pending_project_is_current(
     selected_project: Option<&str>,
     project: &str,

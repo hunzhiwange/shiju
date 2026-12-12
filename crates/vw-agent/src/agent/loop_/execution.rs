@@ -1,4 +1,3 @@
-//! Concrete host binding for the shared execution orchestration.
 #[cfg(test)]
 use super::parsing::ParsedToolCall;
 #[cfg(test)]

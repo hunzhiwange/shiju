@@ -1,5 +1,3 @@
-//! 会话 API 兼容转发。
-
 use serde::de::DeserializeOwned;
 
 

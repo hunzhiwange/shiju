@@ -83,7 +83,6 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
         })
         && comment_editor_menu_position(state, &target).is_none();
 
-    // The empty overlay observes outside presses while the clicked control still receives them.
     PointBelowOverlay::new(card, Space::new())
         .show(dismiss_on_outside)
         .capture_outside_click(false)
@@ -500,7 +499,6 @@ pub(super) fn thread<'a>(
     let editable = !task.archived && !task.deleted;
     let resolved = comment.resolved_at_ms.is_some();
     let expanded = state.expanded_resolved_threads.contains(&comment.id);
-    // Iced's keyed timeline diffs entry roots without checking their widget tags.
     let mut thread = column![].width(Length::Fill);
     if resolved {
         thread = thread.push(resolved_summary(app, i18n, comment, replies, expanded, selection));

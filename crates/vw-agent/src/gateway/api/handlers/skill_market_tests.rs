@@ -1,4 +1,3 @@
-//! Real application tool invocation after the domain-owned signed fixture install.
 use crate::app::agent::tools::{SkillTool, Tool, ToolUseContext, scope_tool_use_context};
 use axum::http::StatusCode;
 use serde_json::json;

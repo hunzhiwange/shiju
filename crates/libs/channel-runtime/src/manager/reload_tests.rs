@@ -1,4 +1,3 @@
-//! 重载和取消必须释放监听器持有的真实 socket，避免端口泄漏与重复消费。
 use super::*;
 use std::net::SocketAddr;
 

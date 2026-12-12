@@ -1,4 +1,3 @@
-# Repository-authored MIT fixture. Only the caller-selected sandbox output is written.
 import json
 import sys
 from pathlib import Path

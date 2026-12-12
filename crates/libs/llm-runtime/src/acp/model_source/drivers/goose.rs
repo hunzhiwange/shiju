@@ -1,8 +1,6 @@
 use super::AcpLaunchProfile;
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
-    // Only the reviewed v1.57.0 patch accepts this launch flag. An unpatched
-    // binary exits before ACP instead of silently ignoring the model lock.
     anyhow::ensure!(
         profile.config().args.as_slice() == ["acp"],
         "Goose managed model requires the pinned acp argument list"

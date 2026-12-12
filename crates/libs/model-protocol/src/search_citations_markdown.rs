@@ -1,4 +1,3 @@
-// Markdown protection adapted from the frozen cc-switch Responses source.
 fn has_http_url_scheme(value: &str) -> bool {
     value.get(.."http://".len()).is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
         || value
@@ -118,8 +117,6 @@ fn markdown_list_marker_end(line: &[u8], start: usize) -> Option<usize> {
         return None;
     }
 
-    // CommonMark list padding is one to four spaces. Five or more spaces use
-    // one column of list padding and leave an indented-code prefix behind.
     if line[marker_end] == b'\t' {
         return Some(marker_end + 1);
     }
@@ -289,8 +286,6 @@ pub(super) fn markdown_code_scan(text: &str) -> MarkdownCodeScan {
                         fence = None;
                     }
             } else {
-                // A fenced block cannot outlive its blockquote/list container.
-                // Re-process this line as top-level Markdown.
                 fence = None;
             }
         }
@@ -311,9 +306,6 @@ pub(super) fn markdown_code_scan(text: &str) -> MarkdownCodeScan {
             }
             if !handled_as_indented
                 && let Some((new_fence, suffix_start)) = markdown_fence(line) {
-                    // A backtick fence's info string cannot itself contain a backtick.
-                    // Treat such a line as ordinary text instead of masking the rest
-                    // of the response as an unterminated code block.
                     if new_fence.marker != b'`' || !line[suffix_start..].contains(&b'`') {
                         mask[line_start..line_end].fill(true);
                         fence = Some(new_fence);
@@ -338,7 +330,6 @@ pub(super) fn markdown_code_scan(text: &str) -> MarkdownCodeScan {
                 candidate += 1;
                 continue;
             }
-            // Backslashes have no escaping semantics inside a code span.
             if bytes[candidate] != b'`' {
                 candidate += 1;
                 continue;

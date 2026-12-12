@@ -1,4 +1,3 @@
-//! 本机个人工作偏好；同步小文件事务避免跨项目异步结果串写。
 use super::TaskBoardMessage;
 use crate::app::{App, Message};
 use chrono::{Datelike, Local, Months};
@@ -25,7 +24,6 @@ struct ProjectPrefs {
     pinned_task_ids: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     read_task_ids: BTreeSet<String>,
-    // A canonical path can be opened under multiple gateway projects and viewers.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     task_view_history: ProjectViewHistory,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -117,7 +115,6 @@ fn edit_project_prefs(
 ) -> Result<(), desktop_i18n::workflow::Feedback> {
     static WRITE_LOCK: Mutex<()> = Mutex::new(());
     let _guard = WRITE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // 每次先读取：损坏的原文件不能被默认值覆盖。
     let mut all = read(path)?;
     let prefs = all.entry(project.to_owned()).or_insert_with(|| ProjectPrefs {
         sidebar_show_counts: true,
@@ -450,7 +447,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
         Some(dirs) => dirs.config_dir().join("work_views.json"),
         None => return Some(app.show_localized_toast(crate::app::state::ToastKind::Error, "无法定位工作视图配置目录", vec![])),
     };
-    // 文件内以规范路径标识项目；界面标记仍以导航路径索引。
     let identity = project_identity(&project);
     if app.task_board.work_prefs_project.as_ref() != Some(&project) {
         app.task_board.work_display_preferences = Default::default();
@@ -488,7 +484,6 @@ pub(super) fn update(app: &mut App, message: &TaskBoardMessage) -> Option<iced::
                 app.task_board.work_subscriptions = prefs.subscriptions;
             }
             Err(error) => {
-                // 显示读取错误，仍允许当前业务消息继续处理。
                 let _ = app.show_message_toast(crate::app::state::ToastKind::Error, error.message());
             }
         }

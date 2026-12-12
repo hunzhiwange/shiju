@@ -1,5 +1,3 @@
-//! 交互层共享的编排快照与安全 Cron 投影。
-
 use gateway_cron::{CronJobDto, CronRunDto};
 use vw_api_agent_scheduler::AgentSchedulerScopeDto;
 use crate::{
@@ -26,7 +24,6 @@ pub struct OrchestrationSnapshot {
     pub warnings: Vec<String>,
 }
 
-/// 从 canonical Cron 列表复制的安全、定长详情，不保留传输句柄。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CronJobSnapshot {
     owned_id: String,
@@ -136,7 +133,6 @@ impl CronRunSummary {
     }
 }
 
-/// 可直接进入 transcript 的 Cron 详情与历史。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CronDetailView {
     pub job: CronJobSnapshot,

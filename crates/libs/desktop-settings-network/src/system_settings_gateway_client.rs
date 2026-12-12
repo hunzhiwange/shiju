@@ -1,5 +1,3 @@
-//! 系统设置中 gateway client 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help, with_settings_help_modal, HelpRenderer};
 use desktop_i18n::I18n;
@@ -12,7 +10,6 @@ use desktop_ui_controls::number_input::NumberInput;
 use iced::widget::{Space, button, column, container, row, text, text::Wrapping};
 use iced::{Alignment, Color, Element, Length, Theme};
 
-/// 本页实际使用的只读输入；状态由网络领域拥有。
 #[derive(Clone, Copy)]
 pub struct View<'a> {
     pub gateway_client_settings: &'a GatewayClientSettingsState,
@@ -435,7 +432,6 @@ fn view_overlays<'a>(app: View<'a>, dialog: Element<'a, Message>) -> Element<'a,
 #[path = "system_settings_gateway_client_tests.rs"]
 mod system_settings_gateway_client_tests;
 
-/// 返回覆盖层；宿主在已有页面上组合，页面消息无需反向映射。
 pub fn overlay<'a>(app: View<'a>) -> Option<Element<'a, Message>> {
     if !(app.gateway_client_settings.show_help_modal || app.gateway_client_settings.pending_remove_server_id.as_ref().is_some_and(|id| app.gateway_client_settings.servers.iter().any(|s| &s.id == id))) { return None; }
     Some(view_overlays(app, iced::widget::Space::new().width(Length::Fill).height(Length::Fill).into()))

@@ -1,5 +1,3 @@
-//! 工具配置与工具目录。
-
 mod browser;
 mod catalog;
 mod multimodal;

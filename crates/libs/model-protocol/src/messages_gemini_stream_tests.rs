@@ -30,7 +30,6 @@ fn finished() -> Value {
 
 #[tokio::test]
 async fn cc_route_049_messages_gemini_stream_expected_behavior() {
-    // Real finite HTTP upstream; byte chunks split UTF-8 and SSE boundaries.
     use axum::{Router, response::Response, routing::get};
     let input = wire(&[
         json!({"responseId":"reply","modelVersion":"gemini","candidates":[{"index":0,"content":{"parts":[

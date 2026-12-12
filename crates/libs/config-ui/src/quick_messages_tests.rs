@@ -5,7 +5,6 @@ use super::{
     upgrade_legacy_quick_message_actions,
 };
 
-// 迁移只补缺失的内置动作并升级旧类型，绝不能覆盖或复制自定义项。
 #[test]
 fn nonempty_legacy_quick_messages_gain_missing_builtin_git_actions() {
     let defaults = AppSystemSettingsConfig::default();

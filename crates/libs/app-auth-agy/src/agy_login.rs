@@ -1,5 +1,3 @@
-//! AGY OAuth on the authorized macOS execution host.
-
 use super::{
     agy_account::{execution_home, lock_keychain},
     browser_callback::{CallbackChallenge, CallbackCode, LoopbackCallback},
@@ -25,7 +23,6 @@ use {
 };
 
 const CLIENT_ID: &str = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
-// Google installed-app credential embedded in AGY, shared by all installations.
 const CLIENT_SECRET_PARTS: [&str; 2] = ["GOCSPX-", "K58FWR486LdLJ1mLB8sXC4z6qDAf"];
 const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
@@ -42,7 +39,6 @@ pub(super) const KEYCHAIN_ITEM_NOT_FOUND: i32 = -25300;
 
 pub(super) const MANAGED_SERVICE: &str = "shiju.agy.oauth";
 
-/// A host-side login attempt. The browser only receives `response`.
 pub struct AgyLogin {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
@@ -54,7 +50,6 @@ pub struct AgyLogin {
 }
 
 impl AgyLogin {
-    /// The host router determines whether the user's browser shares this loopback.
     pub fn start(
         flows: &AuthFlows,
         scope: AuthAccountScope<'_>,
@@ -64,7 +59,6 @@ impl AgyLogin {
         Self::start_with_lifetime(flows, scope, request, browser_on_execution_host, LOGIN_LIFETIME)
     }
 
-    /// Bind the shared keychain user to the authorized host before opening the listener.
     pub fn start_on_host(
         flows: &AuthFlows,
         scope: AuthAccountScope<'_>,
@@ -306,7 +300,6 @@ impl TokenResponse {
             return Err(AuthErrorCode::UpstreamFailure);
         }
 
-        // Google returned this ID token directly over the fixed HTTPS exchange.
         let identity = token_identity(&id_token).ok_or(AuthErrorCode::UpstreamFailure)?;
 
         let now = utc_now()?;
@@ -386,7 +379,6 @@ fn valid_label(label: &str) -> bool {
 impl ManagedAccount {
     fn save(&self, keychain: &SecKeychain) -> Result<(), AuthErrorCode> {
         let _lock = lock_keychain(&execution_home()?)?;
-        // One keychain record publishes the projection and its material together.
         let payload = serde_json::to_vec(self).map_err(|_| AuthErrorCode::StorageUnavailable)?;
         let id = &self.account.account_id;
         let write = match keychain.find_generic_password(MANAGED_SERVICE, id) {

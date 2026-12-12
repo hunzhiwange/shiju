@@ -1,4 +1,3 @@
-//! 会话列表摘要投影和显式停止请求。
 use session_info::Info;
 
 pub fn apply_summary<'a>(sessions: impl Iterator<Item = &'a mut Info>, info: &Info) {
@@ -92,7 +91,6 @@ pub fn load_snapshot(
     }
 }
 
-/// 仅活动且没有权限保存屏障的会话可消费队首。
 pub fn take_ready_request<R>(
     runtime: &mut crate::session::agent::SessionRuntimeState<R>,
     active: bool,
@@ -111,7 +109,6 @@ pub fn take_ready_request<R>(
     }
 }
 
-/// 取消结算额外清除提交动画，保留已提交的聊天历史。
 pub fn cancel_runtime<R>(runtime: &mut crate::session::agent::SessionRuntimeState<R>) {
     super::stream_events::finish_runtime(runtime, false);
     runtime.request_lifecycle.submit_anim = 0;

@@ -53,8 +53,6 @@ fn acp_platform_corust_agent_contract() {
                 _ => json!([]),
             },
         );
-        // The provider probe only advances after receiving each tool result by its
-        // original model ID on POST /v1/chat/completions.
         assert!(turn["model_requests"].as_u64().unwrap() > calls.len() as u64);
     }
 }

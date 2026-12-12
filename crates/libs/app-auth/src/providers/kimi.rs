@@ -1,4 +1,3 @@
-//! Kimi native TOML nodes. Publication belongs to the shared transaction owner.
 use super::live::write_guard::WriteError;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::OsStr, path::Path};
@@ -12,7 +11,6 @@ fn invalid<T>() -> Result<T, WriteError> {
 fn key_valid(id: &str) -> bool {
     !id.trim().is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)
 }
-/// Native provider keys remain data, never paths or command arguments.
 pub fn validate_identity(id: &str) -> Result<(), WriteError> {
     if !key_valid(id) || matches!(id, "." | "..") || id.contains(['/', '\\']) {
         return invalid();
@@ -127,7 +125,6 @@ pub fn validate(p: &KimiProfile) -> Result<(), WriteError> {
             }
         }
     }
-    // Ensure all extensions can be represented in native TOML (e.g. no null values).
     toml::to_string(&p.declaration).map_err(|_| WriteError::InvalidResource)?;
     Ok(())
 }
@@ -274,7 +271,6 @@ pub fn patch(
         }
     }
     if node.is_none() && previous.is_some_and(official) {
-        // Account/service ownership belongs to the authorization center; never rewrite it here.
         return invalid();
     }
     let removed = |key: &str| {

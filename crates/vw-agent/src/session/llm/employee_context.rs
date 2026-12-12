@@ -1,4 +1,3 @@
-//! Carries the verified employee launch through the synchronous processor and async ACP worker.
 use llm_runtime::acp::host::{EmployeeAcpKind, EmployeeAcpLaunch};
 use session_engine::agent_binding::{EmployeeKind, EmployeeTarget};
 use std::sync::Arc;
@@ -50,7 +49,6 @@ tokio::task_local! {
 }
 
 pub(crate) fn with_processor_launch<T>(launch: Option<Arc<Launch>>, run: impl FnOnce() -> T) -> T {
-    // The processor owns a dedicated thread. Pass an explicit copy to its LLM worker.
     struct Restore(Option<Arc<Launch>>);
     impl Drop for Restore {
         fn drop(&mut self) {

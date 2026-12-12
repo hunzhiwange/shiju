@@ -1,4 +1,3 @@
-//! A private per-process broker for sandboxed aionrs MCP transports.
 use super::process::failure;
 use crate::server::BackendError;
 use agent_client_protocol::McpServer;
@@ -33,7 +32,6 @@ type Approvals = Arc<Mutex<HashMap<String, Approval>>>;
 
 struct Approval {
     arguments: Value,
-    // The reviewed macOS engine does not send the extra metadata.
     call_id: Option<String>,
 }
 
@@ -80,8 +78,6 @@ impl Broker {
         {
             return Err(invalid_mount());
         }
-        // External Linux workers have no reviewed post-exec lock or library closure.
-        // Keep this separate from the model-only engine entry.
         let state = socket.parent().ok_or_else(invalid_mount)?;
         let mut mounts = servers
             .into_iter()
@@ -316,8 +312,6 @@ impl Mount {
             .unwrap_or_default();
         let mut args = server.args;
         if codegraph {
-            // Linux needs a consistent private SQLite snapshot and root remapping;
-            // the macOS symlink-based view cannot be mounted by Bubblewrap.
             let [serve, mcp, path, root, no_watch] = args.as_mut_slice() else {
                 return Err(invalid_mount());
             };
@@ -360,7 +354,6 @@ impl Mount {
             Some("initialize")
                 if !self.initialized && !id.is_null() && body["params"].is_object() =>
             {
-                // The host decides the capabilities advertised to the local process.
                 body["params"]["capabilities"] = json!({});
                 if self.peer.is_none() {
                     self.peer = Some(
@@ -425,8 +418,6 @@ impl Mount {
             else {
                 return Ok(rpc_error(id));
             };
-            // Fixed catalogs only. A paginated or mutable catalog must be fully audited
-            // before it can be advertised by the relay.
             tools.retain(|tool| {
                 tool["name"].as_str().is_some_and(|name| self.tool_policy.allows(&self.name, name))
             });
@@ -458,8 +449,6 @@ impl Mount {
     }
 }
 
-// RustCodeGraph opens SQLite using WAL. Keep its writeable database and sidecars
-// under the private sandbox while resolving source files in the read-only workspace.
 fn prepare_codegraph_workspace(workspace: &Path, scratch: &Path) -> Result<(), BackendError> {
     use std::os::unix::fs::{OpenOptionsExt, symlink};
     let index = workspace.join(".rustcodegraph");
@@ -567,8 +556,6 @@ impl Peer {
             let program_literal = serde_json::to_string(program).map_err(failure)?;
             let workspace_literal = serde_json::to_string(workspace).map_err(failure)?;
             let scratch_literal = serde_json::to_string(scratch).map_err(failure)?;
-            // MCP has no credentials or ambient HOME and cannot start subprocesses,
-            // use the network or write any part of the workspace.
             let policy = format!(
                 r#"(version 1)
 (allow default)
@@ -647,8 +634,6 @@ impl Peer {
             if response.get("id") == Some(id) && response.get("method").is_none() {
                 return Ok(response);
             }
-            // Notifications may be ignored. Server-initiated requests are never
-            // granted access to model sampling, roots or user input.
             if response.get("id").is_some() {
                 return Err(failure("unexpected MCP response"));
             }
@@ -783,7 +768,6 @@ async fn write_response(stream: &mut UnixStream, response: Value) -> Result<(), 
 impl Drop for Peer {
     fn drop(&mut self) {
         if let Some(pid) = self._child.id() {
-            // The restricted launcher owns this session, including setup children.
             unsafe {
                 libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
             }

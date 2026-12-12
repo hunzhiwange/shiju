@@ -1,8 +1,3 @@
-//! Host-owned scheduling; page activity is an intent, never a client timer.
-//!
-//! Keep one schedule per authenticated scan owner for the gateway lifetime.
-//! The host drives `tick` even when no desktop is connected and dispatches the
-//! returned job on its blocking worker using `execute`. No missed ticks queue up.
 use std::{collections::HashMap, time::{Duration, Instant, SystemTime}};
 
 use super::{
@@ -32,8 +27,6 @@ impl ScanSchedule {
         }
     }
 
-    /// Supply preferences loaded by the authenticated host, never path grants.
-    /// Unconfigured sources stay disabled until the host loads their settings.
     pub fn set_source(&mut self, adapter: ScanAdapter, settings: UsageSourceSettings) {
         if self.sources.get(&adapter) != Some(&settings) {
             self.sources.insert(adapter, settings);
@@ -46,8 +39,6 @@ impl ScanSchedule {
         self.paused = paused;
     }
 
-    /// Visibility recovery requests one immediate scan. Repeated heartbeats do
-    /// not reset deadlines or create additional tasks.
     pub fn set_page_active(&mut self, active: bool) {
         if active && !self.page_active { self.page_due = true; }
         self.page_active = active;
@@ -70,9 +61,6 @@ impl ScanSchedule {
         Duration::from_secs(u64::from(seconds))
     }
 
-    /// Call at gateway startup and on a host timer. Monotonic time is injected
-    /// so interval boundaries and suspend/recovery need no real-time waits.
-    /// Deadlines advance to now, skipping missed periods rather than replaying.
     pub fn tick(&mut self, now: Instant, has_enabled_source: bool) -> Result<Option<ScanJob>, ScanJobError> {
         if let Some(job) = self.manual.take() { return Ok(Some(job)); }
         if !has_enabled_source || self.paused || self.preferences.is_some_and(|p| !p.enabled) {
@@ -88,8 +76,6 @@ impl ScanSchedule {
         Ok(Some(job))
     }
 
-    /// Manual synchronization ignores automatic pause, while retaining source
-    /// switches and the same single-flight job and complete-scan timestamp.
     pub fn manual_sync(&mut self, now: Instant) -> Result<ScanJob, ScanJobError> {
         let job = self.jobs.start(&self.owner)?;
         self.last_scan = Some(now);
@@ -98,8 +84,6 @@ impl ScanSchedule {
         Ok(job)
     }
 
-    /// Host dispatch uses this gate for both manual and scheduled jobs. Disabled
-    /// sources are skipped before the callback can discover or open any files.
     pub fn execute(
         &self,
         job: &ScanJob,

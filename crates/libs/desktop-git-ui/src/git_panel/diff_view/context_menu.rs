@@ -1,14 +1,7 @@
-//! Git diff 局部渲染辅助。
-//!
-//! 本模块负责 diff 行、行号、选区、上下文菜单和配色的局部组合。
-
 use iced::widget::{button, column, container, text};
-/// 重新导出 use iced::{Background, Border, Color, Element, Length}，让上层模块通过稳定路径访问。
 use iced::{Background, Border, Color, Element, Length};
 
-/// 重新导出 use desktop_ui_controls::overlays::PointBelowOverlay，让上层模块通过稳定路径访问。
 use desktop_ui_controls::overlays::PointBelowOverlay;
-/// 重新导出 use desktop_ui_controls::right_click_area::RightClickArea，让上层模块通过稳定路径访问。
 use desktop_ui_controls::right_click_area::RightClickArea;
 use super::GitDiffContextMenuState;
 use super::DiffMessage as Message;
@@ -25,9 +18,7 @@ pub fn diff_selection_menu_button_style(
     let is_dark = is_dark_theme(theme);
 
     iced::widget::button::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: match status {
-            // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             iced::widget::button::Status::Pressed => {
                 Some(Background::Color(ext.background.strong.color.scale_alpha(if is_dark {
                     0.34
@@ -35,7 +26,6 @@ pub fn diff_selection_menu_button_style(
                     0.18
                 })))
             }
-            // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             iced::widget::button::Status::Hovered => {
                 Some(Background::Color(ext.background.weak.color.scale_alpha(if is_dark {
                     0.3
@@ -45,9 +35,7 @@ pub fn diff_selection_menu_button_style(
             }
             _ => None,
         },
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 5.0.into() },
-        // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         text_color: theme.palette().text,
         ..Default::default()
     }
@@ -60,28 +48,19 @@ pub fn diff_selection_menu_container_style(
     let is_dark = is_dark_theme(theme);
 
     iced::widget::container::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: Some(Background::Color(if is_dark {
             ext.background.base.color.scale_alpha(0.96)
         } else {
             ext.background.base.color.scale_alpha(0.99)
         })),
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border {
-            // width 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             width: 1.0,
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: ext.background.strong.color.scale_alpha(if is_dark { 0.52 } else { 0.74 }),
-            // radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             radius: 10.0.into(),
         },
-        // shadow 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         shadow: iced::Shadow {
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: Color::BLACK.scale_alpha(if is_dark { 0.20 } else { 0.08 }),
-            // offset 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             offset: iced::Vector::new(0.0, 4.0),
-            // blur_radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             blur_radius: 10.0,
         },
         ..Default::default()
@@ -114,7 +93,6 @@ pub fn diff_context_menu_matches(
     menu.file == file && menu.line == line && menu.is_old == is_old
 }
 
-/// 处理 diff selection menu 对应的局部职责。
 pub fn diff_selection_menu<'a>(
     locale: config_ui::DesktopLocale,
 ) -> Element<'a, Message> {
@@ -166,18 +144,12 @@ pub fn diff_selection_menu<'a>(
     .into()
 }
 
-/// 处理 wrap diff row with context menu 对应的局部职责。
 pub fn wrap_diff_row_with_context_menu<'a, Outer: Clone + 'a>(
     locale: config_ui::DesktopLocale, menu: Option<&GitDiffContextMenuState>,
-    // file_key 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     file_key: &str,
-    // event_line 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     event_line: usize,
-    // event_is_old 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     event_is_old: bool,
-    // row_text 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     row_text: String,
-    // content 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     content: Element<'a, Outer>,
     map: fn(Message) -> Outer,
 ) -> Element<'a, Outer> {
@@ -187,7 +159,6 @@ pub fn wrap_diff_row_with_context_menu<'a, Outer: Clone + 'a>(
     let right_click = Element::new(
         RightClickArea::new(
             content,
-            // Box 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Box::new(move |pos| {
                 map(open_diff_context_menu_message(
                     &file_for_click,
@@ -208,7 +179,6 @@ pub fn wrap_diff_row_with_context_menu<'a, Outer: Clone + 'a>(
     if let Some(menu) = menu
         .filter(|menu| diff_context_menu_matches(menu, &file_for_overlay, event_line, event_is_old))
     {
-        // PointBelowOverlay 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         PointBelowOverlay::new(right_click, diff_selection_menu(locale).map(map))
             .show(is_open)
             .anchor(iced::Point::new(menu.x, menu.y))

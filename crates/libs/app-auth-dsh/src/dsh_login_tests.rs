@@ -237,7 +237,6 @@ async fn auth6_dsh_login_rejects_invalid_or_stale_input() {
         callback_url.query().unwrap()
     )
     .into_bytes();
-    // Exhaust the callback's buffer without leaving unread bytes in the socket.
     incomplete_header.resize(8 * 1024, b'a');
     socket.write_all(&incomplete_header).await.unwrap();
     let mut response = String::new();

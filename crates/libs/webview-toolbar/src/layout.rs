@@ -1,5 +1,3 @@
-//! 独立窗口工具栏与内容区域划分。
-
 pub(crate) const TOOLBAR_REGION_HEIGHT: u32 = 46;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

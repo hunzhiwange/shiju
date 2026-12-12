@@ -1,5 +1,3 @@
-//! 协调识矩技能列表、详情、安装、版本操作与本地缓存同步消息。
-
 use crate::app::skill_hub::{
     CursorPage, ExpertHubSection, InstalledSkill, MarketplaceSkill,
     MineSkillStatus, PackageVersionCacheEntry, Page, PublicDetailMode,
@@ -39,7 +37,6 @@ use desktop_expert_hub::message::{
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-/// 专家中心技能目录、安装向导、版本操作与公共市场的消息集合。
 pub(crate) enum SkillHubMessage {
     Connectors(connectors::ConnectorMessage),
     Knowledge(knowledge::KnowledgeMessage),
@@ -239,7 +236,6 @@ pub(crate) enum SkillHubMessage {
     },
 }
 
-/// 桌面只分派尚未迁移的相邻子域，并映射本域输入/输出。
 pub(crate) fn update(app: &mut App, message: SkillHubMessage) -> Task<Message> {
     let message = match message {
         SkillHubMessage::Connectors(message) => return connectors::update(app, message),

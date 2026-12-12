@@ -1,4 +1,3 @@
-//! Pinned executable identity for the Linux Droid runtime.
 use super::linux_profiles::{Profile, Reviewed};
 use super::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;

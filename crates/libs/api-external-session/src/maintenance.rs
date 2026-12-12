@@ -1,4 +1,3 @@
-//! Maintenance requests identify resources; paths and configuration remain host-owned.
 use vw_api_transport::ProjectScope;
 use vw_api_task::TaskStatus;
 use serde::{Deserialize, Serialize};
@@ -22,7 +21,6 @@ pub enum HistoryMaintenanceAction {
 pub struct HistoryMaintenanceRequest {
     pub target: HistoryMaintenanceTarget,
     pub action: HistoryMaintenanceAction,
-    /// Server-issued generation identity, required for retry and restore.
     pub generation_id: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,11 +42,9 @@ pub struct HistoryMaintenanceProgress {
     pub changed_rollouts: usize,
     pub changed_state_rows: usize,
     pub skipped_reason: Option<String>,
-    /// A persisted operation whose in-process handle was lost on host restart.
     pub interrupted: bool,
 }
 
-/// Persisted intent only; saving never starts migration or restores history.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HistoryOptions {

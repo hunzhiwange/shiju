@@ -1,4 +1,3 @@
-//! Security settings assembly; implementation belongs to desktop-settings-security.
 use crate::app::{App, Message};
 use crate::app::message::SettingsMessage;
 use desktop_settings_security::{SecurityView, security_message::Message as Local};

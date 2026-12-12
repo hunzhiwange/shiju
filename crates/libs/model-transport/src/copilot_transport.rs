@@ -1,4 +1,3 @@
-//! Copilot wire differences; credentials and endpoint selection stay with the owner.
 use axum::http::{HeaderValue, StatusCode, header};
 use serde_json::Value;
 
@@ -7,7 +6,6 @@ pub struct Context {
 }
 
 impl Context {
-    /// Classify before protocol conversion loses tool-result roles.
     pub fn new(body: &Value) -> Self {
         let initiator = if let Some(input) = body.get("input") {
             let classify = |item: &Value| match item["type"].as_str() {
@@ -36,8 +34,6 @@ impl Context {
         Self { initiator }
     }
 
-    /// Called after fresh managed credential resolution. Warmup requests are sent
-    /// normally: no local success, extra network probe, or implicit model downgrade.
     pub fn apply(&self, request: &mut reqwest::Request) -> Result<(), StatusCode> {
         let bytes = request.body().and_then(reqwest::Body::as_bytes).ok_or(StatusCode::BAD_REQUEST)?;
         let mut body: Value = serde_json::from_slice(bytes).map_err(|_| StatusCode::BAD_REQUEST)?;

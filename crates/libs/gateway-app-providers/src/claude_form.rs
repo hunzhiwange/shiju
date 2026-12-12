@@ -1,4 +1,3 @@
-//! Claude Code form routes: authorization precedes record or native file access.
 use super::*;
 
 pub async fn read(

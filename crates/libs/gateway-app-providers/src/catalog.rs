@@ -1,4 +1,3 @@
-//! Tenant catalog and independently authorized host configuration metadata.
 use super::{AppProviderStore, error, store};
 
 mod models_dev;
@@ -57,7 +56,6 @@ async fn read(
     Query(target): Query<Target>,
 ) -> Result<Response, StatusCode> {
     tokio::task::spawn_blocking(move || {
-        // Authorize before opening storage or configuration. No fallback to the client home.
         let home = crate::authorization::provider_config_home(
             policy.0.as_deref(),
             &headers,

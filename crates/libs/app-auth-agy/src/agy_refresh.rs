@@ -1,5 +1,3 @@
-//! Scoped AGY token refresh and native credential reconciliation.
-
 use super::{
     agy_account::{
         AgyNativeTarget, credential_account_id, decode, execution_home, keychain_error,
@@ -17,8 +15,6 @@ use serde_json::{Value, json};
 use std::{fs::File, path::Path};
 use vw_api_app_auth::{AuthCredentialState, AuthErrorCode};
 
-/// Refresh a managed AGY account on its authorized macOS execution host.
-/// The returned access token is private host material.
 pub async fn refresh_account(
     scope: AuthAccountScope<'_>,
     account_id: &str,
@@ -107,7 +103,6 @@ pub(super) async fn refresh_with(
     Ok(tokens.access_token)
 }
 
-// The native quota subprocess can hold a shared lock across an await.
 async fn lock_for_refresh(home: &Path) -> Result<(File, SecKeychain), AuthErrorCode> {
     let home = home.to_path_buf();
     tokio::task::spawn_blocking(move || locked_keychain(&home))
@@ -115,8 +110,6 @@ async fn lock_for_refresh(home: &Path) -> Result<(File, SecKeychain), AuthErrorC
         .map_err(|_| AuthErrorCode::StorageUnavailable)?
 }
 
-/// Absorb a newer native credential for the account already bound by host policy.
-/// Run this blocking operation off the async runtime.
 pub fn reconcile_native_account(
     scope: AuthAccountScope<'_>,
     account_id: &str,

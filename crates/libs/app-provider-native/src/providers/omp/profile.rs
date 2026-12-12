@@ -32,7 +32,6 @@ pub fn declarations(pre: Option<&[u8]>) -> Result<BTreeMap<String, OmpProfile>, 
 pub fn state(pre: Option<&[u8]>) -> Result<OmpState, WriteError> {
     Ok(OmpState { members: declarations(pre)?.into_keys().collect() })
 }
-/// Add never replaces another declaration. IfMember edits cannot enable a disabled row.
 pub fn patch(
     pre: Option<&[u8]>,
     id: &str,

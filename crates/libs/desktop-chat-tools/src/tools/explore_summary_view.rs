@@ -1,12 +1,3 @@
-//! 探索工具摘要视图模块
-//!
-//! 本模块提供了用于展示代码库探索操作摘要的 UI 组件。
-//! 主要功能包括：
-//! - 统计和展示读取、搜索、列出文件等操作的次数
-//! - 提供可展开/折叠的交互式摘要视图
-//! - 支持运行中状态和已完成状态的视觉区分
-//! - 为不同类型的探索工具提供后备视图
-
 use std::collections::HashMap;
 
 use iced::widget::{Space, button, column, container, mouse_area, row, svg, text};
@@ -301,33 +292,6 @@ pub(super) fn latest_explore_items(items: &[ExploreItem]) -> Vec<&ExploreItem> {
         .collect()
 }
 
-/// 创建探索工具的摘要视图
-///
-/// 该函数用于创建一个可交互的探索工具摘要视图，展示代码库探索操作的统计信息。
-/// 支持展开/折叠操作，显示读取、搜索、列出文件等操作的次数统计，
-/// 并根据工具的运行状态（运行中/已完成）提供不同的视觉反馈。
-///
-/// # 参数
-///
-/// * `app` - 应用程序状态引用，用于访问展开状态和悬停状态
-/// * `msg_idx` - 消息索引，用于标识消息在消息列表中的位置
-/// * `group_idx` - 分组索引，用于计算工具的唯一键值
-/// * `items` - 探索项列表，包含所有需要展示的探索工具数据
-///
-/// # 返回值
-///
-/// 如果 `items` 非空，返回 `Some(Element)` 包含完整的摘要视图；
-/// 如果 `items` 为空，返回 `None`。
-///
-/// # 视图结构
-///
-/// 视图包含以下部分：
-/// 1. 标题行：显示"正在探索"或"已探索"，以及操作统计信息
-/// 2. 详细列表：显示每个探索工具的具体视图
-///
-/// # 状态管理
-///
-/// - 悬停状态通过 `app.hovered` 管理
 pub fn tool_explore_summary_view<'a>(
     app: &ExploreInput<'a>,
     msg_idx: usize,
@@ -375,24 +339,21 @@ fn explore_summary_view<'a>(
     closed_by_following_block: bool,
     hover_summary: bool,
 ) -> Option<Element<'a, Message>> {
-    // 空列表直接返回 None
     if items.is_empty() {
         return None;
     }
 
     let latest_items = latest_explore_items(items);
 
-    // 统计各类操作的次数
-    let mut read_count = 0usize; // 读取文件次数
-    let mut search_count = 0usize; // 搜索操作次数
-    let mut ls_count = 0usize; // 列出目录次数
+    let mut read_count = 0usize;
+    let mut search_count = 0usize;
+    let mut ls_count = 0usize;
     let has_running_tool = latest_items
         .iter()
         .any(|item| tool_status_from_raw(&item.raw).as_deref() == Some("running"));
     let has_running =
         explore_summary_is_running(has_running_tool, force_running, closed_by_following_block);
 
-    // 遍历所有探索项，统计操作次数和运行状态
     for item in &latest_items {
         if let Some(name) = tool_name_from_raw(&item.raw) {
             match explore_tool_kind(&name) {
@@ -413,19 +374,14 @@ fn explore_summary_view<'a>(
     .render(app.i18n);
     let summary_text = truncate_chars(summary_text.replace(['\n', '\r'], " ").trim(), 64);
 
-    // 计算工具的唯一标识键
-    // 键的计算基于消息索引和分组索引，运行中和已完成状态使用不同的键
     let group_base_idx = EXPLORE_GROUP_TOOL_IDX.saturating_sub(group_idx.saturating_mul(2));
     let group_running_idx = group_base_idx.saturating_sub(1);
-    // 后续可见块会结束摘要文案上的运行态，但仍沿用运行态槽位来保留展开状态与文本编辑器映射。
-    // 子会话的只读摘要在轮询更新时使用同一槽位，以保留展开状态。
     let use_running_group_slot = hover_summary && (has_running_tool || force_running);
     let group_tool_idx = if use_running_group_slot { group_running_idx } else { group_base_idx };
     let key = ((msg_idx as u64) << 32) | (group_tool_idx as u64);
 
     let expanded = explore_summary_expanded(has_running, key, app.chat_explore_expanded);
 
-    // 获取当前时间，用于动画效果
     let now_ms = app.now_ms;
 
     let title = if has_running {
@@ -484,7 +440,6 @@ fn explore_summary_view<'a>(
             .spacing(7)
             .align_y(Alignment::Center);
 
-    // 创建可交互的头部区域
     let head = container(head_row).width(Length::Fill);
     let head: Element<'a, Message> = if hover_summary {
         mouse_area(head)

@@ -1,8 +1,3 @@
-//! NativeSessionEngine 提示入口的宿主装配契约（由 vw-agent 的 runtime 模块引入）。
-//! 生产实现属于 session-engine::runtime::prompt；此处绑定真实 AgentContextHost，
-//! 验证类型化事件、取消与 worker 生命周期，以及 Unix Shell 的进程归属边界。
-//! runner 仅替代模型调用，不替代宿主上下文、租户作用域或真实进程清理。
-
 use std::time::Duration;
 
 use serde_json::json;
@@ -101,7 +96,6 @@ fn prompt_runtime_emits_typed_tool_lifecycle() {
 }
 
 #[test]
-// 重复取消只改变一次终止状态，不能重复发送完成事件或遗留运行句柄。
 fn prompt_runtime_cancel_is_idempotent() {
     let turn = start_prompt_with_runner(request(), |request, mut emit| {
         let abort = request.abort_token.expect("runtime cancellation token");
@@ -209,7 +203,6 @@ fn shell_session_stop_cancels_owned_processes() {
     let state = host.snapshot(&scope, result.data["process_id"].as_str().unwrap()).unwrap().state;
     let foreign_state =
         host.snapshot(&foreign_scope, foreign.data["process_id"].as_str().unwrap()).unwrap().state;
-    // Always clean up even when the assertion below fails in the red phase.
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(host.cancel(&scope, result.data["process_id"].as_str().unwrap())).unwrap();
     runtime

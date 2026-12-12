@@ -1,5 +1,3 @@
-//! Render and exercise the structured workflow fields through the Iced runtime.
-
 use super::*;
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;

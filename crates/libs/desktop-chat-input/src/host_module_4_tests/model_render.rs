@@ -1,4 +1,3 @@
-//! 中文模型与 ACP 来源控件的真实渲染路径。
 use crate::input_panel::{acp_options, model_views};
 use desktop_settings_providers::state::{ModelSettingsState, ModelSummary, ProviderModelsSummary};
 use iced::{Element, Length};

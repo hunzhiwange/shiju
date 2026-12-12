@@ -1,5 +1,3 @@
-//! 客户端文件管理器边界：网关路径只允许在直连本机时交给本机系统。
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FileManagerAction {
     Reveal,
@@ -20,7 +18,6 @@ pub async fn open_gateway_directory_locally(
     show_gateway_path_locally(endpoint, path, FileManagerAction::OpenDirectory).await
 }
 
-/// 不对远端网关路径做本机探测或系统调用。
 async fn show_gateway_path_locally(
     endpoint: &gateway_endpoint::GatewayEndpoint,
     path: &str,
@@ -36,7 +33,6 @@ async fn show_gateway_path_locally(
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // 原始文件路径不做 URL 解码，保留文件名中的百分号。
         let path = if path.starts_with("file:") {
             let url = url::Url::parse(path).map_err(|_| "无效的文件 URL".to_string())?;
             if url.host_str().is_some_and(|host| host != "localhost")
@@ -60,7 +56,6 @@ async fn show_gateway_path_locally(
     }
 }
 
-/// Reveal an item whose path was selected or materialized by the native client.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn reveal_local_path(path: std::path::PathBuf) -> Result<(), String> {
     show_local_path(path, FileManagerAction::Reveal).await

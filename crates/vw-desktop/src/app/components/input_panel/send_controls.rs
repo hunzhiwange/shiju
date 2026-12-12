@@ -1,4 +1,3 @@
-//! Desktop orchestration and message mapping for send controls.
 use crate::app::{App, Message, message};
 use iced::Element;
 use vw_api_chat_identity::ReasoningEffortDto;

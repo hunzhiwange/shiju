@@ -1,5 +1,3 @@
-//! Skill metadata, discovery and security auditing.
-
 pub mod agent_metadata;
 pub mod audit;
 pub use skill_core::bundled;

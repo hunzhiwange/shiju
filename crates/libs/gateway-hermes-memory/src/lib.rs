@@ -1,4 +1,3 @@
-//! Hermes 记忆与面板的授权网关客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayHermesMemoryClient {
     transport: gateway_http::GatewayTransport,

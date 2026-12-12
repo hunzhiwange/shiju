@@ -155,7 +155,6 @@ async fn mini_companion_settings_cards_render_and_emit_real_selection_events() {
         assert!(
             matches!(messages.as_slice(), [Message::Companion(CompanionAction::TaskPetAvatarSelected(value))] if *value == avatar)
         );
-        // Host integration below separately checks selection update and window ownership.
         app.task_pet_avatar_kind = avatar;
         let (rendered, _) = scene(&app, 800.0, None).await;
         let selected = rendered.bounds("已选择");

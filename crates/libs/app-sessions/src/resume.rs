@@ -1,4 +1,3 @@
-//! Host-side resume material. Never deserialize commands or trust display metadata.
 use super::{
     providers::omp::{self, OmpSessionContext},
     source::SourceRegistry,
@@ -13,8 +12,6 @@ use std::{
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider};
 use vw_api_app_identity::{AppId, AppInstallation, LaunchRequest};
 
-/// Resolved by the authorized execution host for the selected native instance.
-/// `data_dir` is its native configuration directory, not a client override.
 pub struct ResumeContext<'a> {
     pub execution_home: &'a Path,
     pub search_paths: &'a [PathBuf],
@@ -26,8 +23,6 @@ pub struct ResumeContext<'a> {
     pub xdg_cache_home: Option<&'a Path>,
 }
 
-/// Credential-free, non-wire material. Execute directly as argv; terminal adapters
-/// must never concatenate these values into an unquoted shell command.
 pub struct ResumePlan {
     identity: ExternalSessionIdentity,
     program: PathBuf,
@@ -38,7 +33,6 @@ pub struct ResumePlan {
     env: BTreeMap<&'static str, String>,
 }
 impl ResumePlan {
-    /// Produce manual POSIX shell material without ever resolving account secrets.
     pub fn copy_command(&self) -> Result<String, String> {
         if self.identity.provider == SessionProvider::Agy {
             return Err("credential-dependent resume cannot be copied".into());
@@ -87,9 +81,6 @@ impl ResumePlan {
         &self.env
     }
 
-    /// AGY credentials must be resolved from the authorized identity here, on the
-    /// execution host. A failed resolver aborts; no key reaches this plan or DTOs.
-    /// Callers reauthorize/rebuild immediately before executing under their guard.
     #[cfg(unix)]
     pub fn command_with_credentials(
         &self,
@@ -113,9 +104,6 @@ impl ResumePlan {
     }
 }
 
-/// Registry, installation observation and context are server-owned and must be
-/// selected after the gateway grants native-session resume on the target host.
-/// No SessionMeta, command, argv, cwd or credential is accepted from the request.
 pub fn build_resume_plan(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -140,8 +128,6 @@ pub fn build_resume_plan(
             return Err("native session resume is unsupported for this application".into());
         }
     };
-    // The authenticated gateway resolves the source instance's administrator-bound
-    // installation ID; source instance IDs are independent of CLI installation IDs.
     let request = LaunchRequest {
         app_id: app,
         installation_id: installation.id.clone(),
@@ -156,8 +142,6 @@ pub fn build_resume_plan(
         context.authorized_project_roots,
         false,
     )?;
-    // These native resume commands expose no reviewed configuration-directory
-    // argument. Refuse overrides rather than resume a different default instance.
     let default_dir = match identity.provider {
         SessionProvider::Grokbuild => Some(context.execution_home.join(".grok")),
         SessionProvider::Opencode => Some(context.execution_home.join(".config/opencode")),
@@ -167,7 +151,6 @@ pub fn build_resume_plan(
         return Err("native resume does not support this instance directory override".into());
     }
     let id = &identity.session_id.0;
-    // Native IDs are arguments but must not become options in CLI parsers.
     if id.starts_with('-') || id.chars().any(char::is_control) {
         return Err("invalid native resume identifier".into());
     }

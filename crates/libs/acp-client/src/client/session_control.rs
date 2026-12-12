@@ -1,8 +1,3 @@
-//! ACP actor 会话控制命令。
-//!
-//! 本模块承载 actor 收到的 session/new、load、resume 和 session/set_* 控制命令。
-//! actor 主循环只负责分发，具体协议调用和本地状态更新放在这里。
-
 use super::*;
 
 impl AcpClient {
@@ -150,7 +145,6 @@ impl AcpClient {
             || self.managed_cortex()
             || (self.agent_name == "omp" && self.managed_workspace_io())
         {
-            // These engines select the model through ACP config options. Require readback.
             self.confirmed_config_control(&runtime.conn, &session_id, "model", &model)
                 .await?;
             self.store_reusable_session(Some(session_id));

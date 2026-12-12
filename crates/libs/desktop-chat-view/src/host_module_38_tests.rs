@@ -1,7 +1,3 @@
-//! 验证权限弹窗标题与参数摘要的安全提取及回退规则。
-//!
-//! 元数据夹具包含字符串、对象、空值与异常类型，确保标题摘要不会信任任意载荷。
-
 use crate::modals::{permission_modal, question_modal};
 use iced::{Element, Length};
 type Message = ();

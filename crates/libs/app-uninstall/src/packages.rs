@@ -1,4 +1,3 @@
-//! Package previews from authorized host discoveries, never client commands.
 use vw_api_app_identity::{
     AppId,
     AppInstallation,
@@ -14,7 +13,6 @@ pub struct PackageCommand {
     pub env: Vec<(String, String)>,
 }
 
-/// Fresh brew info metadata read by the authorized execution host.
 #[derive(Debug, Clone)]
 pub struct BrewOwnership {
     pub prefix: String,
@@ -25,8 +23,6 @@ pub struct BrewOwnership {
 
 const MANUAL: &str = "manual removal required: package ownership is not verified";
 
-/// Preview only. Executor must rediscover and compare under its write lock.
-/// Managers and ownership metadata must come from the authorized host.
 pub fn preview(
     inst: &AppInstallation,
     managers: &[String],
@@ -62,7 +58,6 @@ pub fn preview(
         args,
         env: Vec::new(),
     };
-    // Formulae can contain node_modules; verify Homebrew ownership first.
     for (marker, cask) in [("/Cellar/", false), ("/Caskroom/", true)] {
         if let Some((prefix, rest)) = real.split_once(marker) {
             let token = rest.split('/').next().ok_or(MANUAL)?;
@@ -95,7 +90,6 @@ pub fn preview(
         }
     }
     if inst.app_id == AppId::Hermes {
-        // Delegate uv environment removal to selected CLI, retaining data.
         return Ok(command(path, vec!["uninstall".into(), "--yes".into()]));
     }
     let package = if inst.app_id == AppId::Omp {
@@ -172,7 +166,6 @@ pub fn preview(
         return Err(MANUAL);
     }
     let target = std::fs::canonicalize(&real).map_err(|_| MANUAL)?;
-    // Windows global launchers are batch/PowerShell shims rather than symlinks.
     let owns_shim = windows
         && (path.ends_with(".cmd") || path.ends_with(".ps1"))
         && std::fs::read_to_string(&path).is_ok_and(|script| {

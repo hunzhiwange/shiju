@@ -31,7 +31,6 @@ impl Parent {
 
     pub(super) fn from_webview(webview: &WebView) -> Option<Self> {
         let mut child = HWND::default();
-        // The controller and the window are owned by this UI thread.
         unsafe {
             webview.controller().ParentWindow(&mut child).ok()?;
             let owner = GetAncestor(child, GA_ROOT);
@@ -53,7 +52,6 @@ impl Parent {
         } else {
             MB_OK | MB_ICONWARNING
         };
-        // Both strings remain null-terminated for the synchronous native dialog.
         let answer = unsafe {
             MessageBoxW(Some(self.0), PCWSTR(message.as_ptr()), PCWSTR(title.as_ptr()), flags)
         };
@@ -70,7 +68,6 @@ impl Parent {
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()
         };
-        // The URL is a single UTF-16 string and no command parameters are supplied.
         unsafe { ShellExecuteExW(&mut request).is_ok() }
     }
 }
@@ -84,8 +81,6 @@ pub fn block_native_external_launches(
     local_site: bool,
 ) -> wry::Result<()> {
     let webview = webview.webview();
-    // Wry's NavigationStarting is for the top-level view. Frames must not
-    // bypass host confirmation, including on older WebView2 runtimes.
     unsafe {
         webview.add_FrameNavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
@@ -102,8 +97,6 @@ pub fn block_native_external_launches(
     }
     .map_err(std::io::Error::other)?;
 
-    // Recent runtimes additionally expose the native external-launch event.
-    // All top-level requests we support are already routed by Wry before it.
     if let Ok(webview) = webview.cast::<ICoreWebView2_18>() {
         unsafe {
             webview.add_LaunchingExternalUriScheme(

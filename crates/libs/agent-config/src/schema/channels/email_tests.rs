@@ -1,5 +1,3 @@
-// 本文件验证邮件渠道元数据及 TLS、端口和收件箱默认值。
-
 use super::email::EmailConfig;
 use crate::traits::ChannelConfig;
 
@@ -10,7 +8,6 @@ fn email_channel_metadata_is_stable() {
 }
 
 #[test]
-// 默认端口与 TLS 组合须一致，避免初始配置产生不安全连接。
 fn email_default_keeps_tls_ports_and_inbox_defaults() {
     let config = EmailConfig::default();
 

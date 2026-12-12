@@ -1,4 +1,3 @@
-//! Node upgrade checks for an installation resolved by the authorized execution host.
 use std::time::Duration;
 use vw_api_app_identity::{
     AppId, AppInstallation, AppInstallationEnvironment as Environment,
@@ -13,9 +12,6 @@ pub enum NodeRequirement {
     Gap { required: String, current: String },
 }
 
-/// Select beside this instance, then the host-resolved PATH fallback. The callback
-/// must inspect files in the same authorized host/environment, including Windows.
-/// A returned path is a probe candidate, never an execution authorization.
 pub fn node_candidate(
     installation: &AppInstallation,
     fallback: Option<&str>,
@@ -39,9 +35,6 @@ fn applicable(installation: &AppInstallation) -> bool {
             .contains("/node_modules/")
 }
 
-/// Always probe afresh; callers must pass the selected instance again immediately
-/// before mutation, under the lifecycle write lock. Unknown remains distinguishable
-/// from satisfied and is allowed by the upstream advisory gate.
 pub async fn update_node_gap(
     client: &reqwest::Client,
     installation: &AppInstallation,
@@ -52,7 +45,6 @@ pub async fn update_node_gap(
         .await
 }
 
-/// Internal metadata boundary, also used by isolated HTTP fixtures.
 pub async fn update_node_gap_at(
     client: &reqwest::Client,
     installation: &AppInstallation,
@@ -107,7 +99,6 @@ fn evaluate_requirement(json: &serde_json::Value, current: &str) -> NodeRequirem
     }
 }
 
-/// Fresh execution-time gate. No cached preview outcome is accepted.
 pub async fn ensure_update_node(
     client: &reqwest::Client,
     installation: &AppInstallation,
@@ -143,8 +134,6 @@ impl Bound {
     }
 }
 
-/// `version` 是否满足 npm 版本范围 `range`。支持比较符、`^`、`~`、x 通配、`a - b` 与 `||`；
-/// 认不出的写法返回 None，调用方按「不确定」放行。
 pub fn node_range_satisfied(range: &str, version: &str) -> Option<bool> {
     let parsed = semver::Version::parse(version.trim().trim_start_matches('v')).ok()?;
     let version = [parsed.major, parsed.minor, parsed.patch];
@@ -166,7 +155,6 @@ fn comparator_set_admits(set: &str, version: Core) -> Option<bool> {
         bounds.extend(comparator(">=", &parse_partial(low)?)?);
         bounds.extend(comparator("<=", &parse_partial(high)?)?);
     } else {
-        // `>= 24` 这种比较符与版本之间带空格的写法也合法。
         let mut pending: Option<&str> = None;
         for token in tokens {
             let (op, rest) = split_operator(token);
@@ -197,7 +185,6 @@ fn split_operator(token: &str) -> (&str, &str) {
     ("", token)
 }
 
-/// `24` / `24.16` / `24.16.0` / `24.x` / `*` → 写出来的那几段；`v` 前缀与预发布段忽略。
 fn parse_partial(raw: &str) -> Option<Vec<u64>> {
     let core = raw.trim_start_matches('v').split(['-', '+']).next()?;
     let mut parts = Vec::new();
@@ -213,7 +200,6 @@ fn parse_partial(raw: &str) -> Option<Vec<u64>> {
 fn comparator(op: &str, parts: &[u64]) -> Option<Vec<Bound>> {
     let at = |i: usize| parts.get(i).copied().unwrap_or(0);
     let floor = [at(0), at(1), at(2)];
-    // 最后写出的那段 +1、其后归零：`24` → 25.0.0，`24.16` → 24.17.0。
     let next = || {
         let mut core = floor;
         core[parts.len() - 1] = core[parts.len() - 1].checked_add(1)?;

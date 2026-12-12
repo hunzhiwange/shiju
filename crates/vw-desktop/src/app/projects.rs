@@ -1,20 +1,3 @@
-//! # 项目管理模块
-//!
-//! 本模块提供项目持久化与运行时管理的核心能力，包括：
-//! - 最近项目列表与元数据的加载、保存、迁移与解析
-//! - 项目切换时终端、会话、预览、标签页等运行时状态的隔离与恢复
-//! - 打开项目时的标签页创建、配置加载、Git分支刷新与文件索引异步启动
-//!
-//! 主要公开函数：
-//! - [`load_recent_projects`]: 读取待迁移的旧版项目路径
-//! - [`load_recent_projects_meta`]/[`save_recent_projects_meta`]: 最近项目元数据的读写
-//!
-//! 主要 App 方法：
-//! - [`App::open_project`]: 打开指定路径的项目，完成状态切换、配置加载、会话重载、信息拉取
-//! - [`App::open_project_and_index`]: 打开项目并在需要时启动后台文件索引
-//! - [`App::switch_project_terminal`]: 切换项目对应的终端状态（按项目隔离、不存在则新建）
-//! - [`App::refresh_branches`]: 基于当前项目路径刷新 Git 分支列表与当前分支
-
 use super::RecentProjectMeta;
 use super::project_dirs;
 use super::{Screen, message};
@@ -78,28 +61,6 @@ impl App {
         })
     }
 
-    /// 切换项目对应的终端状态
-    ///
-    /// 实现项目级终端隔离：每个项目维护独立的终端会话。
-    /// 切换时保存旧项目的终端状态到内存映射，并恢复或创建新项目的终端。
-    ///
-    /// # 参数
-    ///
-    /// - `previous_project_path` - 前一个项目的路径（如果有），其终端状态会被保存
-    /// - `new_project_path` - 新项目的路径（如果有），会恢复或创建对应的终端状态
-    ///
-    /// # 返回值
-    ///
-    /// - `true` - 新项目没有缓存的终端状态，创建了全新终端（通常需要初始化）
-    /// - `false` - 已恢复内存或磁盘状态，或无需切换
-    ///
-    /// # 行为说明
-    ///
-    /// - 进入聊天页时，终端沿用已联动的项目，或恢复当前聊天项目的状态
-    /// - 离开项目页时，停靠面板保留当前终端项目
-    /// - 保存旧终端时会保留当前可见性、Shell、主题、字体等设置
-    /// - 新项目若已有缓存状态则直接恢复；否则创建以该项目目录为工作目录的新终端
-    /// - `wasm32` 目标会跳过主题应用以避免平台差异
     pub fn switch_project_terminal(
         &mut self,
         previous_project_path: Option<String>,
@@ -148,7 +109,6 @@ impl App {
             self.terminal.select_group(group);
         }
 
-        // 保存当前终端的运行时配置，用于创建占位符或新建终端
         let terminal_shell = self.terminal.shell;
         let terminal_theme = self.terminal.theme;
         let terminal_font_family = self.terminal.font_family.clone();
@@ -164,7 +124,6 @@ impl App {
         }
         self.terminal.finish_pointer_resize();
 
-        // 如果存在前一个项目，保存其终端状态到映射表
         if let Some(prev_path) = previous_project_path {
             let placeholder = crate::app::TerminalState::blank_with_settings(
                 false,
@@ -178,9 +137,7 @@ impl App {
             self.terminals_by_project.insert(prev_path, prev_terminal);
         }
 
-        // 处理新项目路径
         let created = if let Some(path) = new_project_path {
-            // 尝试恢复已有终端状态
             if let Some(state) = self.terminals_by_project.remove(&path) {
                 let old = std::mem::replace(&mut self.terminal, state);
                 self.terminal.shell = terminal_shell;
@@ -199,7 +156,6 @@ impl App {
                 self.terminal.apply_app_theme(&self.appearance.app_theme);
                 false
             } else {
-                // 没有缓存状态：先占位，仅在面板可见时懒创建 PTY
                 let mut created = crate::app::TerminalState::blank_with_settings(
                     false,
                     terminal_shell,
@@ -222,7 +178,6 @@ impl App {
                 !restored
             }
         } else {
-            // 没有新项目路径，创建空白终端（保持设置）
             let blank = crate::app::TerminalState::blank_with_settings(
                 false,
                 terminal_shell,
@@ -324,22 +279,6 @@ impl App {
         self.task_board.task_board_column_has_vertical_scrollbar.clear();
     }
 
-    /// 打开项目并在需要时启动后台文件索引
-    ///
-    /// 组合了项目打开与文件索引的异步任务：
-    /// - 如果项目已有文件索引缓存，仅刷新 Git 变更文件
-    /// - 如果没有索引缓存，会启动后台任务扫描并索引项目文件
-    ///
-    /// # 参数
-    ///
-    /// - `path` - 要打开的项目绝对路径
-    ///
-    /// # 返回值
-    ///
-    /// - `Task<Message>` - 包含以下任务的批处理任务：
-    ///   - 打开项目的任务（来自 [`App::open_project`]）
-    ///   - 文件索引任务（仅当需要时）
-    ///   - Git 变更文件刷新任务
     pub fn open_project_and_index(&mut self, path: String) -> Task<Message> {
         let open_task = self.open_project(path.clone());
         self.index_open_project(path, open_task)
@@ -354,7 +293,6 @@ impl App {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // 检查是否已有索引缓存
             if self.has_file_index(&path) {
                 let mut tasks = vec![
                     open_task,
@@ -368,7 +306,6 @@ impl App {
                 return Task::batch(tasks);
             }
 
-            // 启动后台索引任务
             let path_clone = path.clone();
             let index_task = Task::perform(
                 async move {
@@ -391,7 +328,6 @@ impl App {
         }
     }
 
-    /// 删除当前项目后打开剩余列表中的第一个项目；没有项目时返回首页。
     pub fn open_first_recent_project_or_home(&mut self) -> Task<Message> {
         if let Some(path) = self.workspace_state.recent_projects.first().cloned() {
             self.open_project_and_index(path)
@@ -400,7 +336,6 @@ impl App {
         }
     }
 
-    /// 切换工作模式空间，并把当前聊天作为新空间中的未提交会话继续保留。
     pub fn switch_work_space_preserving_chat(&mut self, path: String) -> Task<Message> {
         if self.navigation_tabs.project_path.as_deref() == Some(path.as_str()) {
             return Task::none();
@@ -438,31 +373,12 @@ impl App {
         task
     }
 
-    /// 打开指定路径的项目
-    ///
-    /// 执行完整的项目切换流程：
-    /// - 管理标签页（关闭 Apps 中间页、创建/切换项目标签页）
-    /// - 保存并恢复预览标签页状态
-    /// - 加载项目特定的任务看板设置与聊天偏好
-    /// - 切换终端状态（按项目隔离）
-    /// - 重置项目 ID、重载会话、加载项目信息
-    /// - 刷新 Git 分支列表、清空展开的文件节点
-    /// - 加载网关项目详情
-    ///
-    /// # 参数
-    ///
-    /// - `path` - 要打开的项目绝对路径
-    ///
-    /// # 返回值
-    ///
-    /// - `Task<Message>` - 包含会话重载与项目信息加载的批处理任务
     pub fn open_project(&mut self, path: String) -> Task<Message> {
         self.session_state.session_view_cache.navigation_generation += 1;
         let previous_project_path = self.navigation_tabs.begin_project(&path);
         self.start_project(path, previous_project_path)
     }
 
-    // Tab selection has already switched previews and parked the previous session.
     pub(crate) fn start_restored_project(
         &mut self,
         path: String,
@@ -481,7 +397,6 @@ impl App {
             self.reset_task_board_project_state();
         }
 
-        // 加载项目特定的任务看板设置
         self.task_board.task_board_settings = desktop_workspace::projects::project_board_settings(&self.workspace_state.recent_projects_meta, &path);
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -496,18 +411,15 @@ impl App {
                 crate::app::message::preview::lsp::sync_lsp_for_path(self, &active_preview_path);
         }
 
-        // 切换到该项目的终端状态
         self.navigation_tabs.screen = Screen::Project;
         self.switch_project_terminal(previous_project_path, self.navigation_tabs.project_path.clone());
         let reap_task = crate::app::message::terminal::reap_retired_task(self);
-        // 使离开前尚未完成的首次发送失效；重开同一项目保留已解析的身份。
         self.session_state.agent_stream_id = self.session_state.agent_stream_id.wrapping_add(1);
         if project_changed {
             self.workspace_state.project_id = None;
         }
         let reload_task = self.reload_sessions_for_project(Some(path.clone()));
 
-        // 重置 Git 相关状态
         self.git.git_changed_files.clear();
         self.git.git_changed_files_loading = false;
         self.git.git_changed_files_repo_path = None;
@@ -521,7 +433,6 @@ impl App {
         self.refresh_search_panel_file_cache();
         self.refresh_file_search_cache();
 
-        // 清空分支信息并异步刷新，避免切换项目时阻塞 UI
         self.refresh_branches();
 
         let deferred_path = path.clone();
@@ -542,11 +453,6 @@ impl App {
         ])
     }
 
-    /// 刷新当前项目的 Git 分支信息
-    ///
-    /// 基于当前 `project_path` 更新：
-    /// - `selected_branch`: 当前所在分支名称
-    /// - `branches`: 分支列表（清空后由后续逻辑填充）
     pub fn refresh_branches(&mut self) {
         desktop_workspace::projects::refresh_branches(self.navigation_tabs.project_path.as_deref(),
             &mut self.git.selected_branch, &mut self.git.branches, &mut self.workspace_state.project_updated_at_ms);

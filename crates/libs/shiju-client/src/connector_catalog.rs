@@ -1,4 +1,3 @@
-//! 将数据目录与当前用户的绑定按公司实例合并。
 use super::super::{ApiEnvelope, business_error_status};
 use super::{REQUEST_FAILED, ShijuAccountClient, ShijuAccountError, endpoint};
 use gateway_shiju_connector::{
@@ -60,7 +59,6 @@ impl ShijuAccountClient {
         let instances: Vec<CompanyPlatform> =
             match self.catalog_pages(credential, "company-platforms", &[]).await {
                 Ok(instances) => instances,
-                // 非管理员仍可从个人目录获取其有权绑定的实例。
                 Err(error) if error.status() == Some(StatusCode::FORBIDDEN) => Vec::new(),
                 Err(error) => return Err(error),
             };

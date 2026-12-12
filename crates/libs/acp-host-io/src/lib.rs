@@ -1,5 +1,3 @@
-//! ACP 宿主文件、权限确认与终端进程能力。
-
 #![allow(clippy::result_large_err)]
 
 pub mod filesystem;

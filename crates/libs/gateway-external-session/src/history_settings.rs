@@ -1,4 +1,3 @@
-//! Native authenticated history settings and scoped backup queries.
 use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::*;
 

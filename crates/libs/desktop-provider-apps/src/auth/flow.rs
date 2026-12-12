@@ -1,5 +1,3 @@
-//! Drive desktop status reads and cancellation through the scoped gateway SDK.
-
 use desktop_settings_account::types::LoginChallenge;
 use vw_api_transport::TimestampMs;
 
@@ -56,7 +54,6 @@ pub async fn run(
         password: &connection.password,
         principal_token: connection.token.trim(),
     };
-    // Wait for the start result even after the modal closes so a late flow ID can be cancelled.
     let AuthStartResponse::Pending {
         flow_id,
         expires_at,

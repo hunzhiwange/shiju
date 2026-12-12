@@ -1,5 +1,3 @@
-//! Host-owned selection and refresh of an existing Kimi OAuth profile.
-
 mod binding;
 mod logout;
 mod native;
@@ -39,7 +37,6 @@ use {
     vw_api_app_auth::AuthService,
 };
 
-/// The scoped metadata verified when the managed account signed in.
 pub struct KimiAccountTarget<'a> {
     pub scope: AuthAccountScope<'a>,
     pub account_id: &'a str,
@@ -47,7 +44,6 @@ pub struct KimiAccountTarget<'a> {
     pub identity_sha256: [u8; 32],
 }
 
-/// A native profile resolved by the authorized execution host.
 pub struct KimiNativeTarget<'a> {
     pub home: &'a Path,
     pub transactions: &'a Arc<ProviderTransactions>,
@@ -110,7 +106,6 @@ pub(super) enum Selection<'a> {
 }
 
 impl KimiDeviceAuth {
-    /// Select a unique scoped binding or exact native grant for the managed account.
     pub async fn use_default_account(
         &self,
         credentials: &CredentialFileStore,
@@ -134,7 +129,6 @@ impl KimiDeviceAuth {
         self.select_account(credentials, account, native, Selection::Default, || true, route).await
     }
 
-    /// Select one of the existing native provider's model aliases after verifying the account.
     pub async fn use_account(
         &self,
         credentials: &CredentialFileStore,
@@ -144,7 +138,6 @@ impl KimiDeviceAuth {
         self.use_account_with(credentials, account, native, |_| {}).await
     }
 
-    /// Consume a provider binding only while its catalog connection and native binding agree.
     pub async fn use_bound_account(
         &self,
         credentials: &CredentialFileStore,
@@ -302,7 +295,6 @@ impl KimiDeviceAuth {
             self.verify_identity(saved.region, &device, identity, access, route).await?;
             return Ok(original.clone());
         }
-        // A separate CLI grant must prove its identity before we refresh it.
         if !same_grant {
             self.verify_identity(saved.region, &device, identity, access, route).await?;
         }
@@ -311,8 +303,6 @@ impl KimiDeviceAuth {
         }
 
         let refreshed = self.refresh_native(saved.region, &device, original, refresh, route).await;
-        // A CLI process may already have replaced this generation. Recheck on
-        // both success and rejection and never clobber a newer verified rotation.
         let current = slot.read()?;
         if current != *original {
             let current_access =
@@ -435,8 +425,6 @@ fn shares_grant(native: &Value, saved: &KimiCredential) -> bool {
         && native["refresh_token"] == saved.refresh_token.as_str()
 }
 
-// Only synchronize rotations of the shared grant. Separate CLI grants have
-// their own credential owner.
 fn save_rotated_grant(
     lease: &CredentialLease,
     slot: &NativeSlot,

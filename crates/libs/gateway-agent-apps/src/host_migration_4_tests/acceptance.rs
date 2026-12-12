@@ -1,4 +1,3 @@
-//! macOS acceptance through the production HTTP router and SDK, without a desktop.
 use gateway_app_diagnostics::GatewayAppDiagnosticsClient;
 use app_provider_services::AppProviderStore;
 use app_diagnostics_runtime::agent_apps_diagnostic_jobs::DiagnosticJobs;
@@ -257,7 +256,6 @@ async fn diagnostic_macos_jobs_acceptance() -> anyhow::Result<()> {
             cancelling.state
         );
     }
-    // All three production host permits must be reusable after actual cleanup.
     let mut active = Vec::new();
     for _ in 0..3 {
         active.push(GatewayAppDiagnosticsClient::new(client.transport().clone()).diagnostic_start(&scope, &probes[0], TOKEN).await?);

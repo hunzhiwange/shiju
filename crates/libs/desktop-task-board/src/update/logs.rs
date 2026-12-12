@@ -1,4 +1,3 @@
-//! 日志查看器滚动消息更新。
 use crate::message::TaskBoardMessage;
 use crate::helpers::logs::{TaskLogsState, close_logs_context_menu, apply_task_logs_scroll_lines, task_logs_max_scroll_top_line};
 

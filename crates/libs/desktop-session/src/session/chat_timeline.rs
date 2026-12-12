@@ -1,4 +1,4 @@
-#![allow(dead_code)] // Wired into App by task 7; this task intentionally builds the pure model first.
+#![allow(dead_code)]
 
 use session_ui_types::ChatMessage;
 use std::collections::HashSet;
@@ -7,7 +7,6 @@ pub use crate::timeline_identity::{ChatEntryKey, ChatEntryRevision};
 
 pub use crate::timeline_identity::ChatEntryTarget;
 
-/// One loaded timeline row and its absolute persisted sequence, when available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatTimelineEntry {
     pub key: ChatEntryKey,
@@ -32,7 +31,6 @@ impl ChatTimelineEntry {
     }
 }
 
-/// A bounded response page. Cursors are opaque to the timeline.
 #[derive(Debug, Clone)]
 pub struct TimelinePage {
     pub entries: Vec<ChatTimelineEntry>,
@@ -48,7 +46,6 @@ pub enum PageMergeOutcome {
     RejectedStale,
 }
 
-/// Pure state for bounded history pages plus one mutable active entry overlay.
 #[derive(Debug)]
 pub struct PagedChatTimeline {
     session_id: String,

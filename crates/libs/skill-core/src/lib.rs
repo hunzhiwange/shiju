@@ -1,5 +1,3 @@
-//! 技能审计、内置来源常量与远程发现。
-
 pub mod audit;
 pub mod bundled;
 pub mod constants;

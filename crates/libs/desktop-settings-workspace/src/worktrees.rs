@@ -50,8 +50,6 @@ pub fn apply(
             if state.saving {
                 return None;
             }
-            // A project switch does not change this tenant-global draft. A gateway,
-            // credential or tenant switch must never submit it to the new host.
             if state.identity.as_ref().is_some_and(|old| {
                 old.gateway != current.gateway
                     || old.tenant != current.tenant
@@ -131,7 +129,6 @@ pub fn apply(
     None
 }
 
-/// Persist the exact draft acknowledged by PATCH without requiring a follow-up GET.
 pub async fn save_policy(
     client: &vw_gateway_client::GatewayClient,
     policy: WorktreeSettings,
@@ -139,12 +136,9 @@ pub async fn save_policy(
     gateway_config::GatewayConfigClient::new(client.transport().clone())
         .global_config_patch(&serde_json::json!({"worktree_settings":policy}))
         .await?;
-    // PATCH acknowledged this exact draft. A follow-up GET must not turn
-    // a committed save into an apparent failure if the connection drops.
     Ok(policy)
 }
 
-/// Read tenant policy and the gateway-owned default worktree root.
 pub async fn load_policy(
     client: &vw_gateway_client::GatewayClient,
 ) -> Result<(WorktreeSettings, String), String> {
@@ -167,7 +161,6 @@ pub async fn load_policy(
     Ok((policy, root))
 }
 
-/// The shell performs only the cross-page refresh and toast effects selected here.
 pub enum UpdatePlan {
     Ignore,
     Refresh,
@@ -231,7 +224,6 @@ pub fn prepare(
     UpdatePlan::Apply { policy, refresh, failed, saved }
 }
 
-/// Reset every request generation when gateway identity changes.
 pub fn gateway_changed(state: &mut crate::state::WorktreeSettingsState) {
     let generation = state.generation + 1;
     let active_tab = state.active_tab;

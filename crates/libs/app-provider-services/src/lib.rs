@@ -1,4 +1,3 @@
-//! Tenant application-provider storage owner, separate from global model authentication.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use std::path::{Path, PathBuf};
@@ -18,7 +17,6 @@ use vw_api_transport::id::TenantScope;
 
 const NAMESPACE: &str = "app_providers.records";
 
-/// Fixed domain namespace; no global auth, host environment, upstream database or arbitrary key access.
 pub struct AppProviderStore {
     settings: record_publication::ProviderRecordStore,
     database: GlobalDatabase,
@@ -42,7 +40,6 @@ impl AppProviderStore {
         validate_identity(id)?;
         Ok(format!("{}{id}", Self::prefix(app)))
     }
-    /// Consume the shared tenant library without linking provider records to deletable IDs.
     pub fn set_icon(
         &self,
         tenant: &TenantScope,
@@ -93,7 +90,6 @@ impl AppProviderStore {
             .map_err(|_| "invalid stored application provider profile")?;
         vw_agent_apps::providers::icons::read(&stored)
     }
-    /// Upsert a tenant-owned API provider without activating it or changing any CLI live config.
     pub fn save(
         &self,
         tenant: &TenantScope,
@@ -139,7 +135,6 @@ impl AppProviderStore {
         }
         Ok(Self::summary(app, id, profile))
     }
-    /// Insert a new record without activation; existing records are never replaced.
     pub fn create(
         &self,
         tenant: &TenantScope,
@@ -156,7 +151,6 @@ impl AppProviderStore {
                 .map_err(|_| "application provider storage unavailable".into())
         })
     }
-    /// Copy only within this tenant/application; atomic insertion never overwrites a target.
     pub fn duplicate(
         &self,
         tenant: &TenantScope,
@@ -181,7 +175,6 @@ impl AppProviderStore {
                 .map_err(|_| "application provider storage unavailable".into())
         })
     }
-    /// Update an existing scoped catalog record, without touching native configuration.
     pub fn update(
         &self,
         tenant: &TenantScope,
@@ -210,7 +203,6 @@ impl AppProviderStore {
         }
         Ok(Self::summary(app, id, &profile))
     }
-    /// Mutate only the existing scoped address book, never the active base URL.
     pub fn change_endpoint(
         &self,
         tenant: &TenantScope,
@@ -260,7 +252,6 @@ impl AppProviderStore {
             .map_err(|_| "invalid stored application provider profile")?;
         vw_agent_apps::providers::endpoints::read(&stored)
     }
-    /// Replace presentation fields on the existing row using the same scoped conditional write.
     pub fn set_presentation(
         &self,
         tenant: &TenantScope,
@@ -288,7 +279,6 @@ impl AppProviderStore {
         }
         vw_agent_apps::providers::presentation::read(&updated)
     }
-    /// Read category/grouping and notes without exposing the stored profile or credentials.
     pub fn list_presentation(
         &self,
         tenant: &TenantScope,
@@ -324,7 +314,6 @@ impl AppProviderStore {
         });
         Ok(rows)
     }
-    /// Delete only a scoped catalog row after checking the authorized host's native references.
     pub fn delete(
         &self,
         tenant: &TenantScope,
@@ -347,7 +336,6 @@ impl AppProviderStore {
         }
         Ok(())
     }
-    /// Executor-only record for editor projection. Never returned by an HTTP handler.
     pub fn preview_record(
         database: &GlobalDatabase,
         tenant: &TenantScope,
@@ -364,7 +352,6 @@ impl AppProviderStore {
         )
         .map_err(|_| "invalid stored application provider profile".into())
     }
-    /// Read the executor record with a typed missing/storage boundary for usage reads.
     #[cfg(target_os = "macos")]
     pub fn usage_record(
         database: &GlobalDatabase,
@@ -589,7 +576,6 @@ impl AppProviderStore {
         let profile = self.read(tenant, app, id)?;
         Ok(Self::summary(app, id, &profile))
     }
-    /// Only summaries from this tenant's formal records; no ambient provider discovery.
     pub fn list(
         &self,
         tenant: &TenantScope,
@@ -607,9 +593,6 @@ impl AppProviderStore {
             .map(|id| self.get_summary(tenant, app, &id))
             .collect()
     }
-    /// Internal execution-host entry point. The host/observations/roots and skip decision must
-    /// come from the authenticated host caller, never from client fields. The API does not
-    /// expose this as a new execution endpoint; task36 owns the host dispatch.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_launch(
         &self,

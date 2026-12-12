@@ -13,7 +13,6 @@ fn request() -> AppProviderCreate {
     }
 }
 use super::create::create;
-// Real isolated file persistence exercises the callback contract; SQLite is tested in agent.
 fn persist(
     path: &std::path::Path,
     profile: &vw_api_app_provider_base::AppProviderWrite,

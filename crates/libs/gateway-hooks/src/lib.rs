@@ -1,8 +1,3 @@
-//! 网关插件钩子的发现、信任变更与命令审计接口。
-//!
-//! 信任变更依据当前清单哈希，避免在插件内容变化后沿用旧授权。
-//!
-//! Gateway plugin hook management and command audit handlers.
 #![cfg(not(target_arch = "wasm32"))]
 
 use anyhow::{Context, Result, bail};
@@ -21,14 +16,12 @@ use agent_plugins::{
     plugin_hook_trust_hash,
 };
 
-/// Host runtime operations keep native cleanup and plugin admission with their owner.
 pub trait HookRuntime: Clone + Send + Sync + 'static {
     fn build_candidate(&self, config: &agent_config::runtime::Config) -> Result<agent_hooks::HookRuntimeCandidate>;
     fn replace(&self, candidate: agent_hooks::HookRuntimeCandidate);
     fn audit_store(&self) -> agent_hooks::builtin::CommandAuditStore;
 }
 
-/// 构建挂载在网关 `/v1` 下的钩子目录、信任和审计路由。
 pub fn router<S, C, H>() -> Router<AppState<S, C, H>>
 where
     S: Clone + Send + Sync + 'static,

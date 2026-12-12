@@ -1,5 +1,3 @@
-//! 压缩溢出预算及 token 用量选择。
-
 use crate::compaction::is_overflow;
 use crate::message;
 use model_types as provider;

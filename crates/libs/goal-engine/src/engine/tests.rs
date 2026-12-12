@@ -1,11 +1,3 @@
-//! 目标引擎的持久化、步骤选择、提示构造与停滞检测测试。
-//! 未知状态字符串应回退到 Pending，保持旧状态文件可读取。
-//!
-//! 定向运行：
-//! ```bash
-//! python3 scripts/cargo_slot.py cargo test -p goal-engine --lib engine::tests
-//! ```
-
 use super::*;
 
 #[allow(dead_code)]
@@ -14,7 +6,6 @@ mod cases {
 
     use tempfile::TempDir;
 
-    /// 高优先级目标包含已完成和待执行步骤，另有一个中优先级目标。
     fn sample_goal_state() -> GoalState {
         GoalState {
             goals: vec![
@@ -72,7 +63,6 @@ mod cases {
         }
     }
 
-    /// 测试 GoalState 的 JSON 序列化/反序列化完整流程
     #[test]
     fn goal_state_serde_roundtrip() {
         let state = sample_goal_state();
@@ -83,7 +73,6 @@ mod cases {
         assert_eq!(parsed.goals[0].steps[0].status, StepStatus::Completed);
     }
 
-    /// 测试 select_next_actionable 选择最高优先级的可执行步骤
     #[test]
     fn select_next_actionable_picks_highest_priority() {
         let state = sample_goal_state();
@@ -91,7 +80,6 @@ mod cases {
         assert_eq!(result, Some((0, 1)));
     }
 
-    /// 测试 select_next_actionable 跳过已耗尽重试次数的步骤
     #[test]
     fn select_next_actionable_skips_exhausted_steps() {
         let mut state = sample_goal_state();
@@ -100,7 +88,6 @@ mod cases {
         assert_eq!(result, Some((0, 2)));
     }
 
-    /// 测试 select_next_actionable 跳过非进行中状态的目标
     #[test]
     fn select_next_actionable_skips_non_in_progress_goals() {
         let mut state = sample_goal_state();
@@ -109,14 +96,12 @@ mod cases {
         assert_eq!(result, Some((1, 0)));
     }
 
-    /// 测试 select_next_actionable 在无可执行步骤时返回 None
     #[test]
     fn select_next_actionable_returns_none_when_nothing_actionable() {
         let state = GoalState::default();
         assert!(GoalEngine::select_next_actionable(&state).is_none());
     }
 
-    /// 测试 build_step_prompt 包含目标和步骤的关键信息
     #[test]
     fn build_step_prompt_includes_goal_and_step() {
         let state = sample_goal_state();
@@ -128,7 +113,6 @@ mod cases {
         assert!(!prompt.contains("WARNING"));
     }
 
-    /// 测试 build_step_prompt 在重试场景下包含警告信息
     #[test]
     fn build_step_prompt_includes_retry_warning() {
         let mut state = sample_goal_state();
@@ -140,14 +124,12 @@ mod cases {
         assert!(prompt.contains("connection refused"));
     }
 
-    /// 不含失败标志的输出判为成功。
     #[test]
     fn interpret_result_success() {
         assert!(GoalEngine::interpret_result("Successfully set up the environment"));
         assert!(GoalEngine::interpret_result("Done. All tasks completed."));
     }
 
-    /// 含失败标志的输出判为失败。
     #[test]
     fn interpret_result_failure() {
         assert!(!GoalEngine::interpret_result("Failed to install package"));
@@ -157,7 +139,6 @@ mod cases {
         assert!(!GoalEngine::interpret_result("Fatal: repository not found"));
     }
 
-    /// 测试目标状态的文件持久化完整流程
     #[tokio::test]
     async fn load_save_state_roundtrip() {
         let tmp = TempDir::new().unwrap();
@@ -174,7 +155,6 @@ mod cases {
         assert_eq!(loaded.goals[1].priority, GoalPriority::Medium);
     }
 
-    /// 测试目标优先级的排序关系
     #[test]
     fn priority_ordering() {
         assert!(GoalPriority::Critical > GoalPriority::High);
@@ -182,19 +162,16 @@ mod cases {
         assert!(GoalPriority::Medium > GoalPriority::Low);
     }
 
-    /// 测试 GoalStatus 的默认值为 Pending
     #[test]
     fn goal_status_default_is_pending() {
         assert_eq!(GoalStatus::default(), GoalStatus::Pending);
     }
 
-    /// 测试 StepStatus 的默认值为 Pending
     #[test]
     fn step_status_default_is_pending() {
         assert_eq!(StepStatus::default(), StepStatus::Pending);
     }
 
-    /// 测试 find_stalled_goals 检测包含耗尽步骤的目标
     #[test]
     fn find_stalled_goals_detects_exhausted_steps() {
         let state = GoalState {
@@ -218,7 +195,7 @@ mod cases {
                         description: "Exhausted step".into(),
                         status: StepStatus::Pending,
                         result: None,
-                        attempts: 3, // 已达到 MAX_STEP_ATTEMPTS
+                        attempts: 3,
                     },
                 ],
                 context: String::new(),
@@ -230,7 +207,6 @@ mod cases {
         assert_eq!(stalled, vec![0]);
     }
 
-    /// 测试 find_stalled_goals 忽略有可执行步骤的目标
     #[test]
     fn find_stalled_goals_ignores_actionable_goals() {
         let state = sample_goal_state();
@@ -238,7 +214,6 @@ mod cases {
         assert!(stalled.is_empty());
     }
 
-    /// 测试 find_stalled_goals 忽略已完成的目标
     #[test]
     fn find_stalled_goals_ignores_completed_goals() {
         let state = GoalState {
@@ -265,7 +240,6 @@ mod cases {
         assert!(stalled.is_empty());
     }
 
-    /// 测试 build_reflection_prompt 包含步骤摘要信息
     #[test]
     fn build_reflection_prompt_includes_step_summary() {
         let goal = Goal {
@@ -305,7 +279,6 @@ mod cases {
         assert!(prompt.contains("memory_store"));
     }
 
-    /// 测试 GoalStatus 反序列化所有有效变体
     #[test]
     fn goal_status_deserializes_all_valid_variants() {
         let cases = vec![
@@ -322,7 +295,6 @@ mod cases {
         }
     }
 
-    /// 未知目标状态（含大小写错误、空字符串）回退到 Pending。
     #[test]
     fn goal_status_self_healing_unknown_variants() {
         for variant in &["\"unknown\"", "\"invalid\"", "\"PENDING\"", "\"IN_PROGRESS\"", "\"\""] {
@@ -332,7 +304,6 @@ mod cases {
         }
     }
 
-    /// 测试 StepStatus 反序列化所有有效变体
     #[test]
     fn step_status_deserializes_all_valid_variants() {
         let cases = vec![
@@ -349,7 +320,6 @@ mod cases {
         }
     }
 
-    /// 未知步骤状态（含大小写错误、空字符串）回退到 Pending。
     #[test]
     fn step_status_self_healing_unknown_variants() {
         for variant in &["\"unknown\"", "\"done\"", "\"FAILED\"", "\"\""] {
@@ -359,7 +329,6 @@ mod cases {
         }
     }
 
-    /// 状态字段无效时仍可读取完整目标，并回退到 Pending。
     #[test]
     fn goal_status_self_healing_in_full_goal_json() {
         let json = r#"{"id":"g1","description":"test","status":"totally_bogus","steps":[]}"#;
@@ -367,7 +336,6 @@ mod cases {
         assert_eq!(goal.status, GoalStatus::Pending);
     }
 
-    /// 空步骤列表不构成停滞。
     #[test]
     fn find_stalled_goals_empty_steps_not_stalled() {
         let state = GoalState {
@@ -386,7 +354,6 @@ mod cases {
         assert!(GoalEngine::find_stalled_goals(&state).is_empty());
     }
 
-    /// 测试 find_stalled_goals 检测多个停滞目标
     #[test]
     fn find_stalled_goals_multiple_stalled() {
         let stalled_goal = |id: &str| Goal {
@@ -411,7 +378,6 @@ mod cases {
         assert_eq!(GoalEngine::find_stalled_goals(&state), vec![0, 1, 2]);
     }
 
-    /// 步骤已全部完成但目标状态未更新时，仍需反思收敛。
     #[test]
     fn find_stalled_goals_all_steps_completed_is_stalled() {
         let state = GoalState {
@@ -445,7 +411,6 @@ mod cases {
         assert_eq!(GoalEngine::find_stalled_goals(&state), vec![0]);
     }
 
-    /// 测试 find_stalled_goals 处理已完成步骤和阻塞步骤混合的情况
     #[test]
     fn find_stalled_goals_mix_completed_and_blocked_steps() {
         let state = GoalState {
@@ -479,7 +444,6 @@ mod cases {
         assert_eq!(GoalEngine::find_stalled_goals(&state), vec![0]);
     }
 
-    /// 测试 build_reflection_prompt 在空上下文时省略该段落
     #[test]
     fn build_reflection_prompt_empty_context_omits_section() {
         let goal = Goal {
@@ -503,7 +467,6 @@ mod cases {
         assert!(!prompt.contains("Accumulated context"));
     }
 
-    /// 测试 build_reflection_prompt 在无最后错误时省略该段落
     #[test]
     fn build_reflection_prompt_no_last_error_omits_section() {
         let goal = Goal {
@@ -527,7 +490,6 @@ mod cases {
         assert!(!prompt.contains("Last error"));
     }
 
-    /// 测试 build_reflection_prompt 在所有步骤完成时的标记
     #[test]
     fn build_reflection_prompt_all_done_tags() {
         let goal = Goal {
@@ -563,7 +525,6 @@ mod cases {
         assert!(!prompt.contains("[blocked]"));
     }
 
-    /// 测试 GoalPriority 的完整比较关系
     #[test]
     fn priority_all_comparisons() {
         assert!(GoalPriority::Critical > GoalPriority::High);
@@ -572,7 +533,6 @@ mod cases {
         assert!(GoalPriority::Low < GoalPriority::Critical);
     }
 
-    /// 测试 GoalPriority 所有变体的序列化/反序列化完整流程
     #[test]
     fn priority_serde_roundtrip_all_variants() {
         for priority in

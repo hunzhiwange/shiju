@@ -1,5 +1,3 @@
-//! Host-owned Codex authorization-code flow with an IPv4 loopback callback.
-
 use super::{
     browser_callback::LoopbackCallback,
     codex_device::{CLIENT_ID, complete_account, exchange_code, oauth_client, validate_start},
@@ -20,8 +18,6 @@ const CALLBACK_PORT: u16 = 1455;
 const CALLBACK_PATH: &str = "/auth/callback";
 const LOGIN_LIFETIME: Duration = Duration::from_secs(900);
 
-/// Only the start response leaves the host. The bound listener and verifier
-/// belong to this attempt and are cleared on cancellation or expiry.
 pub struct CodexBrowserStart {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
@@ -33,8 +29,6 @@ pub struct CodexBrowserStart {
 }
 
 impl CodexBrowserStart {
-    /// `browser_on_execution_host` comes from trusted host routing. A browser
-    /// on a different host cannot use this fixed localhost redirect.
     pub fn start(
         flows: &AuthFlows,
         scope: AuthAccountScope<'_>,

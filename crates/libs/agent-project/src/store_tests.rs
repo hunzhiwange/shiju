@@ -1,5 +1,3 @@
-//! 验证项目存储的租户隔离、事务回滚、约束和后端一致性。
-
 use anyhow::Result;
 use rusqlite::Connection;
 use {
@@ -77,7 +75,6 @@ fn project_store_initializes_default_platform_and_company() -> Result<()> {
 }
 
 #[test]
-// 相同项目标识可存在于不同租户，所有读写都必须带完整租户作用域。
 fn project_store_round_trips_info_with_full_tenant_isolation() -> Result<()> {
     for_each_project_store_provider(project_store_round_trip)?;
     Ok(())
@@ -580,7 +577,6 @@ fn assert_default_seed_names_are_preserved(database: &GlobalDatabase) -> Result<
     Ok(())
 }
 
-// 同一行为集复用于 SQLite 与 PostgreSQL，确保后端契约一致。
 fn for_each_project_store_provider(
     mut check: impl FnMut(&ProjectStore) -> Result<()>,
 ) -> Result<()> {

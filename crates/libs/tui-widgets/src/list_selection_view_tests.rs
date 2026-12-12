@@ -40,7 +40,6 @@
             },
         ]
     }
-    // 验证 `v3_selection_surfaces_reuse_copied_codex_list_view` 场景的触发条件与预期结果。
     #[test]
     fn v3_selection_surfaces_reuse_copied_codex_list_view() {
         let mut view = ListSelectionView::from_v3("permissions", "Permissions", items());
@@ -57,7 +56,6 @@ Permissions
      configured
 "###);
     }
-    // 验证 `filtering_skips_disabled_rows_and_empty_state_is_rendered` 场景的触发条件与预期结果。
     #[test]
     fn filtering_skips_disabled_rows_and_empty_state_is_rendered() {
         let mut view = ListSelectionView::new(SelectionViewParams {

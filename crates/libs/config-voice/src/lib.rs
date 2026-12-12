@@ -1,4 +1,3 @@
-//! Gateway-owned voice settings. Physical devices, permissions and recordings stay local.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -6,7 +5,6 @@ pub const MAX_DICTIONARY_ENTRIES: usize = 100;
 pub const MAX_DICTIONARY_ENTRY_CHARS: usize = 80;
 pub const MAX_PROMPT_CHARS: usize = 2000;
 
-/// Only the verified public service adapter is selectable in v1.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceProvider {
@@ -28,7 +26,6 @@ pub enum RealtimeModel {
     GptRealtime21,
 }
 
-/// Auto omits the upstream languages field; detected language codes remain unrestricted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RecognitionLanguage {
@@ -51,7 +48,6 @@ impl RecognitionLanguage {
     }
 }
 
-/// Static public capability snapshot dated 2026-11-11; changing voice needs a new session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceName {
@@ -68,30 +64,25 @@ pub enum VoiceName {
     Cedar,
 }
 
-/// Persisted at app_ui.voice on the gateway. Neither enable flag grants OS permission.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct VoiceConfig {
     pub dictation_enabled: bool,
     pub realtime_enabled: bool,
     pub provider: VoiceProvider,
-    /// Existing model_providers key used to resolve credentials on the gateway; never a key itself.
     #[serde(deserialize_with = "deserialize_provider_id")]
     pub provider_id: Option<String>,
     pub transcription_model: TranscriptionModel,
     pub realtime_model: RealtimeModel,
     pub voice: VoiceName,
     pub language: RecognitionLanguage,
-    /// Recognition hints only, not replacement rules or executable instructions.
     #[serde(deserialize_with = "deserialize_dictionary")]
     pub dictionary: Vec<String>,
-    /// Recognition context only, limited by Unicode scalar count.
     #[serde(deserialize_with = "deserialize_prompt")]
     pub prompt: String,
 }
 
 impl VoiceConfig {
-    /// Also validate values constructed or edited in Rust before persisting/starting capture.
     pub fn validate(&self) -> Result<(), &'static str> {
         if let Some(id) = &self.provider_id
             && (id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_graphic()))

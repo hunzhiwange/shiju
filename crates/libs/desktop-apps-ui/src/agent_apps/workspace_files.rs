@@ -1,4 +1,3 @@
-//! Fixed workspace filenames; drafts and tokens never enter diagnostics.
 use crate::{AgentAppsContext, Connection, Notice, error as notify_error, success};
 use desktop_ui_controls::system_settings_common::*;
 type Message = Event;

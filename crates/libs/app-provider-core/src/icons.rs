@@ -1,9 +1,7 @@
-//! Provider consumption of the shared icon library; no second library or storage owner.
 use app_icons::validation::is_valid_custom_icon;
 use vw_api_app_provider_edit::icons::AppProviderIcon;
 use vw_api_app_provider_edit::icons::AppProviderIconChange;
 use vw_api_app_identity::{CustomIconEntry};
-/// Return only a validated inline custom image, never an imported path or URL.
 pub fn read(stored: &serde_json::Value) -> Result<AppProviderIcon, String> {
     let object = stored.as_object().ok_or("invalid stored application provider profile")?;
     let data = match object.get("icon") {
@@ -13,8 +11,6 @@ pub fn read(stored: &serde_json::Value) -> Result<AppProviderIcon, String> {
     };
     Ok(AppProviderIcon { data })
 }
-/// Resolve only within the authenticated tenant library and copy the data. A library
-/// rename/delete cannot invalidate this snapshot; no native configuration is touched.
 pub fn update(
     stored: &serde_json::Value,
     request: &AppProviderIconChange,

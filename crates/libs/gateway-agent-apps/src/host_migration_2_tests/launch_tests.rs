@@ -213,7 +213,6 @@ async fn cc_apps_launch_native_terminal_sdk_http_lifetime_and_rotation() {
     }
     identity_roundtrip(launch_posix_terminal).await;
 }
-// Gateway execution paths are cached per process.
 fn isolated_identity_test() -> bool {
     const CHILD: &str = "SHIJU_LAUNCH_IDENTITY_CHILD";
     if std::env::var_os(CHILD).is_some() {

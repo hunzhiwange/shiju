@@ -1,6 +1,3 @@
-//! 测试运行指令的合并顺序、空值处理与边界标记。
-//! 工具协议和 Shell 策略分别覆盖排序、去重、截断与只读模式提示。
-
 use super::*;
 use tool_types::ToolSpec;
 use async_trait::async_trait;

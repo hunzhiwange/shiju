@@ -1,4 +1,3 @@
-//! 聚合缓存及配置指纹。
 use crate::State;
 use provider_state_cache as cache;
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,9 +11,7 @@ use crate::native::load_state_impl;
 #[cfg(target_arch = "wasm32")]
 use crate::gateway::load_state_impl;
 
-/// 启用过滤后的 provider 状态缓存 key。
 const CACHE_KEY_FILTERED: &str = "provider:filtered";
-/// 设置页可见的 provider 状态缓存 key。
 const CACHE_KEY_SETTINGS: &str = "provider:settings";
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -27,17 +24,11 @@ struct ConfigFingerprint {
 
 static CONFIG_FINGERPRINT: Lazy<Mutex<Option<ConfigFingerprint>>> = Lazy::new(|| Mutex::new(None));
 
-/// 返回面向实际使用场景过滤后的 provider 状态。
-///
-/// 该状态会过滤掉不可用的模型，更适合正常对话或推理流程使用。
 pub(crate) async fn state_filtered() -> Arc<State> {
     invalidate_cache_if_config_changed().await;
     cache::get_or_init(CACHE_KEY_FILTERED, || async { Arc::new(load_state_impl(true).await) }).await
 }
 
-/// 返回设置页使用的 provider 状态，不应用启用过滤。
-///
-/// 设置页通常需要看到更完整的信息，因此这里保留未启用的模型项。
 pub(crate) async fn state_for_settings() -> Arc<State> {
     invalidate_cache_if_config_changed().await;
     cache::get_or_init(CACHE_KEY_SETTINGS, || async { Arc::new(load_state_impl(false).await) })
@@ -91,9 +82,6 @@ async fn invalidate_cache_if_config_changed() {
     }
 }
 
-/// 使 provider 聚合缓存失效。
-///
-/// 适用于配置变更、认证状态变化或模型元数据刷新之后。
 pub async fn invalidate_cache() {
     if let Ok(mut guard) = CONFIG_FINGERPRINT.lock() {
         *guard = None;

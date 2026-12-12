@@ -1,5 +1,3 @@
-//! Agent Scheduler 项目管理命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -20,41 +18,34 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// Agent Scheduler 的非流式用户与运维操作。
 #[derive(Subcommand, Debug)]
 pub enum SchedulerCommands {
-    /// 读取项目 workflow 快照。
     Workflow {
         #[arg(value_parser = required)]
         project_id: String,
     },
-    /// 读取项目任务快照。
     Tasks {
         #[arg(value_parser = required)]
         project_id: String,
     },
-    /// 从 JSON 输入创建任务。
     Create {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 从 JSON 输入发送单条任务命令。
     Command {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 从 JSON 输入批量发送任务命令。
     Bulk {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 从 JSON 输入更新任务元数据。
     Metadata {
         #[arg(value_parser = required)]
         project_id: String,
@@ -63,42 +54,36 @@ pub enum SchedulerCommands {
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 从 JSON 输入导入旧任务。
     Import {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 读取任务日志。
     Logs {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(value_parser = required)]
         task_id: String,
     },
-    /// 读取任务产物。
     Artifacts {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(value_parser = required)]
         task_id: String,
     },
-    /// 按 cursor 拉取事件；实时流由统一实时协议命令提供。
     Events {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(long)]
         after_cursor: Option<i64>,
     },
-    /// 从 JSON 输入唤醒调度器。
     Wake {
         #[arg(value_parser = required)]
         project_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 从 JSON 输入领取 outbox 消息。
     Drain {
         #[arg(value_parser = required)]
         project_id: String,

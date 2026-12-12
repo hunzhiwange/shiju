@@ -8,8 +8,6 @@ pub(in crate::acp) fn publish(
     {
         use super::super::{acp_option_error, to_api_error};
 
-        // agy's additional directory scanner discovers .agents/skills alongside
-        // the project's native skills. The gateway owns the selected snapshot.
         let workspace = profile.directory().join("customizations");
         let agents = workspace.join(".agents");
         std::fs::create_dir(&workspace).map_err(to_api_error)?;

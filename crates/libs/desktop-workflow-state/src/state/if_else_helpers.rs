@@ -1,7 +1,3 @@
-//! # Workflow 条件分支辅助
-//!
-//! 该模块提供条件分支编辑器的默认草稿、焦点初始化和校验刷新辅助函数。
-
 use super::*;
 
 pub(super) use crate::default_if_else_case_draft;

@@ -1,4 +1,3 @@
-/// 仅借用此页面实际读取的数据与帮助渲染入口。
 pub struct View<'a> {
     pub autonomy_settings: &'a desktop_settings_security::app_init::state::AutonomySettingsState,
     pub available_tools: &'a [String],

@@ -1,5 +1,3 @@
-//! 既有调度服务注入契约。
-
 use anyhow::Result;
 use async_trait::async_trait;
 use gateway_types::ApiError;
@@ -47,7 +45,6 @@ use vw_api_agent_scheduler::{
 };
 use crate::types::*;
 
-/// The host supplies the project agent catalog, packaged skill and chat runtime.
 #[async_trait]
 pub trait TaskCreationDraftRuntime: Send + Sync {
     async fn agent(

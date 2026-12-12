@@ -1,8 +1,3 @@
-//! Request-owned read-only workspace snapshots and private Auggie history.
-//!
-//! The caller selects the currently authorized workspace and derives the history
-//! root from its session reference. This module never writes workspace data back.
-
 use std::{
     ffi::{CString, OsStr},
     fs::{self, File, OpenOptions},
@@ -21,8 +16,6 @@ const BYTE_LIMIT: u64 = 64 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 4096;
 const DEPTH_LIMIT: usize = 64;
 
-/// A callback owned until the real child has been reaped. The callback cannot
-/// turn a kill request, timeout, or dropped Tokio future into an exit receipt.
 pub(crate) trait ProcessLease: Send {
     fn started(&mut self) {}
     fn reaped(&mut self) {}
@@ -205,9 +198,6 @@ fn copy_directory(
     Ok(())
 }
 
-/// Copy an authorized workspace into an empty request-owned private directory.
-/// Descendant links, hardlinks and special files fail closed. Local credentials,
-/// MCP settings and plugin settings are excluded; .augment contributes skills only.
 pub fn snapshot_workspace(source: &Path, destination: &Path) -> io::Result<()> {
     if source.starts_with(destination) || destination.starts_with(source) {
         return Err(invalid("Auggie workspace snapshot roots overlap"));
@@ -236,8 +226,6 @@ pub fn snapshot_workspace(source: &Path, destination: &Path) -> io::Result<()> {
     destination.sync_all()
 }
 
-/// Exclusive session history lease. A DIRTY marker is a refusal to resume after
-/// an unconfirmed process stop or failed checkpoint, never an executable receipt.
 pub struct HistoryLease {
     root: File,
     root_path: PathBuf,
@@ -384,8 +372,6 @@ impl ProcessLease for HistoryLease {
         }
         self.reaped = true;
         if let Err(error) = self.checkpoint() {
-            // No paths or persisted content are logged. Keep DIRTY so the next
-            // request refuses rather than treating an incomplete copy as history.
             tracing::warn!(target: "vw_acp", kind = ?error.kind(), "Auggie history checkpoint failed; resume remains blocked");
         }
     }

@@ -1,5 +1,3 @@
-//! 驱动识矩应用目录、已安装列表、密钥绑定与启动流程的消息生命周期。
-
 use gateway_shiju_app::{
     ShijuAppApiKeyBindingDto, ShijuAppApiKeyBindingSaveRequest, ShijuAppCatalogDto,
     ShijuAppLaunchDto, ShijuAppListDto, ShijuIamApiKeyListDto,
@@ -20,13 +18,10 @@ use gateway_shiju_app::{
     ShijuMarketplaceList, valid_installation_id,
 };
 
-/// 识矩应用在主标签栏中的稳定标识。
 pub const SHIJU_APPS_TAB_ID: &str = "shiju_apps";
-/// 识矩应用标签的用户可见标题。
 pub const SHIJU_APPS_TITLE: &str = "识矩应用";
 
 #[derive(Debug, Clone)]
-/// 识矩应用目录、详情、密钥绑定和启动流程的消息集合。
 pub enum ShijuAppsMessage {
     Open,
     OpenStudio,
@@ -91,11 +86,11 @@ pub enum ShijuAppsMessage {
         installation_id: String,
         result: Result<ShijuIamApiKeyListDto, String>,
     },
-    #[allow(dead_code)] // Constructed by the API key binding overlay in the next batch.
+    #[allow(dead_code)]
     SelectApiKey(u64),
-    #[allow(dead_code)] // Constructed by the API key binding overlay in the next batch.
+    #[allow(dead_code)]
     RefreshApiKeys,
-    #[allow(dead_code)] // Constructed by the API key binding overlay in the next batch.
+    #[allow(dead_code)]
     SaveApiKeyBinding,
     ApiKeyBindingSaved {
         generation: u64,
@@ -103,7 +98,7 @@ pub enum ShijuAppsMessage {
         installation_id: String,
         result: Result<(), String>,
     },
-    #[allow(dead_code)] // Constructed by the API key binding overlay in the next batch.
+    #[allow(dead_code)]
     CancelApiKeyBinding,
     LaunchPrepared {
         generation: u64,
@@ -125,7 +120,6 @@ pub enum ShijuAppsMessage {
     },
 }
 
-/// 应用识矩应用状态转换，并忽略不属于当前请求代次的异步结果。
 pub fn update(app: &mut Input<'_>, message: ShijuAppsMessage) -> Task<ShijuAppsMessage> {
     match message {
         ShijuAppsMessage::Open => {

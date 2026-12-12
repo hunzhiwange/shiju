@@ -1,4 +1,3 @@
-//! Cross-domain cache reconciliation and gateway effects for archived project deletion.
 use super::*;
 pub(super) use desktop_settings_sessions::archived_chats::project_delete::handles;
 pub(super) fn update(

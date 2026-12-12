@@ -1,5 +1,3 @@
-//! Codex MCP projection on the authorized execution host.
-
 use crate::{
     mcp::{
         native_file::NativeFile,
@@ -26,8 +24,6 @@ const CONFIG: &str = "config.toml";
 const SERVERS: &str = "mcp_servers";
 const MANAGED_FIELDS: &[&str] =
     &["command", "args", "cwd", "env", "url", "http_headers", "headers", "type", "enabled"];
-// Codex applies these options in its own host environment. The portable connection
-// does not resolve inherited environment values or carry Codex's startup timeout.
 const NATIVE_ONLY_FIELDS: &[&str] = &["env_vars", "startup_timeout_sec"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,21 +36,16 @@ pub enum CodexError {
 }
 
 pub enum CodexEdit<'a> {
-    /// Create a new binding. A same-name user entry conflicts.
     Insert(&'a McpConnectionDefinition),
-    /// Enable and update an existing binding whose ownership the caller verified.
     Update(&'a McpConnectionDefinition),
-    /// Disable or delete a binding whose ownership the caller verified.
     Remove,
 }
 
-/// Host-private native data that may contain credentials.
 pub struct ImportedServer {
     pub enabled: bool,
     pub connection: McpConnectionDefinition,
 }
 
-/// Read each native entry independently. Canonical entries take precedence over legacy names.
 pub fn read(
     guard: &mut AppWriteGuard,
 ) -> Result<BTreeMap<String, Result<ImportedServer, CodexError>>, CodexError> {
@@ -71,8 +62,6 @@ pub fn read(
     Ok(imported)
 }
 
-/// Project one binding under the provider transaction lock. The caller supplies an
-/// authorized guard, host-resolved field values, and an ownership/revision preflight.
 pub fn apply(
     guard: &mut AppWriteGuard,
     transactions: &ProviderTransactions,
@@ -180,7 +169,6 @@ fn project(connection: &McpConnectionDefinition) -> Result<Table, CodexError> {
                 server.insert("http_headers", Item::Table(literal_fields(headers)?));
             }
         }
-        // Codex infers Streamable HTTP from a URL, so this format cannot encode SSE.
         McpConnectionDefinition::Sse { .. } => return Err(CodexError::UnsupportedTransport),
     }
     Ok(server)
@@ -212,7 +200,6 @@ impl FilePatch for ServerPatch<'_> {
     fn apply(&self, before: Option<&[u8]>) -> Result<Option<Vec<u8>>, WriteError> {
         let root = parse(before)?;
         let current = server_table(&root, SERVERS)?.and_then(|servers| servers.get(self.id));
-        // A legacy entry is an import source. Never claim or edit it implicitly.
         if legacy_servers(&root)?.is_some_and(|servers| servers.contains_key(self.id)) {
             return Err(WriteError::Conflict);
         }
@@ -229,7 +216,6 @@ impl FilePatch for ServerPatch<'_> {
                     .ok_or(WriteError::Conflict)?
                     .as_table()
                     .ok_or(WriteError::InvalidResource)?;
-                // A connection change must not carry over settings such as dynamic credentials.
                 if has_unmanaged_fields(current) {
                     return Err(WriteError::InvalidResource);
                 }
@@ -240,7 +226,6 @@ impl FilePatch for ServerPatch<'_> {
                     return Ok(before.map(<[u8]>::to_vec));
                 };
                 let current = current.as_table().ok_or(WriteError::InvalidResource)?;
-                // Disable also uses Remove. The catalog cannot restore these options.
                 if NATIVE_ONLY_FIELDS.iter().any(|field| current.contains_key(*field)) {
                     return Err(WriteError::InvalidResource);
                 }

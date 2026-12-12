@@ -1,5 +1,3 @@
-// 本文件验证渠道运行时配置的默认值、超时预算与自主策略保留行为。
-
 use agent_approval::ApprovalManager;
 use agent_config::schema::{AutonomyConfig, Config};
 use agent_memory::NoneMemory;
@@ -144,7 +142,6 @@ fn defaults(provider: &str, model: &str) -> ChannelRuntimeDefaults {
 }
 
 #[test]
-// 超时预算覆盖下限、倍率与饱和运算，防止极端配置发生整数回绕。
 fn timeout_helpers_apply_floor_scale_and_saturating_math() {
     assert_eq!(effective_channel_message_timeout_secs(1), 30);
     assert_eq!(effective_channel_message_timeout_secs(45), 45);
@@ -473,7 +470,6 @@ async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_sta
     let _env = ConfigEnvGuard::new();
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = context(Some(dir.path().to_path_buf()));
-    // 显式使用监督模式，确保热重载后的工具审批策略可被观察。
     ctx.approval_manager = Arc::new(ApprovalManager::from_config(&AutonomyConfig {
         level: agent_config::schema::AutonomyLevel::Supervised,
         ..AutonomyConfig::default()

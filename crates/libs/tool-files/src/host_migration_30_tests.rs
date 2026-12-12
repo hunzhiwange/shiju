@@ -1,4 +1,3 @@
-//! File-read domain scenarios migrated from the agent host.
 use tool_types::Tool;
 use serde_json::json;
 use std::sync::Arc;
@@ -6,15 +5,6 @@ use agent_security::{AutonomyLevel, SecurityPolicy};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 mod host;
 type FileReadTool = crate::file_read::FileReadTool<host::FileReadHost>;
-/// 创建基础测试安全策略
-///
-/// 使用默认配置创建一个监督级别的安全策略，用于大多数基本测试。
-///
-/// # 参数
-/// - `workspace`: 测试工作区目录路径
-///
-/// # 返回
-/// 返回包装在 `Arc` 中的安全策略实例
 fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy {
         autonomy: AutonomyLevel::Supervised,
@@ -24,16 +14,6 @@ fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
     })
 }
 
-/// 创建可配置的测试安全策略
-///
-/// 允许自定义自主级别，用于需要特定权限配置的测试。
-///
-/// # 参数
-/// - `workspace`: 测试工作区目录路径
-/// - `autonomy`: 自主级别（Supervised/ReadOnly/Autonomous 等）
-///
-/// # 返回
-/// 返回包装在 `Arc` 中的自定义安全策略实例
 fn test_security_with(
     workspace: std::path::PathBuf,
     autonomy: AutonomyLevel,
@@ -90,21 +70,11 @@ fn tiny_png_bytes() -> Vec<u8> {
         .expect("decode tiny png")
 }
 
-/// 测试工具名称是否正确
-///
-/// 验证 `FileReadTool` 返回的工具名称为 `"file_read"`，
-/// 这是工具注册和调用的关键标识符。
 #[test]
 fn file_read_name() {
     let tool = FileReadTool::new(test_security(std::env::temp_dir()));
     assert_eq!(tool.name(), "file_read");
 }
-/// 测试参数 schema 包含必要字段
-///
-/// 验证工具的 JSON Schema 定义了以下参数：
-/// - `path`（必需）：文件路径
-/// - `offset`（可选）：起始行号
-/// - `limit`（可选）：最大行数
 #[test]
 fn file_read_schema_has_path() {
     let tool = FileReadTool::new(test_security(std::env::temp_dir()));
@@ -114,14 +84,8 @@ fn file_read_schema_has_path() {
     assert!(schema["properties"]["limit"].is_object());
     assert!(schema["required"].as_array().unwrap().contains(&json!("path")));
     assert_eq!(schema["additionalProperties"], json!(false));
-    // offset 和 limit 是可选参数
     assert!(!schema["required"].as_array().unwrap().contains(&json!("offset")));
 }
-/// 测试读取存在的文件
-///
-/// 验证能够成功读取工作区内的普通文件，输出应包含：
-/// - 带行号前缀的内容（如 `1: hello world`）
-/// - 行数统计信息（如 `[1 lines total]`）
 #[tokio::test]
 async fn file_read_existing_file() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read");
@@ -162,10 +126,6 @@ async fn file_read_call_returns_structured_text_result() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试读取不存在的文件
-///
-/// 当尝试读取不存在的文件时，应返回失败结果，
-/// 错误信息应包含 "Failed to resolve" 提示。
 #[tokio::test]
 async fn file_read_nonexistent_file() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_missing");
@@ -179,10 +139,6 @@ async fn file_read_nonexistent_file() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试阻止路径遍历攻击
-///
-/// 验证工具拒绝包含 `../` 序列的路径，防止攻击者访问工作区外的文件。
-/// 这是核心安全边界之一。
 #[tokio::test]
 async fn file_read_blocks_path_traversal() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_traversal");
@@ -196,10 +152,6 @@ async fn file_read_blocks_path_traversal() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试阻止绝对路径访问
-///
-/// 验证工具拒绝以 `/` 开头的绝对路径，
-/// 强制所有文件访问必须相对于工作区目录。
 #[tokio::test]
 async fn file_read_blocks_absolute_path() {
     let tool = FileReadTool::new(test_security(std::env::temp_dir()));
@@ -207,10 +159,6 @@ async fn file_read_blocks_absolute_path() {
     assert!(!result.success);
     assert!(result.error.as_ref().unwrap().contains("not allowed"));
 }
-/// 测试只读模式允许读取操作
-///
-/// 在 `ReadOnly` 自主级别下，文件读取是允许的操作，
-/// 因为它不会修改文件系统状态。
 #[tokio::test]
 async fn file_read_allows_readonly_mode() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_readonly");
@@ -226,10 +174,6 @@ async fn file_read_allows_readonly_mode() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试缺少必需参数时返回错误
-///
-/// 当请求中不包含必需的 `path` 参数时，
-/// 工具应返回错误而非静默失败。
 #[tokio::test]
 async fn file_read_missing_path_param() {
     let tool = FileReadTool::new(test_security(std::env::temp_dir()));
@@ -244,9 +188,6 @@ async fn file_read_rejects_unknown_fields() {
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("unknown field `filePath`"));
 }
-/// 测试读取空文件
-///
-/// 空文件应成功读取，输出为空字符串而非报错。
 #[tokio::test]
 async fn file_read_empty_file() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_empty");
@@ -262,9 +203,6 @@ async fn file_read_empty_file() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试读取嵌套路径文件
-///
-/// 验证能够正确处理工作区内的深层嵌套路径（如 `sub/dir/deep.txt`）。
 #[tokio::test]
 async fn file_read_nested_path() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_nested");
@@ -279,10 +217,6 @@ async fn file_read_nested_path() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试阻止符号链接逃逸（仅 Unix 平台）
-///
-/// 攻击者可能在工作区内创建指向工作区外敏感文件的符号链接。
-/// 本测试验证工具能够检测并阻止此类逃逸尝试。
 #[cfg(unix)]
 #[tokio::test]
 async fn file_read_blocks_symlink_escape() {
@@ -308,10 +242,6 @@ async fn file_read_blocks_symlink_escape() {
 
     let _ = tokio::fs::remove_dir_all(&root).await;
 }
-/// 测试禁用 workspace_only 时允许读取工作区外文件
-///
-/// 当安全策略中 `workspace_only` 设为 `false` 时，
-/// 允许读取工作区目录外的文件（受其他约束限制）。
 #[tokio::test]
 async fn file_read_outside_workspace_allowed_when_workspace_only_disabled() {
     let root = std::env::temp_dir().join("vibewindow_test_file_read_allowed_roots_hint");
@@ -344,13 +274,6 @@ async fn file_read_outside_workspace_allowed_when_workspace_only_disabled() {
 
     let _ = tokio::fs::remove_dir_all(&root).await;
 }
-/// 测试 offset 和 limit 参数的分页功能
-///
-/// 验证以下分页场景：
-/// - 同时使用 offset 和 limit 读取指定行范围
-/// - 仅使用 offset 从指定行读取到文件末尾
-/// - 仅使用 limit 读取前 N 行
-/// - 不使用分页参数读取全部内容
 #[tokio::test]
 async fn file_read_with_offset_and_limit() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_offset");
@@ -360,7 +283,6 @@ async fn file_read_with_offset_and_limit() {
 
     let tool = FileReadTool::new(test_security(dir.clone()));
 
-    // 读取第 2-3 行
     let result =
         tool.execute(json!({"path": "lines.txt", "offset": 2, "limit": 2})).await.unwrap();
     assert!(result.success);
@@ -372,14 +294,12 @@ async fn file_read_with_offset_and_limit() {
         result.output.contains("(File has more lines. Use 'offset' to continue after line 3)")
     );
 
-    // 从第 4 行读取到末尾
     let result = tool.execute(json!({"path": "lines.txt", "offset": 4})).await.unwrap();
     assert!(result.success);
     assert!(result.output.contains("00004| ddd"));
     assert!(result.output.contains("00005| eee"));
     assert!(result.output.contains("(End of file: 5 lines)"));
 
-    // 仅限制行数（前 2 行）
     let result = tool.execute(json!({"path": "lines.txt", "limit": 2})).await.unwrap();
     assert!(result.success);
     assert!(result.output.contains("00001| aaa"));
@@ -389,7 +309,6 @@ async fn file_read_with_offset_and_limit() {
         result.output.contains("(File has more lines. Use 'offset' to continue after line 2)")
     );
 
-    // 完整读取（无 offset/limit）显示所有行
     let result = tool.execute(json!({"path": "lines.txt"})).await.unwrap();
     assert!(result.success);
     assert!(result.output.contains("00001| aaa"));
@@ -398,10 +317,6 @@ async fn file_read_with_offset_and_limit() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试 offset 超出文件总行数
-///
-/// 当请求的起始行号大于文件总行数时，
-/// 应返回成功但带有提示信息，而非报错。
 #[tokio::test]
 async fn file_read_offset_beyond_end() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_offset_end");
@@ -416,17 +331,12 @@ async fn file_read_offset_beyond_end() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试拒绝超大文件
-///
-/// 文件大小超过 10MB 限制时，应返回错误而非尝试读取，
-/// 避免内存耗尽攻击。
 #[tokio::test]
 async fn file_read_rejects_oversized_file() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_large");
     let _ = tokio::fs::remove_dir_all(&dir).await;
     tokio::fs::create_dir_all(&dir).await.unwrap();
 
-    // 创建一个刚好超过 10MB 的文件
     let big = vec![b'x'; 10 * 1024 * 1024 + 1];
     tokio::fs::write(dir.join("huge.bin"), &big).await.unwrap();
 
@@ -437,10 +347,6 @@ async fn file_read_rejects_oversized_file() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试 PDF 文件文本提取
-///
-/// PDF 文件应通过 pdf-extract 库提取文本内容，
-/// 而非返回原始二进制数据。
 #[tokio::test]
 async fn file_read_extracts_pdf_text() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_pdf");
@@ -477,17 +383,12 @@ async fn file_read_call_returns_structured_pdf_result() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试非 UTF-8 二进制文件的容错读取
-///
-/// 对于非 UTF-8 编码的二进制文件（非 PDF），
-/// 应使用 lossy 转换方式读取，无效字节替换为 Unicode 替换字符。
 #[tokio::test]
 async fn file_read_lossy_reads_binary_file() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_lossy");
     let _ = tokio::fs::remove_dir_all(&dir).await;
     tokio::fs::create_dir_all(&dir).await.unwrap();
 
-    // 写入非有效 UTF-8 字节且非 PDF 格式的数据
     let binary_data: Vec<u8> = vec![0x00, 0x80, 0xFF, 0xFE, b'h', b'i', 0x80];
     tokio::fs::write(dir.join("data.bin"), &binary_data).await.unwrap();
 
@@ -574,10 +475,6 @@ async fn file_read_reads_notebook_as_structured_result() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
-/// 测试阻止路径中的空字节注入
-///
-/// 空字节（`\0`）可能被用于截断路径字符串绕过安全检查。
-/// 验证工具拒绝包含空字节的路径。
 #[tokio::test]
 async fn file_read_blocks_null_byte_in_path() {
     let dir = std::env::temp_dir().join("vibewindow_test_file_read_null_byte");

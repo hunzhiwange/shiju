@@ -1,4 +1,3 @@
-//! Host-owned instance bootstrap and approval cache actions.
 use std::{future::Future, pin::Pin};
 use axum::http::HeaderMap;
 use gateway_types::ApiError;

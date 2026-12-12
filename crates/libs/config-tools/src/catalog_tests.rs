@@ -1,4 +1,3 @@
-// 内置必需工具及别名是代理能力协商契约，顺序和集合都不能静默变化。
 #[test]
 fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
     let expected_primary = [
@@ -86,7 +85,6 @@ fn optional_tools_default_enabled_without_becoming_required() {
     }
 }
 
-// MCP 动态工具只按受控前缀识别，普通工具名不能被误归类。
 #[test]
 fn is_mcp_dynamic_tool_id_detects_prefix() {
     assert!(super::is_mcp_dynamic_tool_id("mcp__rustcodegraph__search"));

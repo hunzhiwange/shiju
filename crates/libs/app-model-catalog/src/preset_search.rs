@@ -1,5 +1,3 @@
-//! Search and group presets for display, leaving the original preset intact.
-
 use reqwest::Url;
 use serde::Deserialize;
 use std::{collections::HashMap, sync::LazyLock};
@@ -87,7 +85,6 @@ pub struct PresetGroup<'a, T> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum PresetMatch {
     All,
-    /// Indices in the group's sorted version list.
     Versions(Vec<usize>),
 }
 
@@ -96,7 +93,6 @@ pub struct PresetSearchHit<'a, T> {
     pub matched: PresetMatch,
 }
 
-/// Groups the visible presets of one application in source row order.
 pub fn group_presets<'a, T>(entries: &'a [PresetSearchEntry<'a, T>]) -> Vec<PresetGroup<'a, T>> {
     let mut groups: Vec<PresetGroup<'a, T>> = Vec::new();
     let mut positions: HashMap<&str, usize> = HashMap::new();
@@ -138,8 +134,6 @@ fn sort_versions<T>(versions: &mut [&PresetSearchEntry<'_, T>], family: &PresetF
     });
 }
 
-/// Searches the visible presets of one application. The translator supplies localized
-/// display text when available. Hits borrow the original entries and retain every version.
 pub fn search_presets<'a, T>(
     entries: &'a [PresetSearchEntry<'a, T>],
     query: &str,

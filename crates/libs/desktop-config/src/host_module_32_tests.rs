@@ -1,4 +1,3 @@
-//! Configuration ownership and project read isolation.
 #[cfg(not(target_arch = "wasm32"))]
 mod gateway;
 

@@ -1,9 +1,3 @@
-//! 桌面端技能目录与本地技能管理接口。
-//!
-//! 本模块把随程序打包的内置技能、本地 workspace/ancestor/global 技能目录汇聚成
-//! 桌面 UI 可展示的目录，并提供创建、安装、启用/禁用和删除本地技能的入口。
-//! 文件系统操作集中放在阻塞任务中执行，避免阻塞异步网关运行时。
-
 #[path = "desktop_skills_sync.rs"]
 mod sync;
 
@@ -26,7 +20,6 @@ use agent_skills::loader::read_markdown_skill_metadata;
 static RECOMMENDED_SKILL_IDS: &[&str] = &["create-task-plans", "do-task-plans", "rustcodegraph"];
 static BUILT_IN_SKILLS: Lazy<Vec<BuiltInSkillMeta>> = Lazy::new(discover_built_in_skills);
 
-/// 新建本地技能时写入的最小 `SKILL.md` 模板。
 const NEW_SKILL_TEMPLATE: &str = r#"---
 name: {name}
 description: 当用户需要 {name} 相关帮助时使用该技能。
@@ -45,10 +38,6 @@ description: 当用户需要 {name} 相关帮助时使用该技能。
 3. 返回结果并说明限制。
 "#;
 
-/// 构建前端中立的 skills API 路由表。
-///
-/// 这些接口由 gateway 统一聚合技能目录，桌面、Web 或其他前端都只消费这里的
-/// DTO，不直接扫描本地技能目录。
 pub fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -119,75 +108,45 @@ struct SkillTomlCatalogMeta {
     description: String,
 }
 
-/// 桌面技能目录查询参数。
 #[derive(Debug, Deserialize)]
 pub(crate) struct SkillsCatalogQuery {
-    /// 可选项目路径；存在时会优先发现该项目及其祖先目录中的本地技能。
     #[serde(default)]
     pub(crate) project_path: Option<String>,
 }
 
-/// 桌面技能详情查询参数。
 #[derive(Debug, Deserialize)]
 pub(crate) struct SkillsDetailQuery {
-    /// 可选项目路径；用于解析可覆盖内置技能的本地技能。
     #[serde(default)]
     pub(crate) project_path: Option<String>,
-    /// 技能 id，来自目录项或内置技能目录名。
     pub(crate) skill_id: String,
 }
 
-/// 需要项目上下文的技能操作请求。
 #[derive(Debug, Deserialize)]
 pub(crate) struct SkillsProjectRequest {
-    /// 项目根目录，作为 `skills/` 目录的创建位置。
     pub(crate) project_path: String,
 }
 
-/// 安装内置技能到项目目录的请求。
 #[derive(Debug, Deserialize)]
 pub(crate) struct SkillsInstallBuiltInRequest {
-    /// 目标项目根目录。
     pub(crate) project_path: String,
-    /// 待复制的内置技能 id。
     pub(crate) skill_id: String,
 }
 
-/// 对已存在本地技能执行变更的请求。
 #[derive(Debug, Deserialize)]
 pub(crate) struct SkillsMutationRequest {
-    /// 可选项目路径；为空时按本地技能发现规则搜索可管理技能。
     #[serde(default)]
     pub(crate) project_path: Option<String>,
-    /// 目标技能 id。
     pub(crate) skill_id: String,
 }
 
-/// 启用或禁用本地技能的请求。
 #[derive(Debug, Deserialize)]
 pub(crate) struct SkillsSetEnabledRequest {
-    /// 可选项目路径；为空时按本地技能发现规则搜索可管理技能。
     #[serde(default)]
     pub(crate) project_path: Option<String>,
-    /// 目标技能 id。
     pub(crate) skill_id: String,
-    /// `true` 表示移除禁用标记，`false` 表示写入禁用标记。
     pub(crate) enabled: bool,
 }
 
-/// 获取桌面技能目录。
-///
-/// # 参数
-///
-/// * `query` - 可选项目路径，用于合并项目本地技能与内置技能。
-///
-/// # 返回值
-///
-/// 返回排序后的技能目录 DTO 列表，包含安装状态、启用状态和资源数量。
-///
-/// # 错误处理
-///
-/// 本地目录读取、项目路径解析或阻塞任务 Join 失败时返回 [`ApiError`]。
 pub(crate) async fn catalog_get(
     Query(query): Query<SkillsCatalogQuery>,
 ) -> Result<Json<Vec<DesktopSkillCatalogEntryDto>>, ApiError> {
@@ -206,19 +165,6 @@ pub(crate) async fn catalog_get(
     Ok(Json(items))
 }
 
-/// 获取单个技能的详情与文档内容。
-///
-/// # 参数
-///
-/// * `query` - 技能 id 与可选项目路径。
-///
-/// # 返回值
-///
-/// 返回技能元数据、可执行操作标记以及 `SKILL.md`/`SKILL.toml` 内容。
-///
-/// # 错误处理
-///
-/// 技能 id 为空、技能不存在、文档读取失败或阻塞任务失败时返回 [`ApiError`]。
 pub(crate) async fn detail_get(
     Query(query): Query<SkillsDetailQuery>,
 ) -> Result<Json<DesktopSkillDetailDto>, ApiError> {
@@ -253,19 +199,6 @@ pub(crate) async fn detail_get(
     Ok(Json(detail))
 }
 
-/// 在项目中创建一个新的本地技能骨架。
-///
-/// # 参数
-///
-/// * `body` - 包含项目根目录。
-///
-/// # 返回值
-///
-/// 返回新建技能目录路径。
-///
-/// # 错误处理
-///
-/// 项目路径无效、目录创建失败或模板写入失败时返回 [`ApiError`]。
 pub(crate) async fn create_post(
     Json(body): Json<SkillsProjectRequest>,
 ) -> Result<Json<DesktopSkillPathDto>, ApiError> {
@@ -280,19 +213,6 @@ pub(crate) async fn create_post(
     Ok(Json(DesktopSkillPathDto { path }))
 }
 
-/// 将内置技能安装到项目 `skills/` 目录。
-///
-/// # 参数
-///
-/// * `body` - 目标项目路径与内置技能 id。
-///
-/// # 返回值
-///
-/// 返回安装后的本地技能目录路径；已存在时保持幂等并返回现有路径。
-///
-/// # 错误处理
-///
-/// 技能 id 为空、内置技能不存在、项目目录无效或复制失败时返回 [`ApiError`]。
 pub(crate) async fn install_builtin_post(
     Json(body): Json<SkillsInstallBuiltInRequest>,
 ) -> Result<Json<DesktopSkillPathDto>, ApiError> {
@@ -312,19 +232,6 @@ pub(crate) async fn install_builtin_post(
     Ok(Json(DesktopSkillPathDto { path }))
 }
 
-/// 设置本地技能启用状态。
-///
-/// # 参数
-///
-/// * `body` - 目标技能 id、可选项目路径和启用标记。
-///
-/// # 返回值
-///
-/// 返回被修改的本地技能目录路径。
-///
-/// # 错误处理
-///
-/// 技能 id 为空、技能不可管理或禁用标记写入/删除失败时返回 [`ApiError`]。
 pub(crate) async fn set_enabled_post(
     Json(body): Json<SkillsSetEnabledRequest>,
 ) -> Result<Json<DesktopSkillPathDto>, ApiError> {
@@ -347,19 +254,6 @@ pub(crate) async fn set_enabled_post(
     Ok(Json(DesktopSkillPathDto { path }))
 }
 
-/// 删除一个可管理的本地技能目录。
-///
-/// # 参数
-///
-/// * `body` - 目标技能 id 与可选项目路径。
-///
-/// # 返回值
-///
-/// 返回被删除的目录路径。
-///
-/// # 错误处理
-///
-/// 技能 id 为空、技能不存在或目录删除失败时返回 [`ApiError`]。
 pub(crate) async fn delete_post(
     Json(body): Json<SkillsMutationRequest>,
 ) -> Result<Json<DesktopSkillPathDto>, ApiError> {
@@ -461,7 +355,6 @@ fn reject_plugin_mutation(
     Ok(())
 }
 
-// Owner and relative path form an unambiguous identity even across marketplaces.
 fn plugin_catalog(
     project_path: Option<&str>,
     config: &agent_config::runtime::Config,
@@ -490,7 +383,6 @@ fn merge_plugin_catalog(
     items: &mut Vec<DesktopSkillCatalogEntryDto>,
     plugins: Vec<DesktopSkillCatalogEntryDto>,
 ) {
-    // A local alias of a plugin path must retain the plugin ownership boundary.
     for plugin in plugins {
         items.retain(|item| {
             match (item.source_path.as_deref(), plugin.source_path.as_deref()) {
@@ -598,7 +490,6 @@ fn discover_local_skills(
             }
 
             let skill_id = entry.file_name().to_string_lossy().to_string();
-            // 发现顺序代表优先级；同 id 技能只保留最先出现的来源，避免目录中出现重复项。
             if !seen_ids.insert(skill_id.clone()) {
                 continue;
             }
@@ -850,7 +741,6 @@ fn set_local_skill_enabled(
     let skill_dir = resolve_local_skill_dir(project_path, skill_id)?;
     let marker_path = local_skill_disabled_marker_path(&skill_dir);
 
-    // 技能启用状态用禁用标记表达，避免修改用户维护的 SKILL 文档内容。
     if enabled {
         if marker_path.exists() {
             std::fs::remove_file(&marker_path).map_err(|err| format!("移除禁用标记失败: {err}"))?;

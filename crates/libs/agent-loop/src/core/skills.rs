@@ -1,5 +1,3 @@
-//! The core entry points reuse the processor's trusted catalog and source replay.
-
 use agent_config::runtime::Config;
 use model_types::ChatMessage;
 use agent_skills::{types::Skill, session_state::SkillListingSessionState};
@@ -158,8 +156,6 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
             );
         }
         if let Some(session) = &self.session_id {
-            // The raw authoritative history, rather than a summary or model tags,
-            // decides which invocation records belong to this request.
             self.state = SkillListingSessionState::default();
             for record in
                 H::restore(session, "main", &self.source_history)
@@ -240,7 +236,6 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
 }
 
 
-/// 实际宿主I/O与工具权限动作。技能状态和轮次规则始终由本模块持有。
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait CoreSkillHost: Clone + Send + Sync + 'static {

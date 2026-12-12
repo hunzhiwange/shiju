@@ -1,4 +1,3 @@
-//! Host specialization of the domain settings envelope.
 pub use desktop_settings_shell::messages::{
     AcpMessage, AgentConfigTabMessage, AgentsMessage,
     BrowserMessage, ChannelsMessage, GatewayClientMessage, GatewayMessage,

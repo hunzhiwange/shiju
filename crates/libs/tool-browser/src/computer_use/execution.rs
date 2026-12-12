@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 impl ComputerUseClient {
-    /// 执行浏览器自动化动作
     pub(crate) async fn execute_action(
         &self,
         action: &str,

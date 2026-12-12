@@ -1,5 +1,3 @@
-//! 标签栏：末尾溢出标签收进下拉菜单，非首页标签悬停时显示关闭按钮。
-
 use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::styles::file_tab_icon_svg;
 use desktop_ui_controls::overlays::PointBelowOverlay;
@@ -31,7 +29,6 @@ use iced::widget::svg::Svg;
 use iced::widget::{Space, button, canvas, column, container, stack, text};
 use iced::{Element, Length, Point, Rectangle, Renderer, Theme};
 
-/// 标签栏的默认高度（像素）
 pub const TAB_BAR_HEIGHT: f32 = 36.0;
 
 fn is_dark_theme(theme: &Theme) -> bool {
@@ -62,7 +59,6 @@ fn tab_bar_style(theme: &Theme, screen: Screen) -> iced::widget::container::Styl
 }
 
 fn display_tab_label(label: &str) -> String {
-    // 标题连同省略号最多占 7 个汉字的宽度。
     truncate_display_width(label, 7 * 2)
 }
 
@@ -108,11 +104,6 @@ fn tab_label_style(theme: &Theme, active: bool, hovered: bool) -> iced::widget::
     }
 }
 
-/// 按可用宽度显示标签、新增按钮和溢出菜单。
-///
-/// - 过滤掉以 `"find:"` 开头的标签（这些是搜索功能的内部标签，不显示在标签栏中）
-/// - 始终为新增标签页按钮预留位置
-/// - 在项目页和带会话侧栏的页面隐藏标签栏边框，避免与下方的面板描边重叠
 pub fn view(app: &State<'_>) -> Element<'static, Message> {
     let screen = app.screen;
     let bar = container(Element::new(strip::TabStrip::new(app)))
@@ -193,7 +184,6 @@ fn tab_menu(app: &State<'_>, index: usize) -> Element<'static, Message> {
     widgets::menu_container(items.into())
 }
 
-/// 在关闭区域右上角绘制红色三角形和白色叉号。
 #[derive(Debug, Clone, Copy)]
 struct CloseCornerTriangle;
 
@@ -210,15 +200,12 @@ impl Program<Message> for CloseCornerTriangle {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
 
-        // 边界检查：如果绘制区域无效，返回空几何体
         if bounds.width <= 0.0 || bounds.height <= 0.0 {
             return vec![frame.into_geometry()];
         }
 
-        // 使用 iOS 系统红色作为三角形背景色
         let color = iced::Color::from_rgba8(255, 59, 48, 0.98);
 
-        // 绘制右上角三角形路径
         let triangle = Path::new(|b| {
             b.move_to(Point::new(0.0, 0.0));
             b.line_to(Point::new(bounds.width, 0.0));
@@ -228,16 +215,12 @@ impl Program<Message> for CloseCornerTriangle {
 
         frame.fill(&triangle, color);
 
-        // 绘制白色"X"图标
         let w = bounds.width;
         let h = bounds.height;
-        // X 图标中心点位置（偏向右上角）
         let cx = w * (2.0 / 3.0);
         let cy = h * (1.0 / 3.0);
-        // X 图标大小，基于按钮尺寸的比例
         let s = w.min(h) * 0.18;
         let stroke = Stroke { width: 1.6, style: iced::Color::WHITE.into(), ..Stroke::default() };
-        // 绘制 X 的两条对角线
         frame.stroke(&Path::line(Point::new(cx - s, cy - s), Point::new(cx + s, cy + s)), stroke);
         frame.stroke(&Path::line(Point::new(cx - s, cy + s), Point::new(cx + s, cy - s)), stroke);
 
@@ -254,12 +237,6 @@ fn tab_icon_svg(icon: Icon) -> Svg<'static> {
     }
 }
 
-/// 创建标签按钮；首页不可关闭，其他标签悬停时显示关闭角标。
-///
-/// - 首页标签（id == "home"）显示为房子图标，不可关闭
-/// - 非首页标签在悬停时显示关闭按钮（右上角红色三角形 + X 图标）
-/// - 标签标题过长时会被截断并添加省略号
-/// - 活动标签和悬停标签有不同的背景色和文本颜色
 fn tab_btn<'a>(
     id: String,
     label: String,
@@ -271,9 +248,7 @@ fn tab_btn<'a>(
     let close_btn_size = 18.0;
     let close_gap = 6.0;
 
-    // 关闭按钮：仅对非首页标签且悬停时显示
     let close_btn = if !is_home && hovered {
-        // 创建透明背景的按钮，覆盖整个关闭区域
         let btn = button(container(Space::new()).width(Length::Fill).height(Length::Fill))
             .on_press(Message::TabClosed(id))
             .padding(0)
@@ -285,7 +260,6 @@ fn tab_btn<'a>(
                 ..Default::default()
             });
 
-        // 将三角形背景和按钮叠加，定位到标签右上角
         Some(
             container(
                 container(stack![
@@ -312,7 +286,6 @@ fn tab_btn<'a>(
             .width(Length::Fixed(16.0))
             .height(Length::Fixed(16.0))
             .style(move |theme: &Theme, _status| {
-                // 活动标签图标不透明，非活动标签图标半透明
                 let color = if active {
                     theme.palette().text
                 } else {
@@ -341,30 +314,25 @@ fn tab_btn<'a>(
         }
     };
 
-    // 标签内容容器，设置内边距和样式
     let label_content = container(label_inner)
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center)
         .padding(if is_home {
-            // 首页标签固定内边距
             iced::Padding { left: 18.0, right: 18.0, top: 0.0, bottom: 0.0 }
         } else {
-            // 其他标签根据关闭按钮大小调整内边距，避免文字与按钮重叠
             let p = close_btn_size + close_gap;
             iced::Padding { left: p, right: p, top: 0.0, bottom: 0.0 }
         })
         .style(move |theme: &Theme| tab_label_style(theme, active, hovered));
 
-    // 叠加标签内容和关闭按钮（如果存在）
     let stack_content = if let Some(close) = close_btn {
         stack![label_content, close]
     } else {
         stack![label_content]
     };
 
-    // The strip handles selection after the close button has had first chance at the press.
     container(stack_content).padding([0, 2]).width(Length::Shrink).height(Length::Fill).into()
 }
 

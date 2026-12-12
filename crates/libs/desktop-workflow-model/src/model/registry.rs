@@ -1,7 +1,3 @@
-//! # Workflow 节点注册表
-//!
-//! 该模块维护节点类型注册信息，以及节点名称、图标、配色和系统变量映射。
-
 use super::*;
 
 pub fn workflow_system_variables(app_meta: &WorkflowAppMeta) -> Vec<WorkflowSystemVariable> {

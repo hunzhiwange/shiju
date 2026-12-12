@@ -215,7 +215,6 @@ pub(crate) enum Action {
     TerminalClipboard(SessionKey, u64, Option<String>),
 }
 
-// UI events may contain message drafts, project paths or approval details.
 impl std::fmt::Debug for Action {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("CLI workbench window action")
@@ -395,7 +394,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
         return theme.map_or_else(Task::none, |theme| super::terminal::tick(state, id, &theme, &visible_groups));
     }
 
-    // Request receipts belong to the session even when the workbench tab is hidden.
     if let Event::Response(source, generation, Action::Sent(key, request, result)) = event {
         if generation == state.scope_generation
             && current_scope(state)
@@ -420,7 +418,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             return Task::none();
         };
         turn.subscribing = false;
-        // If the subscription failed, the next details refresh can recover this turn.
         return snapshot.map_or_else(Task::none, |snapshot| {
             update_turn(state, id, key, request, Ok(snapshot), false)
         });
@@ -432,7 +429,6 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     let window_action = matches!(&event, Event::Window(..));
     match event {
         Event::Tick if visible => {
-            // Never apply an in-flight response from the previous gateway or account.
             if bind_scope(state)
                 || (!state.discovering && matches!(state.error, Some("无法读取工作台项目" | "工作台与网关断开连接")))
             {
@@ -1828,7 +1824,6 @@ pub(super) fn launch_target_available(state: &Workbench, target: &CliWorkbenchTa
         CliWorkbenchTarget::Shell => state.surface != Surface::Terminal && state.terminal_available,
         CliWorkbenchTarget::Ssh { connection_id } => state.ssh.connection(connection_id).is_some(),
         CliWorkbenchTarget::NativeCli { app_id } => {
-            // Older gateways authorize Codex at launch without a native app catalog.
             let legacy_codex = state.legacy_native_catalog && app_id == super::CODEX_APP_ID;
             state.terminal_available
                 && (legacy_codex || state.native_apps.iter().any(|app| &app.id == app_id))

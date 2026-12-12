@@ -1,8 +1,5 @@
-//! 复合命令退出语义模型，负责区分 grep、find、diff 等命令的非零退出码含义。
-
 use crate::shell::ast::ParsedCommand;
 
-/// ExitSemantics 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitSemantics {
     Default,
@@ -13,7 +10,6 @@ pub enum ExitSemantics {
 }
 
 impl ExitSemantics {
-    /// 执行 for_command 操作，并返回调用方需要的结果。
     pub fn for_command(name: &str) -> Self {
         match name {
             "grep" | "rg" | "ag" | "ack" => Self::Grep,
@@ -24,12 +20,10 @@ impl ExitSemantics {
         }
     }
 
-    /// 执行 for_parsed_command 操作，并返回调用方需要的结果。
     pub fn for_parsed_command(cmd: &ParsedCommand) -> Self {
         Self::for_command(cmd.command_name().unwrap_or_default())
     }
 
-    /// 执行 interpret 操作，并返回调用方需要的结果。
     pub fn interpret(&self, exit_code: Option<i32>) -> ExitInterpretation {
         let Some(exit_code) = exit_code else {
             return ExitInterpretation::Error {
@@ -77,7 +71,6 @@ impl ExitSemantics {
     }
 }
 
-/// ExitInterpretation 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExitInterpretation {
     Success,
@@ -90,7 +83,6 @@ pub enum ExitInterpretation {
 }
 
 impl ExitInterpretation {
-    /// 执行 is_error_for_llm 操作，并返回调用方需要的结果。
     pub fn is_error_for_llm(&self) -> bool {
         matches!(self, Self::Error { .. })
     }

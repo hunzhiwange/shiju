@@ -39,7 +39,6 @@ type ReactionActors = BTreeMap<String, BTreeSet<String>>;
 struct StoredCollaboration {
     #[serde(flatten)]
     detail: AgentSchedulerTaskCollaborationDto,
-    // Reacting identities stay in storage. The detail API projects counts for the viewer.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     comment_reactions: BTreeMap<String, ReactionActors>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -671,7 +670,6 @@ fn project_detail(
                 .agent_binding
                 .get_or_insert_with(|| reply_agent_identity(&turn.agent, bound));
             reply_bindings.insert(comment.id.clone(), binding.clone());
-            // Older completed turns have a validated model selection but no model trace.
             if turn.status == AgentSchedulerTaskAgentTurnStatus::Completed
                 && let Some(execution) = &mut turn.execution
                 && execution.model.is_none()
@@ -1068,7 +1066,6 @@ pub(super) fn apply_change(
                 );
                 ensure!(parent.resolved_at_ms.is_none(), "comment thread has been resolved");
             }
-            // A queued or running turn reserves space for its result comment.
             let pending_results = detail.comments.iter()
                 .filter(|comment| {
                     comment.agent_turn.as_ref().is_some_and(|turn| {

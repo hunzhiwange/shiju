@@ -1,19 +1,11 @@
-//! 记忆运行时数据目录的派生与隔离规则。
-//!
-//! 工作区路径只作为稳定身份来源，运行数据始终写入用户级目录或临时回退目录。
-
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-/// 返回项目级记忆数据的用户作用域目录。
-///
-/// 运行时记忆不得写入项目仓库；工作区路径仅用于派生稳定项目标识。
 pub fn project_data_dir(workspace_dir: &Path) -> Result<PathBuf> {
     Ok(user_worktree_root()?.join("projects").join(project_state_id(workspace_dir)))
 }
 
-/// 返回项目数据目录；用户目录不可用时退回系统临时目录。
 pub fn project_data_dir_best_effort(workspace_dir: &Path) -> PathBuf {
     project_data_dir(workspace_dir).unwrap_or_else(|_| fallback_project_data_dir(workspace_dir))
 }
@@ -26,7 +18,6 @@ fn fallback_project_data_dir(workspace_dir: &Path) -> PathBuf {
         .join(project_state_id(workspace_dir))
 }
 
-/// 返回工作区级运行状态的用户作用域目录。
 pub fn workspace_data_dir(workspace_dir: &Path) -> Result<PathBuf> {
     Ok(user_worktree_root()?.join("workspaces").join(workspace_state_id(workspace_dir)))
 }

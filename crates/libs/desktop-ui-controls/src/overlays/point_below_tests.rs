@@ -822,7 +822,6 @@ fn point_below_overlay_element_closes_on_target_click_when_enabled() {
     let mut messages = Vec::new();
     {
         let mut shell = Shell::new(&mut messages);
-        // 光标落在锚点 target_bounds 内、但在浮层菜单之外。
         <super::PointBelowOverlayElement<'_, '_, TestMessage, Theme, RecordingRenderer> as overlay::Overlay<
             TestMessage,
             Theme,
@@ -838,7 +837,6 @@ fn point_below_overlay_element_closes_on_target_click_when_enabled() {
         );
     }
 
-    // 开启 close_on_target_click 后，锚点区域内点击也应触发关闭。
     assert_eq!(messages, vec![TestMessage::Close, TestMessage::ContentUpdated]);
 }
 

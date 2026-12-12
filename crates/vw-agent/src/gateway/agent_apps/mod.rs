@@ -1,4 +1,3 @@
-//! Executor-owned project profile persistence.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use agent_gateway::agent_apps::profile_store as profile_store;
 

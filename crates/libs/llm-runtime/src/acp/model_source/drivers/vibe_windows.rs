@@ -1,4 +1,3 @@
-//! History outlives the request credential, scoped by the existing relay identity.
 use super::AcpLaunchProfile;
 use config_runtime_paths::windows_private_dir::DirectoryGuard;
 use std::{

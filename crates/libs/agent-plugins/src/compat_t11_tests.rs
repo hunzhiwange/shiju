@@ -1,5 +1,3 @@
-//! Command migration through real plugin discovery and derived skill loading.
-
 use agent_config::runtime::Config;
 use agent_skills::types::SkillLoadMode;
 use serde_json::json;
@@ -413,7 +411,6 @@ fn codex_plugin_compat_t11_rejects_symlink_entries_and_cache_redirection() {
     assert_eq!(inventory.skills.len(), 1);
     assert_eq!(inventory.diagnostics.len(), 2);
     let cache = fixture.config.config_path.parent().unwrap().join("cache/plugin-commands");
-    // Redirect only a separate fixture's empty host cache; never remove a live cache tree.
     let mut redirected = fixture.config.clone();
     redirected.config_path = fixture._temp.path().join("redirected/shiju.json");
     fs::create_dir_all(redirected.config_path.parent().unwrap().join("cache")).unwrap();

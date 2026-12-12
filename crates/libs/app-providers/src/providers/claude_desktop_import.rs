@@ -1,4 +1,3 @@
-//! Catalog import into the native Claude Desktop profile format.
 use serde_json::{Value, json};
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::{AppProviderWrite, ProviderProtocol};
@@ -48,7 +47,6 @@ pub fn import_row(source: &Value) -> Result<Option<Value>, String> {
     if !source.is_object() {
         return Err("invalid provider record".into());
     }
-    // The original generic provider API stores a typed profile rather than native settings.
     if source.get("settingsConfig").is_none() {
         let mut fields = source.clone();
         fields.as_object_mut().expect("validated object").retain(|key, _| {
@@ -106,7 +104,6 @@ pub fn import_row(source: &Value) -> Result<Option<Value>, String> {
     if super::claude_desktop::settings(&profile).is_err() {
         return Ok(None);
     }
-    // Refuse masked credentials at the import boundary too.
     if matches!(token, "[redacted]" | "<redacted>") || token.chars().all(|c| matches!(c, '*' | '•'))
     {
         return Ok(None);

@@ -1,6 +1,3 @@
-// 验证配置中的敏感字段能够完整遮蔽，并仅从既有配置安全恢复。
-
-// fixture 刻意填满各渠道密钥字段，用于防止新增配置项漏出脱敏清单。
 use super::*;
 
 use config_channel_services::EmailConfig;

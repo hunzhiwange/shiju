@@ -1,5 +1,3 @@
-// 覆盖配置存储后端选择、租户读写及兼容行为。
-
 use anyhow::Result;
 use vw_api_transport::id::TenantScope;
 
@@ -28,7 +26,6 @@ fn system_config_replacement_preserves_installed_builtin_mcp_servers() -> Result
     })
 }
 
-// 正常值、缺省值与非法输入成组验证，用于固定配置兼容边界和失败语义。
 #[test]
 fn system_config_store_isolates_platform_and_company_rows() -> Result<()> {
     for_each_system_config_store_provider(|store, _| system_config_store_isolation(store))?;
@@ -223,7 +220,6 @@ fn system_config_store_updates_only_changed_rows() -> Result<()> {
         assert_eq!(rows[1], ("model".into(), 7));
         assert_eq!(store.get(&tenant)?.as_deref(), Some(next));
 
-        // An empty config remains present even after reopening.
         store.upsert(&tenant, "{}")?;
         assert!(read_sections()?.is_empty());
         let reopened = SystemConfigStore::new(database.clone())?;

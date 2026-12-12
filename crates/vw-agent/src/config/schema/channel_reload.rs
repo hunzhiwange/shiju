@@ -1,4 +1,3 @@
-//! 通道配置监听器的宿主组合：数据库初始化与当前租户捕获。
 use super::{ChannelsConfig, Config};
 use crate::config::SystemConfigStore;
 use crate::global_database::GlobalDatabase;

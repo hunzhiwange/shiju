@@ -1,19 +1,9 @@
-//! 内置 ACP 的固定安装命令，供界面展示和网关执行共用。
-//!
-//! 原生安装器来源：cursor.com/install、app.factory.ai/cli、
-//! aaif-goose/goose 的 download_cli、trae.cn/trae-cli、cli.kiro.dev/install。
-//! CodeBuddy 使用官方 @tencent-ai/codebuddy-code，Snow 使用 snow-ai；
-//! Vibe 使用 mistral-vibe，Hermes 必须安装 hermes-agent 的 acp/cli extras。
-//! 同时保持 Unix/Windows 显式映射，禁止从客户端传入脚本、URL 或包名。
-
-/// 安装命令始终按网关操作系统选择，与桌面客户端所在系统无关。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcpInstallPlatform {
     Unix,
     Windows,
 }
 
-/// 仅允许内置包和固定的官方安装器，不执行用户提供的 shell 文本。
 pub fn acp_install_command(agent: &str) -> Option<(&'static str, &'static [&'static str])> {
     if cfg!(target_os = "linux") && agent == "auggie" {
         return None;
@@ -24,13 +14,11 @@ pub fn acp_install_command(agent: &str) -> Option<(&'static str, &'static [&'sta
     )
 }
 
-/// 纯数据选择，允许在任一宿主上验证 Unix 与 Windows 的安装契约。
 pub fn acp_install_command_for_platform(
     agent: &str,
     platform: AcpInstallPlatform,
 ) -> Option<(&'static str, &'static [&'static str])> {
     let args: &[&str] = match agent {
-        // Native CLI and ShiJu bridge are separate artifacts; no guessed npm installer.
         "aionrs" => return None,
         "autohand" => {
             return Some(match platform {
@@ -56,22 +44,13 @@ pub fn acp_install_command_for_platform(
                 ),
             });
         }
-        // Cortex Code uses the checksum-pinned managed archive on Darwin arm64.
         "cortex-code" => return None,
-        // Corust uses a checksum-pinned managed archive on macOS arm64.
         "corust-agent" => return None,
-        // Harn uses the separately reviewed native distribution and pipeline on
-        // Darwin arm64. There is no shell fallback on other platforms.
         "harn" => return None,
-        // Junie uses a reviewed signed app bundle and managed launcher on Darwin arm64.
         "junie" => return None,
-        // Poolside uses the pinned managed native installer.
         "poolside" => return None,
-        // Stakpak uses the checksum-pinned managed archive on Darwin arm64.
         "stakpak" => return None,
-        // VT Code uses the verified native archive on Darwin arm64.
         "vtcode" => return None,
-        // The official omp executable requires Bun >=1.4.4 on the gateway host.
         "omp" => &["install", "-g", "@oh-my-pi/pi-coding-agent@18.22.0"],
         "mimo-code" => &["install", "-g", "@mimo-ai/cli@0.1.17"],
         "amp-acp" => &["install", "-g", "amp-acp@0.12.0"],
@@ -109,7 +88,6 @@ pub fn acp_install_command_for_platform(
     Some(("npm", args))
 }
 
-// 固定 URL 和固定参数；下载失败必须使整条安装命令失败。Goose 禁止进入交互配置。
 fn official_installer(
     agent: &str,
     platform: AcpInstallPlatform,
@@ -206,10 +184,7 @@ fn official_installer(
     }
 }
 
-/// Managed native distributions do not have a shell installation command.
-/// Keep their platform support explicit while using the same system install endpoint.
 pub fn acp_install_supported(agent: &str) -> bool {
-    // Windows installation availability comes from the gateway's per-architecture contract.
     if cfg!(windows) {
         return false;
     }

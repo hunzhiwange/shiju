@@ -1,4 +1,3 @@
-//! Application catalog state is independent of the custom icon library.
 use super::AgentAppsContext;
 use crate::app::components::system_settings_apps::catalog::CatalogRow;
 

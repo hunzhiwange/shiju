@@ -1,4 +1,3 @@
-//! 桌面只注入领域状态、主题和语言。
 use crate::views::workspace::{Message, ViewInput as WorkspaceInput};
 use crate::views::{ViewInput, installed_skills};
 use iced::Element;

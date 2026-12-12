@@ -1,4 +1,3 @@
-//! Desktop mapping for workflow domain views.
 use super::*;
 pub(super) fn build_knowledge_visual_section<'a>(
     i18n: desktop_i18n::I18n,

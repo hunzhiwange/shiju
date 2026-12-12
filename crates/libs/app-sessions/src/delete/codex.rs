@@ -1,12 +1,7 @@
-//! Codex rollout deletion, including the native compressed/plain sibling.
 use std::{fs, io};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 use crate::{cache::TranscriptCache, providers, rollout, source::SourceRegistry};
 
-/// The gateway must authorize deletion and confirm it explicitly. The caller
-/// holds its application lifecycle guard for the whole operation; `is_active`
-/// queries trusted host runtime state under that guard and fails closed on error.
-/// Cleanup can partially succeed, so cache invalidation precedes all mutations.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -23,8 +18,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     if is_active(identity)? { return Err(active()); }
     verify(source.path(), identity)?;
     let sibling = rollout::sibling(source.path()).ok_or_else(forbidden)?;
-    // A sibling is derived only from the verified physical source, never from
-    // a client path. Bind it through the same complete identity/root checks.
     let mut sibling_registry = SourceRegistry::new(
         identity.scope.clone(), identity.target_host.clone(), identity.instance_id.clone(),
         SessionProvider::Codex, vec![source.root().to_path_buf()],
@@ -36,7 +29,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     };
     let has_sibling = match fs::symlink_metadata(&sibling) {
         Ok(_) => {
-            // register validates symlinks and containment before any read.
             let mut meta = providers::codex::scan_session_file(source.path(), identity)?
                 .ok_or_else(forbidden)?;
             meta.identity = sibling_identity.clone();
@@ -57,7 +49,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     }
     if is_active(identity)? { return Err(active()); }
     cache.remove(identity).map_err(|_| io::Error::other("session cache unavailable"))?;
-    // Invalidate the alternate locator too: both forms identify the same data.
     cache.remove(&sibling_identity).map_err(|_| io::Error::other("session cache unavailable"))?;
     if has_sibling {
         sibling_registry.resolve(&sibling_identity)?;

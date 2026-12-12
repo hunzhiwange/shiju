@@ -8,7 +8,6 @@ use desktop_settings_providers::state::ModelConfigTab;
 use desktop_settings_security::{
     app_init::state::AutonomySettingsTab, security_state::SecuritySettingsTab,
 };
-/// 系统设置搜索结果对应的稳定强类型跳转目标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemSettingsSearchTarget {
     TopLevel(SystemTab),

@@ -1,7 +1,3 @@
-//! Unicode 空白混淆 validator。
-//!
-//! 阻断非 ASCII 空白字符，避免看起来像普通空格但不会被相同规则处理的字符绕过检查。
-
 use super::{SecurityCategory, SecurityValidator, block, contains_unicode_whitespace, raw};
 use crate::shell::ast::ParsedCommand;
 

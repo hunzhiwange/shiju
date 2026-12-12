@@ -1,5 +1,3 @@
-//! Read the native model catalog through an authenticated gateway.
-
 use super::{AgentAppsReadError as Error, GatewayClient};
 use {
     vw_api_app_identity::AppId,

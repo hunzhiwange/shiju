@@ -1,10 +1,7 @@
-//! Catalog and view construction coverage independent of desktop startup.
 use crate::acp::{acp_title, ordered_agents};
 use crate::acp_view::{Input, view};
 use config_aggregate::AcpAgentConfig;
 
-// These construction tests do not inspect help or icon rendering. Those callbacks
-// remain covered by the host's real rendering and message mapping tests.
 fn input<'a>(state: &'a crate::acp_state::AcpSettingsState, theme: &'a iced::Theme) -> Input<'a> {
     Input {
         state,

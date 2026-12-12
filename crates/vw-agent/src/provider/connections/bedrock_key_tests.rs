@@ -180,7 +180,6 @@ pub async fn model_connection_bedrock_key_gateway_uses_selected_connection_and_r
 
     let directory = std::env::current_dir().unwrap().to_string_lossy().into_owned();
     let registry = chatgpt::open_registry(&tenant, &directory).unwrap();
-    // Keep an independent Profile record in the store while the same provider runs via Bearer.
     let profile = registry
         .store
         .save_bedrock_profile(

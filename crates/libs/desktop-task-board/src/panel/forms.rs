@@ -1,4 +1,3 @@
-//! 任务字段、导入内容与提交选项。
 use super::*;
 use desktop_chat_input::input_panel::{
     input_editor::composer_editor,

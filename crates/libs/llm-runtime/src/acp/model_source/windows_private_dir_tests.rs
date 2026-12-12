@@ -174,7 +174,6 @@ fn windows_acp_private_rejects_inheritance_and_a_different_sid_without_repairing
         root.path(),
     );
     assert_eq!(before, after);
-    // Restore the descriptor so the test fixture can be removed.
     fixture_script(
         r#"
         $acl = Get-Acl -LiteralPath $env:SHIJU_TEST_PRIVATE_PATH

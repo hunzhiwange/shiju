@@ -1,4 +1,3 @@
-//! Feedback templates use the shared safe formatter.
 use config_ui::DesktopLocale;
 pub fn render(locale: DesktopLocale, source: &'static str, args: &[String]) -> String {
     let args =

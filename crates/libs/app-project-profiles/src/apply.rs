@@ -1,4 +1,3 @@
-//! Sequential aggregation; domain callbacks retain their native transaction owners.
 use anyhow::Result;
 use vw_api_project_profiles::{
     ProjectProfileApplyResult, ProjectProfileApplyStatus as State, ProjectProfileCategory as Category,
@@ -15,14 +14,6 @@ pub struct ApplyOutcome {
     pub autosave_warning: Option<AutosaveWarning>,
 }
 
-/// Run inside the executor's outer operation lock, after prepare_switch and
-/// permission/version checks. Each callback invokes its corresponding apply_*
-/// entry on the same authorized scope. MCP's async entry must complete on the
-/// executor runtime before returning; do not spawn a detached write job.
-/// `record` atomically selects the target and records state, including clearing
-/// any previous applied claim BEFORE domain writes. Initial Failed is conservative
-/// if execution is interrupted. A failed final record is an error, never Applied.
-/// Null slots are reported as skipped and never invoke their callbacks.
 pub fn apply_prepared<P, M, S, W>(
     scope: &SnapshotScope<'_>,
     prepared: PreparedProfileSwitch,
@@ -40,8 +31,6 @@ where
     apply_prepared_controlled(scope, prepared, provider, mcp, skills, record, |_| false)
 }
 
-/// Called only between completed domain transactions. Persist completed items before
-/// publishing the next boundary; cancellation never drops an in-flight callback.
 pub fn apply_prepared_controlled<P, M, S, W, B>(
     scope: &SnapshotScope<'_>,
     prepared: PreparedProfileSwitch,
@@ -130,7 +119,6 @@ where
 }
 
 fn skipped(category: Category) -> Item {
-    // The wire DTO has no Skipped variant; reason_code distinguishes a no-op.
     item(category, None, Status::Succeeded, Some("uncaptured_slot_skipped"))
 }
 fn item(category: Category, reference_id: Option<String>, status: Status, reason: Option<&str>) -> Item {

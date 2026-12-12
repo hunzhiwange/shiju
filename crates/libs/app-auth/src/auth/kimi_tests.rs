@@ -223,8 +223,6 @@ async fn auth6_kimi_device_rejects_invalid_or_stale_input() {
     let (other, _) =
         start(&auth, &flows, foreign, request(Some(AuthRegion::Global), None), None, "kimi.ai")
             .await;
-    // Hold the old exchange at the identity response until the new region
-    // has started. A late successful response must never publish credentials.
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,

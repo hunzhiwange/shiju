@@ -1,7 +1,3 @@
-//! 租户系统配置存储门面，在 SQLite 与 PostgreSQL 后端间保持统一契约。
-//!
-//! 全局配置按租户键隔离，项目覆盖额外以规范化项目路径区分；空路径会被明确拒绝。
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -22,7 +18,6 @@ const SYSTEM_CONFIGS_SCHEMA: &str =
     concat!("BEGIN IMMEDIATE;\n", include_str!("store/schema.sql"), "\nCOMMIT;");
 
 #[derive(Debug, Clone)]
-/// 系统配置的后端无关存储入口。
 pub struct SystemConfigStore {
     provider: SystemConfigStoreProvider,
 }
@@ -34,7 +29,6 @@ enum SystemConfigStoreProvider {
 }
 
 impl SystemConfigStore {
-    /// 初始化与数据库提供者匹配的表结构和存储实现。
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         let provider = match database.provider() {
             DatabaseProvider::Sqlite => {
@@ -53,7 +47,6 @@ impl SystemConfigStore {
         Ok(Self { provider })
     }
 
-    /// 按租户读取并组装系统配置分组。
     pub fn get(&self, tenant: &TenantScope) -> Result<Option<String>> {
         let snapshot = match &self.provider {
             SystemConfigStoreProvider::Sqlite(database) => {
@@ -64,14 +57,11 @@ impl SystemConfigStore {
         snapshot.payload()
     }
 
-    /// 新增或覆盖租户全局配置。
     pub fn upsert(&self, tenant: &TenantScope, payload_json: &str) -> Result<()> {
         self.edit(tenant, payload_json, |_| Ok(true), None)?;
         Ok(())
     }
 
-    /// 仅当租户配置仍匹配读取的快照（或仍不存在）时写入。
-    /// 网关密钥更新和配置分组写入在同一事务提交。
     pub(crate) fn compare_and_swap(
         &self,
         tenant: &TenantScope,
@@ -131,7 +121,6 @@ impl SystemConfigStore {
         }
     }
 
-    /// 读取租户在指定项目路径下的覆盖 JSON。
     pub fn get_project(&self, tenant: &TenantScope, project_path: &str) -> Result<Option<String>> {
         validate_project_path(project_path)?;
         match &self.provider {
@@ -156,7 +145,6 @@ impl SystemConfigStore {
         }
     }
 
-    /// 新增或覆盖租户项目配置；空白项目路径会被拒绝。
     pub fn upsert_project(
         &self,
         tenant: &TenantScope,

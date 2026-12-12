@@ -1,5 +1,3 @@
-//! Bounded process-local transcript cache. Authorization is repeated by callers;
-//! a cache hit never replaces SourceRegistry resolution on the execution host.
 use std::{collections::VecDeque, fs, io, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex}, time::SystemTime};
 use vw_api_external_session::{ExternalSessionIdentity, SessionMessage, SessionProvider};
 use super::{content_file::safe_join, source::ValidatedSource};
@@ -27,8 +25,6 @@ impl Transcript {
     pub fn approx_bytes(&self) -> usize { self.approx_bytes }
 }
 
-// Keep individual paths and timestamps rather than aggregate maximum mtime/size:
-// replacing one part with another of equal size must still invalidate the cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint(Vec<FileStamp>);
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +41,6 @@ pub fn source_fingerprint(source: &ValidatedSource) -> io::Result<Fingerprint> {
         match source.identity().provider {
             SessionProvider::Grokbuild => stamp(source.root(), &source.path().with_file_name("chat_history.jsonl"), true, &mut stamps)?,
             SessionProvider::Opencode if source.path().is_dir() => {
-                // Message filenames are server-discovered IDs, never client locators.
                 for entry in fs::read_dir(source.path())? {
                     let path = entry?.path();
                     if path.extension().and_then(|v| v.to_str()) == Some("json") {
@@ -96,7 +91,6 @@ impl TranscriptCache {
                         return Ok((value, true));
                     }
         }
-        // Parse outside the lock. Never publish a parse spanning a source update.
         let value = Arc::new(Transcript::new(load()?)?);
         let after = source_fingerprint(source).map_err(|_| "cannot fingerprint session source")?;
         if before != after { return Err("session changed while reading; retry".into()); }

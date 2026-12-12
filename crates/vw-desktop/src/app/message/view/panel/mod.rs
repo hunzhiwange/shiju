@@ -1,5 +1,3 @@
-//! 处理视图面板的外部打开、弹出层与使用量展示交互。
-
 mod apps;
 pub(crate) use apps::reset_usage_page;
 mod external;

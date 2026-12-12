@@ -37,7 +37,6 @@ fn restricted_exec_lock_fixture() {
     }
 
     fn check_unlocked() {
-        // An ordinary failed exec reaches the kernel's path lookup before the lock.
         let argv = [c"missing".as_ptr(), std::ptr::null()];
         let env = [std::ptr::null::<libc::c_char>()];
         assert_eq!(unsafe { libc::execve(c"/missing".as_ptr(), argv.as_ptr(), env.as_ptr()) }, -1);
@@ -47,8 +46,6 @@ fn restricted_exec_lock_fixture() {
     let (ready, ready_rx) = std::sync::mpsc::channel();
     let (leave, leave_rx) = std::sync::mpsc::channel();
     let diverged = std::thread::spawn(move || {
-        // This thread stacks its own harmless filter. TSYNC must fail while
-        // that filter tree differs from the caller's.
         let mut allow = libc::sock_filter {
             code: (libc::BPF_RET | libc::BPF_K) as u16,
             jt: 0,
@@ -259,7 +256,6 @@ fn restricted_stdio_fixture() {
         },
         0
     );
-    // The local signal pair cannot transfer ancillary descriptors.
     assert_eq!(unsafe { libc::sendmsg(descriptors[0], std::ptr::null(), 0) }, -1);
     assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
     for fd in descriptors {
@@ -324,7 +320,6 @@ async fn acp_linux_restricted_stdio_enforces_mounts_and_blocks_offline_network()
     };
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
-    // Create inputs with private modes even when the parent test sets umask 0002.
     let root = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -436,7 +431,6 @@ fn stdio_fixture() {
 }
 
 fn keep_stdout_open_after_setsid() {
-    // The descendant leaves the original process group but keeps stdout open.
     let pid = unsafe { libc::fork() };
     assert!(pid >= 0);
     if pid == 0 {
@@ -535,7 +529,6 @@ fn unix_relay_fixture() {
     );
 
     let mut relay = UnixStream::connect(ISOLATED_UNIX_RELAY_SOCKET).unwrap();
-    // A null message would yield EFAULT without the syscall filter.
     assert_eq!(unsafe { libc::recvmsg(relay.as_raw_fd(), std::ptr::null_mut(), 0) }, -1);
     assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
     relay.write_all(b"GET /health HTTP/1.0\r\n\r\n").unwrap();
@@ -655,7 +648,7 @@ fn acp_linux_vtcode_stdio_requires_a_native_entry_before_supervisor_discovery() 
     let mut header = [0u8; 64];
     header[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     header[16..18].copy_from_slice(&2u16.to_le_bytes());
-    header[18..20].copy_from_slice(&3u16.to_le_bytes()); // EM_386
+    header[18..20].copy_from_slice(&3u16.to_le_bytes());
     header[54..56].copy_from_slice(&56u16.to_le_bytes());
     std::fs::write(&entry, header).unwrap();
     std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o700)).unwrap();

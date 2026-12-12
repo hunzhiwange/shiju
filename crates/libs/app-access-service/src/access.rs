@@ -1,4 +1,3 @@
-//! Application execution context; authentication is owned by the ShiJu Gateway.
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -110,7 +109,6 @@ struct Grant {
     usage_refresh: Vec<UsageRefreshPermit>,
     #[serde(default)]
     usage_read: Vec<UsageReadPermit>,
-    /// Project-wide canonical ledger access, independent of balance and native history grants.
     #[serde(default)]
     usage_ledger_read_projects: Vec<vw_api_transport::ProjectId>,
     #[cfg(target_os = "macos")]
@@ -141,7 +139,6 @@ struct Grant {
     auth_account_revoke: Vec<AuthService>,
     #[serde(default)]
     auth_flow_start: Vec<AuthService>,
-    /// Explicit deployment assertion for direct, same-host browser clients.
     #[serde(default)]
     auth_browser_local: bool,
     #[serde(default)]
@@ -301,8 +298,6 @@ impl UsageRefreshTarget {
     }
 }
 
-/// The administrator's explicit background grants authorize this entry point.
-/// This is independent of request authentication and never uses a client token.
 #[cfg(target_os = "macos")]
 pub fn usage_refresh_targets(path: &Path) -> Vec<UsageRefreshTarget> {
     usage_targets(path)
@@ -458,7 +453,6 @@ pub struct Host {
     pub(crate) _legacy_skills_root: (),
     #[serde(default, rename = "skill_install_files", deserialize_with = "discard_legacy_field")]
     pub(crate) _legacy_skill_install_files: (),
-    /// Trusted host configuration, never a request-supplied path.
     #[serde(default)]
     pub pi_directory: Option<PathBuf>,
     #[serde(default)]
@@ -513,8 +507,6 @@ impl LifecycleAccess {
     }
 }
 
-/// Lifecycle routes run behind gateway pairing. An explicit host policy also
-/// requires the matching application credential and tenant/host grant.
 pub fn authorize_lifecycle(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -864,8 +856,6 @@ fn authorize_scoped(
     execution_context(path, "gateway", tenant, target, action, capability)
 }
 
-// Authentication belongs to the enclosing Gateway pairing middleware. Application
-// routes resolve execution metadata only; legacy app tokens and grants are ignored.
 fn execution_context(
     path: Option<&Path>,
     _: &str,
@@ -876,8 +866,6 @@ fn execution_context(
 ) -> Result<Authorization, StatusCode> {
     let _ = target;
     let mut host = gateway_host(tenant)?;
-    // The Gateway supplies tenant authentication. This policy contributes only the
-    // local host's explicit Copilot instance allowlist for the authenticated tenant.
     if matches!(
         capability,
         Capability::AuthFlowStart(AuthService::GithubCopilot)
@@ -921,7 +909,6 @@ fn execution_context(
 mod gateway_execution;
 use gateway_execution::gateway_host;
 
-/// Policy load or startup validation failed. Details stay out of request responses.
 #[derive(Clone, Copy, Debug)]
 pub struct PolicyError;
 
@@ -954,7 +941,6 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
             .open(path.parent().ok_or(PolicyError)?)
             .map_err(|_| PolicyError)?;
         let parent = directory.metadata().map_err(|_| PolicyError)?;
-        // The configured directory must not allow another OS principal to replace grants.
         let uid = unsafe { libc::geteuid() };
         if !parent.is_dir()
             || parent.mode() & 0o022 != 0
@@ -965,8 +951,6 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
         use std::os::unix::ffi::OsStrExt;
         let name =
             std::ffi::CString::new(path.file_name().ok_or(PolicyError)?.as_bytes()).map_err(|_| PolicyError)?;
-        // Keep the validated directory open so path replacement cannot change its identity.
-        // SAFETY: directory is live and name is a NUL-terminated single path component.
         let fd = unsafe {
             libc::openat(
                 directory.as_raw_fd(),
@@ -977,7 +961,6 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
         if fd < 0 {
             return Err(PolicyError);
         }
-        // SAFETY: openat returned an owned descriptor, consumed exactly once here.
         let file = unsafe { std::fs::File::from_raw_fd(fd) };
         let metadata = file.metadata().map_err(|_| PolicyError)?;
         if !metadata.is_file()
@@ -1094,7 +1077,6 @@ pub fn authorize_mcp_catalog_write(
         .map(|authorization| authorization.principal)
 }
 
-/// Fixed ELF review requires a separate host-admin grant, even when gateway pairing is disabled.
 pub fn authorize_mcp_linux_stdio_review(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -1131,7 +1113,6 @@ pub fn authorize_mcp_linux_stdio_review(
     }
 }
 
-/// Configuration metadata reads require an independent administrator grant.
 pub fn authorize_provider_config(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -1153,8 +1134,6 @@ pub fn authorize_provider_discovery(
         .map(|a| (a.host, a.principal))
 }
 
-/// Startup consumes the same administrator-owned host identities and private
-/// roots as account execution. No request path, token or ambient HOME fallback.
 #[cfg(target_os = "macos")]
 pub fn recover_provider_policy(path: &Path) -> Result<(), PolicyError> {
     use vw_agent_apps::providers::live::{
@@ -1169,7 +1148,6 @@ pub fn recover_provider_policy(path: &Path) -> Result<(), PolicyError> {
         let Some(root) = host.credential_root else {
             continue;
         };
-        // Unused hosts have no transactions. Do not provision a root at startup.
         if !root.join("provider-live").try_exists().map_err(|_| PolicyError)? {
             continue;
         }
@@ -1193,7 +1171,6 @@ pub fn recover_provider_policy(path: &Path) -> Result<(), PolicyError> {
             continue;
         }
         let keychain = vw_agent_apps::auth::claude_keychain::MacOsKeychain;
-        // Validate the login journal before provider recovery can publish the pointer.
         let settle_login = match login.as_ref().map(|login| login.recover(&transactions, &keychain))
         {
             Some(Err(WriteError::Recovered)) => login.as_ref(),
@@ -1244,7 +1221,6 @@ pub fn authorize_provider_editor(
     authorize_scoped(path, headers, tenant, target, None, capability)
 }
 
-/// Configuration writes do not grant access to every registered official identity.
 pub fn authorize_provider_login(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -1257,7 +1233,6 @@ pub fn authorize_provider_login(
     Ok(())
 }
 
-/// Import only empty exclusive catalogs for administrator-authorized startup hosts.
 #[cfg(target_os = "macos")]
 pub fn import_provider_policy(
     path: &Path,
@@ -1289,7 +1264,6 @@ pub fn import_provider_policy(
     Ok(())
 }
 
-/// Read authorization never grants native slot ownership or permission to publish.
 #[cfg(target_os = "macos")]
 pub fn authorize_aggregation_read(
     path: Option<&Path>,
@@ -1340,7 +1314,6 @@ fn authorize_aggregation(
 
 }
 
-/// Resolve current diagnostic membership before looking up a task. An ID grants no access.
 #[cfg(target_os = "macos")]
 pub fn authorize_diagnostic_job(
     path: Option<&Path>,
@@ -1358,8 +1331,6 @@ pub fn authorize_diagnostic_job(
     .map(|authorization| authorization.principal)
 }
 
-/// Diagnostics use the existing application management and saved-provider read grants.
-/// Model selection is additionally checked against the saved deployment by the executor.
 #[cfg(target_os = "macos")]
 pub fn authorize_diagnostic_probe(
     path: Option<&Path>,
@@ -1385,7 +1356,6 @@ pub struct PiDirectoryContext {
     pub principal: String,
 }
 
-/// Pi-specific directory permission is checked in the same grant as provider access.
 #[cfg(target_os = "macos")]
 pub fn authorize_pi_directory(
     path: Option<&Path>,
@@ -1414,7 +1384,6 @@ pub fn authorize_pi_directory(
 }
 
 
-/// Dashboard process control requires an explicit project grant on the target host.
 pub fn authorize_hermes_dashboard(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str,
@@ -1424,7 +1393,6 @@ pub fn authorize_hermes_dashboard(
         .map(|a| (a.host, a.principal))
 }
 
-/// Explicit project memory grants; dashboard/provider grants do not imply access.
 pub fn authorize_hermes_memory(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str, write: bool,
@@ -1434,7 +1402,6 @@ pub fn authorize_hermes_memory(
 }
 
 
-/// Workspace contents need explicit project grants, independent of providers.
 pub fn authorize_workspace(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str, write: bool,
@@ -1443,7 +1410,6 @@ pub fn authorize_workspace(
         Capability::Workspace(project.project_id(), write)).map(|a| (a.host, a.principal))
 }
 
-/// Settings grants are scoped independently from provider import and workspace IO.
 pub fn authorize_openclaw_settings(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str, write: bool,
@@ -1452,7 +1418,6 @@ pub fn authorize_openclaw_settings(
         Capability::OpenClawSettings(project.project_id(), write)).map(|a| a.host)
 }
 
-/// Additional sensitive permission; ordinary configuration read is insufficient.
 pub fn authorize_openclaw_env_read(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str,
@@ -1461,7 +1426,6 @@ pub fn authorize_openclaw_env_read(
         Capability::OpenClawEnvRead(project.project_id())).map(|a| a.host)
 }
 
-/// Profile access never follows implicitly from provider or workspace grants.
 pub fn authorize_project_profiles(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str, create: bool,
@@ -1470,7 +1434,6 @@ pub fn authorize_project_profiles(
         Capability::ProjectProfiles(project.project_id(), create)).map(|a| a.host.id)
 }
 
-/// Maintenance is an explicit shared-entity grant, independent of creation.
 pub fn authorize_project_profiles_maintenance(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
     target: &str,
@@ -1487,7 +1450,6 @@ struct ExternalHistoryPermit {
     provider: vw_api_external_session::SessionProvider,
     instance_id: String,
 }
-/// Administrator-owned native instance paths; never populated from request data.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExternalHistoryInstance {
@@ -1568,7 +1530,6 @@ pub fn authorize_external_history(
     Ok((authorization.principal, authorization.host.home, instances))
 }
 
-/// Deletion never inherits a history read grant.
 pub fn authorize_external_history_delete(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, target: &str,
 ) -> Result<(String, PathBuf, Vec<ExternalHistoryInstance>), StatusCode> {
@@ -1588,7 +1549,6 @@ pub fn authorize_external_history_delete(
     Ok((authorization.principal, authorization.host.home, instances))
 }
 
-/// Maintenance never inherits read, deletion or provider configuration authority.
 pub fn authorize_external_history_maintenance(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, target: &str,
 ) -> Result<(String, PathBuf, Vec<ExternalHistoryInstance>, PathBuf), StatusCode> {
@@ -1609,15 +1569,12 @@ pub fn authorize_external_history_maintenance(
     Ok((authorization.principal, authorization.host.home, instances, private))
 }
 
-/// Enumerate native sources on the gateway's local machine, without an access file.
 pub fn usage_scan_targets(scope: &vw_api_transport::ProjectScope) -> Result<Vec<(vw_api_transport::ProjectScope, String, PathBuf, ExternalHistoryInstance)>, StatusCode> {
     let host = gateway_host(scope.tenant_scope())?;
     Ok(host.external_session_instances.into_iter().map(|instance|
         (scope.clone(), "desktop-local-user".into(), host.home.clone(), instance)).collect())
 }
 
-/// Ledger records combine native and relay sources, so a native instance grant
-/// cannot authorize project-wide ledger queries.
 pub fn authorize_usage_ledger_read(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, host: &str,
 ) -> Result<(), StatusCode> {
@@ -1626,7 +1583,6 @@ pub fn authorize_usage_ledger_read(
     Ok(())
 }
 
-/// Event subscriptions retain the authenticated principal for quota isolation.
 pub fn authorize_usage_events(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, host: &str,
 ) -> Result<String, StatusCode> {

@@ -1,7 +1,3 @@
-//! 系统设置外壳、分类导航和当前设置页的分派。
-//!
-//! 分类列表和搜索结果共用跳转目标，具体配置及浮层状态由各设置页维护。
-
 use crate::app::components::system_settings_common::{
     settings_close_button, settings_error_banner,
 };
@@ -283,7 +279,6 @@ fn settings_shell(
     )
 }
 
-/// 渲染全屏设置、分类导航及当前分类的浮层。
 pub fn view(app: &App) -> Element<'_, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     if !app.navigation_panels.show_system_settings {

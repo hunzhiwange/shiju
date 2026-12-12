@@ -1,11 +1,6 @@
-//! Pure icon-library mutations; callers own persistence, IDs and timestamps.
-
 use super::{name::normalize_icon_name, validation::is_valid_custom_icon};
 use vw_api_app_identity::{AddCustomIconResult, AgentAppsErrorCode, CustomIconEntry};
 
-/// Validate and add an icon, returning a replacement collection only for new images.
-/// Duplicate data preserves the original entry, including its name, ID and timestamp.
-/// The caller supplies the new entry's ID and Unix millisecond timestamp.
 pub fn add_icon(
     icons: &[CustomIconEntry],
     name: &str,
@@ -30,8 +25,6 @@ pub fn add_icon(
     Ok((AddCustomIconResult { icon, existed: false }, Some(updated)))
 }
 
-/// Rename the matching icon without changing its image, ID or creation time.
-/// Return a replacement collection; callers own persistence and authorization.
 pub fn rename_icon(
     icons: &[CustomIconEntry],
     id: &str,
@@ -44,9 +37,6 @@ pub fn rename_icon(
     Ok(updated)
 }
 
-/// Remove matching library entries, preserving the order and contents of all others.
-/// Missing IDs are a successful no-op. Callers own persistence; provider images
-/// are outside this mutation's scope.
 pub fn delete_icon(icons: &[CustomIconEntry], id: &str) -> Option<Vec<CustomIconEntry>> {
     if !icons.iter().any(|icon| icon.id == id) {
         return None;

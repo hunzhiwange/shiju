@@ -1,4 +1,3 @@
-//! 顶栏局部动作到桌面跨域消息的映射。
 use crate::app::Message;
 
 pub(in crate::app::components) fn map_message(message: desktop_navigation::components::top_bar::Message) -> Message {

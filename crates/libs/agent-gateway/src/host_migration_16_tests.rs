@@ -1,5 +1,3 @@
-// 覆盖待审批请求映射、回复处理及非 CLI 授权持久化。
-
 use crate::approval_state;
 use agent_approval::ApprovalResponse;
 use permission_runtime::next as permission_next;
@@ -64,13 +62,10 @@ async fn manager_for_directory(
     .expect("approval manager should load")
 }
 
-// 待审批项只有在回复成功后移除；持久化失败不能改变本次明确授权结果。
 #[test]
 fn router_builds_with_app_state() {
     let _: axum::Router<()> = router();
 }
-
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 
 #[tokio::test]
 async fn permission_list_returns_empty_for_instance_without_pending_requests() {
@@ -199,7 +194,6 @@ async fn permission_router_lists_and_rejects_missing_request() {
     let (_config_dir, _workspace) = use_temp_config_dir(&temp);
     let directory = temp.path().to_string_lossy().to_string();
     approval_state::clear_approval_manager_for_directory(&directory);
-    // Production middleware supplies the tenant before permission handlers run.
     let app = router::<()>().layer(Extension(vw_api_transport::TenantScope::default()));
 
     let list_response = app
@@ -234,7 +228,6 @@ async fn permission_router_lists_and_rejects_missing_request() {
     approval_state::clear_approval_manager_for_directory(&directory);
 }
 
-// Lifecycle bootstrap belongs to the host. These cases exercise the request/cache domain.
 struct Host;
 impl PermissionHost for Host {
     fn resolve_directory(query: &InstanceQuery, headers: &HeaderMap) -> String {

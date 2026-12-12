@@ -1,6 +1,3 @@
-//! 验证工具决策合并、权限检查和拒绝输入快照行为。
-//! 交互批准、非命令行旁路和工具自身权限错误分别归类，只有显式快照的拒绝才暴露更新输入。
-
 use super::*;
 use crate::agent::loop_::approval::NonCliApprovalContext;
 use crate::app::agent::approval::{ApprovalManager, ApprovalResponse};
@@ -30,7 +27,6 @@ async fn request_interactive_approval_denies_when_manager_is_missing_or_user_dec
 }
 
 #[tokio::test]
-// 非命令行旁路仍需写入批准记录，不能直接把待确认决策改写为无痕允许。
 async fn non_cli_bypass_records_approval_and_allows_pending_decision() {
     let approval = Arc::new(ApprovalManager::from_config(&AutonomyConfig::default()));
     let context = ToolUseContext::new("s", None)

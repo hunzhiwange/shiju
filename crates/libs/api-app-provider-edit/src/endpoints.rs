@@ -1,4 +1,3 @@
-//! Address-book entries only; full URLs are retained verbatim, never activated or probed.
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,7 +13,6 @@ pub struct AppProviderEndpoint {
     pub added_at: u64,
     pub last_used: Option<u64>,
 }
-/// The server supplies timestamps. MarkUsed records explicit use, not successful traffic.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum AppProviderEndpointChange {

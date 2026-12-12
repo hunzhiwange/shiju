@@ -1,5 +1,3 @@
-//! 维护聊天会话的加载、运行态和 UI 分块派生逻辑。
-
 use super::loading::{SharedChatMessages, shared_chat_messages};
 use super::view_cache::{SessionViewCacheInsertResult, SessionViewSnapshot};
 use super::{App, ChatSessionStep, HashMap};
@@ -33,7 +31,6 @@ impl App {
         );
     }
 
-    /// 移走离开会话的稳定聊天工作集；容量拒绝时保留原始消息缓存作冷恢复后备。
     pub(crate) fn stash_active_session_view(&mut self) {
         let files = std::mem::take(&mut self.session_state.files);
         let Some(session_id) = self.session_state.active_session_id.clone() else {
@@ -67,7 +64,6 @@ impl App {
             && !self.chat_view.active_session_view_state.base_ready;
         let snapshot = SessionViewSnapshot::take_from(self);
         if preparing_base {
-            // Its pending result may arrive while another session is active.
             self.session_state.active_session_id = None;
             return;
         }
@@ -105,12 +101,9 @@ impl App {
                 );
             }
         }
-        // 工作集已交给缓存，必须同时解除活动会话归属。否则后续项目重载会
-        // 把 take_from 留下的空聊天再次保存到旧会话，覆盖后台流的历史基础。
         self.session_state.active_session_id = None;
     }
 
-    /// 会话切换不保留短暂交互，避免热恢复到已打开的菜单或悬浮状态。
     pub(crate) fn close_session_transient_ui(&mut self) {
         self.session_state.input_popovers.close_recommendation_menus();
         self.session_state.input_popovers.set_media_shortcuts(false);
@@ -132,13 +125,11 @@ impl App {
         self.chat_view.active_session_view_state.rebuild_active_session_message_meta(&self.chat_view.chat);
     }
 
-    /// 将聊天尾部新增的消息增量纳入问题导航索引。
     #[cfg(test)]
     pub(crate) fn sync_active_session_user_question_index(&mut self) {
         self.chat_view.active_session_view_state.sync_active_session_user_question_index(&self.chat_view.chat);
     }
 
-    /// 只刷新流式增量影响的尾部消息元信息。
     pub(crate) fn refresh_active_session_tail_message_meta(&mut self, changed_idx: usize) {
         self.chat_view.active_session_view_state
             .refresh_active_session_tail_message_meta(changed_idx, &self.chat_view.chat);
@@ -159,13 +150,11 @@ impl App {
         );
     }
 
-    /// 原始调用记录来自会话 UI 快照，单独维护以避免历史加载时覆盖步骤索引。
     #[cfg(test)]
     pub(crate) fn replace_active_session_calls(&mut self, calls: Vec<Value>) {
         self.chat_view.active_session_view_state.replace_active_session_calls(calls);
     }
 
-    /// 替换当前会话按稳定 turn/step 键保存的原始 LLM 载荷。
     #[cfg(test)]
     pub(crate) fn replace_active_session_step_llm_raw(
         &mut self,
@@ -177,7 +166,6 @@ impl App {
         );
     }
 
-    /// 替换当前会话在存储层已存在的原始 LLM 稳定 turn/step 键。
     #[cfg(test)]
     pub(crate) fn replace_active_session_llm_raw_step_indices(
         &mut self,
@@ -275,7 +263,6 @@ impl App {
         self.session_state.session_chat_message_id_cache.get(session_id).cloned()
     }
 
-    /// 记录重置时保留的消息 ID 序列，后续网关旧加载结果必须按该边界裁剪。
     pub(crate) fn mark_session_history_reset_boundary(
         &mut self,
         session_id: String,

@@ -1,4 +1,3 @@
-//! Resident-only Chat JSON adaptation. Reuses the strict tool/result converter.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 

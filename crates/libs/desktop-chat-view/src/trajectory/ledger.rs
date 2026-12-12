@@ -1,5 +1,3 @@
-//! 按轮次和步骤组织的紧凑轨迹账本。
-
 use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length, Theme};

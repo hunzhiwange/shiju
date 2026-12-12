@@ -1,13 +1,9 @@
-//! 跨平台出站消息格式规整，行为对齐 QwenPaw 对应通道。
-
 use super::markdown_chunk::{markdown_code_ranges, markdown_table_ranges};
 
-/// 规整钉钉容易误解析的列表与缩进代码块。
 pub fn normalize_chat_markdown(text: &str) -> String {
     dedent_fenced_code_blocks(&ensure_numbered_list_spacing(text))
 }
 
-/// 飞书 post Markdown 要求围栏前换行，否则可能无法识别代码块。
 pub fn normalize_feishu_markdown(text: &str) -> String {
     let protected = markdown_code_ranges(text);
     let mut output = String::with_capacity(text.len());
@@ -16,8 +12,6 @@ pub fn normalize_feishu_markdown(text: &str) -> String {
         if protected.iter().any(|range| range.contains(&offset)) {
             continue;
         }
-        // Only repair an opening fence attached to prose, never part of a
-        // longer marker or inline-code span.
         if text[..offset].ends_with('`') || text[offset + 3..].starts_with('`') {
             continue;
         }
@@ -36,7 +30,6 @@ pub fn normalize_feishu_markdown(text: &str) -> String {
     output
 }
 
-/// 按企业微信的要求对齐 GFM 表格列，代码围栏内保持原样。
 pub fn format_wecom_markdown_tables(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut cursor = 0;
@@ -52,7 +45,6 @@ pub fn format_wecom_markdown_tables(text: &str) -> String {
     output
 }
 
-/// Pipes escaped in source or inside a code span belong to their cell.
 fn table_cells(line: &str) -> Vec<&str> {
     let mut cells = Vec::new();
     let mut start = 0;

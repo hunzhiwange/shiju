@@ -1,4 +1,3 @@
-//! 识矩私有技能兼容门面。
 use super::{GatewayClient, ShijuCredential};
 pub use gateway_shiju_skill::*;
 

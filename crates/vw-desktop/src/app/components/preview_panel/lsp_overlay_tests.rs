@@ -1,7 +1,3 @@
-// 保留宿主契约：活动路径/浮层路径/标签匹配投影与 PreviewMessage 映射；native cfg 和模块接线哨兵保持原入口。
-//! 验证预览面板 LSP 覆盖层测试模块的接入与基础构建路径。
-//! 具体诊断和跳转交互由相邻实现测试覆盖，此处防止条件模块失联。
-
 #[test]
 fn lsp_overlay_tests_are_wired() {
     assert!(module_path!().contains("lsp_overlay_tests"));

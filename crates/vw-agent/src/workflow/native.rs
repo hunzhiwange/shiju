@@ -1,4 +1,3 @@
-//! 原生工作流的宿主请求、运行时工厂与事件适配。
 use crate::session::processor::{Request, StreamEvent};
 use crate::session::ui_types::TokenUsage;
 use crate::tools::ToolRuntimeContext;

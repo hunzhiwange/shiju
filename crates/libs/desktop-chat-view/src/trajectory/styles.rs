@@ -1,5 +1,3 @@
-//! 轨迹概览与账本的主题和控件样式。
-
 use iced::widget::scrollable::Direction;
 use iced::widget::{button, container};
 use iced::{Background, Border, Color, Font, Theme};

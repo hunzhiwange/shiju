@@ -1,9 +1,7 @@
-//! Typed native history normalization without granting tool exposure.
 use std::collections::HashMap;
 use serde_json::Value;
 use aisdk::core::{Message, ToolSearchCall, ToolSearchOutput, ToolSearchExecution};
 
-/// Typed native history. Decoding never changes runtime authorization.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NativeHistoryItem {
@@ -26,8 +24,6 @@ impl NativeHistoryItem {
     }
 }
 
-/// Keep complete client search pairs once, without interpreting schemas as grants.
-/// A prefix cut may orphan either half; conflicting identities are never replayed.
 pub fn normalize_history(messages: &[Value]) -> anyhow::Result<Vec<Value>> {
     let mut calls = HashMap::<String, (usize, Value)>::new();
     let mut outputs = HashMap::<String, (usize, Value)>::new();

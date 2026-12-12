@@ -1,5 +1,3 @@
-// 本文件验证消息响应的草稿、反应、钩子与渠道发送协作。
-
 use super::*;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
@@ -45,7 +43,6 @@ impl Channel for RecordingChannel {
         Ok(())
     }
 
-    // 假渠道分别记录草稿完成与取消，使响应状态转换可独立断言。
     async fn finalize_draft(
         &self,
         _recipient: &str,
@@ -898,8 +895,6 @@ async fn channel_first_response_distinguishes_pause_commit_failure_and_redeliver
         retry_target,
     )]));
     sender_session_store().lock().unwrap().remove(&snapshot.scope);
-    // Both re-deliveries pass through the real ingress. Only the confirmed
-    // zero-delivery failure is sent again, without executing another turn.
     for _ in 0..2 {
         Box::pin(process_channel_message(
             Arc::new(ctx.clone()),

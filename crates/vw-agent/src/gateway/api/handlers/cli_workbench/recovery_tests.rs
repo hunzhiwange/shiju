@@ -304,7 +304,6 @@ async fn workbench_recovery_gateway_uncertain_same_boot_attempt_waits() {
     assert_eq!(fixture.status(&gateway), (Status::WaitingForProcess, None));
     assert_eq!(fixture.launches.load(Ordering::SeqCst), 0);
 
-    // With a verified different boot, even an unrecorded child cannot survive.
     let restarted = fixture.gateway(Uuid::new_v4());
     fixture.dispatch(&restarted, RecoveryRequest::Manual, fixture.directories()).await;
     assert_eq!(fixture.status(&restarted), (Status::Reopened, None));

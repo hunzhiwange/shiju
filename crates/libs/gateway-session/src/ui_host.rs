@@ -3,7 +3,6 @@ use session_ui_types::*;
 use std::{collections::HashSet, path::PathBuf};
 use vw_api_transport::TenantScope;
 
-/// UI persistence operations supplied by the native session store adapter.
 pub trait UiHost: crate::message_host::MessageHost {
     fn current_session_scope() -> Option<String>;
     fn apply_session_message_delta_scoped_for_tenant(

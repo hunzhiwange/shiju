@@ -8,12 +8,10 @@ struct SkillPath {
 }
 
 impl GatewaySkillMarketClient {
-    /// Lists the skill-market sources registered by the gateway.
     pub async fn skill_market_sources(&self) -> Result<Vec<SkillMarketSourceDto>, String> {
         self.skill_market_get("/v1/skill-market/sources", &[]).await
     }
 
-    /// Lists the recommended skills from one registered source.
     pub async fn skill_market_recommended(
         &self,
         source: &str,
@@ -25,7 +23,6 @@ impl GatewaySkillMarketClient {
         .await
     }
 
-    /// Queries the unified skill catalog for one registered source.
     pub async fn skill_market_skills(
         &self,
         source: &str,
@@ -35,7 +32,6 @@ impl GatewaySkillMarketClient {
             .await
     }
 
-    /// Lists the unified categories exposed by one registered source.
     pub async fn skill_market_categories(
         &self,
         source: &str,
@@ -47,7 +43,6 @@ impl GatewaySkillMarketClient {
         .await
     }
 
-    /// Reads one source-aware skill detail.
     pub async fn skill_market_skill_detail(
         &self,
         locator: &SkillMarketSkillLocatorDto,
@@ -59,7 +54,6 @@ impl GatewaySkillMarketClient {
         .await
     }
 
-    /// Reads the canonical Markdown file for one source-aware skill.
     pub async fn skill_market_skill_file(
         &self,
         locator: &SkillMarketSkillLocatorDto,
@@ -74,7 +68,6 @@ impl GatewaySkillMarketClient {
         .await
     }
 
-    /// Installs one canonical source coordinate into the current project.
     pub async fn skill_market_install(
         &self,
         project_path: &str,
@@ -123,7 +116,6 @@ impl GatewaySkillMarketClient {
         Ok(envelope.data.into_iter().map(|item| item.path).collect())
     }
 
-    /// Queries skill sets from one registered source.
     pub async fn skill_market_skill_sets(
         &self,
         source: &str,
@@ -136,7 +128,6 @@ impl GatewaySkillMarketClient {
         .await
     }
 
-    /// Reads one skill-set detail from a registered source.
     pub async fn skill_market_skill_set_detail(
         &self,
         source: &str,
@@ -149,7 +140,6 @@ impl GatewaySkillMarketClient {
         .await
     }
 
-    /// Installs one source-aware skill set as a single atomic transaction.
     pub async fn skill_market_skill_set_install(
         &self,
         project_path: &str,

@@ -1,10 +1,5 @@
-//! 通道监听任务的监督循环，负责健康心跳与失败后的退避重启。
-//!
-//! 监听返回或失败后不会结束监督任务，而是按上限受控的指数退避重新进入监听。
-
 use super::*;
 
-/// 使用生产健康心跳间隔启动受监督的通道监听任务。
 pub fn spawn_supervised_listener(
     ch: ConfiguredChannel,
     tx: tokio::sync::mpsc::Sender<traits::ChannelMessage>,
@@ -20,7 +15,6 @@ pub fn spawn_supervised_listener(
     )
 }
 
-/// 使用显式心跳间隔启动监听任务，主要供可控时钟测试复用。
 pub fn spawn_supervised_listener_with_health_interval(
     ch: ConfiguredChannel,
     tx: tokio::sync::mpsc::Sender<traits::ChannelMessage>,
@@ -65,7 +59,6 @@ pub fn spawn_supervised_listener_with_health_interval(
                         &component,
                         "listener exited unexpectedly",
                     );
-                    // Clean exit — reset backoff since the listener ran successfully
                     backoff = initial_backoff_secs.max(1);
                 }
                 Err(e) => {
@@ -76,7 +69,6 @@ pub fn spawn_supervised_listener_with_health_interval(
 
             agent_health::bump_component_restart(&component);
             tokio::time::sleep(Duration::from_secs(backoff)).await;
-            // Double backoff AFTER sleeping so first error uses initial_backoff
             backoff = backoff.saturating_mul(2).min(max_backoff);
         }
     })

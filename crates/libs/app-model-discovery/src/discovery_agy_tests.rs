@@ -57,7 +57,6 @@ async fn marker(path: &Path) -> String {
 async fn assert_process_ended(pid: i32) {
     assert!(pid > 1);
     tokio::time::timeout(Duration::from_secs(5), async {
-        // SAFETY: signal zero only queries the fixture's process ID.
         while unsafe { libc::kill(pid, 0) } == 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

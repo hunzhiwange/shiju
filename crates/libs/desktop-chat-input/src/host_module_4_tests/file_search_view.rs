@@ -1,4 +1,3 @@
-//! 文件搜索领域绘制及排序夹具。
 use crate::input_panel::file_search::{self, FileSearchEntry};
 use iced::Length;
 #[derive(Default)]

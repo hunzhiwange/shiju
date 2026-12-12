@@ -1,4 +1,3 @@
-//! Lossless same-protocol Chat boundary. Returned tool calls are data, never executed here.
 use model_types::Model;
 use axum::http::StatusCode;
 use serde_json::Value;
@@ -9,7 +8,6 @@ pub fn prepare(model: &Model, bound_model: &str, bytes: &[u8]) -> Result<Value, 
     if object.get("model").and_then(Value::as_str) != Some(bound_model) {
         return Err(StatusCode::FORBIDDEN);
     }
-    // Same-protocol unknown vendor fields remain intact; control-plane overrides never cross.
     if [
         "base_url",
         "api_base",
@@ -66,7 +64,6 @@ pub fn prepare(model: &Model, bound_model: &str, bytes: &[u8]) -> Result<Value, 
                     Some("text") => model.capabilities.input.text,
                     Some("image_url") => model.capabilities.input.image,
                     Some("input_audio") => model.capabilities.input.audio,
-                    // Signatures, files and provider hosted tools require explicit adapters.
                     _ => false,
                 };
                 if !supported {

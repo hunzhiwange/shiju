@@ -1,15 +1,10 @@
-//! 会话打开提交与历史摘要，首屏渲染由调用方提供。
 use session_ui_types::{ChatMessage, ChatSession, ChatSessionMeta, ChatSessionStep, TokenUsage};
 use crate::message::chat::trajectory::SessionStepRawKey;
 use super::chat_timeline::{ChatEntryRevision, ChatTimelineEntry, TimelinePage};
 use serde_json::Value;
 use std::{collections::HashMap, hash::{Hash, Hasher}, sync::Arc};
-/// 为 SharedChatMessages 领域数据提供更清晰的类型名称。
 pub use super::cache::SharedChatMessages;
 
-/// 冷会话打开在后台完成后的完整提交单元。
-///
-/// 消息与其首屏派生状态由同一个后台任务产生，主线程只负责校验目标会话并移动安装。
 #[derive(Debug, Clone)]
 pub struct PreparedSessionOpen<UiChunk> {
     pub session_id: String,
@@ -29,7 +24,6 @@ pub struct PreparedSessionOpen<UiChunk> {
     pub timeline_page: Option<TimelinePage>,
 }
 
-/// 计算会话可见内容与消息标识的稳定进程内签名。
 pub fn session_content_signature(chat: &[ChatMessage], message_ids: &[Option<String>]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     chat.len().hash(&mut hasher);
@@ -41,7 +35,6 @@ pub fn session_content_signature(chat: &[ChatMessage], message_ids: &[Option<Str
     hasher.finish()
 }
 
-/// 在后台将已转换的历史和首个 UI 分块封装为一次冷打开提交。
 pub fn prepare_session_open<UiChunk>(
     session_id: String,
     messages: Vec<ChatMessage>,
@@ -78,7 +71,6 @@ pub fn prepare_session_open<UiChunk>(
     }
 }
 
-/// 把 Gateway 的最近消息页转换为首屏提交，不读取步骤、调用或完整历史。
 pub fn prepare_bounded_session_open<UiChunk>(
     summary: vw_api_session::GatewaySessionUiSummary,
     page: vw_api_session::GatewaySessionMessagePage<
@@ -155,7 +147,6 @@ pub fn prepare_timeline_page(
     }
 }
 
-/// 在后台将 UI Store 会话移动为统一的冷打开提交。
 pub fn prepare_session_open_from_ui_store<UiChunk>(
     session: ChatSession,
     prepare_base: impl FnOnce(&[ChatMessage]) -> UiChunk,
@@ -214,7 +205,6 @@ pub async fn load_project_sessions(
     path: Option<String>, project_id: Option<String>,
 ) -> Result<(Vec<session_info::Info>, HashMap<String, String>, std::collections::HashSet<String>), anyhow::Error> {
     use desktop_workspace::views::project::utils::truncate_display_width;
-    // Scope reads and writes belong to the endpoint selected when this load began.
     let client =
         vw_gateway_client::GatewayClient::new(endpoint).map_err(anyhow::Error::msg)?;
     let scope_id = gateway_session::GatewaySessionClient::new(client.transport().clone())
@@ -270,7 +260,6 @@ pub async fn load_project_sessions(
 #[path="loading_tests.rs"]
 mod loading_tests;
 
-/// Replacement loading retains the archive route's authoritative metadata read.
 pub enum ReplacementHistory { Archived, Deleted }
 pub async fn load_replacement_history(
     client: &vw_gateway_client::GatewayClient, id: String, route: ReplacementHistory,
@@ -300,7 +289,6 @@ pub enum SessionMutation {
     Archive { id: String },
     Delete { id: String },
 }
-/// Persist a lifecycle effect using the endpoint selected by the host.
 pub async fn persist_session_mutation(client: &vw_gateway_client::GatewayClient,
     project_path: Option<&str>, mutation: SessionMutation) -> Result<(), String> {
     use vw_api_session::{GatewaySessionPatchBody, GatewaySessionPatchTime};

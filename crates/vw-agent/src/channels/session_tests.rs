@@ -1,4 +1,3 @@
-//! 原生进程隔离和真实宿主端口的薄注册。
 use super::*;
 pub(crate) use channel_runtime::session_contracts::{registered_context, channel_message};
 fn processor(req: channel_runtime::session_contracts::Request, delta: Option<tokio::sync::mpsc::Sender<String>>) -> std::pin::Pin<Box<dyn std::future::Future<Output=anyhow::Result<String>> + Send>> {
@@ -43,7 +42,6 @@ async fn channel_project_scope_snapshot_rejects_different_sender() {
     channel_runtime::session_contracts::channel_project_scope_snapshot_rejects_different_sender(crate::channels::manager::contract_host()).await;
 }
 
-/// 子进程隔离模型目录与配置数据库，避免修改维护者配置或并行测试的环境。
 async fn isolated_processor_fixture(test: &str) -> bool {
     if std::env::var("VW_CHANNEL_SCOPE_PROCESSOR_TEST").as_deref() == Ok(test) {
         crate::config::update(serde_json::json!({

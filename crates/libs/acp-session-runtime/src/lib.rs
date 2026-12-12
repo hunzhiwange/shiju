@@ -1,5 +1,3 @@
-//! 会话运行编排与队列所有者环境入口。
-
 use acp_types::{error, errors, prompt_content, session_event_log, types};
 use acp_access_policy::session_mode_preference;
 use acp_config::mcp_servers;

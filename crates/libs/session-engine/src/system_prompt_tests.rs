@@ -1,5 +1,3 @@
-//! Local prompt capability, mode, and explicit path contracts.
-
 use super::*;
 
 #[test]

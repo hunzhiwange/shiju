@@ -1,4 +1,3 @@
-//! 模型基线解析与内置资源审计。
 use super::*;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -343,7 +342,6 @@ fn shiju_matched_models_keep_api_catalog_capabilities_and_limits() {
 fn audit_provider_models(label: &str, providers: &HashMap<String, Provider>) -> Result<(), String> {
     for (provider_id, provider) in providers {
         for (model_id, model) in &provider.models {
-            // Image/video generation APIs need not publish a text-token window.
             let media_generation = model.modalities.as_ref().is_some_and(|modalities| {
                 !modalities.output.is_empty()
                     && modalities
@@ -384,7 +382,6 @@ fn bundled_model_assets_have_no_missing_limits_or_malformed_modalities() {
     ] {
         let value: Value = serde_json::from_str(text).expect("model asset should be valid JSON");
         for (provider_id, provider) in value.as_object().unwrap() {
-            // The Shiju file also contains source documentation.
             if let Some(models) = provider.get("models").and_then(Value::as_object) {
                 for (model_id, model) in models {
                     for field in ["context", "output"] {
@@ -529,9 +526,6 @@ fn bundled_api_models_have_typed_limits_and_non_text_outputs_are_not_text_models
     }
 }
 
-// Pin explicit zero values from the bundled upstream snapshot independently of
-// parsing. Zero means unpublished/not applicable; never invent token limits.
-// New zero values still fail until reviewed, and absent fields fail below.
 fn documented_unknown_limit(provider: &str, model: &str, field: &str) -> bool {
     static ZEROS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("catalog_zero_limits.json")).unwrap()
@@ -541,7 +535,6 @@ fn documented_unknown_limit(provider: &str, model: &str, field: &str) -> bool {
     }) || documented_shiju_unknown_limit(provider, model, field)
 }
 
-// Only documented model-specific exceptions may omit a token limit.
 fn documented_shiju_unknown_limit(provider: &str, model: &str, field: &str) -> bool {
     if provider != "shiju" {
         return false;

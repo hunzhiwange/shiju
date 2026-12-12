@@ -1,6 +1,3 @@
-//! 构建和读取项目文件索引。
-//! 本模块用受限深度、数量上限和缓存校验控制文件系统扫描成本。
-
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -42,7 +39,6 @@ struct FileIndexCache {
     entries: Vec<DirEntry>,
 }
 
-/// 缓存中的文件列表及是否需要后台刷新。
 #[derive(Debug, Clone, Default)]
 pub struct FileIndexLoadResult {
     pub files: Vec<String>,
@@ -139,7 +135,6 @@ fn cache_files(cache: &FileIndexCache) -> Vec<String> {
     files
 }
 
-/// 读取指定缓存目录中的项目索引；未提供目录时请求刷新。
 pub fn load_file_index(root: &str, cache_dir: Option<&Path>) -> FileIndexLoadResult {
     let Some(cache) = load_file_index_cache(root, cache_dir) else {
         return FileIndexLoadResult { files: Vec::new(), needs_refresh: true };
@@ -151,7 +146,6 @@ pub fn load_file_index(root: &str, cache_dir: Option<&Path>) -> FileIndexLoadRes
     FileIndexLoadResult { files: cache_files(&cache), needs_refresh: true }
 }
 
-/// 刷新项目索引；仅在提供缓存目录时读写缓存。
 pub fn refresh_file_index(root: &str, cache_dir: Option<&Path>) -> Vec<String> {
     let cache = load_file_index_cache(root, cache_dir);
     let cache = cache.filter(|item| item.gitignore_mtime == gitignore_mtime(Path::new(root)));
@@ -161,7 +155,6 @@ pub fn refresh_file_index(root: &str, cache_dir: Option<&Path>) -> Vec<String> {
     files
 }
 
-/// 扫描项目文件，应用忽略规则、深度与数量上限。
 pub fn index_files(root: String) -> Vec<String> {
     #[derive(Clone)]
     struct IgnoreRule {

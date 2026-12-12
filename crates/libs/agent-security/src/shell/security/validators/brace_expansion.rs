@@ -1,8 +1,3 @@
-//! brace expansion 混淆 validator。
-//!
-//! 阻断 `{a,b}` 与 `{1..9}` 这类展开语法，避免单个可见参数在执行时变成多个目标或
-//! 大量资源访问。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

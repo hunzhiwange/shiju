@@ -1,6 +1,5 @@
 use crate::message::{Event, AgentsMessage};
 use crate::state::*;
-// 两个目录共用网关配置快照；停用的自定义项仍可管理。
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::settings_extensions::text as tr;
@@ -249,7 +248,6 @@ pub fn cards(input: Input<'_>) -> Vec<Element<'_, Event>> {
         .collect()
 }
 
-/// 每行固定两列；末行只有一张卡片时仍保持列宽。
 pub fn grid(input: Input<'_>) -> Element<'_, Event> {
     let cards = cards(input);
     if cards.is_empty() {

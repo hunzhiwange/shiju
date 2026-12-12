@@ -1,5 +1,3 @@
-//! 目录切换完成后的会话提交与旧请求失效。
-
 use crate::app::{ActiveRunner, V3DisplayEvent, V3GatewayApp, push_runner_error};
 
 impl ActiveRunner {

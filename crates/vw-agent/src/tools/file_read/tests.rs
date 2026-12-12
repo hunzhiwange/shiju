@@ -1,4 +1,3 @@
-//! 真实宿主执行器读状态与代理/Provider 集成测试。
 use super::*;
 use tool_types::Tool;
 use serde_json::json;
@@ -12,7 +11,6 @@ mod tests {
         FileReadStateEntry, ToolUseContext, execute_tool_from_registry,
     };
 
-    /// 为测试工作空间创建监督级别的安全策略。
     fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
@@ -205,7 +203,6 @@ mod tests {
 
         pub type SharedRequests = Arc<Mutex<Vec<Vec<ChatMessage>>>>;
 
-        /// 按顺序返回预设响应，并记录请求以验证代理与工具的交互。
         pub struct RecordingProvider {
             responses: Mutex<Vec<ChatResponse>>,
             pub requests: SharedRequests,
@@ -263,13 +260,6 @@ mod tests {
         }
     }
 
-    /// E2E 测试：脚本化 Provider 调用 file_read 读取真实 PDF
-    ///
-    /// 测试完整代理流水线：
-    /// 1. Provider 请求调用 `file_read` 工具
-    /// 2. 工具通过 pdf-extract 提取 PDF 文本
-    /// 3. 提取的内容出现在工具结果消息中
-    /// 4. Provider 基于工具结果生成最终回复
     #[tokio::test]
     async fn e2e_agent_file_read_pdf_extraction() {
         use crate::app::agent::agent::agent::Agent;
@@ -291,7 +281,6 @@ mod tests {
         let file_read_tool: Box<dyn Tool> = Box::new(FileReadTool::new(security));
 
         let (provider, recorded) = RecordingProvider::new(vec![
-            // 第 1 轮响应：Provider 请求读取 PDF
             ChatResponse {
                 text: Some(String::new()),
                 tool_calls: vec![ToolCall {
@@ -304,7 +293,6 @@ mod tests {
                 usage: None,
                 reasoning_content: None,
             },
-            // 第 1 轮继续：Provider 看到工具结果后回答
             ChatResponse {
                 text: Some("The PDF contains a greeting: Hello PDF".into()),
                 tool_calls: vec![],
@@ -329,7 +317,6 @@ mod tests {
             "agent response must contain PDF content, got: {response}",
         );
 
-        // ── 验证 Provider 在工具结果中收到提取的 PDF 文本 ──
         {
             let all_requests = recorded.lock().unwrap();
             assert!(
@@ -354,17 +341,12 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&workspace).await;
     }
 
-    /// E2E 测试：代理读取二进制文件获得 lossy UTF-8 输出
-    ///
-    /// 验证工具结果中包含带替换字符的容错输出，
-    /// 证明二进制文件能够被安全读取。
     #[tokio::test]
     async fn e2e_agent_file_read_lossy_binary() {
         use crate::app::agent::agent::agent::Agent;
         use model_types::{ChatResponse, Provider, ToolCall};
         use e2e_helpers::*;
 
-        // ── 设置包含二进制文件的工作区 ──
         let workspace = std::env::temp_dir().join("vibewindow_test_e2e_file_read_lossy");
         let _ = tokio::fs::remove_dir_all(&workspace).await;
         tokio::fs::create_dir_all(&workspace).await.unwrap();
@@ -414,7 +396,6 @@ mod tests {
 
         assert!(response.contains("binary"), "agent response must mention binary, got: {response}",);
 
-        // 验证工具结果包含带替换字符的 lossy 输出
         {
             let all_requests = recorded.lock().unwrap();
             assert!(
@@ -443,15 +424,6 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&workspace).await;
     }
 
-    /// 实时 E2E 测试：真实 OpenAI Codex Provider + 真实 FileReadTool + PDF 文件
-    ///
-    /// 验证模型能够接收提取的 PDF 文本并做出有意义的响应。
-    /// 此测试需要有效的 OAuth 凭证配置在 `~/.shiju-harness/` 目录。
-    ///
-    /// 运行命令：
-    /// ```bash
-    /// cargo test --lib -- crate::app::agent::tools::file_read::tests::e2e_live_file_read_pdf --ignored --nocapture
-    /// ```
     #[tokio::test]
     #[ignore = "requires valid OpenAI Codex OAuth credentials"]
     async fn e2e_live_file_read_pdf() {
@@ -459,14 +431,12 @@ mod tests {
         use crate::app::agent::providers::{self, ProviderRuntimeOptions};
         use e2e_helpers::*;
 
-        // ── 设置包含 PDF 测试文件的工作区 ──
         let workspace = std::env::temp_dir().join("vibewindow_test_e2e_live_file_read_pdf");
         let _ = tokio::fs::remove_dir_all(&workspace).await;
         tokio::fs::create_dir_all(&workspace).await.unwrap();
 
         tokio::fs::write(workspace.join("report.pdf"), minimal_pdf_bytes()).await.unwrap();
 
-        // ── 构建真实 FileReadTool ──
         let security = Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
             allowed_roots: vec![workspace.clone()],
@@ -475,7 +445,6 @@ mod tests {
         });
         let file_read_tool: Box<dyn Tool> = Box::new(FileReadTool::new(security));
 
-        // ── 真实 Provider（通过统一 providers 工厂解析）──
         let provider = providers::create_provider_with_options(
             "openai-codex",
             None,
@@ -493,7 +462,6 @@ mod tests {
             .build()
             .unwrap();
 
-        // ── 执行代理 ──
         let response = agent
             .turn("Use the file_read tool to read report.pdf, then tell me what text it contains. Be concise.")
             .await
@@ -501,7 +469,6 @@ mod tests {
 
         eprintln!("=== Live e2e response ===\n{response}\n=========================");
 
-        // ── 验证模型看到了实际的 PDF 内容（"Hello PDF"）──
         let lower = response.to_lowercase();
         assert!(
             lower.contains("hello"),

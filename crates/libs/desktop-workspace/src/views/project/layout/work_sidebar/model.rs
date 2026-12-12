@@ -2,7 +2,6 @@ use super::*;
 
 pub struct WorkTaskItem {
     pub id: String,
-    /// 仅平铺列表需要项目图标，所属项目路径可能与会话工作目录不同。
     pub project_icon_path: Option<String>,
     pub details: SessionRowDetails,
     pub status: WorkTaskStatus,
@@ -91,8 +90,6 @@ fn collect_top_level_sessions<'a>(
     sessions: impl Iterator<Item = (&'a str, &'a session_info::Info)>,
 ) -> Vec<SessionRef<'a>> {
     let sessions = sessions.collect::<Vec<_>>();
-    // Most projects contain only root conversations. Build the parent index only
-    // when a visible child actually needs a lookup, and hash the directory once.
     let mut parents = None;
     sessions
         .iter()
@@ -198,7 +195,6 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
     for (path, draft) in app.drafts.iter().map(|(path, info)| (*path, info)) {
         drafts_by_project.entry(path).or_default().push(draft);
     }
-    // A project refresh and local draft can expose the same session under different paths.
     let priority = |(path, session): SessionRef<'_>| {
         (
             session.is_user_navigable(),

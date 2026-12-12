@@ -1,5 +1,3 @@
-//! Workflow 应用生命周期、恢复与聊天流命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -14,41 +12,33 @@ use cli_api_core::output;
 
 #[derive(Subcommand, Debug)]
 pub enum WorkflowCommands {
-    /// 恢复暂停的 Workflow 运行。
     Resume {
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 列出保存的 Workflow 应用。
     List,
-    /// 从 JSON 输入创建 Workflow 应用。
     Create {
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 读取 Workflow 应用详情。
     Detail {
         #[arg(value_parser = required)]
         uuid: String,
     },
-    /// 从 JSON 输入更新 Workflow 应用。
     Update {
         #[arg(value_parser = required)]
         uuid: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 删除 Workflow 应用。
     Delete {
         #[arg(value_parser = required)]
         uuid: String,
     },
-    /// 通过默认入口流式运行保存应用或内联 Workflow。
     Chat {
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 通过 UUID 路径流式运行保存的 Workflow 应用。
     ChatApplication {
         #[arg(value_parser = required)]
         uuid: String,

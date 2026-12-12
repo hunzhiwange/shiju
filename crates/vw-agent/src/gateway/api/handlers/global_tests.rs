@@ -1,5 +1,3 @@
-// 覆盖全局配置、健康状态、事件流及租户隔离接口。
-
 use super::*;
 use agent_gateway::gateway_test_fixture::{state, use_temp_config_dir};
 use axum::body::Body;

@@ -1,4 +1,3 @@
-//! macOS controls query OS resources without requesting permissions during rendering.
 use super::*;
 use desktop_voice::permissions::{Permission, PermissionStatus};
 use iced::widget::column;

@@ -1,5 +1,3 @@
-//! 验证响应缓存旧入口的类型身份、工厂接线及本地持久化。
-
 #[test]
 fn memory_response_cache_production_boundary() {
     use crate::config::MemoryConfig;

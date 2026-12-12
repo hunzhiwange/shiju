@@ -1,5 +1,3 @@
-//! Read-only limits projection over the authorized usage cache and canonical ledger.
-//! No credentials are refreshed and no parallel quota counters are maintained here.
 use vw_api_usage::{UsageCostSource, UsageProvider};
 use std::{str::FromStr, time::Instant};
 
@@ -16,9 +14,6 @@ use super::{
 pub use app_usage_core::limits::{LimitState, LimitWindow, LedgerLimitPeriod, ProviderLimitStatus};
 use app_usage_core::limits::{combine, quota_window, total_tokens};
 
-/// The host must authorize and resolve `key` (including account/version) before
-/// calling. Its project/host identity also selects the existing ledger partition.
-/// No snapshot or expired evidence is interpreted as an unlimited allowance.
 pub fn check_provider_limits(
     connection: &Connection,
     cache: &UsageCache,
@@ -39,7 +34,6 @@ pub fn check_provider_limits(
         Some(UsageCacheResult::Current(result))
             if result.credential_state == UsageCredentialState::Valid =>
         {
-            // Cache snapshots do not themselves expire successful publications.
             let fresh = result.queried_at.is_some_and(|at| {
                 now.checked_mul(1000)
                     .and_then(|now| now.checked_sub(at.0))
@@ -54,7 +48,6 @@ pub fn check_provider_limits(
                         UsageQueryData::CodingPlan(data) => {
                             windows.extend(data.iter().map(|w| quota_window(w, now)))
                         }
-                        // Currency balances and scripts are not token quota evidence.
                         _ => {}
                     }
                     combine(windows.iter().map(|w| w.state))
@@ -121,7 +114,6 @@ pub fn check_provider_limits(
             let day = rollup.dimensions.day_unix_seconds;
             let end = day.checked_add(86400).ok_or(UsageStoreError::StorageUnavailable)?;
             if end <= period.start_unix_seconds || day > now { continue; }
-            // Daily archives cannot resolve a partially overlapping quota window.
             if day < period.start_unix_seconds || end.saturating_sub(1) > now {
                 usd = None;
                 tokens = None;

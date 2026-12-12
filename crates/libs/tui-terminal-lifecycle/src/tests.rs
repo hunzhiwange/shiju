@@ -69,7 +69,6 @@ impl TerminalControl for FakeControl {
 }
 
 #[test]
-// 验证操作成功和失败两条路径都按逆序完整恢复终端状态。
 fn v3_terminal_restores_state_on_success_and_error() {
     for mode in [TerminalMode::Inline, TerminalMode::Alternate] {
         for should_fail in [false, true] {
@@ -92,7 +91,6 @@ fn v3_terminal_restores_state_on_success_and_error() {
 }
 
 #[test]
-// 验证 panic 展开触发 Drop 时仍恢复已取得的终端模式。
 fn terminal_drop_restores_state_during_panic() {
     let control = FakeControl::default();
     let observed = control.0.clone();

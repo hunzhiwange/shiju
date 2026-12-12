@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-// Cross-domain comparison with the General settings strip remains in the host.
 use super::*;
 const DB_URL: &str = "postgres://fixture.invalid/資料庫/記憶/長目錄/long-fixture-database-name";
 fn fixture() -> App {

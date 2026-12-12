@@ -1,4 +1,3 @@
-//! Host specialization of the shared patch tool.
 pub type ApplyPatchTool = tool_services::apply_patch::ApplyPatchTool<super::context::AgentContextHost>;
 #[cfg(test)]
 mod tests {

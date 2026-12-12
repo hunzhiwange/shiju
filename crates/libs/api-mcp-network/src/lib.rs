@@ -1,5 +1,3 @@
-//! Validated network declarations shared by the desktop host and WebView helper.
-
 use serde::Serialize;
 use serde_json::Value;
 use url::Url;
@@ -11,7 +9,6 @@ pub struct McpAppNetworkPolicy {
     pub resource_domains: Vec<String>,
     pub frame_domains: Vec<String>,
     pub base_uri_domains: Vec<String>,
-    /// Origins reserved for host-side external-link admission.
     pub redirect_domains: Vec<String>,
 }
 

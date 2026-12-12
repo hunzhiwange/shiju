@@ -1,8 +1,3 @@
-//! 公共 CLI 入口动态代理解析测试。
-//!
-//! 这些用例锁定未知位置参数、顶层动词拒绝、根提示和帮助文本注册逻辑，
-//! 防止公共 CLI 对用户输入做出不兼容解释。
-
 use std::collections::{HashMap, HashSet};
 
 use vw_acp::{
@@ -89,7 +84,6 @@ fn build_public_cli_plan_adds_dynamic_agent_for_unknown_positional_token() {
     assert!(plan.agent_commands.iter().any(|agent| agent == "codex"));
 }
 
-/// 已注册代理与顶层动词都不能被重复注册为动态代理命令。
 #[test]
 fn resolve_dynamic_agent_command_rejects_registered_agents_and_top_level_verbs() {
     let top_level_verbs = HashSet::from(["config".to_string()]);

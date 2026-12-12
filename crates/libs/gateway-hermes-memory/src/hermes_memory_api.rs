@@ -1,4 +1,3 @@
-//! Scoped Hermes memory access. Model configuration remains read-only.
 use super::GatewayHermesMemoryClient;
 use serde::{Serialize, de::DeserializeOwned};
 use {
@@ -13,7 +12,6 @@ pub struct HermesMemoryScope {
     pub target_host_id: String,
 }
 
-/// Do not include response bodies or transport details: they may contain memory text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HermesMemoryError {
     InvalidInput,
@@ -38,7 +36,6 @@ impl GatewayHermesMemoryClient {
         self.hermes_memory_request(reqwest::Method::GET, &memory_path(kind), scope, token, None).await
     }
 
-    /// Only an acknowledged write returns an outcome; callers retain dirty drafts on error.
     pub async fn set_hermes_memory(&self, scope: &HermesMemoryScope, kind: HermesMemoryKind, content: String, token: &str) -> Result<HermesWriteOutcome, HermesMemoryError> {
         let body = serde_json::to_value(HermesMemoryWriteRequest { content }).map_err(|_| HermesMemoryError::InvalidInput)?;
         self.hermes_memory_request(reqwest::Method::PUT, &memory_path(kind), scope, token, Some(body)).await
@@ -48,7 +45,6 @@ impl GatewayHermesMemoryClient {
         self.hermes_memory_request(reqwest::Method::GET, "memory-limits", scope, token, None).await
     }
 
-    /// After success, refresh limits with `hermes_memory_limits` for the same scope.
     pub async fn set_hermes_memory_enabled(&self, scope: &HermesMemoryScope, kind: HermesMemoryKind, enabled: bool, token: &str) -> Result<HermesWriteOutcome, HermesMemoryError> {
         self.hermes_memory_request(reqwest::Method::PUT, &format!("{}/enabled", memory_path(kind)), scope, token, Some(serde_json::json!({"enabled": enabled}))).await
     }

@@ -1,5 +1,3 @@
-//! Hold the engine's original form navigation until the host confirms its HTTPS origin.
-
 #[cfg(all(not(coverage), target_os = "macos"))]
 #[path = "macos.rs"]
 mod platform;
@@ -67,8 +65,6 @@ mod supported {
             redirect: bool,
             app_target: bool,
         ) -> FormNavigation {
-            // Once approved, only the original in-flight request can commit.
-            // A redirected request, including a 307 replay, needs a new load.
             if !self.active.load(Ordering::Acquire) || self.submitted.get() || self.pending.get() {
                 return FormNavigation::Deny;
             }

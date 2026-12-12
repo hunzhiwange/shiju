@@ -1,4 +1,3 @@
-//! Pi's native directory and incremental models.json membership.
 use super::live::{
     patch_json::{JsonPatch, object_value},
     write_guard::WriteError,
@@ -57,7 +56,6 @@ pub fn declarations(pre: Option<&[u8]>) -> Result<BTreeMap<String, PiProfile>, W
 pub fn state(pre: Option<&[u8]>) -> Result<PiState, WriteError> {
     Ok(PiState { members: declarations(pre)?.into_keys().collect() })
 }
-/// Add never replaces another declaration. IfMember edits cannot enable a disabled row.
 pub fn patch(
     pre: Option<&[u8]>,
     id: &str,
@@ -132,7 +130,6 @@ fn checked_directory_components(home: &Path, path: &Path) -> Result<Vec<String>,
     }
     Ok(parts)
 }
-/// Read only the configured Pi directory beneath the authorized execution HOME.
 pub fn read(home: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     let parts = directory_components(home, std::env::var_os("PI_CODING_AGENT_DIR").as_deref())?;
     read_native_file(home, &parts, "models.json").map_err(|_| WriteError::InvalidResource)
@@ -156,8 +153,6 @@ pub struct PiNativeDirectory {
     pub default_model_id: Option<String>,
 }
 
-/// Directory overrides must be absolute paths beneath the authorized execution HOME.
-/// Pass the target host's PI_CODING_AGENT_DIR as `env_dir`.
 pub fn read_native_directory(
     home: &Path,
     configured_dir: Option<&Path>,
@@ -205,7 +200,6 @@ impl PiFiles {
     ) -> Result<Self, WriteError> {
         Self::open_directory_inner(home, configured_dir, env_dir, true)
     }
-    /// Read/API entry: never creates the native directory as a side effect.
     pub fn open_existing_directory(
         home: &Path,
         configured_dir: Option<&Path>,
@@ -233,13 +227,11 @@ impl PiFiles {
         for component in parts {
             let name =
                 std::ffi::CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed single child of the retained authorized directory.
             if create && unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),

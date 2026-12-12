@@ -1,8 +1,5 @@
-//! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-
 use desktop_task_model::{Task, TaskStatus, TaskLogEntry};
 
-/// 日志查看与缓存操作实际借用的局部状态。
 pub struct TaskLogsState<'a> {
     pub task_board_logs_editor: &'a mut iced::widget::text_editor::Content,
     pub task_board_logs_auto_scroll: &'a mut bool,
@@ -19,7 +16,6 @@ pub struct TaskLogsState<'a> {
 }
 
 
-/// TASK_BOARD_LOG_VIEWER_MAX_VISIBLE 使用的固定配置值。
 pub const TASK_BOARD_LOG_VIEWER_MAX_VISIBLE: usize = 400;
 
 pub fn format_task_log_timestamp(timestamp_ms: u64) -> String {

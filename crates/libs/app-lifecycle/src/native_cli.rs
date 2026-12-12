@@ -1,4 +1,3 @@
-//! Server-owned recipes. A catalog entry alone grants no installation capability.
 use app_versions::latest::{NpmReleaseSource, native_cli_npm_source};
 use std::path::Path;
 use vw_api_app_identity::{AppId, AppInstallationSource};
@@ -60,7 +59,6 @@ pub enum Channel {
     ExistingNative {
         releases: &'static [&'static str],
     },
-    /// Shipped with the authenticated ShiJu host. Only its updater may write it.
     HostRelease,
 }
 
@@ -75,7 +73,6 @@ impl Channel {
     }
 }
 
-/// A signed ZIP whose executable requires the rest of its macOS app bundle.
 pub struct MacosBundle {
     pub releases: &'static [Archive],
     pub path: &'static str,
@@ -83,13 +80,11 @@ pub struct MacosBundle {
     pub launcher: &'static [u8],
 }
 
-/// A complete CLI distribution in a tar.gz, ordered from newest to oldest.
 pub struct TarBundle {
     pub releases: &'static [Archive],
     pub tree_sha256: &'static [(&'static str, [u8; 32])],
 }
 
-/// Fixed artifact identity and the executable member approved for extraction.
 pub struct Archive {
     pub version: &'static str,
     pub url: &'static str,
@@ -98,14 +93,8 @@ pub struct Archive {
     pub member: &'static str,
 }
 
-/// An installer or package manager that has been verified in a private prefix.
-/// Install/update commands are built only from a server-owned prefix and entry.
-/// An in-place writer must preserve or recover the old runnable installation
-/// on failure. The product-specific validation must exercise that behavior.
 pub struct Official {
-    /// Validate the recipe's private paths before planning, without creating them.
     pub validate: fn(&Path) -> Result<(), String>,
-    /// Prepare the official installer's isolated HOME inside the write prefix.
     pub prepare_home: fn(&Path) -> Result<std::path::PathBuf, String>,
     pub source: AppInstallationSource,
     pub install: fn(&Path) -> Result<ManagedCommand, String>,
@@ -162,7 +151,6 @@ pub fn npm_source(app: AppId, platform: HostPlatform) -> Option<NpmReleaseSource
             _ => None,
         };
     }
-    // Only the eight fixed catalog npm sources can use this fallback.
     if app == AppId::OpenCode
         || matches!(
             platform,

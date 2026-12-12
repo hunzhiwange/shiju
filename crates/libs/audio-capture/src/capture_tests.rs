@@ -181,7 +181,6 @@ fn voice_task_04_typed_stereo_conversion_preserves_callback_boundaries() {
     let device = device();
     let capture = start(&device, Arc::new(AtomicBool::new(false)), Duration::from_secs(1));
     let mut converter = PcmConverter::new(sink(&device), 44_100).unwrap();
-    // Three callbacks of 147 stereo frames produce 240 mono samples at 24 kHz.
     for _ in 0..3 {
         super::capture_native::ingest(&mut converter, &[16384_i16, 0].repeat(147), 2);
     }
@@ -250,7 +249,6 @@ fn voice_ui_meter_tracks_pcm_amplitude() {
         assert_eq!(summary.peak, peak);
         assert_eq!(capture.volume_summary(), summary, "reading must not consume the summary");
     }
-    // Ignore storage beyond len; an empty frame is not a new sample.
     sink(&device).send([i16::MIN; FRAME_SAMPLES], 0);
     let mut samples = [i16::MIN; FRAME_SAMPLES];
     samples[0] = 8192;
@@ -267,7 +265,6 @@ fn voice_ui_meter_is_bounded_without_reader() {
     for sample in 1..=40 {
         sink(&device).send([sample * 100; FRAME_SAMPLES], FRAME_SAMPLES);
     }
-    // Poll only after the producer has sent many summaries; the latest replaces older ones.
     assert_eq!(await_volume(&capture, 40), VolumeSummary { sequence: 40, peak: 4000.0 / 32768.0 });
     assert_eq!(capture.finish().unwrap().pcm.len(), 40 * FRAME_SAMPLES);
     assert!(device.released.load(Ordering::Acquire));
@@ -277,8 +274,6 @@ fn voice_ui_meter_is_bounded_without_reader() {
     assert_eq!(capture.cancel().unwrap_err(), CaptureError::Cancelled);
     assert!(!lease.load(Ordering::Acquire));
 
-    // Keep the existing live PCM consumer active, but pause the meter for more
-    // than a full audio queue's worth of frames.
     let live = LiveCapture::start_backend(device.clone(), lease).unwrap();
     let (capture, frames) = live.into_parts();
     for _ in 0..120 {

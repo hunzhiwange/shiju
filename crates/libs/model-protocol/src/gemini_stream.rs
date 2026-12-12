@@ -1,4 +1,3 @@
-//! Request-local bounded SSE conversion. Function arguments are emitted only after validation.
 use axum::{
     body::{Body, Bytes},
     http::StatusCode,
@@ -142,9 +141,6 @@ impl Decoder {
         Ok(output)
     }
 }
-/// Return Gemini frames from a native or Chat body. Converted tool calls are
-/// released with the validated terminal frame. Conversion failures write a
-/// Gemini error frame, and cancellation interrupts the converted body.
 pub async fn response(
     response: reqwest::Response,
     model: String,

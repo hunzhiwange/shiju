@@ -1,4 +1,3 @@
-//! Explicit native render check for backend-advertised ACP controls.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;
@@ -92,7 +91,6 @@ impl Harness {
             }
             Message::Ui(AppMessage::Chat(message)) => {
                 let opening = matches!(message, ChatMessage::AcpOptionsOpen);
-                // Exercise the production handler. Replace only the gateway response.
                 drop(chat::update(&mut self.app, message));
                 if opening {
                     let runtime = self.app.current_session_runtime();

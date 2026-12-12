@@ -1,5 +1,3 @@
-//! Official Codex quota for the authorized CLI slot or a managed ChatGPT account.
-
 use std::{io::Read, path::Path, time::Duration};
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -27,7 +25,6 @@ use app_usage_coding::zhipu::transport_error;
 
 pub const CODEX_USAGE_ORIGIN: &str = "https://chatgpt.com";
 
-/// The managed gateway query consumes a previously checked credential snapshot.
 pub struct ManagedCodexUsage(Client);
 
 impl ManagedCodexUsage {
@@ -62,8 +59,6 @@ impl ManagedCodexUsage {
 
 const MAX_NATIVE_FILE_BYTES: u64 = 256 * 1024;
 
-/// The caller must authorize the resolved account, the execution host's HOME
-/// and access to chatgpt.com. Both requests use one credential snapshot.
 pub async fn query_codex(
     credential: &UsageCredentialRef<'_>,
     home: &Path,
@@ -246,7 +241,7 @@ fn read_keychain(home: &Path, directory: &Path) -> Result<Option<Vec<u8>>, Usage
     let account = format!("cli|{prefix}");
     match generic_password(PasswordOptions::new_generic_password("Codex Auth", &account)) {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.code() == -25300 => Ok(None), // errSecItemNotFound
+        Err(error) if error.code() == -25300 => Ok(None),
         Err(_) => Err(ParseError),
     }
 }
@@ -260,7 +255,7 @@ fn headers(
     let object = auth.as_object().ok_or(ParseError)?;
     match object.get("auth_mode").and_then(Value::as_str) {
         Some("chatgpt") => {}
-        None if managed => {} // Legacy managed bundles omitted auth_mode.
+        None if managed => {}
         _ => return Err(NotFound),
     }
     let tokens = auth["tokens"].as_object().ok_or(ParseError)?;

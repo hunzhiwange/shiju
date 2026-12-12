@@ -1,5 +1,3 @@
-//! 知识库工作台消息处理。
-
 #[path = "knowledge_gateway.rs"]
 mod knowledge_gateway;
 use knowledge_gateway::*;

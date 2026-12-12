@@ -1,5 +1,3 @@
-// 本文件验证 QQ 消息内容、提及与附件信息的规范化处理。
-
 use super::*;
 
 #[test]
@@ -98,7 +96,6 @@ fn compose_message_content_ignores_attachments_without_string_url() {
 }
 
 #[test]
-// 文本与有效附件都为空时不构造伪消息。
 fn compose_message_content_returns_none_for_empty_payload() {
     assert_eq!(compose_message_content(&serde_json::json!({})), None);
     assert_eq!(

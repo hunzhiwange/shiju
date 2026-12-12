@@ -113,7 +113,6 @@ async fn apps_drag_saves_only_after_drop_and_keeps_last_confirmed_order_on_rejec
         }
         return;
     }
-    // The HTTP transport is the external boundary; the child isolates its global endpoint.
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

@@ -1,6 +1,3 @@
-//! Run a private siGit candidate with the production supervisor and test relays.
-//! Usage: <stage> <loopback-model-port>, <stage> --unix-sockets <model> <mcp>,
-//! or <stage> --skill-snapshot <model>. In Unix modes the caller owns the listeners.
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",

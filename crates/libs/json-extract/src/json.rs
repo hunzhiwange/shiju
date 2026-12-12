@@ -1,4 +1,3 @@
-/// 从一段文本中尽可能提取出所有合法的 JSON 值。
 pub fn extract_json_values(input: &str) -> Vec<serde_json::Value> {
     let mut values = Vec::new();
     let trimmed = input.trim();

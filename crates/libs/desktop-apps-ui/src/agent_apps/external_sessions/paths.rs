@@ -1,4 +1,3 @@
-//! Source metadata is display-only until the current local grant is verified.
 use vw_api_external_session::*;
 use super::{Event as ParentEvent, Scope, State, message};
 use desktop_ui_controls::system_settings_common::*;
@@ -64,7 +63,6 @@ fn location(session: &SessionMeta, kind: Location) -> Option<&str> {
     }.filter(|path| !path.trim().is_empty())
 }
 
-/// Do not turn database locators, remote file URLs or relative paths into local paths.
 fn local_path(value: &str) -> Option<String> {
     let path = if value.starts_with("file:") {
         #[cfg(target_arch = "wasm32")]
@@ -166,7 +164,6 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
     if !reveal {
         return Task::batch([iced::clipboard::write(value), notify_success(notice, "已复制会话信息")]);
     }
-    // A loopback gateway can forward to remote hosts. Also verify the private local grant.
     if !cfg!(target_os = "macos")
         || !verified_local
     {

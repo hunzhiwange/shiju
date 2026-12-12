@@ -1,4 +1,3 @@
-//! Structured Codex rollout messages; encrypted fields are never retained or decoded.
 use super::codex::{extract_codex_prompt_from_ide_context, VSCODE_CONTEXT_PREFIX};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -20,7 +19,6 @@ use super::codex_items::{
     ResultSpec, Str,
 };
 use app_session_core::pi_jsonl::{JsonlSpan, LineSpans};
-/// Maximum prefix length inspected before falling back to full JSON parsing.
 const SNIFF_BYTES: usize = 512;
 const INJECTED_USER_PREFIXES: [&str; 4] = [
     "# AGENTS.md instructions",
@@ -48,8 +46,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     }
     Ok(parser.finish())
 }
-
-// ─── 行结构（只声明用得到的字段，其余跳过不分配）──────────────────────────
 
 #[derive(Deserialize)]
 struct Line<'a, P> {
@@ -210,8 +206,6 @@ struct TokenInfo {
     last_token_usage: Option<TokenUsage>,
 }
 
-/// item_completed 以外的 event_msg（task_started / task_complete / turn_aborted /
-/// thread_settings_applied / token_count）
 #[derive(Deserialize)]
 struct EventPayload<'a> {
     #[serde(default, borrow)]
@@ -240,15 +234,11 @@ fn parse_ts(raw: Option<&Str<'_>>) -> Option<i64> {
         .map(|dt| dt.timestamp_millis())
 }
 
-/// 解析整行，只取 `timestamp` 与指定形状的 `payload`
 fn parse_line<'a, P: Deserialize<'a>>(line: &'a [u8]) -> Option<(Option<i64>, P)> {
     let parsed: Line<'a, P> = serde_json::from_slice(line).ok()?;
     Some((parse_ts(parsed.timestamp.as_ref()), parsed.payload))
 }
 
-/// 从行首嗅探 `(顶层 type, payload.type)`，避免为分派把大行完整解析两遍。
-/// Codex 写出的行形如 `{"timestamp":…,"ordinal":N,"type":"response_item","payload":{"type":"…",…`；
-/// 键序不符时返回 `None`，由调用方退回完整解析。
 fn sniff_types(line: &[u8]) -> Option<(&str, Option<&str>)> {
     let head = &line[..line.len().min(SNIFF_BYTES)];
     let head = match std::str::from_utf8(head) {
@@ -272,14 +262,9 @@ fn quoted_value_after<'s>(haystack: &'s str, key: &str) -> Option<&'s str> {
     haystack[start..].split_once('"').map(|(value, _)| value)
 }
 
-// ─── 状态机 ──────────────────────────────────────────────────────────────
-
-/// 工具调用的来源形态，决定哪些结构化项能挂上来
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CallFlavor {
-    /// custom_tool_call(exec)：一段 JS，可能调用多条命令 / MCP / apply_patch
     Exec,
-    /// function_call(exec_command/shell)、local_shell_call
     Shell,
     ApplyPatch,
     Mcp,
@@ -290,12 +275,10 @@ struct PendingCall {
     msg_idx: usize,
     block_idx: usize,
     flavor: CallFlavor,
-    /// 调用参数里能看到的命令，用来认领 CommandExecution
     cmds: Vec<String>,
     items: Vec<ItemRecord>,
 }
 
-/// 工具输出（去掉输出头后的正文 + 头里的结构化信息）
 struct OutputInfo {
     text: String,
     full: Option<ContentRef>,
@@ -371,27 +354,17 @@ impl OutputInfo {
 struct RolloutParser {
     messages: Vec<SessionMessage>,
     turn_id: Option<String>,
-    /// 最近一次看到的模型（turn_context / thread_settings_applied）
     last_model: Option<String>,
-    /// 模型变了，等下一轮开始时输出 ModelChange 事件
     pending_model_event: Option<(String, Option<i64>)>,
     turn_models: HashMap<String, String>,
     turn_usage: HashMap<String, TokenUsage>,
     usage_from_records: bool,
-    /// AgentMessage.phase（commentary / final_answer），按消息 id
     phases: HashMap<String, String>,
     calls: HashMap<String, PendingCall>,
-    /// 已经输出结果的调用 id。Codex 0.119–0.128 的写入顺序是「调用 → 输出 →
-    /// item_completed」，迟到的 item_completed 按 id 命中这里时只回填退出码 / 耗时，
-    /// 不再单独成一个步骤（否则同一条命令会显示两次）
     finished: HashSet<String>,
-    /// 还没等到输出的调用（按出现顺序）
     open: Vec<String>,
-    /// 并行 exec 时归属不明的 CommandExecution，等输出到达时按内容认领
     pool: Vec<CommandInfo>,
-    /// 紧跟的 web_search_call 没有 id 时借用 WebSearch 项的 id
     last_web_search_id: Option<String>,
-    /// 刚输出的 compaction 事件（compacted / compaction / ContextCompaction 去重）
     last_compaction: Option<usize>,
 }
 
@@ -416,7 +389,6 @@ impl From<Option<String>> for Claim {
     }
 }
 
-/// 结果状态：CommandExecution 的状态优先，其次输出头（Script failed / 非零退出码）
 fn output_status(out: &OutputInfo, command: Option<&CommandInfo>) -> ToolStatus {
     let mut status = match command.map(|c| c.status) {
         Some(ToolStatus::Unknown | ToolStatus::Pending) | None => ToolStatus::Success,
@@ -429,8 +401,6 @@ fn output_status(out: &OutputInfo, command: Option<&CommandInfo>) -> ToolStatus 
     status
 }
 
-/// 整段被同一个 XML 风格标签包住（`<recommended_plugins>…</recommended_plugins>` 之类）：
-/// 是客户端注入的上下文，不是用户手打的提问
 fn is_wrapped_in_tag(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('<') else {
         return false;
@@ -446,7 +416,6 @@ fn is_wrapped_in_tag(text: &str) -> bool {
         && text.ends_with(&format!("</{name}>"))
 }
 
-/// Codex 给图片包的 `<image name=…>` / `</image>` 标签行
 fn is_image_wrapper(text: &str) -> bool {
     text == "</image>"
         || (text.starts_with("<image ") && text.ends_with('>') && !text.contains('\n'))

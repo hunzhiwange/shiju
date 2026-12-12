@@ -1,4 +1,3 @@
-//! Protocol usage projections. Counters are snapshots, never stream increments.
 use serde_json::Value;
 use vw_api_usage::{UsageInputSemantics, UsageReasoningSemantics, UsageTokens};
 
@@ -18,7 +17,6 @@ pub struct ParsedUsage {
 }
 
 impl ParsedUsage {
-    /// A synthetic all-zero usage must not increment billable request counts.
     pub fn has_billable_tokens(&self) -> bool {
         let t = &self.tokens;
         [t.input, t.output, t.reasoning, t.cache_read, t.cache_creation, t.cache_creation_1h]
@@ -44,8 +42,6 @@ fn label(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// Missing fields remain unknown. OpenAI/Responses input includes cached tokens;
-/// Claude input is fresh. Gemini output includes thoughts when total is provided.
 pub fn parse_response(protocol: UsageProtocol, body: &Value) -> Option<ParsedUsage> {
     let body = if body.get("usage").is_none() && body.get("data").is_some_and(Value::is_object) {
         &body["data"]
@@ -61,7 +57,6 @@ pub fn parse_response(protocol: UsageProtocol, body: &Value) -> Option<ParsedUsa
     })
 }
 
-/// Decode an already-extracted usage object with the same rules as a full response.
 pub fn parse_usage(protocol: UsageProtocol, usage: &Value) -> Option<UsageTokens> {
     if !usage.is_object() {
         return None;
@@ -151,8 +146,6 @@ pub fn parse_usage(protocol: UsageProtocol, usage: &Value) -> Option<UsageTokens
     Some(tokens)
 }
 
-/// Parse decoded SSE JSON events (or Gemini chunks), retaining correlation fields.
-/// Usage-only final chunks inherit IDs/models from earlier chunks.
 pub fn parse_stream(protocol: UsageProtocol, events: &[Value]) -> Option<ParsedUsage> {
     let mut result: Option<ParsedUsage> = None;
     let mut model = None;

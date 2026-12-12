@@ -1,4 +1,3 @@
-//! One-shot public MCP authorization. Secrets stay in the owning invocation.
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -82,8 +81,6 @@ impl PendingAuthorization {
     }
 }
 
-/// Authorize a source-validated public MCP server in an existing user session.
-/// The grant is encrypted in host storage and scoped to the invoking tenant/session.
 pub async fn authorize(
     host: &dyn super::source_host::SourceHost,
     server: &agent_client_protocol::McpServerHttp,
@@ -169,7 +166,6 @@ where
         if mode == Some("dcr") {
             client_id = None;
         }
-        // Validate callbacks before sending registration metadata to any provider.
         let callback_client = client_id.as_deref().unwrap_or("registration-pending");
         let configured_callback = config
             .get("oauth")
@@ -320,7 +316,6 @@ where
         }
         let (code, verifier) = pending.complete(&callback)?;
         socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 23\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\nAuthorization received.").await?;
-        // Recheck package provenance after user interaction, before exchanging the code.
         super::mcp_auth::source_config(host, server)?.context("MCP source context disappeared")?;
         let endpoint = Url::parse(&metadata.token_endpoint)?;
         let body = url::form_urlencoded::Serializer::new(String::new())
@@ -361,7 +356,6 @@ where
     }
 }
 
-// Provider I/O is the only substituted boundary in callback integration tests.
 pub async fn send_provider_request(
     client: reqwest_012::Client,
     endpoint: Url,

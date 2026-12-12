@@ -1,5 +1,3 @@
-//! 当前桌面端点的租户作用域装配；请求直接调用领域网关函数。
-
 pub(crate) fn active_tenant_scope() -> vw_api_project::TenantScopeDto {
     crate::app::config::gateway_client_endpoint().tenant_scope().clone()
 }

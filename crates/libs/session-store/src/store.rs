@@ -264,7 +264,6 @@ pub struct SessionStore {
     provider: SessionStoreProvider,
 }
 
-/// Projection and raw artifacts of the first successful turn.
 pub struct FirstResponseCommit<'a> {
     pub snapshot: &'a ChatSession,
     pub raw_artifacts: &'a [LlmRawArtifact],
@@ -279,7 +278,6 @@ pub struct SessionMessageDeltaResult {
     pub truncated_rows: usize,
 }
 
-/// 可由调用方修正的增量错误；数据库故障保留原始错误类型。
 #[derive(Debug, thiserror::Error)]
 pub enum SessionMessageDeltaError {
     #[error("{0}")]
@@ -290,7 +288,6 @@ pub enum SessionMessageDeltaError {
     NotFound,
 }
 
-/// 一个已完成 LLM 调用的稳定标识。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LlmRawStepKey {
     turn_id: String,
@@ -320,8 +317,6 @@ enum SessionStoreProvider {
 }
 
 impl SessionStore {
-    /// Create only the missing UI index for a validated native session. Conflict
-    /// handling is atomic so concurrent chat projection writes are never overwritten.
     pub fn ensure_native_session_index(
         &self,
         scope: &ProjectScope,
@@ -383,7 +378,6 @@ impl SessionStore {
         }
     }
 
-    /// Missing and explicit empty records are distinct. Reading never restores authorization.
     pub fn load_dynamic_tools(
         &self,
         scope: &ProjectScope,
@@ -425,7 +419,6 @@ impl SessionStore {
         }
     }
 
-    /// Call diagnostics cannot replace transcript rows, even after a failed history read.
     pub fn persist_session_call(
         &self,
         scope: &ProjectScope,
@@ -497,7 +490,6 @@ impl SessionStore {
         }
     }
 
-    /// 显式替换已读取的历史；并发变动时拒绝提交，保留 calls 与 steps。
     pub fn replace_session_ui_history(
         &self,
         scope: &ProjectScope,
@@ -551,7 +543,6 @@ impl SessionStore {
         }
     }
 
-    /// 保存 UI 可编辑的会话字段，保留由会话运行时独立持久化的调用与步骤。
     pub fn save_session_ui_content(
         &self,
         scope: &ProjectScope,
@@ -580,7 +571,6 @@ impl SessionStore {
         }
     }
 
-    /// 原子提交 UI 会话快照与本次已完成步骤对应的 LLM raw 工件。
     pub fn commit_session_ui_snapshot(
         &self,
         scope: &ProjectScope,
@@ -747,7 +737,6 @@ impl SessionStore {
         self.load_session_meta_with_pending(scope, session_id, false)
     }
 
-    /// Read the index for a known session ID, including an unpublished first response.
     pub fn load_session_ui_meta(
         &self,
         scope: &ProjectScope,
@@ -820,7 +809,6 @@ impl SessionStore {
         }
     }
 
-    /// Import missing list entries without replacing authoritative history or deleting omitted sessions.
     pub fn replace_session_index(
         &self,
         scope: &ProjectScope,
@@ -836,7 +824,6 @@ impl SessionStore {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
                 database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
-                    // A list refresh is not authority to delete or overwrite stored history.
                     for session in sessions {
                         if first_response_state(transaction, scope, &session.id)?.is_some() {
                             continue;
@@ -987,7 +974,6 @@ impl SessionStore {
         }
     }
 
-    /// 以稳定的 turn_id 和 step_index 重建一条 LLM 原始记录。
     pub fn load_session_turn_step_llm_raw(
         &self,
         scope: &ProjectScope,
@@ -1148,7 +1134,6 @@ impl SessionStore {
         }
     }
 
-    /// Update a record in place, with explicit titles taking precedence over auto naming.
     pub fn update_agent_session(
         &self,
         scope: &ProjectScope,
@@ -1177,7 +1162,6 @@ impl SessionStore {
         }
     }
 
-    /// Reuse the scoped ID if it already exists. A reservation itself publishes no history.
     pub fn reserve_pending_session(
         &self,
         scope: &ProjectScope,
@@ -1237,8 +1221,6 @@ impl SessionStore {
         }
     }
 
-    /// Publish only after the caller has persisted a successful native turn.
-    /// The UI snapshot, required raw artifacts and publication are atomic.
     pub fn commit_first_response(
         &self,
         scope: &ProjectScope,
@@ -1283,7 +1265,6 @@ impl SessionStore {
         }
     }
 
-    /// Set the title only for an existing, newly committed and still unnamed session.
     pub fn set_first_response_title(
         &self,
         scope: &ProjectScope,
@@ -1321,7 +1302,6 @@ impl SessionStore {
         }
     }
 
-    /// Discard an abandoned reservation after the caller has stopped its in-flight work.
     pub fn discard_pending_session(&self, scope: &ProjectScope, session_id: &str) -> Result<bool> {
         validate_id("session id", session_id)?;
         match &self.provider {
@@ -1449,7 +1429,6 @@ impl SessionStore {
         }
     }
 
-    /// Host lifecycle safety only: expose foreign directories, never foreign session payloads.
     pub fn foreign_worktree_directories(&self, tenant: &TenantScope) -> Result<Vec<String>> {
         match &self.provider {
             SessionStoreProvider::Sqlite(database) => {
@@ -1465,8 +1444,6 @@ impl SessionStore {
                 let mut directories = rows
                     .map(|row| foreign_worktree_directory(&row?))
                     .collect::<Result<Vec<_>>>()?;
-                // A registered foreign project protects the physical repository even
-                // before its first session has been published.
                 let mut projects = connection.prepare(
                     "SELECT worktree FROM projects WHERE platform_id != ?1 OR company_id != ?2",
                 )?;
@@ -1485,7 +1462,6 @@ impl SessionStore {
         }
     }
 
-    /// Keep pending records and duplicate IDs across projects for lifecycle validation.
     pub fn load_agent_deletion_candidates(
         &self,
         tenant: &TenantScope,
@@ -2959,7 +2935,6 @@ fn scoped_id_params<'a>(
     (scope.platform_id().as_ref(), scope.company_id().as_ref(), scope.user_id().as_ref(), scope.project_id().as_ref(), id)
 }
 
-/// Reject corrupt metadata instead of treating an unreadable foreign tenant as absent.
 fn foreign_worktree_directory(json: &str) -> Result<String> {
     let value: serde_json::Value = serde_json::from_str(json)?;
     value
@@ -2970,8 +2945,6 @@ fn foreign_worktree_directory(json: &str) -> Result<String> {
         .context("Foreign session workspace is unavailable")
 }
 
-// Resolve the call key while the provider holds its write transaction. Invalid
-// stored diagnostics fail the operation rather than becoming an empty session.
 fn session_call_sequence(records: &[(i64, String)], stream: u64) -> Result<i64> {
     let mut matching = None;
     let mut next = 0;

@@ -1,4 +1,3 @@
-//! Host bindings for gateway HTTP services.
 use super::state::AppState;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub use agent_gateway::health::*;

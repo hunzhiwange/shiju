@@ -127,7 +127,6 @@ fn capture(
         &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
     );
     assert!(redraw.is_empty(), "{redraw:?}");
-    // UserInterface rebuilds the active overlay after update before drawing it.
     ui.draw(
         renderer,
         theme,
@@ -313,7 +312,6 @@ async fn ui_refresh_41_layout_and_interaction() {
             [Message::Install(InstallMessage::View(ViewMessage::RunInstallCliTool))]
         ));
 
-        // A narrow view must keep the shared source menu inside the overlay.
         if locale == DesktopLocale::TraditionalChinese {
             let [source] = controls.focus.as_slice() else { panic!("source select") };
             assert_eq!(source.height, 38.0);

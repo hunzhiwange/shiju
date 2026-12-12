@@ -282,7 +282,6 @@ fn calendar<'a>(
         .direction(scrollable::Direction::Vertical(scrollbar()))
         .width(Length::Fill)
         .height(Length::Fill);
-    // Keep the day backgrounds and headers fixed as the entries scroll vertically.
     let body = stack([backgrounds.into(), scroller.into()]).width(width).height(Length::Fill);
     let sheet = column![container(headers).padding([0.0, SCROLL_INSET]), body]
         .width(width)

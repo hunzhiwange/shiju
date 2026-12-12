@@ -23,8 +23,8 @@ fn windows_terminal_wt_session_promotes_to_truecolor() {
         stdout_color_level_for_terminal(
             StdoutColorLevel::Ansi16,
             TerminalName::Unknown,
-            /*has_wt_session*/ true,
-            /*has_force_color_override*/ false,
+            true,
+            false,
         ),
         StdoutColorLevel::TrueColor
     );
@@ -36,8 +36,8 @@ fn windows_terminal_name_promotes_ansi16_to_truecolor() {
         stdout_color_level_for_terminal(
             StdoutColorLevel::Ansi16,
             TerminalName::WindowsTerminal,
-            /*has_wt_session*/ false,
-            /*has_force_color_override*/ false,
+            false,
+            false,
         ),
         StdoutColorLevel::TrueColor
     );
@@ -49,8 +49,8 @@ fn force_color_keeps_reported_stdout_level() {
         stdout_color_level_for_terminal(
             StdoutColorLevel::Ansi16,
             TerminalName::WindowsTerminal,
-            /*has_wt_session*/ true,
-            /*has_force_color_override*/ true,
+            true,
+            true,
         ),
         StdoutColorLevel::Ansi16
     );

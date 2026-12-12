@@ -1,24 +1,12 @@
-//! Host-side Markdown generation, adapted from reader/exportMarkdown.ts.
-//! Only server-parsed transcripts may be supplied, with the fingerprint captured
-//! when they were loaded. This is not a wire entry point for arbitrary blocks.
-//! Full text/input/diff references are resolved through the existing readers.
-//! Tool blocks recorded without a full reference export an explicitly marked
-//! preview when truncated. Each body and the complete export are bounded to 32MiB.
-//! Images follow upstream's description-only export: no paths, URLs, bytes or
-//! image references are embedded or loaded. Saving/clipboard belongs to clients.
 use vw_api_external_session::{ContentRef, ImageRef, SessionBlock, SessionMessage};
 use super::{cache::{self, Fingerprint, Transcript}, content_file, content_sqlite,
     source::ValidatedSource, turns::{self, ReaderStep, ReaderText, SessionTurn}};
 
 #[derive(Debug, Default)]
 pub struct MarkdownOptions {
-    /// Thinking is opt-in. Redacted thinking never exports text, summary or refs.
     pub include_thinking: bool,
 }
 
-/// `turn_key` is the stable key issued by the reading projection, not a message
-/// index. None exports the transcript; an unknown key is an explicit error.
-/// Authorization and SourceRegistry resolution must precede every invocation.
 pub fn export_session_markdown(
     source: &ValidatedSource,
     transcript: &Transcript,
@@ -65,7 +53,6 @@ impl Writer<'_> {
         }
     }
     fn fenced(&mut self, body: &str, language: &str) -> Result<(), String> {
-        // Choose a fence longer than every run in the original content.
         let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
         let fence = "`".repeat(longest.max(2) + 1);
         self.push(&format!("{fence}{language}\n{body}\n{fence}\n\n"))
@@ -92,7 +79,6 @@ impl Writer<'_> {
         Ok(())
     }
     fn turn(&mut self, turn: &SessionTurn) -> Result<(), String> {
-        // Preserve metadata even when the message is an intermediate tool step.
         let messages = self.messages;
         for message in &messages[turn.first_message_index..=turn.last_message_index] {
             if message.injected { continue; }
@@ -106,7 +92,6 @@ impl Writer<'_> {
         for step in &turn.steps { self.step(step)?; }
         if let Some(reply) = &turn.final_reply { self.text("助手", reply)?; }
         for step in &turn.trailing_events { self.step(step)?; }
-        // Costs can exist without a visible step/final reply; export each once.
         for cost in &turn.step_costs { self.block(cost)?; }
         Ok(())
     }
@@ -118,8 +103,6 @@ impl Writer<'_> {
         self.block(&step.block)?;
         if let Some((_, result)) = &step.result { self.block(result)?; }
         if step.body.is_some() {
-            // The reader attaches system text to its event. Recover its issued
-            // reference instead of accidentally exporting the attached preview.
             let blocks = turns::effective_blocks(&self.messages[step.message_index], step.message_index);
             for block in &blocks {
                 if matches!(block, SessionBlock::Text { .. }) { self.block(block)?; }

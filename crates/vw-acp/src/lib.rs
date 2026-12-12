@@ -1,8 +1,3 @@
-//! ACP 兼容导出门面；业务实现唯一归属各 acp-* 领域库。
-//!
-//! 二进制由 acp-cli-app 装配，版本元数据由原入口显式传入。
-//! 模块归属、依赖方向、测试资源与后续验收见 ../分包说明.md。
-
 #![allow(clippy::result_large_err)]
 
 pub use acp_server::server;
@@ -16,7 +11,6 @@ pub mod cli {
     pub use acp_cli_render::cli::{json_output, output_render};
 }
 
-// 版本查询仍使用原入口包元数据，解析实现由 acp-cli-model 提供。
 mod version;
 
 #[cfg(test)]

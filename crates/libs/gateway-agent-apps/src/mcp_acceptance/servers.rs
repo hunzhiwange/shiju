@@ -1,4 +1,3 @@
-//! Protocol fixtures, shared by native MCP acceptance scenarios.
 pub const RUNTIME_SERVER: &str = r#"
 import json
 import os

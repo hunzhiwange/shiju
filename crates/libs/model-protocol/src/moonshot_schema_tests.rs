@@ -1,9 +1,6 @@
 use serde_json::{json, Value};
 use super::moonshot_schema::*;
 
-/// Codex Desktop `automation_update` shape reduced to the two positions
-/// Moonshot rejected: a property `$ref` with a description and a `$defs`
-/// entry `$ref` with `type`/`minLength` siblings.
 fn desktop_like_schema() -> Value {
     json!({
         "type": "object",
@@ -143,7 +140,6 @@ fn cc_route_052_does_not_enter_data_values_or_unknown_keywords() {
     let original = json!({
         "type": "object",
         "properties": {
-            // A property literally named `$ref` is a property, not a reference.
             "$ref": { "type": "string", "description": "literal name" },
             "cfg": {
                 "type": "object",
@@ -190,7 +186,6 @@ fn cc_route_052_covers_every_schema_valued_keyword() {
     assert!(!has_ref_with_siblings(&schema));
     assert_eq!(schema["dependencies"]["q"], json!(["p"]));
 
-    // Draft-07 tuple form of `items`.
     let mut tuple = json!({ "type": "array", "items": [node(), { "type": "string" }] });
     assert_eq!(wrap_ref_siblings(&mut tuple), 1);
     assert!(!has_ref_with_siblings(&tuple));

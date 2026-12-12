@@ -1,5 +1,3 @@
-//! Model discovery, catalog edits and offline metadata filling.
-
 #[cfg(not(target_arch = "wasm32"))]
 pub mod discovery_http;
 pub mod discovery_url;

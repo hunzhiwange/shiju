@@ -1,13 +1,3 @@
-//! TUI 交互模型与编辑状态层。
-//!
-//! 本模块定义内部 view model 及其内聚的 Unicode 编辑操作，不承担 reducer、renderer 或 gateway
-//! 调度职责。当前阶段先收口三类核心模型：
-//! - `ui_message`: 用户/助手/tool/thinking/step/system/error 等消息结构
-//! - `prompt`: 输入框、历史、排队命令与一次提交的生命周期
-//! - `overlay`: confirm/search/question/todo/task/palette/error 的弹层状态
-//!
-//! `editor`、`paste`、`vim` 与 `prompt` 同属本边界，不反向依赖交互运行层。
-
 pub mod agent_view;
 pub mod attachment;
 pub mod background_task;

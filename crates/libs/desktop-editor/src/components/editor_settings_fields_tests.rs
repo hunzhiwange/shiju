@@ -1,4 +1,3 @@
-//! 滑块触摸与滚轮预览、提交行为。
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn metrics_slider_previews_touch_and_wheel_and_commits_on_touch_release() {

@@ -1,4 +1,3 @@
-//! 桌面聊天字段借用与领域更新委派。
 use super::App;
 pub use desktop_chat_view::chat_ui::{PreparedChatUiChunk, PreparedChatUiMessage, PreparedChatUiPhase,
     CHAT_UI_CHUNK_SIZE, prepare_chat_ui_chunk_phase, prepare_chat_ui_message_phase,

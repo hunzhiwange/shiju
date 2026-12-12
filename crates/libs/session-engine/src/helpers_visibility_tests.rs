@@ -1,5 +1,3 @@
-//! 请求工具集合交集、别名与动态工具授权边界。
-
 use super::{allowed_tool_ids_for_request_from_specs, allowed_tool_ids_from_specs};
 use serde_json::json;
 use std::collections::HashSet;
@@ -184,7 +182,6 @@ fn allowed_tool_ids_from_specs_collects_ids_aliases_and_deduplicates_collisions(
 }
 
 #[test]
-// 缺少工具列表表示沿用默认集合，显式空列表表示禁用全部工具。
 fn request_filter_distinguishes_missing_list_from_explicit_empty_list() {
     let specs = vec![
         tools::ToolSpec::new(

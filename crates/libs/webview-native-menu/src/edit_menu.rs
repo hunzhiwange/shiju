@@ -1,9 +1,3 @@
-//! macOS 原生主菜单：Edit / Browser / Window / Help。
-//!
-//! wry 在 child webview 上会把 `performKeyEquivalent:` 返回 NO，转而依赖
-//! `NSApplication.mainMenu` 的加速键。没有 Edit 菜单时复制粘贴快捷键无效。
-//! Browser 菜单转发到事件循环；Window / Help 提供标准窗口控制与关于面板入口。
-
 use std::sync::Mutex;
 
 use objc2::rc::Retained;
@@ -27,7 +21,6 @@ pub(crate) struct MenuAction {
     pub(crate) control: bool,
 }
 
-/// Edit 菜单动作列表（供测试与安装共用）。
 pub(crate) const EDIT_MENU_ACTIONS: &[MenuAction] = &[
     MenuAction { title: "撤销", selector: "undo:", key: "z", shift: false, control: false },
     MenuAction { title: "重做", selector: "redo:", key: "z", shift: true, control: false },
@@ -37,7 +30,6 @@ pub(crate) const EDIT_MENU_ACTIONS: &[MenuAction] = &[
     MenuAction { title: "全选", selector: "selectAll:", key: "a", shift: false, control: false },
 ];
 
-/// Browser 菜单动作列表。
 pub(crate) const BROWSER_MENU_ACTIONS: &[MenuAction] = &[
     MenuAction {
         title: "后退", selector: "browserBack:", key: "[", shift: false, control: false
@@ -79,7 +71,6 @@ pub(crate) const BROWSER_MENU_ACTIONS: &[MenuAction] = &[
     },
 ];
 
-/// Window 菜单动作列表。
 pub(crate) const WINDOW_MENU_ACTIONS: &[MenuAction] = &[
     MenuAction {
         title: "最小化",
@@ -98,7 +89,6 @@ pub(crate) const WINDOW_MENU_ACTIONS: &[MenuAction] = &[
     },
 ];
 
-/// Help 菜单动作列表。
 pub(crate) const HELP_MENU_ACTIONS: &[MenuAction] = &[MenuAction {
     title: "关于 Vibe Window WebView",
     selector: "orderFrontStandardAboutPanel:",
@@ -111,7 +101,6 @@ pub(crate) const HELP_MENU_ACTIONS: &[MenuAction] = &[MenuAction {
 struct MenuTargetIvars;
 
 define_class!(
-    // SAFETY: NSObject 无额外子类约束；MenuTarget 不实现 Drop。
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
     #[name = "VwWebViewMenuTarget"]
@@ -146,7 +135,6 @@ define_class!(
 
         #[unsafe(method(browserClose:))]
         fn browser_close(&self, _sender: Option<&AnyObject>) {
-            // 与工具栏关闭按钮一致：清空当前页面，而不是退出进程。
             send_menu_event(UserEvent::ClearBrowser);
         }
 
@@ -164,7 +152,6 @@ impl MenuTarget {
     }
 }
 
-/// 兼容旧调用名。
 pub fn install_edit_menu(
     proxy: EventLoopProxy<UserEvent>,
     initial_url: &str,
@@ -173,7 +160,6 @@ pub fn install_edit_menu(
     install_native_menu(proxy, initial_url, locale);
 }
 
-/// 安装 macOS 主菜单。
 fn install_native_menu(
     proxy: EventLoopProxy<UserEvent>,
     initial_url: &str,
@@ -193,7 +179,6 @@ fn install_native_menu(
     let menubar = NSMenu::new(mtm);
     let target = MenuTarget::new(mtm);
 
-    // 首个菜单会被系统提升为应用菜单。
     let app_menu_item = NSMenuItem::new(mtm);
     menubar.addItem(&app_menu_item);
     let app_menu = NSMenu::new(mtm);
@@ -204,19 +189,16 @@ fn install_native_menu(
     let window_menu = append_submenu(&menubar, "窗口", WINDOW_MENU_ACTIONS, None, None, mtm, i18n);
     let help_menu = append_submenu(&menubar, "帮助", HELP_MENU_ACTIONS, None, None, mtm, i18n);
 
-    // 保持 target 存活，菜单项会弱引用它作为 action target。
     thread_local! {
         static TARGET: std::cell::RefCell<Option<Retained<MenuTarget>>> = const { std::cell::RefCell::new(None) };
     }
     TARGET.with(|slot| *slot.borrow_mut() = Some(target));
 
     app.setMainMenu(Some(&menubar));
-    // 注册后系统会注入 Fill / Center / Move & Resize / Tile 等标准窗口项。
     app.setWindowsMenu(Some(&window_menu));
     app.setHelpMenu(Some(&help_menu));
 }
 
-/// 同步当前页面地址，供「在外部浏览器中打开」使用。
 pub fn set_current_url(url: &str) {
     if let Ok(mut guard) = CURRENT_URL.lock() {
         *guard = url.to_string();
@@ -320,7 +302,6 @@ fn add_targeted_menu_item(
         )
     };
     unsafe {
-        // MenuTarget 是 NSObject 子类；setTarget 需要 &AnyObject。
         item.setTarget(Some(&*(target as *const MenuTarget).cast::<AnyObject>()));
     }
     apply_key_modifiers(&item, action);

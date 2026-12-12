@@ -1,4 +1,3 @@
-//! Gateway lifetime usage scanning over administrator-bound native sources.
 use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::{Mutex, OnceLock}, time::Instant};
 use vw_agent_apps::{sessions::{source::SourceRegistry, providers as p}, usage::{self, scan_jobs::*}};
 use {
@@ -30,7 +29,6 @@ fn cycle_inner() -> anyhow::Result<()> {
     let mut scopes: HashSet<_> = schedules().lock()
         .map_err(|_| anyhow::anyhow!("usage schedule unavailable"))?
         .keys().map(|owner| owner.scope.clone()).collect();
-    // Scan the default tenant even before the desktop opens usage.
     scopes.insert(agent_usage::context::local_scope(vw_api_transport::TenantScope::default()));
     let mut targets = Vec::new();
     for scope in scopes {
@@ -49,7 +47,6 @@ fn cycle_inner() -> anyhow::Result<()> {
             .or_default().push((home, instance));
     }
     let mut schedules = schedules().lock().map_err(|_| anyhow::anyhow!("usage schedule unavailable"))?;
-    // Retain registered owners and job snapshots when no source is installed.
     for owner in schedules.keys() {
         groups.entry(owner.clone()).or_default();
     }

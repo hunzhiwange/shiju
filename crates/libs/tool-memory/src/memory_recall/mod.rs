@@ -1,8 +1,3 @@
-//! 记忆检索工具
-//!
-//! 从长期记忆中搜索相关的事实、偏好或上下文。返回按相关性排序的结果，
-//! 支持限制返回数量。
-
 use tool_types::{Tool, ToolResult};
 use memory_types::memory::Memory;
 use async_trait::async_trait;
@@ -10,7 +5,6 @@ use serde_json::json;
 use std::fmt::Write;
 use std::sync::Arc;
 
-/// Let the agent search its own memory
 pub struct MemoryRecallTool {
     memory: Arc<dyn Memory>,
 }

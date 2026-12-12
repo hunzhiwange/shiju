@@ -72,7 +72,6 @@ pub async fn save_options(
     form: Form,
     token: String,
 ) -> Result<RequestOptionsView, String> {
-    // Deserialize only the wire shape. All header/protocol policy stays on the execution host.
     let options = if form.headers.trim().is_empty() {
         ProviderRequestOptions::default()
     } else {

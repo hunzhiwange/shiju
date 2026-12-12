@@ -55,7 +55,6 @@ async fn request(
     Ok((status, serde_json::from_str(&raw).unwrap_or(Value::Null)))
 }
 
-// Gateway execution uses process-local paths, rather than legacy policy roots.
 fn isolated_cancel_test() -> anyhow::Result<bool> {
     const CHILD: &str = "SHIJU_AUTH_CANCEL_CHILD";
     if std::env::var_os(CHILD).is_some() {
@@ -64,7 +63,6 @@ fn isolated_cancel_test() -> anyhow::Result<bool> {
     let root = tempfile::tempdir()?;
     let home = root.path().canonicalize()?;
     fs::create_dir(home.join("bin"))?;
-    // Preserve the real OS keychain boundary while isolating application files.
     let keychain = std::process::Command::new("/usr/bin/security")
         .arg("default-keychain")
         .output()?;

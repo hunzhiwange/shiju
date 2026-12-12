@@ -1,5 +1,3 @@
-//! `workspace` 文件、搜索与 Git 路由及确认测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

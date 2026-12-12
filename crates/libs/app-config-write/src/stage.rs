@@ -1,4 +1,3 @@
-//! Multi-file preparation only. Transactions must persist pending before publishing.
 use super::write_guard::{AppWriteGuard, FilePrivacy, PreparedWrite, WriteError};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -14,7 +13,6 @@ pub fn digest(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(bytes))
 }
 
-/// None means remove the file; an empty vector still means an existing empty file.
 pub trait FilePatch {
     fn apply(&self, before: Option<&[u8]>) -> Result<Option<Vec<u8>>, WriteError>;
 }
@@ -23,7 +21,6 @@ impl<F: Fn(Option<&[u8]>) -> Result<Vec<u8>, WriteError>> FilePatch for F {
         self(before).map(Some)
     }
 }
-/// Executor-owned snapshot guard for whole-file replacement or deletion.
 pub struct WholeFile {
     expected: Option<String>,
     after: Option<Vec<u8>>,
@@ -43,15 +40,12 @@ impl FilePatch for WholeFile {
 }
 pub type Patch<'a> = &'a dyn FilePatch;
 
-/// Executor-owned patch; never a client-supplied arbitrary file operation.
 pub struct FileChange<'a> {
     pub name: &'a OsStr,
     pub privacy: FilePrivacy,
     pub patch: Patch<'a>,
 }
 
-/// Retains the exclusive guard borrow until publication or discard. Drop removes
-/// unpublished temporary files. No pointer, backup or pending writes happen here.
 pub struct StagedBatch<'a> {
     pub writes: Vec<PreparedWrite<'a>>,
     pub revisions: Vec<FileRevision>,
@@ -63,8 +57,6 @@ impl StagedBatch<'_> {
     pub fn is_empty(&self) -> bool {
         self.writes.is_empty()
     }
-    /// The transaction owner must first persist pending. Publication is sequential,
-    /// not multi-file atomic; partial publication recovery belongs to that owner.
     pub fn publish(self) -> Result<(), WriteError> {
         for write in self.writes {
             write.commit()?;
@@ -77,8 +69,6 @@ impl AppWriteGuard {
         &'a mut self,
         changes: &[FileChange<'_>],
     ) -> Result<StagedBatch<'a>, WriteError> {
-        // Reject duplicate targets before any patch runs. Patch callbacks must be
-        // pure executor code: parse/validate and return bytes without I/O writes.
         let mut names = HashSet::new();
         for change in changes {
             if !names.insert(change.name) {
@@ -102,7 +92,6 @@ impl AppWriteGuard {
                 plans.push((change, after, revision));
             }
         }
-        // RAII discards every earlier temporary if any subsequent staging fails.
         let mut writes = Vec::with_capacity(plans.len());
         let mut revisions = Vec::with_capacity(plans.len());
         for (change, bytes, revision) in plans {

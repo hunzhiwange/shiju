@@ -1,4 +1,3 @@
-//! Commit a completed channel turn before attempting external delivery.
 use anyhow::Result;
 use crate::{scope::ChannelMessageSnapshot, runtime_state::ChannelRuntimeContext,
     routing::ChannelRouteSelection, session_events::ChannelProcessorResponse};
@@ -15,7 +14,6 @@ use {
     session_port::ui_types::ChatSession,
 };
 
-/// Existing session actions; the turn ordering and publication decisions belong here.
 #[cfg(not(target_arch = "wasm32"))]
 pub trait ChannelTurnHost: Send + Sync + 'static {
     fn lock_history(id: &str) -> impl Future<Output = tokio::sync::OwnedMutexGuard<()>> + Send;
@@ -42,8 +40,6 @@ fn receipt_key(msg: &traits::ChannelMessage) -> String {
     hex::encode(Sha256::digest(msg.id.as_bytes()))
 }
 
-/// A receipt may be staged before the history commit. Only a reply present in
-/// the committed snapshot can suppress execution or be delivered again.
 pub async fn take_committed_channel_reply<H: ChannelTurnHost>(
     snapshot: &ChannelMessageSnapshot,
     msg: &traits::ChannelMessage,
@@ -90,7 +86,6 @@ pub async fn take_committed_channel_reply<H: ChannelTurnHost>(
         }
         let reply = receipt.retryable_reply.take();
         if reply.is_some() {
-            // Claim before sending. An interrupted/unknown delivery must not be resent.
             agent_storage::write_atomic(&path, &receipt).await?;
         }
         Ok(Some((id, reply)))
@@ -162,8 +157,6 @@ async fn commit_channel_turn<H: ChannelTurnHost>(
     );
     let pending = session.is_first_response_pending();
     let now = H::now_ms();
-    // Canonical history is ordered by ID. The processor preallocates the
-    // assistant ID, so the ingress user ID must also be allocated before it.
     let user_id = processed.user_id.context("缺少通道用户消息 ID")?;
     let assistant_id = processed.assistant_id.context("缺少通道助手消息 ID")?;
     let user = message::Info::User(Box::new(message::UserInfo {
@@ -260,7 +253,6 @@ async fn commit_channel_turn<H: ChannelTurnHost>(
 
     let published = async {
         for (info, part) in [&user, &assistant].into_iter().zip(&parts) {
-            // Keep native history silent until the corresponding snapshot is committed.
             agent_storage::write_atomic(&["message", &id, info.id()], info).await?;
             agent_storage::write_atomic(&["part", part.message_id(), part.id()], part).await?;
         }
@@ -322,8 +314,6 @@ async fn commit_channel_turn<H: ChannelTurnHost>(
         return Err(error);
     }
     if !pending {
-        // The reply is already committed. Refresh recency without turning a
-        // metadata refresh failure into a failed or duplicate turn.
         if H::refresh(&id).await.is_err() {
             tracing::warn!(channel = %msg.channel, "Could not update channel session recency");
         }

@@ -112,7 +112,6 @@ async fn native_tool_search_event_results_only_use_authorized_deferred_catalog()
     assert_eq!(wire["tools"][0]["name"], "climate");
     assert_eq!(wire["tools"][0]["tools"][0]["name"], "forecast");
     assert!(matches!(output, Message::ToolSearchOutput(_)));
-    // Conversion cannot expand the runtime catalog or load any tool.
     assert_eq!(snapshot.specs().len(), 5);
     assert!(!snapshot.authorizes("model.injected"));
 }
@@ -161,7 +160,6 @@ fn native_tool_search_event_conflicting_duplicates_fail_closed() {
     assert!(collector.record(function).is_err());
 }
 
-/// Exercise the SDK serializer through its public API and a bounded loopback server.
 async fn output_wire(output: aisdk::core::Message) -> serde_json::Value {
     use aisdk::core::language_model::LanguageModel;
     use aisdk::core::{DynamicModel, LanguageModelRequest};

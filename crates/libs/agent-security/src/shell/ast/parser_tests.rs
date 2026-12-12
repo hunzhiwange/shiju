@@ -1,5 +1,3 @@
-//! Shell AST 解析测试，覆盖简单命令、包装器、重定向和解析质量等行为。
-
 use super::{BashAst, CommandInfo, ParseQuality, ParsedCommand, parse_command, strip_wrappers};
 use crate::shell::ast::{CompoundOp, RedirectKind};
 

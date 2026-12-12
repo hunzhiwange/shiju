@@ -1,5 +1,3 @@
-# 上层 TUI 交互装配；底层能力由 crates/libs/tui-* 提供。
-
 [package]
 name = "vw-tui"
 version = "0.7.10"

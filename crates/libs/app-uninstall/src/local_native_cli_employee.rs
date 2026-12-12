@@ -7,7 +7,6 @@ pub(super) const OFFICIAL_UPDATER_REQUIRED: &str =
 pub(super) use app_self_update::OFFICIAL_RELEASE_API;
 const RELEASES_PAGE: &str = "https://github.com/hunzhiwange/shiju/releases/latest";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-// A cold launch can translate a full Intel release before shiju handles --version.
 const HOST_VERSION_TIMEOUT: Duration = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
     Duration::from_secs(45)
 } else {
@@ -57,8 +56,6 @@ pub(in crate::local) fn status(
                         )
                     }) =>
             {
-                // The official cargo-dist installer uses CARGO_HOME. Use the bound
-                // executable for the default install when its updater is available.
                 app_lifecycle::manual_commands::posix_argv(&inst.path, &["update".into()])
             }
             _ => open_releases(),

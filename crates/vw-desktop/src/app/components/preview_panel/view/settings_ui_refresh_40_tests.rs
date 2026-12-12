@@ -1,6 +1,3 @@
-// 保留宿主集成：真实字体/渲染、编辑器字段投影和终端重命名消息及状态隔离；unix cfg 与配置子进程隔离保持。
-//! Exercise the rendered preview settings and terminal rename controls.
-
 use iced::{Length, widget::{container, text}};
 use super::*;
 #[cfg(unix)]
@@ -143,7 +140,6 @@ fn capture(
             .all(|message| matches!(message, Message::Terminal(TerminalMessage::Event(_)))),
         "{redraw:?}"
     );
-    // UserInterface rebuilds the active overlay after update before drawing it.
     ui.draw(
         renderer,
         theme,
@@ -291,7 +287,6 @@ async fn ui_refresh_40_terminal_rename_isolates_card_and_preserves_messages() {
     ] {
         app.general_settings.desktop_locale = locale;
         app.appearance.app_theme = theme.clone();
-        // The project layout reserves 8px for the terminal resize handle.
         app.terminal.height = height as f32 + 8.0;
         let draft = if width == 420 { "終端名称 / 测试 / ".repeat(18) } else { title.into() };
         app.terminal.tabs[0].edit_title = Some(draft.clone());
@@ -486,7 +481,6 @@ async fn ui_refresh_40_layout_and_interaction() {
     inside(done, size);
     assert!(click(&mut ui, &mut renderer, Point::new(2.0, 2.0)).is_empty());
 
-    // Scroll only the card body until the language trigger is fully visible.
     let scroll_distance = before.focus[1].center_y() - body.y - body.height * 0.45;
     assert!(scroll_distance > 0.0);
     assert!(scroll(&mut ui, &mut renderer, body.center(), -scroll_distance).is_empty());
@@ -502,7 +496,6 @@ async fn ui_refresh_40_layout_and_interaction() {
         assert!(trigger.x >= body.x + 7.0);
         assert!(trigger.x + trigger.width <= body.x + body.width - 7.0);
     }
-    // Iced reports content-space bounds during widget operations.
     let language_point = language.center() - after.body.unwrap().1;
     assert!(body.contains(language_point));
     assert!(click(&mut ui, &mut renderer, language_point).is_empty());
@@ -526,7 +519,6 @@ async fn ui_refresh_40_layout_and_interaction() {
     assert!(keyboard(&mut ui, &mut renderer, Named::Escape).is_empty());
     assert!(bounds(&mut ui, &renderer).menu.is_none());
 
-    // The focused trigger reopens from the keyboard after cancelling the menu.
     for name in [Named::Enter, Named::Home, Named::ArrowDown] {
         assert!(keyboard(&mut ui, &mut renderer, name).is_empty());
     }

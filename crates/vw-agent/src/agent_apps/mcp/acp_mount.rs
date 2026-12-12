@@ -1,4 +1,3 @@
-//! ACP host context adapter for managed catalog mounts.
 use std::collections::HashSet;
 use acp_types::McpCatalogMount;
 use agent_client_protocol::McpServer;
@@ -32,8 +31,6 @@ impl AcpMountLeases {
     pub(crate) fn revoked_names(&self) -> anyhow::Result<HashSet<&str>> { self.0.revoked_names() }
 }
 
-/// Read the reviewed project selection using the host-minted relay owner.
-/// The returned check must guard discovery, approval, and dispatch.
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(crate) fn reviewed_project_stdio(
     launch: std::sync::Arc<crate::model_relay::RelayBinding>,

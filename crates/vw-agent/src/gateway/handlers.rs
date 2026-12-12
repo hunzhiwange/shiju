@@ -1,7 +1,3 @@
-//! 外部消息通道的 Webhook 处理器，统一校验、对话执行与回复投递。
-//!
-//! 各提供者先完成签名或令牌验证，再把消息规范化为通道模型；失败响应不进入代理执行。
-
 #[cfg(test)]
 use super::chat::run_gateway_chat_with_tools;
 use super::state::AppState;

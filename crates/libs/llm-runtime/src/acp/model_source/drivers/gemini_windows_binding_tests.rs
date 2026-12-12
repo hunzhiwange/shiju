@@ -131,7 +131,6 @@ fn windows_gemini_installed_binding_uses_native_protocol_and_exact_managed_suffi
     let root = root();
     let (command, args) = acp_agent_registry::reviewed_agent_command("gemini").unwrap().unwrap();
     let mut launch = profile(root.path(), "project", 0);
-    // Use the actual discovered installation rather than the synthetic unit fixture.
     let config =
         agent_config::schema::AcpAgentConfig { command, args: args.clone(), ..Default::default() };
     let identity = launch.binding.identity().clone();

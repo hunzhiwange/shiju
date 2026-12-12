@@ -1,5 +1,3 @@
-//! Skills embedded from the pinned create-task-plan-skills submodule.
-
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::{Context, Result};
 use include_dir::{Dir, include_dir};
@@ -77,7 +75,6 @@ pub fn bundled_skill_dir(skill_id: &str) -> Option<&'static Dir<'static>> {
     BUNDLED_SKILLS.iter().find_map(|(id, dir)| (*id == skill_id).then_some(dir))
 }
 
-/// Discover packaged files in a per-content cache shared by the gateway and CLI.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bundled_skills_root() -> Result<PathBuf> {
     let root = bundled_cache_path();
@@ -130,7 +127,6 @@ fn bundled_cache_path() -> &'static Path {
     &ROOT
 }
 
-/// Verify an exact packaged asset before letting the read tool use the system path.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn is_bundled_skill_file(path: &Path) -> bool {
     let root = bundled_cache_path();

@@ -306,8 +306,6 @@ fn pet_control<'a>(app: PetView<'a>) -> Element<'a, Message> {
                 .on_exit(Message::TaskPetRobotHover(false)),
         );
     }
-    // Keep the approach region stable while the dock morphs. The cards above
-    // are outside this region and keep the dock pinned while open.
     let hover_width = app.avatar_bounds.max(ACTIONS_WIDTH).max(app.dock.width);
     let controls = container(controls::toolbar(app)).center_x(hover_width).height(DOCK_HEIGHT);
     mouse_area(content.push(controls))
@@ -366,7 +364,6 @@ fn task_pet_context_menu(i18n: desktop_i18n::I18n, can_restore: bool) -> Element
     .into()
 }
 
-/// 设置预览与 Mini 共用素材；不绑定窗口、拖动或悬停事件。
 pub fn avatar_preview(avatar: TaskPetAvatarKind, size: f32) -> Element<'static, Message> {
     match avatar {
         TaskPetAvatarKind::None => Space::new().width(size).height(size).into(),
@@ -401,7 +398,6 @@ fn composer_robot_handle(source: &str) -> svg::Handle {
     )
 }
 
-/// 聊天输入框上的伙伴预览。悬停反馈只影响此处的形象。
 pub fn composer_avatar(avatar: TaskPetAvatarKind, size: f32) -> Element<'static, Message> {
     let portrait_height = size * COMPOSER_PORTRAIT_HEIGHT_RATIO;
     let portrait = |handle, y| {

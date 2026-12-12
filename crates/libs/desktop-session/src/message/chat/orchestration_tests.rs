@@ -1,4 +1,3 @@
-//! 聊天键值与分叉目标的领域断言。
 use super::orchestration::think_block_key;
 use super::events::ForkSessionTarget;
 

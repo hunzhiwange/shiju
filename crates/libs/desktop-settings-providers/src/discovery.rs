@@ -1,5 +1,3 @@
-//! Poll and cancel discoveries on the gateway that accepted the request.
-
 use super::catalog_api::{self, Event as CatalogEvent};
 use desktop_provider_apps::state::model_catalog::{CatalogForm, DiscoveryPhase};
 use iced::{
@@ -82,8 +80,6 @@ pub fn update(catalog: &mut Option<CatalogForm>, token: &str, client: GatewayMod
                 if phase.active() {
                     return Task::none();
                 }
-                // Even if completion won on the server, cancellation has already
-                // won in this view. Never publish those results.
                 form.discovery.phase = if matches!(phase, DiscoveryPhase::CancelUnconfirmed) {
                     phase
                 } else {
@@ -128,8 +124,6 @@ impl Worker {
         mut cancel: watch::Receiver<bool>,
         output: &mut mpsc::Sender<DiscoveryPhase>,
     ) -> DiscoveryPhase {
-        // A cancelled POST can still create a task. Wait for the ID so that
-        // closing the modal or cancelling while submitting can issue DELETE.
         let mut status = match self
             .client
             .start_model_discovery(&self.project, &self.request, &self.token)

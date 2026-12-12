@@ -1,4 +1,3 @@
-//! 项目会话登记与网关历史转换；桌面壳负责跨域效果编排。
 use message_types as agent_message;
 use serde_json::{Map, Value};
 use session_ui_types as models;
@@ -524,8 +523,6 @@ pub fn loaded_chat_from_gateway_messages(
         let has_compaction =
             message.parts.iter().any(|part| matches!(part, agent_message::Part::Compaction(_)));
 
-        // 网关消息按片段到达，这里保持原顺序合并，避免工具卡片和正文错位。
-
         for part in message.parts {
             match part {
                 agent_message::Part::Text(part) if !has_compaction => content.push_str(&part.text),
@@ -671,7 +668,6 @@ pub fn remote_history_is_incomplete(
         || (shared_known_count == 0 && remote_ids.len() < current_ids.len())
 }
 
-/// 合并网关与本地历史，保留重置边界及较完整的本地快照。
 pub fn select_loaded_history(
     msgs: Vec<agent_message::WithParts>,
     local_messages: Option<Vec<models::ChatMessage>>,
@@ -737,7 +733,6 @@ pub fn same_visible_history(
 #[path = "lifecycle_tests.rs"]
 mod tests;
 
-/// Project membership changes do not own session runtimes or render caches.
 pub struct SessionMembership<'a> {
     pub sessions: &'a mut Vec<session_info::Info>,
     pub projects: &'a mut std::collections::HashMap<String, Vec<session_info::Info>>,

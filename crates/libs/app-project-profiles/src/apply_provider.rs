@@ -1,5 +1,3 @@
-//! Provider-slot orchestration. Native projection and publication stay with the
-//! existing provider transaction owner on the authorized execution host.
 use vw_api_project_profiles::{
         ProjectProfileCategory, ProjectProfileItemResult, ProjectProfileItemStatus,
         ProjectProfilePayload,
@@ -8,7 +6,6 @@ use vw_api_app_provider_environment::mode_state::ProviderModeStatus;
 
 use super::snapshot::SnapshotScope;
 
-/// Sanitized executor failures from native provider publication.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderApplyFailure {
     Missing,
@@ -43,24 +40,6 @@ impl ProviderApplyFailure {
     }
 }
 
-/// Apply only the selected group's provider reference. Null means no observation
-/// or write and returns None. An unchanged effective provider never calls switch.
-///
-/// `read` must authorize provider writes, resolve the target record in this
-/// tenant/host/app (including on the no-op path), and observe effective mode via
-/// providers::mode_state::observe. A dangling ID returns Missing, never an empty
-/// state or local fallback. No record contents or credentials cross this boundary.
-///
-/// `switch` receives the observed preimage and MUST revalidate it, record version,
-/// project/physical-slot ownership and permissions under the existing domain
-/// locks before publishing. Use the application's transaction and login adapter
-/// and return a fresh observation after publication. Unsupported adapters and pending
-/// publication return explicit failures. Do not acquire a physical lock here and
-/// reenter an executor that acquires the same lock.
-///
-/// This function owns neither files nor current-profile markers. The outer profile
-/// operation must serialize its prepare/apply/select lifecycle; these callbacks
-/// are executor integration points, not permissions supplied by an API client.
 pub fn apply_provider<R, W>(
     scope: &SnapshotScope<'_>,
     target: &ProjectProfilePayload,

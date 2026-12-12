@@ -27,7 +27,6 @@ where
         .transpose()
 }
 
-/// Agent Scheduler 桌面任务板命令类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSchedulerCommandKindDto {
@@ -48,7 +47,6 @@ pub enum AgentSchedulerCommandKindDto {
     ImportLegacyTask,
 }
 
-/// Agent Scheduler 桌面任务板命令请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerCommandRequest {
     pub task_id: TaskId,
@@ -61,21 +59,18 @@ pub struct AgentSchedulerCommandRequest {
     pub payload: AgentSchedulerCommandPayloadDto,
 }
 
-/// Agent Scheduler 桌面任务板命令的可选载荷。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerCommandPayloadDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_task: Option<AgentSchedulerMoveTaskPayloadDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_update: Option<AgentSchedulerTaskMetadataPatchDto>,
-    /// An empty string clears the task assignee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail_update: Option<AgentSchedulerTaskBoardDetailUpdate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_import: Option<AgentSchedulerLegacyTaskImportDto>,
-    /// Restore the archive flag only. Soft-deleted tasks need a separate restore.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restore_archive_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,7 +83,6 @@ impl AgentSchedulerCommandPayloadDto {
     }
 }
 
-/// Task detail fields accepted by the bulk command endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "field", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentSchedulerTaskBoardDetailUpdate {
@@ -98,7 +92,6 @@ pub enum AgentSchedulerTaskBoardDetailUpdate {
     AppendPropertyItem { field_id: String, item: String },
 }
 
-/// 移动任务到目标任务板状态的 command 载荷。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerMoveTaskPayloadDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,7 +103,6 @@ pub struct AgentSchedulerMoveTaskPayloadDto {
     pub order_no: Option<i64>,
 }
 
-/// 任务元数据与任务板字段 patch。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskMetadataPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,7 +119,6 @@ pub struct AgentSchedulerTaskMetadataPatchDto {
     pub priority: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order_no: Option<i64>,
-    /// Only applicable to independent scheduler tasks. Workflow steps own task-pool routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,14 +171,12 @@ pub struct AgentSchedulerTaskMetadataPatchDto {
     pub affected_version_selection: Option<AgentSchedulerTaskReleaseSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_selection: Option<AgentSchedulerTaskReleaseSelection>,
-    /// A null value removes only the property at that ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub property_changes: AgentSchedulerTaskPropertyChanges,
 }
 
 pub const TASK_TITLE_COLOR_METADATA_KEY: &str = "task_board.title_color";
 
-/// Set an RGB title color or restore the default theme color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "color", rename_all = "snake_case")]
 pub enum AgentSchedulerTaskTitleColorChange {
@@ -195,7 +184,6 @@ pub enum AgentSchedulerTaskTitleColorChange {
     Clear,
 }
 
-/// 旧桌面任务导入项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerLegacyTaskImportDto {
     pub task_id: TaskId,
@@ -231,7 +219,6 @@ pub struct AgentSchedulerLegacyTaskImportDto {
     pub updated_at_ms: Option<TimestampMs>,
 }
 
-/// Structured inputs for a stage action command or projection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerStageActionInputsDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -246,7 +233,6 @@ impl AgentSchedulerStageActionInputsDto {
     }
 }
 
-/// Stage action result kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSchedulerStageActionOutcomeDto {
@@ -256,7 +242,6 @@ pub enum AgentSchedulerStageActionOutcomeDto {
     Blocked,
 }
 
-/// Agent Scheduler 任务工作区上下文。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerWorkspaceContextDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -266,7 +251,6 @@ pub struct AgentSchedulerWorkspaceContextDto {
     pub branch: Option<String>,
 }
 
-/// Agent Scheduler 桌面任务板任务快照。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardTaskDto {
     pub project_id: ProjectId,
@@ -311,7 +295,6 @@ pub struct AgentSchedulerTaskBoardTaskDto {
     pub updated_at_ms: TimestampMs,
 }
 
-/// 单个任务面向薄客户端的展示投影。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardTaskReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -387,7 +370,6 @@ impl AgentSchedulerTaskBoardTaskReadModelDto {
     }
 }
 
-/// Agent Scheduler 桌面任务板状态响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardStatusResponse {
     pub project_id: ProjectId,
@@ -407,7 +389,6 @@ pub struct AgentSchedulerProjectProgressHistory {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerProjectProgressPoint {
-    /// The report's calendar date, encoded as midnight UTC.
     pub day_ms: TimestampMs,
     pub scope: usize,
     pub started: usize,
@@ -422,7 +403,6 @@ pub struct AgentSchedulerWorkProjectSnapshotDto {
     pub snapshot: Option<AgentSchedulerTaskBoardStatusResponse>,
 }
 
-/// 任务板快照级展示投影。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardSnapshotReadModelDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -443,7 +423,6 @@ pub struct AgentSchedulerTaskBoardSnapshotReadModelDto {
     pub properties: Vec<AgentSchedulerTaskPropertyDto>,
 }
 
-/// 项目任务池的当前进度，由网关从任务及工作流状态计算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSchedulerProjectProgress {
@@ -528,7 +507,6 @@ pub struct AgentSchedulerTaskPropertyOption {
     pub archived: bool,
 }
 
-/// Older clients supply an option name as a string.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum AgentSchedulerTaskPropertyOptionInput {
@@ -633,7 +611,6 @@ pub const TASK_RESOLUTION_METADATA_KEY: &str = "task_board.resolution";
 pub const TASK_RESOLVED_METADATA_KEY: &str = "task_board.resolved";
 pub const TASK_RESOLVED_AT_METADATA_KEY: &str = "task_board.resolved_at_ms";
 
-/// A task's classification in the task pool, ordered for display and sorting.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSchedulerTaskType {
@@ -718,7 +695,6 @@ impl AgentSchedulerTaskType {
         }
     }
 
-    /// Tasks created before classification was introduced use the default type.
     pub fn from_metadata(metadata: &Value) -> Self {
         metadata
             .get(TASK_TYPE_METADATA_KEY)
@@ -873,14 +849,12 @@ pub enum AgentSchedulerTaskReleaseMutation {
     Archive { id: String },
 }
 
-/// 选用租户生命周期预设，要求当前已保存的快照仍与编辑时一致。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerSelectWorkflowRequest {
     pub workflow_id: String,
     pub expected_workflow: Option<TaskPoolWorkflowSnapshotDto>,
 }
 
-/// Edit one handoff in the project's workflow without changing the tenant preset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerUpdateWorkflowHandoffRequest {
     pub status_key: String,
@@ -888,7 +862,6 @@ pub struct AgentSchedulerUpdateWorkflowHandoffRequest {
     pub expected_workflow: Option<TaskPoolWorkflowSnapshotDto>,
 }
 
-/// Agent Scheduler 项目 workflow 快照响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardWorkflowResponse {
     pub project_id: ProjectId,
@@ -896,7 +869,6 @@ pub struct AgentSchedulerTaskBoardWorkflowResponse {
     pub workflow: Option<TaskPoolWorkflowSnapshotDto>,
 }
 
-/// Agent Scheduler 桌面任务板事件。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardEventDto {
     pub cursor: i64,
@@ -925,7 +897,6 @@ pub struct AgentSchedulerTaskBoardEventDto {
     pub created_at_ms: TimestampMs,
 }
 
-/// Agent Scheduler 桌面任务板事件响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardEventsResponse {
     pub cursor: i64,
@@ -959,7 +930,6 @@ pub struct AgentSchedulerProjectActivityPage {
     pub next_cursor: Option<AgentSchedulerProjectActivityCursor>,
 }
 
-/// Agent Scheduler 桌面任务板日志条目。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskLogDto {
     pub task_id: TaskId,
@@ -990,7 +960,6 @@ pub struct AgentSchedulerTaskTitleChangeDto {
 pub struct AgentSchedulerTaskFieldChangesDto {
     pub author: String,
     pub changes: Vec<AgentSchedulerTaskFieldChangeDto>,
-    /// Actions without a field value can be skipped by older clients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<AgentSchedulerTaskDetailActivity>,
 }
@@ -1072,7 +1041,6 @@ pub enum AgentSchedulerTaskChangeValue {
     Content,
 }
 
-/// Agent Scheduler 桌面任务板日志响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskLogsResponse {
     pub task_id: TaskId,
@@ -1089,7 +1057,6 @@ pub struct AgentSchedulerTaskExecutionDto {
     pub stage: String,
     pub started_at_ms: TimestampMs,
     pub model: Option<String>,
-    /// Display identity captured by the execution session when it was bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_binding: Option<vw_api_chat_identity::SessionAgentIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1106,7 +1073,6 @@ pub struct AgentSchedulerTaskExecutionStepDto {
     pub duration_ms: Option<u64>,
 }
 
-/// Agent Scheduler 桌面任务板产物。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskArtifactDto {
     pub task_id: TaskId,
@@ -1121,14 +1087,12 @@ pub struct AgentSchedulerTaskArtifactDto {
     pub created_at_ms: TimestampMs,
 }
 
-/// Agent Scheduler 桌面任务板产物响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskArtifactsResponse {
     pub task_id: TaskId,
     pub artifacts: Vec<AgentSchedulerTaskArtifactDto>,
 }
 
-/// Agent Scheduler 桌面任务板命令响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerCommandResponse {
     pub accepted: bool,
@@ -1138,7 +1102,6 @@ pub struct AgentSchedulerCommandResponse {
     pub event: Option<AgentSchedulerTaskBoardEventDto>,
 }
 
-/// Agent Scheduler 任务板批量命令请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerBulkCommandRequest {
     pub commands: Vec<AgentSchedulerCommandRequest>,
@@ -1146,7 +1109,6 @@ pub struct AgentSchedulerBulkCommandRequest {
     pub stop_on_error: bool,
 }
 
-/// Agent Scheduler 任务板批量命令响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerBulkCommandResponse {
     pub accepted: u32,
@@ -1154,7 +1116,6 @@ pub struct AgentSchedulerBulkCommandResponse {
     pub results: Vec<AgentSchedulerCommandResponse>,
 }
 
-/// Agent Scheduler 任务元数据更新请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskMetadataUpdateRequest {
     pub patch: AgentSchedulerTaskMetadataPatchDto,
@@ -1162,7 +1123,6 @@ pub struct AgentSchedulerTaskMetadataUpdateRequest {
     pub reason: Option<String>,
 }
 
-/// Agent Scheduler 任务元数据更新响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskMetadataUpdateResponse {
     pub task: AgentSchedulerTaskBoardTaskDto,
@@ -1170,7 +1130,6 @@ pub struct AgentSchedulerTaskMetadataUpdateResponse {
     pub event: Option<AgentSchedulerTaskBoardEventDto>,
 }
 
-/// Agent Scheduler 旧任务导入请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerLegacyImportRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1180,7 +1139,6 @@ pub struct AgentSchedulerLegacyImportRequest {
     pub dry_run: bool,
 }
 
-/// Agent Scheduler 旧任务导入响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerLegacyImportResponse {
     pub imported: u32,
@@ -1191,7 +1149,6 @@ pub struct AgentSchedulerLegacyImportResponse {
     pub events: Vec<AgentSchedulerTaskBoardEventDto>,
 }
 
-/// Agent Scheduler 唤醒请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerWakeRequest {
     pub now_ms: TimestampMs,
@@ -1205,7 +1162,6 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// Agent Scheduler 唤醒响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerWakeResponse {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1229,7 +1185,6 @@ pub struct AgentSchedulerDispatchedRunDto {
     pub outbox_message_id: Option<String>,
 }
 
-/// Agent Scheduler outbox drain 请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerOutboxDrainRequest {
     pub now_ms: TimestampMs,
@@ -1237,7 +1192,6 @@ pub struct AgentSchedulerOutboxDrainRequest {
     pub limit: Option<usize>,
 }
 
-/// Agent Scheduler outbox drain 响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentSchedulerOutboxDrainResponse {
     pub claimed: usize,

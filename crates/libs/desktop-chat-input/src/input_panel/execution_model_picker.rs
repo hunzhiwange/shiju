@@ -1,4 +1,3 @@
-//! 任务草稿和步骤交接表单共用的执行模型选择器。
 use desktop_i18n::I18n;
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 use desktop_ui_controls::system_settings_common::settings_muted_text_style;
@@ -40,14 +39,11 @@ pub(super) fn focusable_trigger<'a, M: Clone + 'a>(
 #[derive(Clone, Copy)]
 pub enum Agent<'a> {
     ShiJu {
-        /// Effective default as reported for this agent, in provider/model form.
         default_model: Option<&'a str>,
     },
     Acp {
         backend: &'a str,
-        /// None while the gateway capability response is pending.
         sources: Option<&'a [AcpModelSourceCapability]>,
-        /// Gateway-reported CLI levels when available, including an explicit empty set.
         native_efforts: Option<&'a [ReasoningEffortDto]>,
     },
 }
@@ -67,7 +63,6 @@ pub struct Context<'a> {
 
 #[derive(Clone, Debug, Default)]
 pub struct Picker {
-    /// None leaves the model unset. ACP opens the client catalog by default.
     pub model: Option<AcpSessionModelSelection>,
     pub reasoning_effort: Option<ReasoningEffortDto>,
     pub open: bool,
@@ -149,7 +144,6 @@ impl Context<'_> {
     }
 }
 
-// Mirror the catalog-level checks that can be evaluated without opening an ACP session.
 fn acp_catalog_model(provider: &ProviderModelsSummary, model: &ModelSummary) -> bool {
     model.toolcall
         && provider.id != "acp"
@@ -178,7 +172,6 @@ impl Picker {
         self.invalid_model = saved.invalid_model;
     }
 
-    /// Call when the draft is loaded or its agent, gateway capabilities or catalog changes.
     pub fn reconcile(&mut self, context: Context<'_>) {
         let sources_pending = matches!(context.agent, Agent::Acp { sources: None, .. });
         if sources_pending {
@@ -222,8 +215,6 @@ impl Picker {
         }
     }
 
-    /// Whether the current model can be submitted. Pending and failed catalog reads preserve
-    /// the saved value for revalidation when data returns.
     pub fn can_submit(&self, context: Context<'_>) -> bool {
         let model_valid = match self.model.as_ref() {
             None => matches!(context.agent, Agent::ShiJu { .. }),
@@ -295,9 +286,6 @@ impl Picker {
         levels
     }
 
-    /// Map the view's actions into the owning form and return this task from its update handler.
-    /// Use a stable, unique id for each picker in the form. Model selection keeps the popup
-    /// open so the user can adjust the newly selected model's reasoning effort.
     pub fn update<Message: iced::advanced::graphics::futures::MaybeSend + 'static>(
         &mut self,
         context: Context<'_>,

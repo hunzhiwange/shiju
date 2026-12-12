@@ -1,4 +1,3 @@
-//! The local voice orb animates within its fixed circular boundary.
 use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 

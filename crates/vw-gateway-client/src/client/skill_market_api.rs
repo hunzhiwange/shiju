@@ -1,4 +1,3 @@
-//! 技能市场兼容门面。
 use super::GatewayClient;
 pub use gateway_skill_market::*;
 

@@ -1,5 +1,3 @@
-//! Real filesystem/provider probes and host-injected orchestration policy contracts.
-
 use super::*;
 
 #[test]
@@ -121,7 +119,6 @@ fn resolve_is_git_falls_back_to_directory_detection_without_project_context() {
 }
 
 #[tokio::test]
-// 模型引用缺失或畸形时仍生成基础环境，不能让提示构建因可选模型信息整体失败。
 async fn environment_from_ref_handles_missing_and_malformed_model_refs() {
     let root = "/tmp/vw-agent-env-test";
 

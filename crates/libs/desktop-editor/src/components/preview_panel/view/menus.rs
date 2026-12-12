@@ -1,25 +1,16 @@
-//! 预览面板视图组件。
-//!
-//! 本模块负责预览内容、菜单、面包屑、LSP 标识或浮层宿主的局部构建。
-
 use desktop_assets::assets::Icon;
 use super::MenuMessage as Message;
-/// 重新导出 use iced::widget::{Space, button, column, container, row, scrollable, stack, text}，让上层模块通过稳定路径访问。
 use iced::widget::{Space, button, column, container, row, scrollable, stack, text};
-/// 重新导出 use iced::{Background, Border, Color, Element, Length, Vector}，让上层模块通过稳定路径访问。
 use iced::{Background, Border, Color, Element, Length, Vector};
 
-/// 重新导出 use super::super::styles::{file_icon_for, menu_button_style, small_icon_svg}，让上层模块通过稳定路径访问。
 use super::super::styles::{file_icon_for, file_tab_icon_svg, menu_button_style, small_icon_svg};
 
-/// 构建 menu ui 对应的 Iced 界面片段或中间数据。
 pub fn build_menu_ui<'a>(context_visible: bool, context_tab_exists: bool, i18n: desktop_i18n::I18n, nav: Option<&'a (String, f32, f32, Vec<(String, bool)>)>) -> Element<'a, Message> {
     let context_menu = build_context_menu(context_visible, context_tab_exists, i18n);
     let nav_popup = build_nav_popup(nav);
     stack![context_menu, nav_popup].into()
 }
 
-/// 构建 context menu 对应的 Iced 界面片段或中间数据。
 pub fn build_context_menu<'a>(visible: bool, tab_exists: bool, i18n: desktop_i18n::I18n) -> Element<'a, Message> {
     if !visible { return container(Space::new()).into(); }
     let items: Element<'_, Message> = if tab_exists {
@@ -52,7 +43,6 @@ pub fn build_context_menu<'a>(visible: bool, tab_exists: bool, i18n: desktop_i18
         .spacing(6)
         .into()
     } else {
-        // Space 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Space::new().into()
     };
 
@@ -80,7 +70,6 @@ pub fn context_menu_container_style(theme: &iced::Theme) -> iced::widget::contai
     }
 }
 
-/// 构建 nav popup 对应的 Iced 界面片段或中间数据。
 pub fn build_nav_popup(nav: Option<&(String, f32, f32, Vec<(String, bool)>)>) -> Element<'_, Message> {
     let Some((parent_path, _x, _y, items)) = nav else {
         return container(Space::new()).into();

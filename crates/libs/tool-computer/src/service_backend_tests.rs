@@ -41,8 +41,6 @@ async fn observation_survives_between_tool_runtimes() {
     let call_from_tool_runtime = |action| {
         let runtime = runtime.clone();
         tokio::task::spawn_blocking(move || {
-            // Match the tool executor's lifetime: the reactor and its tasks are
-            // dropped before the next model action creates a new executor.
             tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
                 .block_on(async move {
                     let target = ComputerControlTarget::NativeApp {

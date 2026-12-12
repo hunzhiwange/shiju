@@ -60,7 +60,6 @@ use crate::state::McpSettingsTab;
 use vw_api_tools::{ToolExposure, ToolIdentity, ToolSource, ToolSpecDto};
 type Message = McpMessage;
 fn identity(message: McpMessage) -> McpMessage { message }
-// MCP fixture 只填充展示与状态匹配所需字段，连接行为不在 UI 单测中模拟。
 fn tool_spec(id: &str) -> ToolSpecDto {
     ToolSpecDto {
         identity: ToolIdentity { namespace: None, name: id.into() },

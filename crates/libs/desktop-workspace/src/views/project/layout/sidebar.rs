@@ -4,13 +4,6 @@ use super::super::handles::HResizeHandle;
 use super::styles::left_rail_style;
 use super::chrome::overlay_divider;
 
-/// 构建侧栏界面。
-///
-/// # 返回
-/// 返回值遵循函数签名约定，调用方据此继续组装界面或更新状态。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn sidebar_group<'a, Message: Clone + 'static>(show_settings: bool, rail: Element<'a, Message>, projects_panel: Element<'a, Message>, drag: Message, settings_panel_width: f32, left_rail_width: f32, session_panel_width_scale: f32) -> (Element<'a, Message>, Option<Element<'a, Message>>) {
     if show_settings {
         let projects_list = rail;

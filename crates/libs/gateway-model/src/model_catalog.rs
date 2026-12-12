@@ -1,5 +1,3 @@
-//! Read-only access to authorized native model deployments and built-in presets.
-
 use crate::Authorization;
 use app_provider_services::AppProviderStore;
 use agent_database::GlobalDatabase;
@@ -130,8 +128,6 @@ pub(super) fn registered_instance(
         .find(|path| Path::new(path) == directory)
         .ok_or(StatusCode::FORBIDDEN)?;
 
-    // Use the verified project snapshot. Directory discovery would enter the default tenant
-    // and could register an untrusted path or initialize project services on a read request.
     Ok(instance::Context { directory: registered.clone(), worktree: registered.clone(), project })
 }
 

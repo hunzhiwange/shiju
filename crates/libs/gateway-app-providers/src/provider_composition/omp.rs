@@ -1,4 +1,3 @@
-//! Native routes composed with the existing scoped aggregation owner.
 use axum::{Extension, Router, http::StatusCode, response::Response};
 use vw_api_transport::TenantScope;
 

@@ -1,5 +1,3 @@
-//! 提供商组装与模型查询。
-
 mod query;
 mod state;
 #[cfg(not(target_arch = "wasm32"))]

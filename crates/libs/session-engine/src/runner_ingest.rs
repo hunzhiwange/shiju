@@ -1,5 +1,3 @@
-//! 会话消息写入辅助逻辑，负责把用户输入、助手回答和工具调用事件合并进会话历史。
-
 use crate::processor_events::StreamEvent;
 use crate::runner_host::RunnerHost;
 use crate::session_memory::{Role, Session};
@@ -7,7 +5,6 @@ use crate::tool_parsing::parse_tool_at;
 use std::collections::HashSet;
 use tool_assembly::runtime::ToolRuntimeContext;
 
-/// 执行 push_user_dedup 操作，并返回调用方需要的结果。
 pub fn push_user_dedup(session: &mut Session, content: String) {
     let trimmed = content.trim();
     if trimmed.is_empty() {
@@ -23,7 +20,6 @@ pub fn push_user_dedup(session: &mut Session, content: String) {
     session.push(Role::User, content);
 }
 
-/// 执行 ingest_assistant_answer 操作，并返回调用方需要的结果。
 pub fn ingest_assistant_answer<H: RunnerHost>(
     session: &mut Session,
     answer: &str,
@@ -63,7 +59,6 @@ pub fn ingest_assistant_answer<H: RunnerHost>(
     assistant_text
 }
 
-/// 执行 ingest_user_query 操作，并返回调用方需要的结果。
 pub fn ingest_user_query<H: RunnerHost>(
     session: &mut Session,
     query: &str,

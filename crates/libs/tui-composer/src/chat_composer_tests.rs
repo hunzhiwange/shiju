@@ -13,7 +13,6 @@ fn render(composer: &ChatComposer, width: u16) -> String {
     format!("{buf:?}")
 }
 
-// 验证 `v3_composer_emits_actions_without_owning_runtime` 场景的触发条件与预期结果。
 #[test]
 fn v3_composer_emits_actions_without_owning_runtime() {
     let mut composer = ChatComposer::new();
@@ -33,7 +32,6 @@ fn v3_composer_emits_actions_without_owning_runtime() {
     );
 }
 
-// 验证 `composer_footer_snapshots` 场景的触发条件与预期结果。
 #[test]
 fn composer_footer_snapshots() {
     let empty = ChatComposer::new();

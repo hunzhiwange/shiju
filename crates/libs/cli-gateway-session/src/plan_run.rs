@@ -1,5 +1,3 @@
-//! TUI 计划/目标长任务的 Gateway 宿主与所有权校验。
-
 use std::path::Path;
 
 use vw_api_task::TaskPlanRunRequest;
@@ -9,7 +7,6 @@ use cli_gateway_transport::gateway::{GatewayUiRuntime, block_on_gateway};
 use cli_interaction_model::UiRuntimeEvent;
 use cli_gateway_transport::stream_adapter::adapt_task_plan_run_event;
 
-/// 构造真实 task-plan-run 请求；计划与持续目标共享 Gateway 的目标运行语义。
 pub fn plan_run_request(
     query: &str,
     root: &Path,
@@ -34,7 +31,6 @@ pub fn plan_run_request(
     })
 }
 
-/// 在后台线程中运行一次带稳定 request ID 的 plan-run SSE，并适配到统一事件管线。
 pub fn stream_plan_run_resumable_blocking(
     runtime: &GatewayUiRuntime,
     request: &TaskPlanRunRequest,
@@ -64,7 +60,6 @@ pub fn stream_plan_run_resumable_blocking(
     )
 }
 
-/// 校验停止目标同时匹配当前 TUI 保存的 request ID 与 task ID。
 pub fn validate_owned_plan_run(
     owned_request_id: Option<&str>,
     owned_task_id: Option<&str>,
@@ -80,7 +75,6 @@ pub fn validate_owned_plan_run(
     Ok(())
 }
 
-/// 精确停止当前 TUI 拥有的流请求与其后台任务。
 pub fn stop_owned_plan_run_blocking(
     runtime: &GatewayUiRuntime,
     owned_request_id: Option<&str>,

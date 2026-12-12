@@ -1,4 +1,3 @@
-//! 桌面状态栏的只读输入装配。
 use crate::app::{App, Message};
 use iced::Element;
 pub(crate) fn chat_global_status_view(app: &App) -> Element<'_, Message> {

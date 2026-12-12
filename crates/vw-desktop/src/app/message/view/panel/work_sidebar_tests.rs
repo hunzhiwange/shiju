@@ -1,6 +1,3 @@
-//! 工作区侧栏消息测试，验证折叠宽度、筛选器、分页与空间任务状态。
-//! 各标签和弹出层应保持独立，切换视图时不得串用可见数量或悬停状态。
-
 use super::super::{ViewMessage, update as update_panel};
 use crate::app::models::{ChatMessage, ChatRole};
 use crate::app::state::WorkSidebarTab;
@@ -74,7 +71,6 @@ fn work_sidebar_updates_before_gateway_reply() {
             let collapsed = observed_states.recv_timeout(TIMEOUT);
             click_again.send(()).unwrap();
             let expanded = collapsed.is_ok().then(|| observed_states.recv_timeout(TIMEOUT));
-            // Release the response even on failure so a synchronous handler can return.
             responses.send(Some("{}".into())).unwrap();
             assert_eq!(collapsed, Ok(true), "first update must return before the PATCH reply");
             assert_eq!(

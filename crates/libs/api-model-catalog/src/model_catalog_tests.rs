@@ -155,7 +155,6 @@ fn catalog_contract_discovery_references_credentials_and_rejects_secrets() {
 
 #[test]
 fn catalog_contract_saved_codex_deployment_key_remains_compatible() {
-    // ModelCatalogStore keys saved revisions by the serialized (deployment, revision) tuple.
     let key = r#"[{"targetHostId":"host-a","appId":"codex","providerId":"provider","endpoint":"https://example.invalid/plan/v1"},"revision-5"]"#;
     let (deployment, revision): (ModelCatalogIdentity, String) = serde_json::from_str(key).unwrap();
     assert_eq!(deployment, identity().deployment);

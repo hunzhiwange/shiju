@@ -1,5 +1,3 @@
-//! Read-only Kimi and DSH presets with their native model keys and fields.
-
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -45,7 +43,6 @@ pub struct KimiPresetCatalog {
 }
 
 impl KimiPresetCatalog {
-    /// The alias includes the source provider key and is scoped to its exact endpoint.
     pub fn model_at_endpoint(&self, endpoint: &str, alias: &str) -> Option<&KimiPresetModel> {
         if self.provider.base_url != endpoint {
             return None;
@@ -99,7 +96,6 @@ pub struct DshPresetCatalog {
 }
 
 impl DshPresetCatalog {
-    /// DSH uses the original model ID within the selected preset's exact endpoint.
     pub fn model_at_endpoint(&self, endpoint: &str, model_id: &str) -> Option<&DshPresetModel> {
         if self.options.base_url != endpoint {
             return None;
@@ -160,6 +156,5 @@ pub enum DshCompatValue {
 #[serde(untagged)]
 pub enum DshReasoningEfforts {
     Flag(bool),
-    /// A null wire value means the off level exists without an explicit wire value.
     Levels(BTreeMap<String, Option<String>>),
 }

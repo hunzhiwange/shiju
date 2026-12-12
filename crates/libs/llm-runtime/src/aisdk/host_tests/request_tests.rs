@@ -1,5 +1,3 @@
-//! 验证 AI SDK 请求体的消息、工具、选项和供应商元数据。
-
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -127,7 +125,6 @@ async fn native_tool_search_request_captures_native_and_ordinary_transport() {
         read.identity.name = "read".into();
         let mut hidden = tools::ToolSpec::new("secret", "Hidden", json!({"type":"object"}));
         hidden.exposure = vw_api_tools::ToolExposure::Hidden;
-        // The request snapshot deliberately excludes unregistered/unauthorized tools.
         let mut specs =
             HashMap::from([("tool_search".into(), search), ("stable_read".into(), read)]);
         specs.insert("secret".into(), hidden);

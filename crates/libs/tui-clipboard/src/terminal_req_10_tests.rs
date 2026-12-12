@@ -1,5 +1,3 @@
-//! 复制边界用例只替换系统后端与输出 writer，不访问用户剪贴板。
-
 use super::write_osc52_to_writer;
 use super::{CopyEnvironment, OSC52_MAX_RAW_BYTES, copy_to_clipboard_with, osc52_sequence};
 use base64::Engine;
@@ -39,7 +37,6 @@ fn terminal_req_10_osc52_limit_counts_utf8_bytes() {
 #[test]
 fn terminal_req_10_unicode_is_preserved_across_environment_fallbacks() {
     let text = "中文🙂\n```rust\nfn main() {}\n```\n";
-    // SSH must never write to the remote native clipboard, even inside WSL.
     for (environment, expected) in [
         (
             CopyEnvironment { ssh_session: true, wsl_session: true, tmux_session: false },

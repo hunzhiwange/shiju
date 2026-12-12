@@ -1,4 +1,3 @@
-//! 执行参数与模型候选的纯领域规则。
 use crate::{CronJob, JobType};
 use agent_config::runtime::Config;
 use std::path::PathBuf;

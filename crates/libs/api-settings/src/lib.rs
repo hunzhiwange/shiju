@@ -1,5 +1,3 @@
-//! 运行时、安全与代理设置 API 契约。
-
 pub mod settings;
 
 pub use settings::{

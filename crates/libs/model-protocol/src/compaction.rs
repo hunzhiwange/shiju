@@ -1,4 +1,3 @@
-//! Native compact endpoint differences for the resident application listener.
 use axum::http::StatusCode;
 
 pub fn is_path(path: &str) -> bool {
@@ -7,7 +6,6 @@ pub fn is_path(path: &str) -> bool {
         | "/codex/v1/responses/compact" | "/grokbuild/v1/responses/compact")
 }
 
-/// Extend only the selected native Responses target; never infer a different provider.
 pub fn url(target: &reqwest::Url) -> Result<reqwest::Url, StatusCode> {
     let path = target.path().trim_end_matches('/');
     if !path.ends_with("/responses") && !path.ends_with("/responses/compact") {

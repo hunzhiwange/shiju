@@ -1,4 +1,3 @@
-//! Protocol and transport contracts migrated from the agent host.
 use model_protocol::*;
 use model_transport::{RelayIdentity, routing_selection as routing};
 mod compaction_v2_tests;

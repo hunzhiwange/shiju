@@ -1,4 +1,3 @@
-//! 桌面设置兼容门面的线协议覆盖。
 use super::super::test_support;
 use serde::Deserialize;
 use serde_json::json;

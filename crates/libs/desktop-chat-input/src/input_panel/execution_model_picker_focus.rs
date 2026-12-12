@@ -1,4 +1,3 @@
-//! Adds keyboard focus to the existing Iced composer button and picker rows.
 use iced::advanced::widget::operation::{
     Focusable, Scrollable, focusable, scrollable::AbsoluteOffset,
 };
@@ -156,12 +155,10 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for Focus<'_, Message> {
                     return;
                 }
             } else if *key == Named::Tab {
-                // Operate on this popup alone so Tab cannot focus the underlying form.
                 let child = &mut tree.children[0];
                 let mut apply = |operation: &mut dyn widget::Operation| {
                     self.content.as_widget_mut().operate(child, layout, renderer, operation);
                 };
-                // The standard operation clears focus at the end; a second pass wraps.
                 for _ in 0..2 {
                     let mut next: Box<dyn widget::Operation> = if modifiers.shift() {
                         Box::new(focusable::focus_previous::<()>())

@@ -1,5 +1,3 @@
-//! 编排面板与控制。
-
 use super::{
     CronJobSnapshot,
     CronMutation,

@@ -98,7 +98,6 @@ impl std::fmt::Debug for FormMessage {
 
 fn parse<T: serde::de::DeserializeOwned>(input: &str) -> Result<T, String> {
     serde_json::from_str(input).map_err(|error| {
-        // serde messages may echo secrets; expose only position and category.
         format!(
             "JSON 无效：第 {} 行，第 {} 列（{:?}）",
             error.line(),

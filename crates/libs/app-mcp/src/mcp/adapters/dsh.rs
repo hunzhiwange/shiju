@@ -1,5 +1,3 @@
-//! DeepSeek Harness MCP projection for the authorized host's profile patch files.
-
 use crate::{
     mcp::validation::{parse_native, validate_connection},
     providers::{
@@ -52,7 +50,6 @@ pub type NativeServers = BTreeMap<String, Result<NativeServer, DshError>>;
 
 pub enum ServerEdit<'a> {
     Insert(&'a McpConnectionDefinition),
-    /// Replace the managed connection and re-enable its native plugin.
     Update(&'a McpConnectionDefinition),
     Disable,
     Remove,
@@ -92,7 +89,6 @@ fn server_name(plugin: &Yaml) -> Result<Option<&str>, WriteError> {
     plugin["config"]["serverName"].as_str().map(Some).ok_or(WriteError::InvalidResource)
 }
 
-/// Read host-private import candidates from every initialized profile.
 pub fn read_servers(snapshot: &Snapshot) -> Result<NativeServers, DshError> {
     let profiles = profiles(snapshot)?;
     let mut servers = BTreeMap::new();
@@ -154,9 +150,6 @@ fn read_server(plugin: &Yaml) -> Result<NativeServer, DshError> {
     Ok(NativeServer { connection, enabled })
 }
 
-/// The host resolves credentials and authorizes the DSH files before opening them.
-/// Preflight checks saved ownership and revision, and commit settles the catalog
-/// after file publication. A failed catalog commit must leave the catalog unchanged.
 pub fn sync_and_commit<T>(
     files: &mut DshFiles,
     transactions: &ProviderTransactions,
@@ -355,7 +348,6 @@ fn plan(before: &Snapshot, id: &str, edit: ServerEdit<'_>) -> Result<Snapshot, D
             && Some(plugin) == replacement.as_ref()
         {
             if seeding {
-                // A copied plugin must not depend on aliases, tags or anchors in its source.
                 patch_span(profile_text(profile)?, profile.patches.len(), index)?;
             }
             continue;

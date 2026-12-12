@@ -1,4 +1,3 @@
-//! 渠道授权兼容门面。
 use super::GatewayClient;
 use gateway_channel_qr::GatewayChannelQrClient;
 pub use gateway_channel_qr::{ChannelQrFetchResponseDto, ChannelQrStatusDto, ChannelQrStatusResponseDto};

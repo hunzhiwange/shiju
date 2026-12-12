@@ -1,4 +1,3 @@
-//! Scheduler-owned worktree operations. The host retains the scheduler store and claims.
 use crate::context::WorktreeBindingState;
 use std::sync::Arc;
 

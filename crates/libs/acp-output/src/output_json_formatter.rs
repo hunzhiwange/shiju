@@ -1,5 +1,3 @@
-//! JSON 输出格式化细节与读操作抑制处理。
-
 use std::collections::HashMap;
 use std::io::Write;
 

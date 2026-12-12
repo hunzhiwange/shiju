@@ -5,7 +5,6 @@ use security_audit::{
     AuditEvent, AuditEventType, AuditLogger, CommandExecutionLog,
 };
 
-// 测试创建的审计事件是否具有唯一的事件ID
 #[test]
 fn audit_event_new_creates_unique_id() {
     let event1 = AuditEvent::new(AuditEventType::CommandExecution);
@@ -13,7 +12,6 @@ fn audit_event_new_creates_unique_id() {
     assert_ne!(event1.event_id, event2.event_id);
 }
 
-// 测试为审计事件设置执行者（actor）信息
 #[test]
 fn audit_event_with_actor() {
     let event = AuditEvent::new(AuditEventType::CommandExecution).with_actor(
@@ -29,7 +27,6 @@ fn audit_event_with_actor() {
     assert_eq!(actor.username, Some("@alice".to_string()));
 }
 
-// 测试为审计事件设置动作（action）信息，包括命令和风险等级
 #[test]
 fn audit_event_with_action() {
     let event = AuditEvent::new(AuditEventType::CommandExecution).with_action(
@@ -45,7 +42,6 @@ fn audit_event_with_action() {
     assert_eq!(action.risk_level, Some("low".to_string()));
 }
 
-// 测试审计事件能够正确序列化为JSON格式并反序列化还原
 #[test]
 fn audit_event_serializes_to_json() {
     let event = AuditEvent::new(AuditEventType::CommandExecution)
@@ -62,7 +58,6 @@ fn audit_event_serializes_to_json() {
     assert!(parsed.result.is_some());
 }
 
-// 测试当审计日志功能禁用时，不会创建审计日志文件
 #[test]
 fn audit_logger_disabled_does_not_create_file() -> Result<()> {
     let tmp = TempDir::new()?;
@@ -76,7 +71,6 @@ fn audit_logger_disabled_does_not_create_file() -> Result<()> {
     Ok(())
 }
 
-// 测试当审计日志功能启用时，初始化时会自动创建日志文件
 #[test]
 fn audit_logger_enabled_creates_file_on_init() -> Result<()> {
     let tmp = TempDir::new()?;
@@ -90,7 +84,6 @@ fn audit_logger_enabled_creates_file_on_init() -> Result<()> {
     Ok(())
 }
 
-// 测试当配置的日志路径包含嵌套目录时，会自动创建父目录
 #[test]
 fn audit_logger_enabled_creates_parent_directories() -> Result<()> {
     let tmp = TempDir::new()?;
@@ -108,7 +101,6 @@ fn audit_logger_enabled_creates_parent_directories() -> Result<()> {
     Ok(())
 }
 
-// 测试当审计日志启用时，能够正确将审计事件写入日志文件
 #[tokio::test]
 async fn audit_logger_writes_event_when_enabled() -> Result<()> {
     let tmp = TempDir::new()?;
@@ -131,7 +123,6 @@ async fn audit_logger_writes_event_when_enabled() -> Result<()> {
     Ok(())
 }
 
-// 测试使用log_command_event方法记录命令执行事件，验证写入的结构化条目格式正确
 #[tokio::test]
 async fn audit_log_command_event_writes_structured_entry() -> Result<()> {
     let tmp = TempDir::new()?;
@@ -163,7 +154,6 @@ async fn audit_log_command_event_writes_structured_entry() -> Result<()> {
     Ok(())
 }
 
-// 测试当日志文件超过最大限制时，会自动进行轮转并创建带编号的备份文件
 #[test]
 fn audit_rotation_creates_numbered_backup() -> Result<()> {
     let tmp = TempDir::new()?;

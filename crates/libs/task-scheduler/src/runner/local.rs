@@ -1,5 +1,3 @@
-//! 编排本地代理运行的工作区租用、心跳、结果提交、日志记录与资源清理。
-
 use super::workspace_claim::WorkspaceClaim;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -32,21 +30,18 @@ const FINAL_REPLY_INSTRUCTION: &str =
     "本次执行结束后，请简短说明交付结果和阶段动作的实际结果，并结束本轮。";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 启动本地运行所需的任务标识、执行时刻和租约时长。
 pub struct LocalAgentRunnerRequest {
     pub task_id: TaskId,
     pub now_ms: TimestampMs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 本地运行启动后返回的运行与工作区信息。
 pub struct LocalAgentRunnerOutcome {
     pub task_id: TaskId,
     pub run: StoredAgentRun,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 执行器申请任务隔离工作区时接收的上下文。
 pub struct LocalAgentWorkspaceRequest {
     pub agent: Option<String>,
     pub tenant: TenantScope,
@@ -56,7 +51,6 @@ pub struct LocalAgentWorkspaceRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 必需的执行目录及可选 Git 槽位与分支。
 pub struct LocalAgentWorkspace {
     pub slot_id: Option<String>,
     pub path: String,
@@ -64,7 +58,6 @@ pub struct LocalAgentWorkspace {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 在已分配工作区内执行代理所需的提示、模型和路由信息。
 pub struct LocalAgentExecutionRequest {
     pub project_path: PathBuf,
     pub scheduler_context: crate::domain::AgentSchedulerContext,
@@ -81,7 +74,6 @@ pub struct LocalAgentExecutionRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 执行器返回的最终文本及可选结构化产物。
 pub struct LocalAgentExecutionOutput {
     pub raw_output: String,
 }
@@ -105,12 +97,10 @@ pub struct LocalAgentWorkspaceReleaseRequest {
     pub workspace: LocalAgentWorkspace,
 }
 
-/// A writer may still be alive; the caller must retain its directory claim.
 #[derive(Debug, thiserror::Error)]
 #[error("execution shutdown unconfirmed: {0}")]
 pub struct ExecutionShutdownUnconfirmed(pub String);
 
-/// 本地运行器对工作区生命周期和代理执行后端的抽象。
 pub trait LocalAgentExecutor {
     fn lease_workspace(&self, request: LocalAgentWorkspaceRequest) -> Result<LocalAgentWorkspace> {
         bail!(
@@ -130,7 +120,6 @@ pub trait LocalAgentExecutor {
     }
 }
 
-/// 将运行认领、工作区租约、代理执行和持久化收尾串联起来的运行器。
 pub struct LocalAgentRunner<'a, E>
 where
     E: LocalAgentExecutor + ?Sized,
@@ -161,7 +150,6 @@ where
         self.finish_started_run(project_path, &task_id, &run_id, request)
     }
 
-    /// 原子认领任务并准备工作区；任务不可运行时不产生执行副作用。
     pub fn start_once(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -195,8 +183,6 @@ where
         }
         let projection = Map::new();
 
-        // Do not consume a run or its lease while the physical directory is busy.
-        // All project registrations use the same per-user lock namespace.
         let lock_root = super::workspace_claim::lock_root()?;
         static RUN_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let sequence = RUN_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -241,7 +227,6 @@ where
         Ok(Some(LocalAgentRunnerOutcome { task_id: task.id, run: started_run }))
     }
 
-    /// 记录执行结果，保留当前工作流步骤；失败路径仍负责回收资源。
     pub fn finish_started_run(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -258,7 +243,6 @@ where
         anyhow::ensure!(request.task_id == *task_id, "runner request task mismatch");
         let run = self.store.load_run(project_path, run_id)?.context("execution run not found")?;
         anyhow::ensure!(run.task_id == *task_id, "execution run belongs to another task");
-        // Transfer ownership exactly once; concurrent finish requests cannot execute twice.
         let Some(mut claim) =
             WorkspaceClaim::take(project_path.storage_project_path(), run_id.as_str())?
         else {
@@ -446,7 +430,6 @@ where
             &workspace,
             add_ms(request.now_ms, 4)?,
         ) {
-            // 尚未启动执行器，可以安全释放已经领取的逻辑工位。
             self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
                 tenant: tenant.clone(),
                 project_path: project_path.storage_project_path().to_path_buf(),
@@ -480,7 +463,6 @@ where
         {
             return Err(execution.unwrap_err());
         }
-        // 网关执行器用项目目录运行，仍为每次运行单独领取逻辑工位。
         let logical_slot = workspace.slot_id.is_none();
         let release_workspace = || {
             self.executor.release_workspace(LocalAgentWorkspaceReleaseRequest {
@@ -547,7 +529,6 @@ where
         if current_run.status != crate::domain::AgentRunStatus::Running
             || latest_run.is_none_or(|run| run.id != *run_id)
         {
-            // A cancellation/recovery or a later attempt owns the task projection now.
             if logical_slot {
                 release_workspace()?;
             }

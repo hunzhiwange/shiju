@@ -1,5 +1,3 @@
-//! A prompt owns its confirmation callback and revokes it before clearing the slot.
-
 use std::{sync::Arc, time::Duration};
 
 use acp_host_io::permissions::PermissionConfirmation;

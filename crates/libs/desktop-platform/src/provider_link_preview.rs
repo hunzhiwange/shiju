@@ -28,7 +28,6 @@ pub fn parse(raw: &str) -> Result<Preview, &'static str> {
         return Err("链接不是供应商资源");
     }
     let app = fields.get("app").ok_or("供应商链接缺少应用")?;
-    // AppId is the production catalog identity; preview does not imply import support.
     let _: vw_api_app_identity::AppId =
         serde_json::from_value(serde_json::Value::String(app.clone()))
             .map_err(|_| "供应商链接应用无效")?;
@@ -58,7 +57,6 @@ pub fn body(parsed: Result<Preview, &'static str>, i18n: I18n) -> iced::Element<
     column(lines(parsed, i18n).into_iter().map(|line| text(line).into())).spacing(12).into()
 }
 
-/// Render only product copy; the application identifier remains an opaque value.
 pub fn lines(parsed: Result<Preview, &'static str>, i18n: I18n) -> Vec<String> {
     match parsed {
         Ok(preview) => vec![

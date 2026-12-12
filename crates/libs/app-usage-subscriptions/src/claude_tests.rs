@@ -328,7 +328,6 @@ async fn usage_subscriptions_claude_reports_upstream_rejection_without_fallback(
 async fn usage_subscriptions_claude_uses_live_credentials_only_for_their_owner() {
     let fixture = Fixture::new();
     let home = fixture.home.path();
-    // Simulate a checkout followed by rotation in the live slot only.
     fs::write(home.join(".claude/settings.json"), b"{}").unwrap();
     ClaudeFile::open(home, false)
         .unwrap()
@@ -353,7 +352,6 @@ async fn usage_subscriptions_claude_uses_live_credentials_only_for_their_owner()
     let usage = replay(&fixture, true, "rotated-fixture", "200 OK", RESPONSE).await;
     assert_eq!(usage.subscription_type.as_deref(), Some("team"));
 
-    // A stale pointer must not cause the bound query to send a different login's token.
     fixture.write_native(NOW.0 + 1000);
     assert!(matches!(
         fixture.query(true, "http://127.0.0.1:0").await,

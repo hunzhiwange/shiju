@@ -1,5 +1,3 @@
-//! Oh My Pi user-level MCP projection on an authorized execution host.
-
 use crate::{
     mcp::{
         native_file::NativeFile,
@@ -24,7 +22,6 @@ use {
 const SERVERS: &str = "mcpServers";
 const ALLOW: &str = "enabledServers";
 const DENY: &str = "disabledServers";
-// The frozen OMP adapter uses the same connection fields as Pi.
 const CONNECTION_FIELDS: &[&str] = &["type", "command", "args", "env", "cwd", "url", "headers"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,13 +39,9 @@ impl From<WriteError> for OmpMcpError {
 }
 
 pub enum OmpMcpEdit<'a> {
-    /// Publish a new binding. An existing same-name entry or policy conflicts.
     Insert(&'a McpConnectionDefinition),
-    /// Replace connection fields and set the desired state of a verified binding.
     Update { connection: &'a McpConnectionDefinition, enabled: bool },
-    /// Suppress a verified binding and any discoveries of the same name.
     Disable,
-    /// Remove a verified binding and its policy entries.
     Remove,
 }
 
@@ -60,7 +53,6 @@ pub struct OmpMcpEntry {
 pub struct OmpMcp<'a>(NativeFile<'a>);
 
 impl<'a> OmpMcp<'a> {
-    /// The guard must cover the authorized installation's OMP agent directory.
     pub fn new(guard: &'a mut AppWriteGuard) -> Result<Self, WriteError> {
         if guard.app() != AppId::Omp {
             return Err(WriteError::InvalidResource);
@@ -68,8 +60,6 @@ impl<'a> OmpMcp<'a> {
         Ok(Self(NativeFile::new(guard, OsStr::new("mcp.json"))))
     }
 
-    /// Return host-private import candidates. Apply catalog credential policy
-    /// before persisting or exposing connection definitions.
     pub fn read(&self) -> Result<BTreeMap<String, Result<OmpMcpEntry, OmpMcpError>>, WriteError> {
         let Some(bytes) = self.0.read()? else {
             return Ok(BTreeMap::new());
@@ -83,8 +73,6 @@ impl<'a> OmpMcp<'a> {
             .collect())
     }
 
-    /// The executor resolves credentials on the host and rechecks binding
-    /// ownership and catalog revision in preflight.
     pub fn apply(
         self,
         transactions: &ProviderTransactions,

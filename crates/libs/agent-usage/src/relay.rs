@@ -1,4 +1,3 @@
-//! Request-owned ledger observation. Bodies are inspected in bounded memory only.
 use std::time::Instant;
 use axum::{body::Body, response::Response};
 use futures_util::StreamExt;
@@ -12,7 +11,6 @@ use {
 use agent_database::GlobalDatabase;
 use model_protocols::ModelProtocol as GenerationProtocol;
 
-/// Existing protocol validator supplied by the relay host.
 pub trait UsageStreamObserver: Send {
     fn push(&mut self, bytes: &[u8]) -> anyhow::Result<u32>;
     fn finish(&mut self) -> anyhow::Result<()>;
@@ -36,7 +34,6 @@ impl RequestUsage {
         app: String, provider: Option<String>, model: Option<String>, session: Option<String>,
         protocol: GenerationProtocol, observer: Box<dyn UsageStreamObserver>) -> anyhow::Result<Self> {
         anyhow::ensure!(!host.trim().is_empty() && !app.trim().is_empty(), "missing usage identity");
-        // Verify persistence support before dispatch, never silently create another ledger.
         agent_database::run_sync_database(|| {
             let mut connection = database.connect_sqlite()?;
             store::initialize_usage_store(&mut connection)?;

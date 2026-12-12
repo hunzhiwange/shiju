@@ -1,5 +1,3 @@
-//! 问题路由组合与可信租户上下文适配。
-
 struct QuestionHost;
 
 impl gateway_question::QuestionHost for QuestionHost {

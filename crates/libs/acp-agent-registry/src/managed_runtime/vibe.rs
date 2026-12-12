@@ -1,4 +1,3 @@
-//! Identity checks for the GNU Vibe runtime staged from the architecture's wheel.
 use super::{
     CONTRACTS, LINUX_GNU, Stage, installed_runtime_exists,
     linux_profiles::{Profile, Reviewed},
@@ -42,7 +41,6 @@ struct LinuxArtifact {
     files: BTreeMap<String, String>,
 }
 
-/// The directory comes from the host's versioned install or installer staging.
 fn verify_linux(
     directory: &Path,
     manifest: &LinuxManifest,
@@ -55,7 +53,6 @@ fn verify_linux(
     if !installed_runtime_exists(directory)? {
         return Err("Missing Vibe Linux installation".into());
     }
-    // SAFETY: geteuid has no preconditions and identifies the gateway user.
     let uid = unsafe { libc::geteuid() };
     if !directory.symlink_metadata().is_ok_and(|metadata| {
         metadata.is_dir() && metadata.uid() == uid && metadata.permissions().mode() & 0o077 == 0
@@ -171,8 +168,6 @@ fn verify_launch(root: &Path, command: &Path, args: &[String]) -> Result<(), Str
     }
     let manifest = LinuxManifest::load()?;
     let (entry, _) = discover(root)?.ok_or("Missing fixed Vibe Linux installation")?;
-    // The launcher locates Python relative to argv[0], so a symlink from
-    // another directory would change which interpreter it starts.
     let configured = root.join(manifest.revision).join(manifest.entry);
     if command != Path::new(&entry) && command != configured.as_path() {
         return Err("Unexpected fixed Vibe Linux executable path".into());

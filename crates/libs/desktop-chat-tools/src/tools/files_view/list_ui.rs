@@ -1,5 +1,3 @@
-//! 文件视图中的列表项与按钮构建。
-
 use iced::widget::svg;
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
 use iced::{Alignment, Border, Color, Element, Length, Theme, mouse};

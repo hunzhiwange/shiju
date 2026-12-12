@@ -1,11 +1,8 @@
-// 本文件验证命令模板提示、来源序列化、执行事件字段与状态索引。
-
 use super::command::{
     ExecutedEvent, Info, Source, State, r#default, event, hints,
 };
 
 #[test]
-// 占位符提示去重但保留首次顺序，使补全结果可预测。
 fn hints_extracts_unique_template_placeholders_in_order() {
     assert_eq!(hints("run $1 then $2 then $1"), vec!["$1".to_string(), "$2".to_string()]);
 }

@@ -1,5 +1,3 @@
-//! Turn-owned task cancellation, isolation and concurrency contracts.
-
 use super::AsyncHooks;
 
 #[tokio::test]

@@ -1,10 +1,8 @@
-//! 宿主会话处理器适配；计划编排由 task-plan-runner 持有。
 use async_trait::async_trait;
 use serde_json::Value;
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 pub use task_plan_runner::{SessionRunRequest, SessionRunner};
-/// 默认实现：走 gateway/session processor。
 #[derive(Debug, Default, Clone)]
 pub struct GatewaySessionRunner {
     tenant: vw_api_transport::TenantScope,
@@ -62,7 +60,6 @@ fn selected_acp_agent(agent: Option<&str>) -> Option<&str> {
     agent.map(str::trim).filter(|agent| !agent.is_empty())
 }
 
-/// 为需要持久化应用会话工件的 plan-run 轮次预分配 assistant 消息 ID。
 pub(super) fn preallocate_assistant_message_id() -> Result<String, String> {
     crate::id::ascending(crate::id::Prefix::Message, None).map_err(|error| error.to_string())
 }
@@ -108,7 +105,6 @@ impl SessionRunner for GatewaySessionRunner {
             reliability,
             options: Value::Object(options),
             approval: None,
-            // Reuse the gateway's host workspace guard without an interactive approval channel.
             channel_name: acp.then(|| "desktop".to_string()),
             non_cli_approval_context: None,
             assistant_message_id: Some(assistant_message_id),
@@ -124,7 +120,6 @@ impl SessionRunner for GatewaySessionRunner {
             crate::channels::session::run_session_processor_for_channel(processor_request, delta_tx)
                 .await
                 .map_err(|error| error.to_string());
-        // 正常返回后，已启动的后代仍由工作流等待或取消。
         cancel_on_drop.disarm();
         result
     }

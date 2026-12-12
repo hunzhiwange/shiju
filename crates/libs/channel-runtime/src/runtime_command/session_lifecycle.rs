@@ -1,10 +1,8 @@
-//! 当前聊天和项目的会话选择、恢复与归档；所有权校验先于绑定替换。
 use super::*;
 use channel_support::routing_context::set_route_selection;
 use super::session_commands::{effort_levels, handle_clear_session, handle_new_session};
 use super::task_mode::set_sender_task_mode;
 
-/// 持久化当前已登记会话的模型选项，不为旧映射推断所有权。
 pub use crate::manager::persist_current_route;
 
 #[derive(Clone)]
@@ -26,7 +24,6 @@ pub fn invalidate_archive(snapshot: &ChannelMessageSnapshot) {
 
 pub use crate::manager::is_session_lifecycle_command;
 
-/// 在入站读锁之前取得聊天写锁，整个校验和提交期间拒绝新模型运行。
 pub async fn handle_session_lifecycle_command(
     host: &dyn crate::command_host::CommandHost,
     ctx: &ChannelRuntimeContext,
@@ -241,7 +238,6 @@ async fn restore_channel_session(
     }
     let key = snapshot.scope.key();
     persist_current_route(ctx, &get_route_selection(ctx, &key)).await?;
-    // 全部读取/校验完成后无 await：同时替换历史、模型选项和当前绑定。
     ctx.conversation_histories
         .lock()
         .unwrap_or_else(|e| e.into_inner())

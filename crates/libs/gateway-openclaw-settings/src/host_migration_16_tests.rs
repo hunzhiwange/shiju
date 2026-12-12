@@ -37,8 +37,6 @@ async fn openclaw_api_protects_sensitive_env() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     std::fs::create_dir(&home).unwrap();
-    // Gateway owns authentication now. Inject the route's authorization boundary
-    // to verify sensitive reads independently of the retired app-token policy.
     let authorization = crate::Authorization {
         settings: |path, _, project, target, write| {
             assert_eq!(project.tenant_scope(), &TenantScope::new("platform", "company").unwrap());

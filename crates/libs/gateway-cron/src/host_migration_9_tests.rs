@@ -1,4 +1,3 @@
-//! Cron HTTP policy and persistence tests owned by gateway-cron.
 use crate::handlers::*;
 use crate::requests::{CronAddBody, CronUpdateBody};
 use crate::state::CronState as AppState;

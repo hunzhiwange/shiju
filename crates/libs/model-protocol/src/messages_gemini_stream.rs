@@ -1,4 +1,3 @@
-//! Resident Gemini SSE differences. Tools remain client output, never executable work.
 use axum::{
     body::{Body, Bytes},
     http::StatusCode,
@@ -114,8 +113,6 @@ impl Decoder {
             }
             self.upstream_id = Some(id.into());
         }
-        // The resident JSON policy represents a prompt block as a refusal, while
-        // the strict native observer deliberately rejects promptFeedback blocks.
         if let Some(reason) = value.pointer("/promptFeedback/blockReason") {
             reason.as_str().filter(|reason| !reason.is_empty()).ok_or(BAD)?;
             value["candidates"] =
@@ -189,8 +186,6 @@ impl Decoder {
             match (part.get("text"), part.get("functionCall")) {
                 (Some(text), None) => {
                     let text = text.as_str().ok_or(BAD)?;
-                    // Source thoughts and opaque signatures are not client-visible
-                    // text. Replay receipts remain owned by the thinking task.
                     if part["thought"] != true {
                         visible.push_str(text);
                     }
@@ -243,7 +238,6 @@ impl Decoder {
                 _ => return Err(BAD),
             }
         }
-        // Source relays can send cumulative text or ordinary incremental chunks.
         let delta = visible.strip_prefix(self.text.as_str()).unwrap_or(&visible);
         if !delta.is_empty() {
             if !self.text_open {
@@ -296,7 +290,6 @@ impl Decoder {
     }
 }
 
-/// Select the SSE action on the same authorized Gemini resource.
 pub fn stream_url(target: &reqwest::Url) -> Result<reqwest::Url, StatusCode> {
     if target.query().is_some_and(|query| query != "alt=sse") {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);

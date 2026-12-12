@@ -1,4 +1,3 @@
-//! Fixed Hermes dashboard actions; no command, environment or filesystem inputs.
 use serde::{Deserialize, Serialize};
 use vw_api_app_operations::AppOperationStatus;
 use vw_api_transport::id::ProjectId;

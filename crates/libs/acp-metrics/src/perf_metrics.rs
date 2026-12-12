@@ -1,5 +1,3 @@
-//! 进程内性能指标的收集、计时与快照查询。
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{LazyLock, Mutex, MutexGuard};

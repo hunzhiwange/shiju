@@ -1,6 +1,3 @@
-//! 实现 App 上的基础状态辅助方法。
-//! 本模块集中维护展开文件、焦点、提示和轻量 UI 状态，避免主结构体实现过度膨胀。
-
 use iced::Theme;
 use std::time::Duration;
 
@@ -119,7 +116,6 @@ impl App {
         self.refresh_file_search_cache();
     }
 
-    /// 一次发布网关文件列表和目录树；后台项目结果仅更新自己的缓存。
     pub(crate) fn set_file_tree_snapshot(
         &mut self,
         path: &str,
@@ -269,7 +265,6 @@ impl App {
         )
     }
 
-    /// Clear the native Mini surface without making menus or form controls transparent.
     pub fn window_style(_: &Self, theme: &Theme) -> iced::theme::Style {
         desktop_navigation::window_lifecycle::window_style(theme)
     }

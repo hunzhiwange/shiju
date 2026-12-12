@@ -1,4 +1,3 @@
-//! The in-pane ACP conversation uses the same message and tool views as task logs.
 use std::time::Duration;
 
 use desktop_chat_view::panel;

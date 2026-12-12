@@ -1,9 +1,3 @@
-//! Skill 加载流程的行为测试。
-//!
-//! 覆盖 TOML/Markdown 清单解析、缺失或无效 skill 的跳过逻辑，以及工作区、
-//! 祖先目录和全局目录之间的发现优先级。测试保持在独立文件中，避免把加载
-//! 逻辑和验证场景混在一起。
-
 use super::super::*;
 use super::helpers::{EnvVarGuard, env_var_lock};
 use crate::host_migration_52_tests::Config;
@@ -275,8 +269,6 @@ fn skills_dir_path() {
 
 #[test]
 fn load_skills_discovers_workspace_ancestor_and_global_sources() {
-    // HOME 是进程级环境变量，测试需要串行化，避免并发测试互相污染
-    // skill 搜索路径。
     let _lock = env_var_lock().lock().unwrap();
     let home = tempfile::tempdir().unwrap();
     let _guard = EnvVarGuard::set("HOME", home.path().to_str().unwrap());
@@ -330,8 +322,6 @@ fn load_skills_discovers_workspace_ancestor_and_global_sources() {
     let mut skills = load_skills(&project_dir);
     skills.sort_by(|left, right| left.name.cmp(&right.name));
 
-    // 同名 skill 以更靠近当前工作区的来源为准，避免全局配置覆盖项目内
-    // 明确提供的能力。
     let names = skills.iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>();
     assert_eq!(
         names,

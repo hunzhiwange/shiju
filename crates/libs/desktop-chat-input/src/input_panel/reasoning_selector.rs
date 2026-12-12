@@ -1,5 +1,3 @@
-//! 聊天输入栏的会话级推理强度选择器。
-
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_settings_providers::state::ProviderModelsSummary;
@@ -31,7 +29,6 @@ const CLAUDE_OPTIONS: [Option<ReasoningEffortDto>; 3] =
     [None, Some(ReasoningEffortDto::High), Some(ReasoningEffortDto::Max)];
 const DEFAULT_OPTIONS: [Option<ReasoningEffortDto>; 1] = [None];
 
-/// UI and request validation share provider metadata and legacy model inference.
 pub fn model_reasoning_effort_options(
     providers: &[ProviderModelsSummary],
     model: &str,

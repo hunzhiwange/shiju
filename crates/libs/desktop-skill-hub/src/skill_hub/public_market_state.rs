@@ -1,5 +1,3 @@
-//! 定义专家中心各技能页签、异步请求与安装操作的界面状态。
-
 use gateway_skill_market::{
     SkillMarketCategoryDto,
     SkillMarketSkillDetailDto,
@@ -13,7 +11,6 @@ use gateway_skill_market::{
     SkillMarketSourceDto,
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 专家中心的一级内容分区。
 pub enum ExpertHubSection {
     Experts,
     Connectors,
@@ -23,7 +20,6 @@ pub enum ExpertHubSection {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 识矩技能区域的列表页签。
 pub enum SkillTab {
     #[default]
     Marketplace,
@@ -34,7 +30,6 @@ pub enum SkillTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 技能模块的公共市场与本地技能页签。
 pub enum PublicSkillTab {
     #[default]
     Recommended,
@@ -44,14 +39,12 @@ pub enum PublicSkillTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 当前工作区是否满足公共技能安装条件。
 pub enum PublicInstallAvailability {
     Ready,
     NoProject,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 公共市场详情指向单个技能或技能套件。
 pub enum PublicDetailTarget {
     Skill(SkillMarketSkillLocatorDto),
     Suite { source: String, slug: String },
@@ -67,7 +60,6 @@ impl PublicDetailTarget {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 技能说明的可视化或原始 Markdown 展示模式。
 pub enum PublicDetailMode {
     #[default]
     Visual,
@@ -75,7 +67,6 @@ pub enum PublicDetailMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-/// 公共技能详情中的安装进度与完成路径。
 pub enum PublicInstallState {
     #[default]
     Idle,
@@ -88,7 +79,6 @@ pub enum PublicInstallState {
 }
 
 #[derive(Debug, Clone)]
-/// 公共技能或套件详情及其独立安装选择状态。
 pub struct PublicDetailState {
     pub target: PublicDetailTarget,
     pub generation: u64,
@@ -140,7 +130,6 @@ impl PublicDetailState {
         true
     }
 
-    /// 切换安装目标，但始终至少保留一个目标且安装中禁止修改。
     pub fn toggle_install_target(&mut self, target: super::SkillInstallTarget) -> bool {
         if !matches!(self.target, PublicDetailTarget::Skill(_))
             || self.install_is_busy()
@@ -168,7 +157,6 @@ impl PublicDetailState {
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 已安装公共技能支持的批量操作。
 pub enum PublicBatchActionKind {
     Enable,
     Disable,
@@ -176,7 +164,6 @@ pub enum PublicBatchActionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 批量操作启动时冻结的代次、动作和技能选择。
 pub struct PublicBatchActionSnapshot {
     pub generation: u64,
     pub kind: PublicBatchActionKind,
@@ -184,7 +171,6 @@ pub struct PublicBatchActionSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 批量操作在途集合及逐项成功、失败统计。
 pub struct PublicBatchActionState {
     pub generation: u64,
     pub kind: PublicBatchActionKind,
@@ -195,14 +181,12 @@ pub struct PublicBatchActionState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 最近一次批量操作的最终统计。
 pub struct PublicBatchSummary {
     pub succeeded: usize,
     pub failed: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 公共技能市场已提交与编辑中的查询条件。
 pub struct PublicMarketQuery {
     pub keyword_draft: String,
     pub submitted_keyword: String,
@@ -224,7 +208,6 @@ impl Default for PublicMarketQuery {
 }
 
 #[derive(Debug, Clone)]
-/// 公共技能市场各资源的独立加载状态和请求代次。
 pub struct PublicSkillMarketState {
     pub tab: PublicSkillTab,
     pub sources: LoadState<Vec<SkillMarketSourceDto>>,
@@ -273,7 +256,6 @@ impl PublicSkillMarketState {
         ]
     }
 
-    /// 仅接受目录中存在的新来源，并使所有来源相关的在途响应失效。
     pub fn select_source(&mut self, source: &str) -> bool {
         let source_exists = matches!(
             &self.sources,
@@ -287,7 +269,6 @@ impl PublicSkillMarketState {
         true
     }
 
-    /// 递增各请求代次并清空来源范围内容，防止旧来源响应回填。
     pub fn invalidate_source_content(&mut self) {
         self.recommended_generation = self.recommended_generation.wrapping_add(1);
         self.categories_generation = self.categories_generation.wrapping_add(1);
@@ -345,7 +326,6 @@ impl PublicSkillMarketState {
         generation
     }
 
-    /// 关闭详情并递增代次，使已发出的详情响应自动过期。
     pub fn close_detail(&mut self) {
         self.detail_generation = self.detail_generation.wrapping_add(1);
         self.detail = None;
@@ -384,7 +364,6 @@ impl PublicSkillMarketState {
         self.installed_selection.clear();
     }
 
-    /// 冻结当前选择并启动批量操作；已有操作或空选择时拒绝启动。
     pub fn start_batch_action(
         &mut self,
         kind: PublicBatchActionKind,

@@ -1,4 +1,3 @@
-//! Codex rollout state transitions, migrated from the pinned source.
 use super::*;
 
 impl RolloutParser {
@@ -15,7 +14,6 @@ impl RolloutParser {
                 return;
             }
             "WebSearch" => {
-                // 紧跟的 web_search_call 已带 action，这里只借 id
                 self.last_web_search_id = owned(&item.id);
                 return;
             }
@@ -26,19 +24,16 @@ impl RolloutParser {
             return;
         };
 
-        // 1. id 直接命中调用：exec_command 的 CommandExecution、McpToolCall、sleep 的 Extension
         if let Some(call) = self.calls.get_mut(&item_id) {
             call.items.push(record);
             return;
         }
-        // 1b. 调用已经随输出结束（输出先于 item_completed 到达）：只回填，不再成步骤
         if !item_id.is_empty() && self.finished.contains(&item_id) {
             if let ItemRecord::Command(info) = &record {
                 self.backfill_finished_result(&item_id, info);
             }
             return;
         }
-        // 2. 按类型挂到最近的未完成调用
         let claim = match &record {
             ItemRecord::Command(info) => self.claim_command(info),
             ItemRecord::FileChange(_) => Claim::from(
@@ -72,8 +67,6 @@ impl RolloutParser {
             .cloned()
     }
 
-    // CommandExecution 归属：命令文本匹配的调用 → 唯一一个看不出命令的调用 →
-    // 多个看不出命令的调用（先放池子）→ 都不是（后台进程结束等，单独成块）
     pub(super) fn claim_command(&self, info: &CommandInfo) -> Claim {
         let candidates: Vec<(&String, &PendingCall)> = self
             .open
@@ -100,7 +93,6 @@ impl RolloutParser {
         }
     }
 
-    // 迟到的 CommandExecution：把退出码、耗时补进已输出的结果（只补缺的字段）
     pub(super) fn backfill_finished_result(&mut self, call_id: &str, info: &CommandInfo) {
         for message in self.messages.iter_mut().rev() {
             for block in message.blocks.iter_mut() {
@@ -119,7 +111,6 @@ impl RolloutParser {
                     if duration_ms.is_none() {
                         *duration_ms = info.duration_ms;
                     }
-                    // 输出先到时只能判为成功，失败 / 中断以迟到的结构化项为准
                     if *status == ToolStatus::Success {
                         if matches!(info.status, ToolStatus::Error | ToolStatus::Interrupted) {
                             *status = info.status;
@@ -133,7 +124,6 @@ impl RolloutParser {
         }
     }
 
-    // 找不到调用的结构化项：自己成一条助手消息（调用 + 结果）
     pub(super) fn emit_standalone(&mut self, record: ItemRecord, ts: Option<i64>) {
         let (id, blocks) = match record {
             ItemRecord::Command(info) => {
@@ -208,8 +198,6 @@ impl RolloutParser {
         }
     }
 
-    // ─── 输出与回填 ──────────────────────────────────────────────────
-
     pub(super) fn on_output(&mut self, p: OutputPayload<'_>, ts: Option<i64>, span: JsonlSpan) {
         let call_id = owned(&p.call_id).unwrap_or_default();
         let out = OutputInfo::from_contents(p.output.as_ref(), span);
@@ -234,6 +222,4 @@ impl RolloutParser {
         }
     }
 
-    // 用挂上的结构化项回填调用块，并输出结果。
-    // `out = None` 时：`aborted` 为真输出中断结果，否则（文件末尾仍未完成）只回填调用块。
 }

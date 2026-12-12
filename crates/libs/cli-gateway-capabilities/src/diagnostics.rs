@@ -1,5 +1,3 @@
-//! Gateway 诊断的只读、受限展示适配边界。
-
 use serde_json::Value;
 
 use cli_gateway_transport::gateway::{GatewayUiRuntime, block_on_gateway};
@@ -17,7 +15,6 @@ struct GatewayDiagnosticItem {
     message: String,
 }
 
-/// 只保留 Gateway doctor 公共结果字段的展示快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayDiagnosticsReport {
     items: Vec<GatewayDiagnosticItem>,

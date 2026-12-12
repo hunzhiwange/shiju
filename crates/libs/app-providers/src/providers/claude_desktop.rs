@@ -1,4 +1,3 @@
-//! Fixed macOS Desktop profiles; all four files share one durable intent.
 use super::live::{
     WriteError,
     patch_json::{JsonPatch, object_value},
@@ -47,7 +46,6 @@ pub fn settings(profile: &ClaudeDesktopProfile) -> Result<Value, WriteError> {
         }
     }
 }
-/// Desktop's generic live import cannot represent direct profiles losslessly.
 pub fn generic_import() -> Result<Value, &'static str> {
     Err("claude_desktop.import_unsupported")
 }
@@ -301,14 +299,12 @@ fn open_child(parent: &File, name: &str, create: bool) -> Result<Option<File>, W
         },
     };
     let name = CString::new(name).map_err(|_| WriteError::InvalidResource)?;
-    // SAFETY: fixed single component and a retained, authorized directory.
     if create
         && unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0
         && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
     {
         return Err(WriteError::Io);
     }
-    // SAFETY: same retained directory and fixed component.
     let fd = unsafe {
         libc::openat(
             parent.as_raw_fd(),
@@ -322,7 +318,6 @@ fn open_child(parent: &File, name: &str, create: bool) -> Result<Option<File>, W
         }
         return Err(WriteError::InvalidResource);
     }
-    // SAFETY: newly owned descriptor returned by openat.
     let file = unsafe { File::from_raw_fd(fd) };
     let metadata = file.metadata().map_err(|_| WriteError::Io)?;
     if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o022 != 0 {

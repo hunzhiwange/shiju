@@ -21,7 +21,6 @@ use vw_api_acp_model::acp_model_source::AcpModelSource;
 #[path = "form_controls_tests.rs"]
 mod form_controls_tests;
 
-/// 构建工作流列表、编辑器、阶段动作页面及确认对话框。
 pub fn view<'a>(
     state: &'a WorkflowManagerState,
     i18n: desktop_i18n::I18n,

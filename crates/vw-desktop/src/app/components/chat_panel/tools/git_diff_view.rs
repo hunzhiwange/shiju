@@ -1,4 +1,3 @@
-//! 桌面卡片输入投影与消息映射。
 #[allow(unused_imports)]
 pub(crate) use desktop_chat_tools::tools::git_diff_view::*;
 pub(crate) fn render_git_diff_content<'a>(

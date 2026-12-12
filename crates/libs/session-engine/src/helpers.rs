@@ -1,8 +1,3 @@
-//! 会话处理器辅助函数模块。
-//!
-//! 本模块仅承接无状态的纯辅助逻辑，避免主循环入口承担工具权限解析、
-//! 预览裁剪与 ACP 请求识别等细节职责。
-
 use serde_json::Value;
 use std::collections::HashSet;
 use tool_assembly::tool_search::TOOL_SEARCH_ID;
@@ -10,16 +5,11 @@ use tool_types as tools;
 use vw_api_chat::INHERIT_MCP_TOOLS;
 use vw_api_tools::ToolSource;
 
-/// Actual registry snapshot and existing input redaction boundary.
 pub trait HelperHost {
     fn specs(model: Option<&str>) -> Vec<tools::ToolSpec>;
     fn sanitize_tool_input(name: &str, arguments: &str) -> String;
 }
 
-/// 获取允许使用的工具 ID 集合。
-///
-/// 根据指定的模型名称，从工具注册表中提取当前模型可见的工具 ID，
-/// 供会话处理主循环和工具解析逻辑复用。
 pub fn allowed_tool_ids<H: HelperHost>(model: Option<&str>) -> HashSet<String> {
     allowed_tool_ids_from_specs(&H::specs(model))
 }
@@ -60,7 +50,6 @@ pub fn allowed_tool_ids_for_request_from_specs(
         .map(ToOwned::to_owned)
         .collect::<HashSet<_>>();
 
-    // 显式会话白名单仍可关闭搜索与批处理。
     let mut allowed: HashSet<_> = base
         .into_iter()
         .filter(|tool| {
@@ -69,8 +58,6 @@ pub fn allowed_tool_ids_for_request_from_specs(
         .collect();
 
     if requested.contains(INHERIT_MCP_TOOLS) && !is_acp_request(options) {
-        // The MCP wildcard selects server tools only. An explicit selection
-        // must independently grant the built-in search entry.
         for spec in specs.iter().filter(|spec| {
             spec.source == ToolSource::Mcp && (spec.exposure.is_direct() || spec.exposure.is_deferred())
         }) {
@@ -80,7 +67,6 @@ pub fn allowed_tool_ids_for_request_from_specs(
     allowed
 }
 
-/// Narrow each selected category independently, using only capabilities in the scoped catalog.
 pub(crate) fn workflow_allowed_tool_ids(
     specs: &[tools::ToolSpec],
     options: &Value,
@@ -117,7 +103,6 @@ pub(crate) fn workflow_allowed_tool_ids(
     if specs.iter().any(|spec| spec.id == "move_workflow_step" && !permitted(spec)) {
         allowed.remove("move_workflow_step");
     }
-    // A workflow can narrow the selection, never restore a disabled search entry.
     if search_allowed && specs.iter().any(|spec| spec.exposure.is_deferred() && allowed.contains(&spec.id)) {
         allowed.insert(TOOL_SEARCH_ID.into());
     } else if !search_allowed {
@@ -126,7 +111,6 @@ pub(crate) fn workflow_allowed_tool_ids(
     Ok(allowed)
 }
 
-/// 构建用于日志输出的响应预览。
 pub fn response_preview(text: &str) -> String {
     agent_util::truncate_with_ellipsis(
         &agent_util::credentials::scrub_credentials(text.trim()),
@@ -134,13 +118,11 @@ pub fn response_preview(text: &str) -> String {
     )
 }
 
-/// 构建用于日志输出的工具调用预览。
 pub fn tool_call_preview<H: HelperHost>(tool_name: &str, arguments: &str) -> String {
     let sanitized = H::sanitize_tool_input(tool_name, arguments);
     format!("{}({})", tool_name, agent_util::truncate_with_ellipsis(&sanitized, 120))
 }
 
-/// 判断当前请求是否走 ACP 代理路径。
 pub fn is_acp_request(options: &Value) -> bool {
     options.get("acp_test").and_then(Value::as_bool).unwrap_or(false)
         || options
@@ -149,7 +131,6 @@ pub fn is_acp_request(options: &Value) -> bool {
             .is_some_and(|value| !value.trim().is_empty())
 }
 
-/// 判断结构化工具调用是否允许在本地直接执行。
 pub fn should_execute_structured_tool_calls_locally(options: &Value) -> bool {
     !is_acp_request(options)
 }

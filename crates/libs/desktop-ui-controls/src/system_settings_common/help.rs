@@ -53,7 +53,6 @@ pub fn settings_close_button_style(
         ..Default::default()
     }
 }
-/// Preview the help on hover and open its full guide when the icon is clicked.
 pub fn settings_help_button<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     on_press: Message,
@@ -106,7 +105,6 @@ pub fn settings_click_help<'a, Message: Clone + 'static>(
     settings_help_popover(content, None).click_only().into()
 }
 
-/// Keep the full guide available alongside the selectable tab summary.
 pub fn settings_help_with_details<'a, Message: Clone + 'static>(
     summary: Element<'a, Message>,
     i18n: desktop_i18n::I18n,
@@ -179,7 +177,6 @@ pub fn with_settings_help_modal<'a, Message: Clone + 'static>(
     help_modal(base, title, body.into(), copy_icon, copy_tip, copy_message, close_message)
 }
 
-/// Allow text selection in the help body while keeping the full-text copy action.
 pub fn selectable_settings_help_modal<'a, Message: SelectionMessage + 'static>(
     locale: config_ui::DesktopLocale,
     copied_hash: Option<u64>,
@@ -199,7 +196,6 @@ pub fn selectable_settings_help_modal<'a, Message: SelectionMessage + 'static>(
     )
 }
 
-/// Render an already localized help body with the settings text selection menu.
 pub fn localized_selectable_settings_help_modal<'a, Message: SelectionMessage + 'static>(
     i18n: desktop_i18n::I18n,
     copied_hash: Option<u64>,
@@ -243,7 +239,6 @@ fn help_modal<'a, Message: Clone + 'static>(
 
     super::panels::settings_modal_overlay(Some(base), close_message, card)
 }
-/// Render selectable contextual help without borrowing a desktop application.
 pub fn settings_selectable_help_label<'a, 'theme, Message>(
     i18n: desktop_i18n::I18n,
     theme: impl Into<Option<&'theme iced::Theme>>,
@@ -266,7 +261,6 @@ where
     )
 }
 
-/// Localize the help and map its copy action at the application boundary.
 pub fn localized_settings_help_modal<'a, Message: Clone + 'static>(
     locale: config_ui::DesktopLocale,
     last_copied_code_hash: Option<u64>,

@@ -1,4 +1,3 @@
-//! 聊天流局部规则：直接使用领域输入，宿主仅保留跨域装配契约。
 use crate::message::chat::request::{AcpHistoryReplayMode, ChatSendBehavior, QueueItem};
 use crate::message::chat::stream::projection::{directory_for_save, load_snapshot};
 use crate::message::chat::stream::stream_events::{

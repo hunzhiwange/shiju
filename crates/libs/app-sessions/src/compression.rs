@@ -1,5 +1,3 @@
-//! Codex owns rollout compression. Only its native feature flag is managed here.
-//! Call from the authorized host executor, under its lifecycle reservation.
 use app_providers::providers::{
     live::{
         commit::{PendingTarget, ProviderTransactions},
@@ -24,13 +22,10 @@ const FEATURE: &str = "local_thread_store_compression";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiskUsage {
-    /// Stored file bytes (compressed files retain their compressed size).
     pub active_bytes: u64,
     pub archived_bytes: u64,
 }
 
-/// Holds the existing physical configuration lock across read/plan/commit.
-/// Inputs are resolved by the trusted application instance owner, never clients.
 pub struct CodexCompression {
     directory: File,
     guard: AppWriteGuard,
@@ -50,8 +45,6 @@ impl CodexCompression {
         enabled(&doc)
     }
 
-    /// Disabled means the key is absent, including a prior explicit false/table.
-    /// No other native setting or managed provider state is projected here.
     pub fn set_enabled(
         &mut self,
         tx: &ProviderTransactions,
@@ -68,7 +61,6 @@ impl CodexCompression {
             let doc = parse(before)?;
             let current = enabled(&doc)?;
             let present = doc.get("features").and_then(|i| i.get(FEATURE)).is_some();
-            // Preserve even table-form true and exact original bytes on no-op.
             if requested && current || !requested && !present {
                 return Ok(before.unwrap_or_default().to_vec());
             }
@@ -80,7 +72,6 @@ impl CodexCompression {
             };
             edit.apply(before).map_err(|_| WriteError::InvalidResource)
         };
-        // Avoid creating an empty config or touching the transaction on a no-op.
         let before = self.guard.read(OsStr::new("config.toml"))?;
         let after = patch(before.as_deref())?;
         if before.as_deref().unwrap_or_default() == after {
@@ -103,8 +94,6 @@ impl CodexCompression {
         self.is_enabled()
     }
 
-    /// Missing session roots count as zero; unreadable or unsafe trees fail.
-    /// All traversal is descriptor-relative and refuses links and special files.
     pub fn disk_usage(&self) -> Result<DiskUsage, WriteError> {
         Ok(DiskUsage {
             active_bytes: root_size(&self.directory, c"sessions")?,
@@ -138,7 +127,6 @@ fn enabled(doc: &toml_edit::DocumentMut) -> Result<bool, WriteError> {
 }
 
 fn root_size(parent: &File, name: &CStr) -> Result<u64, WriteError> {
-    // SAFETY: parent is a live directory; name is a fixed direct child.
     let fd = unsafe {
         libc::openat(
             parent.as_raw_fd(),
@@ -153,7 +141,6 @@ fn root_size(parent: &File, name: &CStr) -> Result<u64, WriteError> {
             Err(WriteError::Io)
         };
     }
-    // SAFETY: openat transferred a fresh descriptor to this owner.
     tree_size(unsafe { File::from_raw_fd(fd) }, 0)
 }
 
@@ -163,7 +150,6 @@ fn tree_size(directory: File, depth: usize) -> Result<u64, WriteError> {
     }
     use std::os::fd::IntoRawFd;
     let fd = directory.into_raw_fd();
-    // SAFETY: fd is owned here; fdopendir consumes it only on success.
     let stream = unsafe { libc::fdopendir(fd) };
     if stream.is_null() {
         unsafe {
@@ -182,8 +168,6 @@ fn tree_size(directory: File, depth: usize) -> Result<u64, WriteError> {
     let stream = Directory(stream);
     let mut total = 0u64;
     loop {
-        // SAFETY: macOS errno is thread-local. readdir's borrowed name is used
-        // before the next call; the RAII owner closes the stream on every exit.
         unsafe {
             *libc::__error() = 0;
         }

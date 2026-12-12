@@ -1,5 +1,3 @@
-//! 桌面 Git 门面，保留终端 Shell 类型并转换到独立后端。
-
 use super::Shell;
 
 pub use desktop_git::{

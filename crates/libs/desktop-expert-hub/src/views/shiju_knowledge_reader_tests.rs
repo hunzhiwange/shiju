@@ -1,4 +1,3 @@
-//! 从真实检索按钮打开原文，验证中文正文续读及过期响应。
 use super::shiju_knowledge_view_tests::inspect;
 use crate::message::{skill_hub::SkillHubMessage, knowledge::KnowledgeMessage};
 use super::shiju_knowledge_view_tests::{App, view};
@@ -142,7 +141,6 @@ async fn shiju_knowledge_reader_ignores_closed_document_response() {
     assert!(state.reader.is_none());
 }
 
-/// 复用桌面客户端测试的 loopback HTTP 模式，真实协议响应覆盖 21×21 数据集。
 #[tokio::test(flavor = "multi_thread")]
 async fn shiju_knowledge_reader_walks_local_http_pages_and_chinese_chunks() {
     use serde_json::{Value, json};
@@ -248,7 +246,6 @@ async fn shiju_knowledge_reader_walks_local_http_pages_and_chinese_chunks() {
             write!(stream,"HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len()).unwrap();
         }
     });
-    // 正常结束时停止并回收 fixture，避免后台线程泄漏。
     struct Fixture {
         stop: Arc<AtomicBool>,
         handle: Option<thread::JoinHandle<()>>,
@@ -290,7 +287,6 @@ async fn shiju_knowledge_reader_walks_local_http_pages_and_chinese_chunks() {
             }
         }
     }
-    // 上游总数收缩：保留第 2 页查询，收到响应后纠正并补取第 1 页。
     state.documents.query.q = "收缩".into();
     for correction in [true, false] {
         let request = state.begin_documents().unwrap();

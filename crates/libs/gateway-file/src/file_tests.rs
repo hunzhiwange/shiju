@@ -1,15 +1,11 @@
-// 覆盖文件 API 的路径约束、读写查找及移动复制删除。
-
 use super::*;
 use agent_project as project;
 
-// 真实文件与符号链接夹具用于验证尚未创建的路径也不能绕过工作区边界。
 #[test]
 fn router_builds_with_unit_state() {
     let _ = router::<(), crate::file::file_tests::TestHost>();
 }
 
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 #[test]
 fn file_write_body_defaults_create_if_missing_to_false() {
     let body: FileWriteBody = serde_json::from_value(serde_json::json!({
@@ -1339,7 +1335,6 @@ async fn file_read_v1_decodes_legacy_text_and_reports_binary_file() {
     }
 }
 
-// File-domain fixtures do not install the host snapshot scheduler.
 pub(super) struct TestHost;
 impl crate::Host for TestHost {
     fn bootstrap(_worktree: std::path::PathBuf) -> agent_project::BoxFuture<()> {

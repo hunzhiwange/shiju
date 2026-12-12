@@ -1,5 +1,3 @@
-//! Workflow saved app run preview overlay.
-
 use super::*;
 use desktop_ui_controls::system_settings_common::settings_modal_card;
 use chrono::{Local, TimeZone};
@@ -19,8 +17,6 @@ pub fn saved_app_run_preview_close_message() -> WorkflowMessage {
     WorkflowMessage::CloseSavedAppRunPreview
 }
 
-/// Resolves the summary's run-id label, falling back to a placeholder before the
-/// gateway assigns a run id so the header stays stable for a freshly started run.
 pub fn run_preview_run_id_label(preview: &WorkflowRunPreview) -> &str {
     preview.run_id.as_deref().unwrap_or(RUN_PREVIEW_PENDING_RUN_ID_LABEL)
 }
@@ -139,7 +135,6 @@ pub fn build_saved_app_run_preview_layer(
     settings_modal_overlay(None, close_message, container(card).padding(12))
 }
 
-/// 构建运行预览的“查看详细”弹窗：以只读、可滚动、可选中复制的编辑器展示完整内容。
 pub fn build_saved_app_run_detail_layer(
     i18n: desktop_i18n::I18n,
     detail: &state::WorkflowRunDetailDialog,
@@ -162,14 +157,10 @@ pub fn build_saved_app_run_detail_layer(
         .spacing(4),
         settings_close_button(close_message.clone()),
     );
-    // The editor already scrolls internally so selection and copy keep their original behavior.
     let card = settings_modal_card(column![header, editor].spacing(16)).width(760).height(560);
     settings_modal_overlay(None, close_message, container(card).padding(12))
 }
 
-/// Wraps a labeled section so its heading hugs its content; sections themselves are
-/// spaced apart by the body column, giving the scroll area a clear visual hierarchy.
-/// `action` adds a trailing control (e.g. a "查看详细" button) on the heading row.
 fn run_preview_section<'a>(
     label: &'a str,
     action: Option<Element<'a, Message>>,
@@ -186,7 +177,6 @@ fn run_preview_section<'a>(
     column![heading, content].spacing(8).width(Length::Fill).into()
 }
 
-/// 渲染运行预览里的“查看详细”按钮，复用次级按钮样式，与节点/输出标题对齐。
 fn run_preview_detail_button(
     i18n: desktop_i18n::I18n,
     on_press: Message,
@@ -198,7 +188,6 @@ fn run_preview_detail_button(
         .into()
 }
 
-/// 渲染错误详情的复制按钮：复制后短暂显示 ✓，2 秒后由计时消息恢复为“复制”。
 fn run_preview_copy_button(
     i18n: desktop_i18n::I18n,
     copied: bool,
@@ -214,7 +203,6 @@ fn run_preview_copy_button(
     control.into()
 }
 
-/// 复制成功后的按钮样式：成功色描边与底色，让 ✓ 在暗色主题下保持足够对比。
 fn run_preview_copied_button_style(
     theme: &Theme,
     _status: iced::widget::button::Status,
@@ -259,7 +247,6 @@ fn workflow_run_node_row(
     let status_kind = workflow_run_node_status_kind(node.status.as_deref());
     let data_preview = workflow_run_node_data_preview_items(i18n, node);
 
-    // Left rail: a status-colored dot anchors each node onto the timeline.
     let rail = container(workflow_status_dot(move |theme| {
         workflow_run_status_kind_color(theme, status_kind)
     }))
@@ -307,10 +294,6 @@ fn workflow_run_node_row(
     row![rail, card].spacing(8).width(Length::Fill).into()
 }
 
-/// Normalizes the run's text output for display: trims outer whitespace and
-/// reports `None` for empty output so callers can render a distinct empty state.
-/// Inner content (including newlines) is preserved verbatim so long reports keep
-/// their structure inside the scrollable card.
 pub fn workflow_run_output_text(output: &str) -> Option<String> {
     let trimmed = output.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())

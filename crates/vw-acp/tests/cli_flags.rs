@@ -1,8 +1,3 @@
-//! CLI 标志解析与约束测试。
-//!
-//! 用例覆盖输出格式、工具白名单、权限模式、JSON strict 约束和会话命名，
-//! 确保用户输入在进入运行时前被显式校验。
-
 use std::collections::HashMap;
 
 use vw_acp::cli::flags::{

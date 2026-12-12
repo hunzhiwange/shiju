@@ -1,14 +1,3 @@
-//! 跨模块共享的公共类型与输出协议定义。
-//!
-//! 本模块集中放置会被多个子系统共同依赖的基础类型，避免 CLI、队列、
-//! 运行时和输出模块之间出现循环依赖。典型内容包括：
-//! - 输出格式与输出上下文
-//! - 会话恢复与权限模式等枚举
-//! - 对外暴露的错误码和错误来源
-//! - JSON-RPC 消息相关的公共载荷结构
-//!
-//! 这些类型是 crate 内部的通用语言层，修改时需要特别注意兼容性影响。
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -666,7 +655,6 @@ pub enum SessionSendOutcome {
     SessionEnqueueResult(SessionEnqueueResult),
 }
 
-/// Capabilities advertised for the currently connected session.
 #[derive(Debug, Clone)]
 pub struct SessionCapabilities {
     pub session_id: String,

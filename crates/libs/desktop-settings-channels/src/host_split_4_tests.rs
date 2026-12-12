@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Channel permission copy and form interactions without desktop App initialization.
 use desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit;
 use crate::channel_render_fixture::*;
 use crate::{

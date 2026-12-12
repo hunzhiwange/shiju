@@ -1,4 +1,3 @@
-//! 真实消息锚点驱动的历史操作；调用方持有聊天写锁和租户/项目上下文。
 use super::super::*;
 pub(crate) async fn handle_history_command(
     ctx: &ChannelRuntimeContext,

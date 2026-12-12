@@ -1,4 +1,3 @@
-//! 工作流持久化错误；协议状态由调用方映射。
 #[derive(Debug, thiserror::Error)]
 pub enum WorkflowStoreError {
     #[error("{0}")]

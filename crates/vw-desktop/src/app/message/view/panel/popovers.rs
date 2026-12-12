@@ -1,4 +1,3 @@
-//! Popover host ports: model/ACP loading, preference saving, and chat submission.
 use super::ViewMessage;
 use crate::app::message::settings::{model_catalog_directory, models_refresh_task};
 use crate::app::{App, Message};

@@ -1,4 +1,3 @@
-//! Shared tab style at the cross-domain settings navigation boundary.
 use crate::app::Message;
 use iced::widget::Button;
 pub(super) fn agent_tab_button(

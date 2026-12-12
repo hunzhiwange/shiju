@@ -1,4 +1,3 @@
-//! iFlow 0.5.19 ACP modes; load omits modes and set_mode only acknowledges.
 pub const FULL_MODE: &str = "yolo";
 pub const RESTRICTED_MODE: &str = "default";
 
@@ -8,8 +7,6 @@ pub fn restricted_mode(mode: &str) -> bool {
 
 pub const LINUX_TOOL_APPROVAL: &str = "shiju.iflow/tool-v3";
 
-/// Validates the request shape from the reviewed Linux overlay. The caller must
-/// bind it to the current prompt and require a fresh host decision.
 pub fn valid_linux_tool_approval(
     request: &agent_client_protocol::RequestPermissionRequest,
 ) -> bool {

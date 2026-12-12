@@ -1,4 +1,3 @@
-//! Application navigation effects are assembled with their owning domains here.
 use super::ViewMessage;
 use crate::app::{App, Message};
 use desktop_navigation::panel::apps as domain;

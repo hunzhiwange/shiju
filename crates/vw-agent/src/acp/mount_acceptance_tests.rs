@@ -1,4 +1,3 @@
-//! Production CLI and native tenant boundary entry points.
 use agent_acp::host_migration_53_acceptance_contracts as contracts;
 
 #[test]

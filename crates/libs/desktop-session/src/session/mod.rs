@@ -1,11 +1,10 @@
-//! 会话状态与历史分页。
 pub mod active;
 pub mod chat_timeline;
 #[cfg(test)]
 mod chat_timeline_tests;
 use session_ui_types::{ChatMessage, ChatSessionStep};
 use crate::message::chat::stream::assign_message_model_to_step;
-#[allow(dead_code)] // Used only by the retained full-session compatibility loader.
+#[allow(dead_code)]
 pub fn backfill_message_models_from_steps(
     messages: &mut [ChatMessage],
     steps: &[ChatSessionStep],

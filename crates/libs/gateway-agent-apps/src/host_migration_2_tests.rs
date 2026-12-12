@@ -1,4 +1,3 @@
-//! Domain-owned application route and authorization contracts.
 use crate::{access, lifecycle, read, preferences, launch};
 #[cfg(unix)]
 mod launch_tests;

@@ -1,5 +1,3 @@
-//! 队列 IPC 连接建立、重试与传输封装。
-
 use std::cmp::max;
 use std::io;
 use std::io::ErrorKind;

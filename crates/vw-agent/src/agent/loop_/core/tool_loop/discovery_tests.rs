@@ -1,4 +1,3 @@
-//! 真实 AgentHost、动态目录和权限端口的领域场景接线。
 use crate::agent::loop_::core::skills::NativeCoreSkillHost;
 use agent_loop::host_migration_28_tests::discovery as scenarios;
 

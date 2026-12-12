@@ -1,4 +1,3 @@
-//! Validate the live tenant before consuming coordinator data.
 use super::ChildAgentCoordinator;
 use crate::tools::ToolUseContext;
 use serde_json::Value;

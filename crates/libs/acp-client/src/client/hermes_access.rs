@@ -1,4 +1,3 @@
-//! Synchronize Hermes edit approval modes without changing models or terminal policy.
 use super::*;
 use crate::access_policy::hermes::{FULL_MODE, RESTRICTED_MODE};
 
@@ -57,13 +56,10 @@ impl AcpClient {
                     .insert((session_id.into(), "session/set_mode".into()), RESTRICTED_MODE.into());
                 return Err(AcpError::Prompt("Hermes elevated edit approvals cannot be revoked without an advertised default mode".into()));
             }
-            // Older/custom agents keep normal client approvals without invented options.
             return Ok(());
         }
         let desired =
             if full_access && advertises(FULL_MODE) { FULL_MODE } else { RESTRICTED_MODE };
-        // 0.19.0 acknowledges set_mode without CurrentModeUpdate. Reapply before
-        // each prompt and after new/load/resume; never fake a current-mode readback.
         self.confirmed_mode_control(conn, session_id, desired).await
     }
 }

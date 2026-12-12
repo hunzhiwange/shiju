@@ -1,4 +1,3 @@
-//! 插件清单兼容适配与通过真实入口运行的独立验收测试。
 pub(crate) mod hook_mcp;
 #[cfg(test)]
 mod t43_tests;
@@ -22,16 +21,6 @@ pub(super) mod mcp_public_auth;
 pub(super) mod onboarding;
 pub(super) mod skill_invocation;
 pub(super) mod skill_roots;
-
-// t02 tests follow their implementation in agent-plugins.
-
-// t03 tests follow their implementation in agent-plugins.
-
-// t04 tests follow their implementation in agent-plugins.
-
-// t05 tests follow their implementation in agent-plugins.
-
-// t06 tests follow their implementation in agent-plugins.
 
 
 
@@ -116,19 +105,12 @@ pub(crate) mod t42_tests;
 
 
 
-// t46 tests follow their implementation in agent-plugins.
-
 pub(crate) mod hook_trust_content;
 
 pub(crate) mod marketplace;
-// Marketplace tests live in plugin-install.
-
-// Fixed Git revision tests live in agent-plugins::install.
 
 pub(crate) mod npm_source;
 
-
-// Installation identity recovery tests live in agent-plugins.
 
 pub(crate) mod upgrade;
 

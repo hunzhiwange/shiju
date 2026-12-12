@@ -1,4 +1,3 @@
-//! Cross-process credential leases. The persistent empty lock inode must not be unlinked.
 use super::credential_file::AccountCredential;
 #[cfg(unix)]
 use super::credential_file::{
@@ -67,8 +66,6 @@ impl CredentialLease {
         self.lock.check(&directory, &name)
     }
 
-    /// Serialize upstream exchanges and Codex CLI rotation without holding
-    /// the credential publication lock across network I/O.
     pub(crate) fn lock_refresh(&self) -> Result<CredentialLock, String> {
         self.check()?;
         let name = child_name(&self.location.path.with_extension("refresh-lock"))?;
@@ -100,8 +97,6 @@ impl CredentialLease {
             .directory
             .file(&child_name(&self.location.path)?)?
             .ok_or(CREDENTIAL_GENERATION_CHANGED)?;
-        // Keep the old descriptor alive across OAuth so unlink and recreation
-        // cannot recycle its inode, even if the replacement has identical bytes.
         let digest: [u8; 32] = Sha256::digest(credential_bytes(&file)?).into();
         if !same_file(&file, &expected.file)? || digest != expected.digest {
             return Err(CREDENTIAL_GENERATION_CHANGED.into());
@@ -137,7 +132,6 @@ impl CredentialLease {
         self.claude_profile_scope.as_ref().ok_or(WriteError::InvalidResource)
     }
 
-    /// Open the registered account's profile directory relative to the checked lease.
     #[cfg(target_os = "macos")]
     pub fn open_claude_profile(&self) -> Result<Directory, WriteError> {
         self.claude_profile_scope()?;
@@ -169,7 +163,6 @@ impl CredentialLease {
         write_to(&self.directory, &self.location.path, self.kind, credential, || self.check())
     }
 
-    /// Compare the generation used by the caller again at publication, under this lease.
     pub(crate) fn save_codex_generation(
         &self,
         expected: &serde_json::Value,
@@ -186,7 +179,6 @@ impl CredentialLease {
         })
     }
 
-    /// Roll back an unpublished OAuth credential under this account's lease.
     pub fn remove_unpublished_oauth(&self) -> Result<(), String> {
         self.remove_oauth_file()
     }
@@ -299,7 +291,6 @@ impl CredentialLock {
             .open_child(name, libc::O_RDWR | libc::O_CREAT, 0o600)
             .map_err(|_| "official account lock unavailable")?;
         check_private(&file, 0o600)?;
-        // SAFETY: file owns the live descriptor. flock does not retain pointers.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err("official account is in use".into());
         }
@@ -342,8 +333,6 @@ pub(super) async fn refresh_publication_lease(
     loop {
         match open() {
             Err(error) if error == "official account is in use" && Instant::now() < deadline => {
-                // Let a short metadata operation finish before deciding whether its
-                // publication superseded the generation already exchanged upstream.
                 sleep(Duration::from_millis(10)).await;
             }
             result => return result.map_err(refresh_publication_error),
@@ -458,10 +447,7 @@ impl CredentialLease {
 #[cfg(unix)]
 impl Drop for CredentialLock {
     fn drop(&mut self) {
-        // A concurrent fork can retain a CLOEXEC descriptor until exec. Unlock at the
-        // owner's lifetime boundary rather than extending the lease until that copy closes.
         loop {
-            // SAFETY: the lock descriptor remains live through Drop.
             if unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } == 0
                 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
             {

@@ -1,4 +1,3 @@
-//! 聊天 UI 的分块调度与只读投影。
 use super::*;
 
 impl ChatUiSchedule<'_> {

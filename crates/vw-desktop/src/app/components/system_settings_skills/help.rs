@@ -1,4 +1,3 @@
-//! Render the shared skills help modal with the desktop close action.
 use crate::app::{App, Message, message};
 use iced::Element;
 pub(super) fn view_overlays<'a>(

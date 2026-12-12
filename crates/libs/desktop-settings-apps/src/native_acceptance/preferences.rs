@@ -4,7 +4,6 @@ use vw_api_app_identity::{
     AppPreferencesCapabilities, AppPreferencesResult, AppReadResponse, AppRuntimeKind,
     AppUserPreferences, AppWslPreference,
 };
-// Explicit native shaping and screenshot evidence for production preferences.
 use super::page_fixture as system_settings_apps;
 use super::page_fixture::{AppsCatalogState, Message as AppMessage};
 use crate::system_settings_apps::catalog::CatalogRow;

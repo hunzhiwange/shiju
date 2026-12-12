@@ -1,5 +1,3 @@
-// 验证自主模式配置解析、字段更新与风险选项处理。
-
 use super::*;
 
 use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySettingsTab};

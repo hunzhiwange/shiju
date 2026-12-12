@@ -1,4 +1,3 @@
-//! Stream value, policy, trajectory and collector contracts owned by this crate.
 use crate::stream::*;
 use agent_snapshot as snapshot;
 use serde_json::Value;

@@ -1,4 +1,3 @@
-//! 策略所需的存储和生命周期动作；实现负责绑定并保留原项目作用域。
 use anyhow::Result;
 use serde_json::Value;
 use vw_api_transport::common::TimestampMs;
@@ -36,7 +35,6 @@ pub struct PolicyEventRequest {
     pub created_at_ms: TimestampMs,
 }
 
-/// 单次策略读取的运行投影；不拥有持久化运行状态。
 pub struct PolicyRunSnapshot {
     pub id: RunId,
     pub attempt: u32,
@@ -47,7 +45,6 @@ pub struct PolicyRunSnapshot {
     pub error_message: Option<String>,
 }
 
-/// 生命周期宿主返回的目标投影；状态解析仍由真实生命周期实现负责。
 pub struct PolicyStatusProjection {
     pub status_key: String,
     pub status_category: TaskPoolWorkflowStatusCategoryDto,
@@ -59,10 +56,6 @@ pub struct PolicyLogSnapshot {
     pub message: String,
 }
 
-/// 绑定单一项目与租户作用域的策略动作。
-///
-/// 实现必须保留原存储校验与错误，不跨作用域回退；两个工作流加载入口
-/// 分别保留可选已保存工作流和派发默认工作流的原有语义。
 pub trait PolicyHost {
     fn load_dispatch_workflow(&self) -> Result<TaskPoolWorkflowSnapshotDto>;
     fn list_active_tasks(&self) -> Result<Vec<StoredAgentTask>>;

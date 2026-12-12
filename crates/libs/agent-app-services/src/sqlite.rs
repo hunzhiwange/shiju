@@ -1,4 +1,3 @@
-//! Fixed icon mutations within one SQLite immediate transaction.
 use super::store::{ICON_KEY, ICON_NAMESPACE, IconLibraryStore, parse_icons};
 use anyhow::bail;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};

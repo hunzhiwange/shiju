@@ -1,5 +1,3 @@
-//! `run_task_plan` 注入式 SessionRunner 行为测试。
-
 use crate::{
     PlanTaskEntry, PlanTasksDocument, SessionRunRequest, SessionRunner,
 };
@@ -14,11 +12,9 @@ use vw_api_task::{TaskPlanRunRequest, TaskPlanRunStreamEventDto};
 
 #[derive(Clone)]
 struct ScriptedSessionRunner {
-    /// 按调用顺序返回的结果；若带 fixture，首次规划调用会先把文件写到计划目录。
     responses: Arc<Mutex<VecDeque<Result<String, String>>>>,
     plan_fixture: Arc<Mutex<Option<PlanFixture>>>,
     task_files: Arc<Mutex<Vec<PathBuf>>>,
-    /// 子任务完成后写入完整任务清单证据，便于目标模式按确定性清单完成。
     complete_goal_on_evaluation: bool,
     calls: Arc<Mutex<Vec<SessionRunRequest>>>,
 }
@@ -273,7 +269,6 @@ impl SessionRunner for ScriptedSessionRunner {
                 .map_err(|_| "scripted delta receiver closed".to_string())?;
         }
 
-        // 首次规划调用：在计划目录落盘 tasks.json / plan.md / 任务文件。
         if let Some(fixture) = self.plan_fixture.lock().expect("fixture lock").take() {
             write_plan_fixture(&request.root, &fixture)?;
             let plan_abs = fixture.plan_dir.clone();
@@ -288,7 +283,6 @@ impl SessionRunner for ScriptedSessionRunner {
             .pop_front()
             .unwrap_or_else(|| Err("scripted session runner: no more responses".to_string()));
 
-        // 子任务结束后写入完成清单，使固定目标模式无需模型验收即可完成。
         if self.complete_goal_on_evaluation
             && response.is_ok()
             && !request.session_id.ends_with("-plan")

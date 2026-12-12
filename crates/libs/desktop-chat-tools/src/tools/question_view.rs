@@ -1,7 +1,3 @@
-//! 提问工具结果视图。
-//!
-//! 本模块关联待回答问题与聊天消息，并把用户答案或等待状态展示在工具卡片中。
-
 use std::collections::BTreeMap;
 
 use iced::widget::{Space, button, column, container, mouse_area, text};
@@ -16,16 +12,13 @@ use super::result_input::ResultInput;
 use crate::card_input::Message;
 
 use super::canonical_tool_name;
-/// 共享工具活动头部与生命周期展示语义。
 use super::tool_meta::{tool_activity_header, tool_visual_state};
 use super::tool_parse::{
     tool_input, tool_output_text, tool_result_data, tool_status, tool_summary_text,
 };
 
-/// 处理 question request targets message 对应的局部职责。
 pub fn question_request_targets_message(
     request: Option<&question_types::Request>,
-    // message_id 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     message_id: Option<&str>,
 ) -> bool {
     let Some(request) = request else {
@@ -41,7 +34,6 @@ pub fn question_request_targets_message(
     tool_meta.message_id == message_id
 }
 
-/// 处理 question request matches message 对应的局部职责。
 fn question_request_matches_message(app: &ResultInput<'_>, msg_idx: usize) -> bool {
     question_request_targets_message(
         app.question_request,
@@ -49,7 +41,6 @@ fn question_request_matches_message(app: &ResultInput<'_>, msg_idx: usize) -> bo
     )
 }
 
-/// 解析 questions 的输入文本，返回后续视图可以直接消费的结构化结果。
 pub(super) fn parse_questions(input: &str) -> Vec<question_types::Info> {
     let trimmed = input.trim();
     if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
@@ -66,7 +57,6 @@ pub(super) fn parse_questions(input: &str) -> Vec<question_types::Info> {
     serde_json::from_value::<Vec<question_types::Info>>(questions).ok().unwrap_or_default()
 }
 
-/// 解析 answers 的输入文本，返回后续视图可以直接消费的结构化结果。
 pub(super) fn parse_answers(value: &serde_json::Value, output: &str) -> BTreeMap<String, String> {
     if let Some(data) = tool_result_data(value)
         && let Some(answers) = data.get("answers")
@@ -92,16 +82,11 @@ pub(super) fn parse_answers(value: &serde_json::Value, output: &str) -> BTreeMap
         .collect()
 }
 
-/// 生成 derived summary，用于工具卡片或状态行的简短说明。
 pub(super) fn derived_summary(
     app: &ResultInput<'_>,
-    // questions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     questions: &[question_types::Info],
-    // answers 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     answers: &BTreeMap<String, String>,
-    // is_running 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     is_running: bool,
-    // summary 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     summary: &str,
 ) -> String {
     if !summary.trim().is_empty() {
@@ -141,14 +126,10 @@ pub(super) fn derived_summary(
     }
 }
 
-/// 处理 tool question view 对应的局部职责。
 pub fn tool_question_view<'a>(
     app: &ResultInput<'_>,
-    // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     msg_idx: usize,
-    // tool_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tool_idx: usize,
-    // visible 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     visible: &str,
 ) -> Option<Element<'a, Message>> {
     let (first, rest) = visible.split_once('\n')?;
@@ -166,7 +147,6 @@ pub fn tool_question_view<'a>(
     let output = tool_output_text(&value).unwrap_or_default();
     let questions = parse_questions(input);
     let answers = if is_error || is_running {
-        // BTreeMap 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BTreeMap::new()
     } else {
         parse_answers(&value, &output)
@@ -233,12 +213,10 @@ pub fn tool_question_view<'a>(
         let mut item = column![
             text(label).size(13).font(bold_font()).style(|theme: &Theme| {
                 iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(chat_secondary_text_color(theme)),
                 }
             }),
             text(prompt).size(13).style(|theme: &Theme| iced::widget::text::Style {
-                // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 color: Some(chat_secondary_muted_text_color(theme)),
             })
         ]
@@ -253,7 +231,6 @@ pub fn tool_question_view<'a>(
                 )
                 .size(12)
                 .style(|theme: &Theme| iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(chat_secondary_text_color(theme)),
                 }),
             );
@@ -271,7 +248,6 @@ pub fn tool_question_view<'a>(
             )
             .size(12)
             .style(|theme: &Theme| iced::widget::text::Style {
-                // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 color: Some(chat_secondary_muted_text_color(theme)),
             }),
         );

@@ -1,41 +1,13 @@
-//! 会话标题生成模块
-//!
-//! 本模块提供基于会话内容自动生成标题的功能。通过调用大语言模型（LLM），
-//! 根据用户的对话内容生成简洁、准确的会话标题，便于会话管理和检索。
-//!
-//! # 主要功能
-//!
-//! - 基于会话首条消息内容生成标题
-//! - 支持指定模型或使用默认模型
-//! - 自动截断过长的标题，保证标题简洁性
-//!
-//! # 使用示例
-//!
-//! ```rust,ignore
-//! use session_engine::title::generate_from_content;
-//!
-//! let title = generate_from_content(
-//!     "session-123".to_string(),
-//!     "如何学习 Rust 编程语言？".to_string(),
-//!     Some("anthropic/claude-3".to_string()),
-//! ).await?;
-//! println!("生成的标题: {}", title);
-//! ```
-
 use agent_provider::provider;
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// 标题最大字符数
 const MAX_TITLE_CHARS: usize = 50;
 
-/// 用于生成标题的内容截断长度
 const CONTENT_TRUNCATE_CHARS: usize = 200;
 
-/// 标题截断后省略号前的字符数
 const TITLE_TRUNCATE_KEEP: usize = 47;
 
-/// 内部标题请求的固定运行模式。
 const INTERNAL_TITLE_MODE: &str = "chat";
 
 fn truncate_title_source(content: String) -> String {
@@ -46,7 +18,6 @@ fn truncate_title_source(content: String) -> String {
     }
 }
 
-/// Extract display text from a successful user turn without exposing attachment payloads.
 pub fn first_response_source(content: &str) -> String {
     use session_text::strip_task_session_source_marker;
 
@@ -95,9 +66,6 @@ fn apply_acp_agent_options(options: &mut HashMap<String, Value>, acp_agent: Opti
     }
 }
 
-/// 组装仅供运行时使用的标题请求 profile。
-///
-/// 标题生成不是用户可选 Agent：它没有配置项、系统提示词或工具权限，只有一次纯文本请求。
 fn internal_title_profile(acp_agent: Option<&str>) -> llm_runtime::types::AgentInfo {
     let mut options = HashMap::new();
     apply_acp_agent_options(&mut options, acp_agent);
@@ -150,7 +118,6 @@ async fn stream_title(
         let directory = agent_project::instance::directory();
         profile.options.insert("cwd".into(), Value::String(directory));
     }
-    // Keep auxiliary model usage and ACP state separate from the conversation.
     let session_id = format!("session-title:{}", uuid::Uuid::new_v4());
     user.session_id.clone_from(&session_id);
 
@@ -194,64 +161,14 @@ fn finalize_generated_title(output: &str) -> Result<String, String> {
     }
 }
 
-/// 根据会话内容生成标题
-///
-/// 该函数接收会话 ID 和内容，通过调用 LLM 生成简洁的会话标题。
-/// 支持指定模型；未指定模型时使用固定默认模型。
-///
-/// # 参数
-///
-/// - `session_id`: 会话唯一标识符，用于关联 LLM 调用上下文
-/// - `content`: 用于生成标题的原始内容（通常是会话的首条消息）
-/// - `preferred_model`: 可选的优先模型标识，格式支持：
-///   - 完整格式：`"provider/model"`（如 `"anthropic/claude-3-sonnet"`）
-///   - 简短格式：`"model"`（如 `"gpt-4"`，自动在各 provider 中查找）
-///
-/// # 返回值
-///
-/// - `Ok(String)`: 生成的标题，长度不超过 50 字符
-/// - `Err(String)`: 错误信息，可能原因包括：
-///   - 输入内容为空
-///   - 未找到可用的模型
-///   - LLM 调用失败
-///   - 生成的标题为空
-///
-/// # 示例
-///
-/// ```rust,ignore
-/// // 使用默认模型生成标题
-/// let title = generate_from_content(
-///     "sess-001".to_string(),
-///     "你好，请问如何配置环境变量？".to_string(),
-///     None,
-/// ).await?;
-///
-/// // 指定优先模型
-/// let title = generate_from_content(
-///     "sess-002".to_string(),
-///     "帮我分析这段代码的性能问题".to_string(),
-///     Some("openai/gpt-4".to_string()),
-/// ).await?;
-/// ```
-///
-/// # 实现细节
-///
-/// 1. **内容预处理**：截断过长内容（超过 200 字符），避免 LLM token 浪费
-/// 2. **模型解析与回退**：
-///    - 显式模型必须可用，短名称必须唯一
-///    - 未指定时使用当前目录的默认模型
-/// 3. **LLM 调用**：构造提示词并流式调用 LLM
-/// 4. **后处理**：截断过长标题（超过 50 字符），添加省略号
 pub async fn generate_from_content(
     session_id: String,
     content: String,
     preferred_model: Option<String>,
     acp_agent: Option<String>,
 ) -> Result<String, String> {
-    // 内容预处理：截断过长内容以节省 token 消耗
     let truncated = truncate_title_source(content);
 
-    // 空内容检查：避免无意义的 LLM 调用
     if truncated.trim().is_empty() {
         return Err("Empty title source".to_string());
     }
@@ -286,10 +203,6 @@ pub async fn generate_from_content(
     finalize_generated_title(&output)
 }
 
-/// 为会话中已持久化的用户消息生成标题。
-///
-/// 此路径优先使用同一提供商的小型模型，再回退到该消息实际使用的模型，避免改变
-/// 会话元数据的成本与路由语义。
 pub async fn generate_message_title(
     session_id: &str,
     user: crate::message::UserInfo,
@@ -342,7 +255,6 @@ pub async fn generate_first_response_title(
             context,
             Box::pin(generate_from_content(session_id.clone(), preview, preferred_model, None)),
         );
-        // The native, tool-free title prompt also serves conversations run through ACP.
         let title = match tokio::time::timeout(std::time::Duration::from_secs(30), generate).await {
             Ok(Ok(title)) => title,
             Ok(Err(_)) => {

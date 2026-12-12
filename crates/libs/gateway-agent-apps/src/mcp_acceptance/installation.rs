@@ -1,4 +1,3 @@
-//! Native installation fixtures used by host runtime integration tests.
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 use vw_agent_apps::apps::discovery::read::{self, LocalReadEnvironment};
 use vw_api_app_identity::{AppId, AppInstallation};

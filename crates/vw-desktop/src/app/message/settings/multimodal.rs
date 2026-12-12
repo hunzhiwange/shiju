@@ -1,4 +1,3 @@
-//! 领域更新效果的宿主持久化适配。
 use super::messages::*;
 use crate::app::{App, Message};
 use iced::Task;

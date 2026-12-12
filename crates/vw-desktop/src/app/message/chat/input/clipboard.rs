@@ -1,4 +1,3 @@
-//! 将会话剪贴板载荷映射到桌面消息。
 use super::super::{ChatMessage, ClipboardPastePayload};
 use crate::app::Message;
 use iced::Task;

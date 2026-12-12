@@ -1,5 +1,3 @@
-//! Session-scoped local file access for direct media turns.
-
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
@@ -28,7 +26,6 @@ pub(super) fn parse(query: &str) -> Result<(&str, Cow<'_, Path>), Code> {
         .strip_prefix("[DOCUMENT:")
         .and_then(|marker| marker.strip_suffix(']'))
         .ok_or(Code::UnsupportedMedia)?;
-    // Typed and dropped file mentions can reach the gateway inside a document marker.
     let path = match path.strip_prefix('@') {
         Some(mention) if mention.starts_with('"') => Cow::Owned(PathBuf::from(
             serde_json::from_str::<String>(mention).map_err(|_| Code::InvalidRequest)?,
@@ -97,7 +94,6 @@ pub(super) fn emit_result(
     cancel: &CancellationToken,
     emit: &mut impl FnMut(StreamEvent) -> bool,
 ) -> Result<(), String> {
-    // Keep the provider step inspectable without duplicating the media or its analysis.
     let raw = LlmRawArtifact::from_full_raw_rounds(
         turn_id,
         &[json!({

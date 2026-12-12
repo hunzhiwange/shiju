@@ -38,8 +38,6 @@ fn parse_table_segments_empty_returns_none() {
 
 #[test]
 fn parse_table_segments_escaped_pipe() {
-    // 转义管道不得拆分，必须留在同一片段内。
-    // Escaped pipe should NOT split — stays inside the segment.
     assert_eq!(parse_table_segments(r"| A \| B | C |"), Some(vec![r"A \| B", "C"]));
 }
 
@@ -83,11 +81,6 @@ fn is_table_header_line_valid() {
 fn is_table_header_line_all_empty_segments() {
     assert!(!is_table_header_line("| | |"));
 }
-
-// 以下测试覆盖 `FenceTracker` 状态转换。
-// -----------------------------------------------------------------------
-// FenceTracker tests
-// -----------------------------------------------------------------------
 
 #[test]
 fn fence_tracker_outside_by_default() {
@@ -142,12 +135,8 @@ fn fence_tracker_nested_shorter_marker_does_not_close() {
     let mut tracker = FenceTracker::new();
     tracker.advance("````sh");
     assert_eq!(tracker.kind(), FenceKind::Other);
-    // 围栏内更短的标记不能关闭围栏。
-    // Shorter marker inside should not close.
     tracker.advance("```");
     assert_eq!(tracker.kind(), FenceKind::Other);
-    // 长度匹配的标记应关闭围栏。
-    // Matching length closes.
     tracker.advance("````");
     assert_eq!(tracker.kind(), FenceKind::Outside);
 }
@@ -157,8 +146,6 @@ fn fence_tracker_mismatched_char_does_not_close() {
     let mut tracker = FenceTracker::new();
     tracker.advance("```sh");
     assert_eq!(tracker.kind(), FenceKind::Other);
-    // 波浪线标记不能关闭反引号围栏。
-    // Tilde marker should not close a backtick fence.
     tracker.advance("~~~");
     assert_eq!(tracker.kind(), FenceKind::Other);
     tracker.advance("```");
@@ -186,18 +173,11 @@ fn fence_tracker_close_with_trailing_content_does_not_close() {
     let mut tracker = FenceTracker::new();
     tracker.advance("```sh");
     assert_eq!(tracker.kind(), FenceKind::Other);
-    // 关闭标记后的额外内容会阻止关闭。
-    // Trailing content prevents closing.
     tracker.advance("``` extra");
     assert_eq!(tracker.kind(), FenceKind::Other);
     tracker.advance("```");
     assert_eq!(tracker.kind(), FenceKind::Outside);
 }
-
-// 以下测试覆盖围栏辅助函数。
-// -----------------------------------------------------------------------
-// Fence helper function tests
-// -----------------------------------------------------------------------
 
 #[test]
 fn parse_fence_marker_backtick() {
@@ -224,11 +204,11 @@ fn parse_fence_marker_not_fence() {
 
 #[test]
 fn is_markdown_fence_info_basic() {
-    assert!(is_markdown_fence_info("```md", /*marker_len*/ 3));
-    assert!(is_markdown_fence_info("```markdown", /*marker_len*/ 3));
-    assert!(is_markdown_fence_info("```MD", /*marker_len*/ 3));
-    assert!(!is_markdown_fence_info("```rust", /*marker_len*/ 3));
-    assert!(!is_markdown_fence_info("```", /*marker_len*/ 3));
+    assert!(is_markdown_fence_info("```md", 3));
+    assert!(is_markdown_fence_info("```markdown", 3));
+    assert!(is_markdown_fence_info("```MD", 3));
+    assert!(!is_markdown_fence_info("```rust", 3));
+    assert!(!is_markdown_fence_info("```", 3));
 }
 
 #[test]

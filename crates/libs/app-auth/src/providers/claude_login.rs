@@ -1,4 +1,3 @@
-//! Login transaction coordinated with the Claude file transaction, never an account database.
 use super::live::{commit::ProviderTransactions, write_guard::WriteError};
 use crate::auth::{
     claude_keychain::ClaudeKeychain,
@@ -53,7 +52,6 @@ fn checkpoint(phase: LoginPhase) {
         std::process::exit(86);
     }
 }
-/// Configuration-only operations must not bypass the login owner's unfinished journal.
 pub fn configuration_has_pending_login(
     guard: &super::live::write_guard::AppWriteGuard,
 ) -> Result<bool, WriteError> {
@@ -68,7 +66,6 @@ const ACCOUNT_KEYS: &[&str] = &[
     "trustedDeviceEnrolledAfterRefusalAtMs",
     "cloudSessionsOauth",
 ];
-/// Secret material stays on the execution host, without Debug or wire serialization.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoginMaterial {
     secret: Option<Value>,
@@ -99,7 +96,6 @@ pub struct LoginHost {
     target_locks: std::sync::Mutex<Vec<CliLock>>,
 }
 impl LoginHost {
-    /// The administrator-authorized HOME, never a request path. Lock covers login and file commit.
     pub fn open(home: &Path) -> Result<Self, WriteError> {
         let directory = Directory::open(&home.join(".claude"))?;
         let lock = directory.lock()?;
@@ -149,7 +145,6 @@ impl LoginHost {
         checkpoint(LoginPhase::Profile);
         Ok(())
     }
-    /// A shared HOME must never let a different executor consume this login intent.
     pub fn journal_matches_host(&self, tx: &ProviderTransactions) -> Result<bool, WriteError> {
         self.default
             .read(JOURNAL)?
@@ -181,8 +176,6 @@ impl LoginHost {
                 .is_some_and(|op| op == journal.operation)
         };
         let current = self.material(keychain)?;
-        // Each physical write can survive independently, including during rollback.
-        // The effective secret alone cannot distinguish an absent fallback from a later login.
         let Journal { before, after, .. } = &journal;
         let known_keychain =
             current.keychain == before.keychain || current.keychain == after.keychain;
@@ -198,7 +191,6 @@ impl LoginHost {
             {
                 return Err(WriteError::Conflict);
             }
-            // Settle the provider intent first so the durable state decides the direction.
             return Err(WriteError::Recovered);
         }
         let state = tx.state(AppId::Claude)?;
@@ -220,7 +212,6 @@ impl LoginHost {
     ) -> Result<Option<String>, WriteError> {
         self.begin_snapshot(tx, tenant, target, keychain, SnapshotAction::CheckOut, archive)
     }
-    /// Verify the scoped login identity under the native account locks.
     pub fn begin_managed(
         &self,
         tx: &ProviderTransactions,
@@ -240,8 +231,6 @@ impl LoginHost {
         )
     }
 
-    /// Install new sign-in material only if this managed account already owns the live slot.
-    /// The caller holds the account lease, as for a provider-bound checkout.
     pub fn replace_live(
         &self,
         tx: &ProviderTransactions,
@@ -255,7 +244,6 @@ impl LoginHost {
         {
             return Ok(false);
         }
-        // The snapshot is complete. Unlike checkout, no provider publication is required.
         self.default.write(JOURNAL, None)?;
         #[cfg(test)]
         checkpoint(LoginPhase::Cleared);
@@ -310,7 +298,6 @@ impl LoginHost {
         if action != SnapshotAction::ReplaceLive {
             archive(&before)?;
         }
-        // Archival can wait for the OS. Never overwrite a login rotated in that interval.
         if self.material(keychain)? != before || read_target()? != account {
             return Err(WriteError::Conflict);
         }
@@ -334,8 +321,6 @@ impl LoginHost {
         #[cfg(test)]
         checkpoint(LoginPhase::Journal);
         if let Err(error) = self.install(keychain, &journal.after) {
-            // A rejected keychain write can leave everything intact. Avoid a second
-            // write to the rejected destination when no rollback is needed.
             if self.material(keychain).is_ok_and(|current| current == journal.before) {
                 let _ = self.default.write(JOURNAL, None);
             } else {

@@ -1,7 +1,3 @@
-//! JSON5 configuration edits over original token byte spans.
-//! Reuses the JSONC reconciliation algorithm, with JSON5 tokenization and serde
-//! decoding. Original tokens (including NaN, escapes and quote styles) are never
-//! reprinted: only changed values are serialized as JSON, a JSON5 subset.
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -14,17 +10,12 @@ pub enum PatchError {
 
 #[derive(Default)]
 pub struct JsonPatch {
-    /// Explicit targets win over remove; missing object ancestors are created.
     pub set: Vec<(Vec<String>, Value)>,
     pub remove: Vec<Vec<String>>,
-    /// Write only absent keys. Existing null is a value, not absence.
     pub seed: Vec<(Vec<String>, Value)>,
 }
 
 impl JsonPatch {
-    /// Pure preparation: callers own file selection, authorization, locks and commit.
-    /// Missing files start as {}; existing empty/malformed files are rejected.
-    /// Errors never return partial output or include configuration payloads.
     pub fn apply(&self, pre: Option<&[u8]>) -> Result<Vec<u8>, PatchError> {
         let mut source = pre.unwrap_or(b"{}").to_vec();
         parse(&source)?;
@@ -54,13 +45,11 @@ impl JsonPatch {
     }
 }
 
-/// Read the same validated JSON5 object used by byte-preserving edits.
 pub fn object_value(source: &[u8]) -> Result<Value, PatchError> {
     parse(source)?;
     semantic(source)
 }
 
-/// Replace one root member, retaining trivia inside compatible objects and arrays.
 #[cfg(target_os = "macos")]
 pub fn replace_member_preserving_trivia(
     source: &[u8],
@@ -84,7 +73,6 @@ pub fn replace_member_preserving_trivia(
     Ok(result)
 }
 
-/// Reconcile an entire root object while retaining file and value trivia.
 #[cfg(target_os = "macos")]
 pub fn replace_object_preserving_trivia(
     source: &[u8],
@@ -166,7 +154,6 @@ fn reconcile_array(
         let comma = masked[pos] == b',';
         if let Some(next) = desired.get(index) {
             result.extend(reconcile(source, masked, &child, old, next)?);
-            // Insert a new separator before trailing trivia (which may be a line comment).
             if !comma && index + 1 < desired.len() {
                 result.push(b',');
             }
@@ -194,7 +181,6 @@ fn reconcile_array(
 struct Node {
     start: usize,
     end: usize,
-    // None distinguishes scalar/array values from an empty object.
     members: Option<Vec<Member>>,
 }
 
@@ -211,16 +197,12 @@ fn skip(bytes: &[u8], pos: &mut usize) {
     }
 }
 
-// Mask trivia using the JSON5 tokenizer, retaining byte offsets even for
-// Unicode whitespace and comments inside/around single-quoted strings.
 fn masked(source: &[u8]) -> Result<Vec<u8>, PatchError> {
     let tokens = json_five::tokenize_rt_bytes(source).map_err(|_| PatchError::Parse)?;
     let mut bytes = source.to_vec();
     for (start, kind, end) in tokens.tok_spans {
         use json_five::tokenize::TokType::*;
         if matches!(kind, Whitespace | BlockComment | LineComment) {
-            // json-five 0.3.1 reports a block comment's closing slash as its
-            // end offset, unlike the exclusive offsets of other tokens.
             let end = if kind == BlockComment { end + 1 } else { end };
             bytes[start..end].fill(b' ');
         }
@@ -233,7 +215,7 @@ fn semantic(bytes: &[u8]) -> Result<Value, PatchError> {
 }
 
 fn without_trailing_commas(bytes: &[u8]) -> Vec<u8> {
-    bytes.to_vec() // JSON5 decoding accepts trailing commas directly.
+    bytes.to_vec()
 }
 
 fn parse(source: &[u8]) -> Result<Node, PatchError> {
@@ -243,8 +225,6 @@ fn parse(source: &[u8]) -> Result<Node, PatchError> {
     node(source, &mut 0)
 }
 
-/// Called after JSON5 syntax/depth validation. Token spans refer to the original
-/// source; no formatter can normalize a non-target number, string or comment.
 fn node(bytes: &[u8], pos: &mut usize) -> Result<Node, PatchError> {
     let offset = *pos;
     let tokens = json_five::tokenize_bytes(&bytes[offset..]).map_err(|_| PatchError::Parse)?;
@@ -272,8 +252,6 @@ fn token_node(
                 let (key_start, _, key_end) = tokens.get(*cursor).ok_or(PatchError::Parse)?;
                 let key_start = key_start + offset;
                 let key_end = key_end + offset;
-                // Deserialize a one-member object to decode identifier/string
-                // escapes consistently, so escaped duplicate keys are rejected.
                 let mut key_source = vec![b'{'];
                 key_source.extend_from_slice(&source[key_start..key_end]);
                 key_source.extend_from_slice(b":null}");
@@ -287,7 +265,7 @@ fn token_node(
                 if !keys.insert(key.clone()) {
                     return Err(PatchError::Shape);
                 }
-                *cursor += 2; // key and validated colon
+                *cursor += 2;
                 let value = token_node(source, tokens, cursor, offset)?;
                 let comma = if matches!(tokens.get(*cursor).map(|t| &t.1), Some(Comma)) {
                     let comma = tokens[*cursor].0 + offset;
@@ -343,7 +321,6 @@ fn edit(
             }
             if let Some(value) = value {
                 if !seed {
-                    // Semantic no-ops keep escaped strings/numbers and inner comments.
                     let old = masked(&source[member.value.start..member.value.end])?;
                     let strict = without_trailing_commas(&old);
                     let old: Value = semantic(&strict).map_err(|_| PatchError::Parse)?;
@@ -358,7 +335,6 @@ fn edit(
                     source.remove(comma);
                 } else if index > 0 {
                     let comma = members[index - 1].comma.ok_or(PatchError::Parse)?;
-                    // Remove the value first so the earlier comma's offset stays valid.
                     source.drain(member.start..member.value.end);
                     source.remove(comma);
                     return Ok(());
@@ -383,7 +359,6 @@ fn edit(
         if trailing {
             insertion.push(b',');
         }
-        // Insert after existing trivia so comments are never duplicated or consumed.
         source.splice(current.end - 1..current.end - 1, insertion);
         if let Some(last) = members.last().filter(|member| member.comma.is_none()) {
             source.insert(last.value.end, b',');

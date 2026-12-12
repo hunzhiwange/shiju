@@ -1,4 +1,3 @@
-//! JSON 请求兼容转发。
 #[cfg(test)]
 use serde::{Serialize, de::DeserializeOwned};
 #[cfg(test)]

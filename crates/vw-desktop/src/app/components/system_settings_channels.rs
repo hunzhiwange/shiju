@@ -1,5 +1,3 @@
-//! 通道设置页的桌面状态投影与交互消息映射。
-
 mod basic_channels;
 mod common;
 mod enterprise_channels;

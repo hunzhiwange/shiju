@@ -1,6 +1,3 @@
-//! 验证工具选择器的查询匹配、作用域标签、尺寸限制与主题对比度。
-//! 搜索 fixture 混合空白、大小写和多个字段，确保命中规则宽松但预览尺寸受控。
-
 use super::selector_fixture::SelectorFixture as App;
 use super::selector_fixture::session_tool_selector_popover;
 use desktop_chat_tools::state::{SessionToolGroup, SessionToolSelectorTab};
@@ -255,7 +252,6 @@ async fn render_selector_icons(theme: Theme, click: bool) {
         (SessionToolSelectorTab::Tools, 1),
         (SessionToolSelectorTab::Skills, 1),
     ] {
-        // Selecting an agent resets context; seed each tab independently.
         if !app.current_session_runtime().tool_selector.is_manual_tool_selected("memory_store") {
             app.current_session_runtime_mut().tool_selector.toggle_manual_tool("memory_store");
         }

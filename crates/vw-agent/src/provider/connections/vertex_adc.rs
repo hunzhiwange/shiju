@@ -1,9 +1,3 @@
-//! Gateway-only Vertex ADC. The operator configures SHIJU_VERTEX_ADC_GRANTS as
-//! a JSON array of allowed platform_id, company_id, user_id, project, location,
-//! service_account and models. The ADC identity must be allowed to mint short-lived
-//! tokens for each listed service account. Anthropic and Model Garden availability
-//! is also enforced by Vertex for the selected project, region and model.
-
 use std::{path::PathBuf, process::Stdio, time::Duration};
 
 use gateway_provider::{SelectedConnection, VertexAdcBinding};

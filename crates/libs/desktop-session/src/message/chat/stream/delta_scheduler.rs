@@ -1,7 +1,3 @@
-//! 与 UI 解耦的流式文本帧调度器。
-//!
-//! 调度器只负责有界地释放事件；调用者负责提供单调递增的毫秒时间戳，并把输出应用到 UI。
-
 use std::collections::{HashMap, VecDeque};
 
 const ACTIVE_FRAME_INTERVAL_MS: u64 = 16;
@@ -10,7 +6,6 @@ const TARGET_CHARS_PER_FRAME: usize = 24;
 const MAX_BACKLOG_MS: u64 = 500;
 const MAX_CATCHUP_FRAMES: usize = 8;
 
-/// 标识一条会话内的活动流，避免不同回复共享缓冲区。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StreamItemKey {
     session_id: String,
@@ -23,7 +18,6 @@ impl StreamItemKey {
     }
 }
 
-/// 必须等候先前文本排空的终态。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
     Completed,
@@ -31,7 +25,6 @@ pub enum TerminalEvent {
     Error(String),
 }
 
-/// 进入调度器的事件。替换事件保留结构，不与文本拼接。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamDelta {
     Text(String),
@@ -39,7 +32,6 @@ pub enum StreamDelta {
     Terminal(TerminalEvent),
 }
 
-/// 已满足释放条件、可由调用者按顺序应用的事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScheduledDelta {
     Text(String),
@@ -91,7 +83,6 @@ struct ItemState {
     last_text_release_ms: Option<u64>,
 }
 
-/// 按会话和 item 隔离缓冲区的确定性调度状态机。
 #[derive(Debug, Default)]
 pub struct DeltaScheduler {
     items: HashMap<StreamItemKey, ItemState>,

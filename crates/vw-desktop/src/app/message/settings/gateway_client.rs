@@ -1,4 +1,3 @@
-//! 网关客户端持久化及跨域连接切换编排。
 use crate::app::{App, Message, update_gateway_client_config};
 use iced::Task;
 use super::messages::{SettingsMessage};

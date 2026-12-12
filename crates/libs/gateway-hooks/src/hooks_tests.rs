@@ -1,5 +1,3 @@
-// 覆盖钩子信任变更、运行时重载及审计数据脱敏。
-
 use super::*;
 use crate::app::agent::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
 use crate::app::agent::hooks::build_hook_runtime;
@@ -133,8 +131,6 @@ async fn mutate(app: &axum::Router, path: &str, plugin_id: &str, hook_hash: &str
         .status()
 }
 
-// 审计响应只检查必要元数据，明确禁止把钩子参数或敏感载荷回传给客户端。
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 #[tokio::test]
 async fn hook_trust_rejects_stale_or_unknown_hash() {
     let root = tempfile::tempdir().expect("temp dir");

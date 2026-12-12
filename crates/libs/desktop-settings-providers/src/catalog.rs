@@ -1,5 +1,3 @@
-//! 搜索模型供应商目录，并用稳定的供应商 ID 打开连接或加入热门。
-
 mod discovery;
 pub use discovery::methods as discovery_methods;
 mod metadata_fill;
@@ -192,11 +190,9 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
     let card = settings_modal_card(column![header, search, body].spacing(14).height(Length::Fill))
         .width(Length::Fixed(900.0))
         .height(Length::Fixed(520.0));
-    // The modal overlay already reserves the outer window inset.
     Some((close, container(card).into()))
 }
 
-/// Show the service catalog for a saved application provider.
 pub fn deployments<'a>(
     form: &'a desktop_provider_apps::state::model_catalog::CatalogForm,
     generation: u64,

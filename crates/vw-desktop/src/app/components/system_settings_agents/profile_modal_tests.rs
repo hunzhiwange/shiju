@@ -1,4 +1,3 @@
-//! Host contracts: settings update dispatch, persisted/draft projection, ACP directory refresh and actual modal rendering.
 use crate::app::{
     App,
     message::settings::{AgentsMessage, SettingsMessage},
@@ -42,7 +41,6 @@ async fn settings_tabs_capabilities_appearance_profile() {
     use crate::app::state::{AGENT_DETAIL_BASIC_TAB, AGENT_DETAIL_IDENTITY_TAB};
 
     fn view(app: &App) -> iced::Element<'_, Message> {
-        // A uniform surface keeps the underlying page from tinting the translucent card.
         let base = iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill);
         super::profile_modal::overlay(app, base.into())
     }

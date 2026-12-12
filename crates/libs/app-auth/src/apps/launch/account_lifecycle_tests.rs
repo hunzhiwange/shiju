@@ -82,7 +82,6 @@ fn cc_apps_account_launch_isolation_managed_claude_directory_survives_session() 
             )
             .is_err()
     );
-    // An opaque path minted for one scope cannot be rebound to another scope.
     let before = std::fs::read_dir(root.path()).unwrap().count();
     assert!(
         store
@@ -177,7 +176,6 @@ fn cc_apps_account_launch_isolation_credential_lease_serializes_processes_and_re
 fn cc_apps_account_launch_isolation_agy_bound_account_refused_without_global_keychain_side_effects()
 {
     let root = private_root();
-    // A boundary sentinel stands in for existing host state; the implementation never opens security.
     std::fs::write(root.path().join("host-keychain-sentinel"), "unchanged-fixture").unwrap();
     let program = root.path().join("agy");
     executable(&program, "#!/bin/sh\nprintf 'incorrectly-started' > launched\n");

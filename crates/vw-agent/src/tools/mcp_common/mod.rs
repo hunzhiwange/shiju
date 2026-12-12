@@ -1,8 +1,3 @@
-//! MCP 工具共享辅助模块。
-//!
-//! 本模块封装 MCP server 配置加载、传输连接、server 元信息序列化以及资源内容
-//! 规范化输出逻辑。上层工具通过这些函数保持一致的连接生命周期与 JSON 返回结构。
-
 use crate::app::agent::config::schema::{Config, ConfigExt};
 use crate::plugins::{
     PluginDiscoveryOptions, merge_enabled_plugin_mcp_servers, plugin_mcp_discovery_options,
@@ -30,10 +25,7 @@ mod wire_stdio;
 #[cfg(not(target_arch = "wasm32"))]
 use wire_stdio::ProbeChild;
 
-/// 加载会话项目的 ACP 配置，无项目上下文时使用进程工作目录。
-/// 合并默认值和本地配置；目录读取或配置解析失败时返回错误。
 pub async fn load_resolved_acp_config() -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
-    // The plugin snapshot is admitted against the request root for the entire turn.
     let session_root = crate::tools::current_tool_use_context().and_then(|context| context.root_path());
     let workspace = match session_root {
         Some(root) => root,
@@ -42,18 +34,15 @@ pub async fn load_resolved_acp_config() -> anyhow::Result<acp_config::ResolvedAc
     load_resolved_acp_config_from(workspace).await
 }
 
-/// 从 `cwd` 的项目级 `.vwacprc.json` 加载配置并合并默认值；加载或解析失败时返回错误。
 pub async fn load_resolved_acp_config_from(
     cwd: impl AsRef<Path>,
 ) -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
     load_resolved_mcp_config(cwd.as_ref(), None).await
 }
 
-/// Native tool discovery uses the project established at the request boundary.
 pub(crate) fn load_resolved_runtime_mcp_config_from(
     cwd: &Path,
 ) -> impl Future<Output = anyhow::Result<acp_config::ResolvedAcpxConfig>> + '_ {
-    // Capture the project before the toolset's synchronous bridge changes threads.
     let project_id = crate::project::instance::project()
         .filter(|_| {
             crate::tools::current_tool_use_context()
@@ -155,8 +144,6 @@ fn agent_mcp_config_values(config: &Config) -> mcp_client::resolution::McpConfig
     }
 }
 
-/// 为指定 MCP server 建立 peer，所有请求须在回调及 peer 生命周期内完成。
-/// 返回回调结果；传输、连接、握手或回调失败时传播错误。
 pub async fn with_server_peer<T>(
     server: &McpServer,
     f: impl for<'a> FnOnce(
@@ -212,7 +199,6 @@ pub(crate) fn runtime_stdio_cwd(
     Ok(cwd)
 }
 
-/// The owner runs this handshake on a durable runtime, separate from synchronous tool bridges.
 pub(crate) async fn open_server_peer(
     server: McpServer,
     timeout: Duration,
@@ -229,7 +215,6 @@ pub(crate) async fn open_server_peer(
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use wire_http::ConnectionCheckCleanup;
 
-/// Open a short-lived peer for an explicit catalog check, with no session privileges.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn open_connection_check_peer(
     server: McpServer,

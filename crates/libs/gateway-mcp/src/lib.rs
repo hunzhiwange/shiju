@@ -1,5 +1,3 @@
-//! MCP inspection and host-bound application calls.
-
 #[derive(Debug, Clone)]
 pub struct GatewayMcpClient {
     transport: gateway_http::GatewayTransport,

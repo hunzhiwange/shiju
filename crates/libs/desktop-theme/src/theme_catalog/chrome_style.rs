@@ -1,14 +1,10 @@
-//! 从活动主题 `ThemeChrome` 与 palette 解析控件覆盖色。
-
 use iced::Color;
 use iced::Theme;
 
 use super::model::{ThemeChrome, parse_rrggbb};
 
-/// 存在窗口壁纸且未显式设置分区 alpha 时的默认面板透明度。
 pub const DEFAULT_WALLPAPER_PANEL_ALPHA: f32 = 184.0 / 255.0;
 
-/// 已解析的控件皮肤覆盖；字段为 `None` 表示沿用默认样式推导。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChromeStyleOverrides {
     pub input_bg: Option<Color>,
@@ -19,13 +15,9 @@ pub struct ChromeStyleOverrides {
     pub button_bg: Option<Color>,
     pub button_text: Option<Color>,
     pub radius_px: Option<f32>,
-    /// 消息区/聊天外壳透明度（0.0–1.0）；兼容旧 `panel_alpha` 回退。
     pub panel_alpha: Option<f32>,
-    /// 聊头顶栏透明度（0.0–1.0）。
     pub chat_header_alpha: Option<f32>,
-    /// 输入卡透明度（0.0–1.0）。
     pub chat_input_alpha: Option<f32>,
-    /// 聊头顶栏半透明色（有壁纸/显式 alpha 时合成）。
     pub chat_header_bg: Option<Color>,
 }
 
@@ -52,14 +44,12 @@ fn resolve_zone_alpha(
     }
 }
 
-/// 浅色工作区软底，避免纯白聊天壳在浅灰工作区上过于突兀。
 const LIGHT_SOFT_PANEL: Color = Color::from_rgb8(248, 250, 252);
 
 fn is_dark_background(background: Color) -> bool {
     background.r + background.g + background.b < 1.5
 }
 
-/// 浅色主题面板底：向软 slate 混合，保留有色浅底的色调；深色原样返回。
 fn soft_panel_base(background: Color) -> Color {
     if is_dark_background(background) {
         return background;
@@ -73,7 +63,6 @@ fn soft_panel_base(background: Color) -> Color {
 }
 
 fn default_input_surface(palette: &iced::theme::Palette) -> Color {
-    // 浅色用 palette.background（偏白）相对软面板抬升；深色同底。
     palette.background
 }
 
@@ -81,21 +70,16 @@ fn default_panel_surface(palette: &iced::theme::Palette) -> Color {
     soft_panel_base(palette.background)
 }
 
-/// 内容面板表面：浅色主题软化纯白，深色跟随 `palette.background`。
 pub fn panel_surface_color(theme: &Theme, alpha: f32) -> Color {
     with_alpha(soft_panel_base(theme.palette().background), Some(alpha))
 }
 
-/// 输入卡表面：深色用 `background.weak` 抬升；浅色用底色（避免 weak 偏深灰）。
 pub fn input_surface_color(theme: &Theme, alpha: f32) -> Color {
     let ext = theme.extended_palette();
     let base = if ext.is_dark { ext.background.weak.color } else { theme.palette().background };
     with_alpha(base, Some(alpha))
 }
 
-/// 将 `ThemeChrome` 解析为运行时覆盖色。
-///
-/// 若只设置了输入背景而未设置文字色，回退到 `palette.text` 以保证可读性。
 pub fn resolve_chrome_style(
     chrome: &ThemeChrome,
     palette: &iced::theme::Palette,
@@ -103,9 +87,6 @@ pub fn resolve_chrome_style(
     resolve_chrome_style_with_wallpaper(chrome, palette, false)
 }
 
-/// 解析 chrome；`has_wallpaper` 为真时，对未显式配色的聊天表面填充默认可调透明度。
-///
-/// 透明度优先级：分区专用 alpha → 全局 `panel_alpha` → 有壁纸时默认半透明。
 pub fn resolve_chrome_style_with_wallpaper(
     chrome: &ThemeChrome,
     palette: &iced::theme::Palette,
@@ -165,7 +146,6 @@ pub fn resolve_chrome_style_with_wallpaper(
     }
 }
 
-/// 从可选 chrome 与主题解析覆盖；无 chrome 或空 chrome 时返回全 `None`。
 pub fn resolve_chrome_style_from_theme(
     chrome: Option<&ThemeChrome>,
     theme: &Theme,
@@ -176,9 +156,6 @@ pub fn resolve_chrome_style_from_theme(
     }
 }
 
-/// 从活动皮肤快照解析覆盖；存在窗口壁纸或分区图时应用默认/显式面板透明度。
-///
-/// 分区背景图由 `with_panel_background` 叠在对应表面底层；本函数负责半透明色层。
 pub fn resolve_chrome_style_from_skin(
     skin: Option<&super::ActiveThemeSkin>,
     theme: &Theme,

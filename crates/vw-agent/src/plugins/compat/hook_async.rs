@@ -1,2 +1,1 @@
-//! Compatibility export; implementation belongs to plugin-hooks.
 pub use plugin_hooks::hook_async::*;

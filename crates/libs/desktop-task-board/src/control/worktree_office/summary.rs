@@ -31,7 +31,6 @@ pub(super) fn worktree_summary<'a>(
         .map(|&(label, count, tone)| metric(i18n.__(label), count, tone, 28))
         .collect();
 
-    // 将占比换算成布局支持的整数权重。
     let total = counts.iter().map(|(_, count, _)| *count as f64).sum::<f64>();
     let mut capacity = row![].spacing(3).width(Length::Fill);
     for (_, count, tone) in counts.into_iter().filter(|(_, count, _)| *count > 0) {

@@ -1,4 +1,3 @@
-//! Explicit, user-triggered system language-server installation.
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static INSTALLING: AtomicBool = AtomicBool::new(false);
@@ -43,7 +42,6 @@ impl Server {
     }
 }
 
-/// Identify installed servers using the same executable resolution as the editor.
 pub async fn detect_installed() -> Vec<Server> {
     let resolved = tokio::task::spawn_blocking(|| {
         Server::ALL
@@ -67,7 +65,6 @@ pub async fn detect_installed() -> Vec<Server> {
 
     let mut installed = Vec::new();
     for (server, program) in resolved {
-        // rustup may provide a proxy even when the component is missing.
         if server == Server::Rust {
             let mut probe = tokio::process::Command::new(program);
             #[cfg(windows)]
@@ -93,7 +90,6 @@ pub async fn detect_installed() -> Vec<Server> {
     installed
 }
 
-/// Run only fixed package-manager arguments; never invoke a shell or elevate privileges.
 pub async fn install(server: Server) -> Result<(), desktop_i18n::format::Message> {
     use desktop_i18n::format::Message;
     if matches!(server, Server::Lua) && !cfg!(target_os = "macos") {

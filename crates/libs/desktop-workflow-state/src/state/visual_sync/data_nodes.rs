@@ -1,4 +1,3 @@
-//! Node-specific visual draft serialization.
 use super::*;
 
 pub(super) fn apply(

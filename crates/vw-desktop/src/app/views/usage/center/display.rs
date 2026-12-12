@@ -1,4 +1,3 @@
-//! Desktop composition for the usage display panel.
 use crate::app::{App, Message, message::ViewMessage};
 pub use desktop_usage::center::display::{Event, State};
 use desktop_usage::center::{Outcome, display as domain};

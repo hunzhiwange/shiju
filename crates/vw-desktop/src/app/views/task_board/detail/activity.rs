@@ -149,8 +149,6 @@ pub(super) fn view<'a>(
     let mut last_day = None;
     let selection = TextBlock::default();
     let mut order = DefaultHasher::new();
-    // Iced diffs keyed children directly, even when their widget types change.
-    // A column keeps each entry root stable and checks the tag of its content.
     let mut timeline = keyed_column([]).spacing(6).width(Length::Fill);
     for entry in &entries {
         let timestamp = entry.timestamp();

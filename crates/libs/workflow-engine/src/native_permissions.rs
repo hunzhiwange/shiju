@@ -1,5 +1,3 @@
-//! 原生工作流工具的会话能力范围检查。
-
 use serde_json::Value;
 
 pub fn check_allowed(name: &str, allowed: Option<&Value>) -> Result<(), String> {

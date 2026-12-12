@@ -1,4 +1,3 @@
-//! Playback-only worker. It never opens capture or reads chat/session state.
 use super::playback::{Playback, PlaybackError};
 use iced::futures::StreamExt;
 use std::{
@@ -84,8 +83,6 @@ impl Drop for Preview {
     fn drop(&mut self) {
         if let Some(cancel) = &self.local_cancel {
             cancel.cancel();
-            // Do not join a macOS synthesis worker from the UI/main run loop.
-            // Its token stops synthesis and the existing bounded playback worker.
             self.worker.take();
             return;
         }
@@ -113,7 +110,6 @@ async fn play<S>(
             return Err("音色试听过长。".into());
         }
         pending.extend(chunk);
-        // Pace against the actual output callback; never overflow the two-second ring.
         while pending.len() >= 960 {
             if submitted.saturating_sub(playback.played_ms() * 24) > 24000 {
                 tokio::time::sleep(Duration::from_millis(20)).await;

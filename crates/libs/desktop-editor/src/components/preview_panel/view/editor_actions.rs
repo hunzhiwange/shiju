@@ -1,4 +1,3 @@
-//! Public editor actions; events use the existing preview save and undo pipeline.
 use super::Message;
 use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 

@@ -531,7 +531,6 @@ async fn cc04_claude_committed_exclusives_survive_catalog_edits_until_switch_cle
     let f = Fixture::new().await;
     let tenant = TenantScope::new("p", "a").unwrap();
     let store = GatewaySettingsStore::new(f.db.clone()).unwrap();
-    // Existing saved rows are consumed by the same projection adapter, not a second storage owner.
     store.upsert(&tenant,"app_providers.records","\"claude\":legacy",&json!({"name":"Legacy","settingsConfig":{"env":{"ANTHROPIC_BASE_URL":"https://legacy.example","ANTHROPIC_AUTH_TOKEN":"fake-legacy","CLAUDE_CODE_DISABLE_ARTIFACT":"1"}}}).to_string()).unwrap();
     assert_eq!(
         gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_provider_switch("legacy", &f.target(), TOKEN).await.unwrap().live,

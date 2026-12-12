@@ -1,4 +1,3 @@
-//! 桌面只负责知识工作台的状态注入与跨域消息映射。
 use crate::app::{App, Message};
 use desktop_expert_hub::views::knowledge_workspace::{self as workspace, ViewInput};
 pub fn view(app: &App) -> iced::Element<'_, Message> {

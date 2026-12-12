@@ -62,7 +62,6 @@ fn acp_platform_registry_contract_rejects_unreviewed_installed_entries() {
 
 const FIXTURE_AGENT: &str = "fixture";
 const FIXTURE_ENTRY: &[u8] = b"#!/bin/sh\nexit 0\n";
-// Local gzip tar archives with one executable, a symlink or a traversal member.
 const FIXTURE_ARCHIVE: &str = "1f8b08000000000002ffedcd310ac2400004c0abf38a041f90331ee63d0a11afb1482e90e77ba411ec15c49966976df696b7b2ce53f8a4589d53dab37acf1887e3abeffb784a636863f882752997b95e86ff74e8fa6b7ef4cbbd99b65cdad8040000000000000000007ec113a0b9850000280000";
 const SYMLINK_ARCHIVE: &str = "1f8b08000000000002ffedce410a83301404d01cc513d8a60ded79042db82a98043cbec1a5ae5d08ef31307ff7e737afa52e53b8d2b3f9a4b47773ecf31de3fb1b43f7eafb47cbbf963c8f574dacb90c4b7b1f000000000000000000e03e36be4cbd7600280000";
 const TRAVERSAL_ARCHIVE: &str = "1f8b08000000000002ffedcdb10ac2300004d0ccfd8a8a7b13a5d5efb158308b8249c1cfb77411dc15c4f7963b6eb9ae8bb7b9967c9ec2c7a4c5a1efd75cbc674afbddabaffb7118526853f882b9d4d37db90cff69bb8963bec67269a647ae6d6a02000000000000000000bfe009559babe500280000";

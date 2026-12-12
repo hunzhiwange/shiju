@@ -29,7 +29,6 @@ pub async fn configure(
 #[cfg(test)]
 mod tests;
 
-/// Revoke the previous account's model credential before accepting another account.
 pub fn reset_credentials(
     path: &std::path::Path,
     state: &mut crate::provider_state::ProviderSettingsState,
@@ -47,7 +46,6 @@ pub fn reset_credentials(
     Ok(())
 }
 
-/// Preserve the current generation across delayed model-credential retries.
 pub fn retry_task(generation: u64) -> iced::Task<u64> {
     iced::Task::perform(
         async { tokio::time::sleep(std::time::Duration::from_secs(10)).await },

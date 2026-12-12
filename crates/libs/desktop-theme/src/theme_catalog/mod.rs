@@ -1,7 +1,3 @@
-//! 自定义主题定义、本地磁盘仓库与 Iced Theme 转换。
-//!
-//! 仅覆盖 Iced Palette 六色与本地 JSON 持久化，不包含市场、支付或布局特效。
-
 mod active;
 mod assets;
 mod chrome_style;

@@ -1,4 +1,3 @@
-//! Request-owned Linux views. No host workspace is mounted into the child.
 use super::process::{failure, private_directory_in};
 use crate::server::BackendError;
 use acp_host_io::isolated_stdio::{
@@ -15,7 +14,6 @@ use std::{
 use tokio::process::Command;
 
 pub(super) struct Lease {
-    // Stop forwarding before deleting its socket and staged inputs.
     pub relay: Option<PrivateStdioRelay>,
     pub workspace: PathBuf,
     pub skills: PathBuf,
@@ -237,7 +235,6 @@ impl Lease {
     }
 
     pub fn workspace_tool(&self, name: &str, args: &serde_json::Value) -> bool {
-        // Writes use the current ACP Host FS; the engine view remains read-only.
         if matches!(name, "Write" | "Edit") {
             return args
                 .get("file_path")
@@ -335,8 +332,6 @@ pub(super) fn open_source_directory(path: &Path) -> Result<File, BackendError> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open("/")
         .map_err(failure)?;
-    // Walk through pinned directory descriptors so a replaced ancestor cannot
-    // redirect the read to a symlink target outside the approved workspace.
     for component in path.components().skip(1) {
         let Component::Normal(name) = component else {
             return Err(failure("invalid snapshot root"));
@@ -385,7 +380,6 @@ fn copy_directory(
             fs::DirBuilder::new().mode(0o700).create(&target).map_err(failure)?;
             copy_directory(input, &target, budget, count, depth + 1)?;
         } else if metadata.is_file() && metadata.nlink() == 1 {
-            // Bound reads even when an owner grows the source during copying.
             let mut output = OpenOptions::new()
                 .create_new(true)
                 .write(true)

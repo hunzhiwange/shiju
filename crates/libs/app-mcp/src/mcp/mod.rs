@@ -1,5 +1,3 @@
-//! Business rules for the managed MCP catalog.
-
 pub use app_mcp_catalog::{catalog, presets, validation};
 
 #[cfg(target_os = "macos")]
@@ -22,7 +20,6 @@ use {
 };
 use vw_api_app_identity::{AppId};
 
-/// Native adapter transport support for the gateway's execution platform.
 pub fn native_capability(app_id: AppId) -> McpAppCapability {
     use AppId::*;
     use McpSupport::{NotVerified, Supported, Unsupported};

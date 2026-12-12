@@ -1,5 +1,3 @@
-//! 版本字符串的解析与查询辅助。
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +7,6 @@ use serde_json::Value;
 
 pub const UNKNOWN_VERSION: &str = "0.0.0-unknown";
 
-/// Metadata of the calling application, rather than this extracted library.
 #[derive(Debug, Clone, Copy)]
 pub struct VersionSource {
     pub package_name: &'static str,

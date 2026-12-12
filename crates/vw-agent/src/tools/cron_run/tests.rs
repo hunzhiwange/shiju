@@ -1,4 +1,3 @@
-//! Real host execution and tenant context injected into the domain history matrix.
 use super::execute_job_now;
 use tool_cron::history_test_support as history;
 #[tokio::test]

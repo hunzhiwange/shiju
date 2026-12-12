@@ -1,4 +1,3 @@
-//! Endpoint probes share the authorized job SDK. Selecting never writes provider configuration.
 use gateway_app_diagnostics::GatewayAppDiagnosticsClient;
 use super::endpoint_state::*;
 use crate::diagnostics::model_state::ModelContext;
@@ -158,7 +157,6 @@ pub fn update(app: &mut Host<'_>, event: Event) -> Task<Message> {
             {
                 return Task::none();
             }
-            // Reuse the existing address-book form and SDK, retaining the provider draft underneath.
             *app.manage_custom = Some(state.context.provider.as_ref().to_owned());
             return Task::none();
         }

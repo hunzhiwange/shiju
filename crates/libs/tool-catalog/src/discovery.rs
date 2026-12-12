@@ -1,5 +1,3 @@
-//! Authorized tool snapshots and per-turn exposure, independent of registration.
-
 use super::ToolSpec;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -7,8 +5,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const DEFAULT_SEARCH_LIMIT: usize = 8;
 pub const MAX_SEARCH_LIMIT: usize = 32;
 
-/// Built only from the caller's authorized specs, never from the whole registry.
-/// Cloning the catalog shares schemas and the fitted index with the same snapshot.
 #[derive(Clone)]
 pub struct ToolDiscoveryCatalog {
     snapshot: Arc<CatalogSnapshot>,
@@ -22,8 +18,6 @@ struct CatalogSnapshot {
     average_length: f64,
 }
 
-// Bounded process-local cache. Only immutable authorized specifications/indexes
-// are shared; loaded IDs remain owned by each user turn.
 #[derive(Default)]
 struct CatalogCache {
     entries: VecDeque<(Vec<u8>, Arc<CatalogSnapshot>)>,
@@ -41,7 +35,6 @@ impl ToolDiscoveryCatalog {
     pub fn new(authorized_specs: Vec<ToolSpec>) -> Self {
         let mut specs = BTreeMap::new();
         for spec in authorized_specs {
-            // Preserve the first authorized definition of a stable ID.
             specs.entry(spec.id.clone()).or_insert(spec);
         }
         static CACHE: OnceLock<Mutex<CatalogCache>> = OnceLock::new();
@@ -53,8 +46,6 @@ impl ToolDiscoveryCatalog {
     }
 
     fn from_cache(specs: BTreeMap<String, ToolSpec>, cache: &mut CatalogCache) -> Self {
-        // Exact serialized full specifications form the authorization-directory
-        // fingerprint: no hash collision or omitted schema/security field can reuse it.
         let fingerprint = serde_json::to_vec(&specs).expect("tool specs serialize to JSON");
         if let Some(index) = cache.entries.iter().position(|(key, _)| *key == fingerprint) {
             let entry = cache.entries.remove(index).expect("matched cache entry");
@@ -102,7 +93,6 @@ impl ToolDiscoveryCatalog {
                     }
                 }
             }
-            // Stable IDs take precedence over aliases and local search vocabulary.
             exact_names.insert(spec.id.to_lowercase(), Arc::clone(spec));
             let source = match spec.source {
                 vw_api_tools::ToolSource::Builtin => "builtin",
@@ -153,7 +143,6 @@ impl ToolDiscoveryCatalog {
         })
     }
 
-    /// Only advertise names from this authorized catalog, never schemas or client IDs.
     pub fn deferred_builtin_names(&self) -> Vec<&str> {
         self.snapshot
             .documents
@@ -164,7 +153,6 @@ impl ToolDiscoveryCatalog {
             .collect()
     }
 
-    /// Authorized namespaces only, without materializing tool schemas.
     pub fn deferred_namespace_names(&self) -> Vec<&str> {
         self.snapshot
             .documents
@@ -175,7 +163,6 @@ impl ToolDiscoveryCatalog {
             .collect()
     }
 
-    /// Search only deferred, authorized tools; materialize schemas after ranking.
     pub fn search(
         &self,
         query: &str,
@@ -186,8 +173,6 @@ impl ToolDiscoveryCatalog {
             anyhow::bail!("limit must be between 1 and {MAX_SEARCH_LIMIT}");
         }
         let query = query.trim().to_lowercase();
-        // A list of stable IDs can load several related tools in one round. Keep
-        // the requested order and avoid loading other schemas sharing ID tokens.
         let mut seen = BTreeSet::new();
         let exact = query.split([',', '，', '、'])
             .filter_map(|name| self.snapshot.exact_names.get(name.trim()))
@@ -203,7 +188,6 @@ impl ToolDiscoveryCatalog {
         if terms.is_empty() {
             anyhow::bail!("query must contain a searchable word or character");
         }
-        // Prefer adjacent Chinese characters over isolated matches such as 文 or 件.
         if terms.iter().any(|term| term.chars().count() == 2 && term.chars().all(is_cjk)) {
             terms.retain(|term| !(term.chars().count() == 1 && term.chars().all(is_cjk)));
         }
@@ -252,8 +236,6 @@ impl ToolDiscoveryCatalog {
             .sum()
     }
 
-    /// Intersect loaded IDs with this snapshot on every request. If search is
-    /// denied, expose only authorized tools that allow model calls.
     pub fn exposed_specs(
         &self,
         state: &ToolExposureState,
@@ -272,8 +254,6 @@ impl ToolDiscoveryCatalog {
     }
 }
 
-/// Runtime-owned loaded IDs. Search results may update this after success;
-/// model output and persisted history must never supply these IDs directly.
 #[derive(Clone, Default)]
 pub struct ToolExposureState {
     loaded_ids: BTreeSet<String>,
@@ -302,8 +282,6 @@ impl ToolExposureState {
     }
 }
 
-// Walk schema-bearing keywords only; never follow references or index defaults,
-// examples, arbitrary extension payloads, or an unbounded recursive structure.
 fn append_schema_terms(
     schema: &serde_json::Value,
     depth: usize,
@@ -318,7 +296,6 @@ fn append_schema_terms(
         return;
     }
     let mut add = |text: &str| {
-        // Bound text before tokenization, including non-ASCII descriptions.
         let text: String = text.chars().take(4096).collect();
         for token in tokenize(&text) {
             *terms.entry(token).or_insert(0) += 1;
@@ -368,7 +345,6 @@ fn append_schema_terms(
     }
 }
 
-// Search vocabulary only. These terms never become aliases for execution or authorization.
 fn builtin_keywords(id: &str) -> &'static str {
     match id {
         "WebSearch" | "web_search_tool" | "web_search" | "websearch" => "联网搜索 搜索网页 网络搜索 网上搜索 搜索资料",

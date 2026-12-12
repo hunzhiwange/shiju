@@ -1,5 +1,4 @@
 use super::*;
-/// Exhaustive domain destination selected before host effect assembly.
 pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     #[cfg(not(target_arch = "wasm32"))]
     ComputerControl(desktop_settings_security::computer_control_update::Event),

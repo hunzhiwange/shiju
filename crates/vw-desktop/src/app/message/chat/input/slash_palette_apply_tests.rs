@@ -1,5 +1,3 @@
-//! Slash palette 状态机与选中应用测试。
-
 use super::file_search::handle_input_editor_action;
 use super::slash_palette::{handle_slash_palette_select, handle_slash_palette_select_current};
 use crate::app::state::{

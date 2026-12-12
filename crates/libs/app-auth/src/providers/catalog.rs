@@ -1,4 +1,3 @@
-//! Bounded no-follow reads for native account storage.
 use std::path::Path;
 use vw_api_app_provider_edit::catalog::ProviderReadUnavailable;
 #[cfg(unix)]
@@ -31,7 +30,6 @@ pub fn read_file(
             | libc::O_CLOEXEC
             | libc::O_NONBLOCK
             | if last { 0 } else { libc::O_DIRECTORY };
-        // SAFETY: directory is live and name is a fixed single NUL-terminated component.
         let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
         if fd < 0 {
             let error = std::io::Error::last_os_error();
@@ -41,7 +39,6 @@ pub fn read_file(
                 Err(Unreadable)
             };
         }
-        // SAFETY: openat returned a new owned descriptor, consumed once.
         let file = unsafe { std::fs::File::from_raw_fd(fd) };
         if last {
             let metadata = file.metadata().map_err(|_| Unreadable)?;

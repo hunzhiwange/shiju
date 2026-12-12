@@ -1,4 +1,3 @@
-//! Capability negotiation through the real owned stdio transport.
 use plugin_mcp::mcp_connections::McpSessionConnections;
 use agent_client_protocol::{McpServer, McpServerStdio};
 use rmcp::model::CallToolRequestParam;
@@ -119,7 +118,6 @@ async fn codex_plugin_compat_t23_sends_negotiated_http_version_on_each_request()
         let root = tempfile::tempdir().unwrap();
         let script = root.path().join("http_server.py");
         let port = root.path().join("port");
-        // An existing empty file is not a published server address.
         std::fs::write(&port, b"").unwrap();
         let log = root.path().join("requests.jsonl");
         std::fs::write(

@@ -35,7 +35,6 @@ impl Requests {
         );
     }
     fn view(&self) -> Element<'_, Message> {
-        // Modal layers inherit the base dimensions, as they do in the desktop host.
         let root = Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into();
         let feedback = || {
             self.active_toast.as_ref().map(|_| {
@@ -531,7 +530,6 @@ async fn ui_refresh_33_preserves_values_and_disabled_states() {
                 click(&mut ui, &mut renderer, close).as_slice(),
                 [Message::Question(Question::QuestionReject)]
             ));
-            // Bring the custom field into the independently scrolling content viewport.
             let viewport = bounds.scroll[0].0;
             let scroll_to_input = (input.center_y() - viewport.center_y()).max(0.0);
             assert!(

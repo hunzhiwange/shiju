@@ -1,5 +1,3 @@
-//! Shell 管理测试模块，覆盖环境解析、命令构建和安全进程终止行为。
-
 use super::*;
 use crate::environment::*;
 use crate::command::{GIT_DEFAULT_ENV, resolved_program_or_original};
@@ -230,7 +228,6 @@ mod cases {
         let missing = dir.path().join("missing");
         let mut paths = Vec::new();
 
-        // 兜底目录即使不存在也必须保留，避免漏掉 homebrew 这类关键目录；重复项仍去重。
         push_known_path(&mut paths, missing.clone());
         push_known_path(&mut paths, missing.clone());
         push_known_path(&mut paths, dir.path().to_path_buf());
@@ -393,8 +390,6 @@ mod cases {
         let _env_lock = shell_env_test_lock();
         let home = tempfile::TempDir::new().expect("temp home should be created");
 
-        // 守护进程常以最小 PATH 启动（无 homebrew）。子进程必须仍能拿到常见命令目录，
-        // 否则 `npx` 这类 shebang 脚本会因找不到 `node` 而以 ENOENT 失败。
         let _home_guard = EnvGuard::set_os("HOME", home.path().as_os_str());
         let _path_guard = EnvGuard::set_os("PATH", std::ffi::OsStr::new("/usr/bin:/bin"));
 

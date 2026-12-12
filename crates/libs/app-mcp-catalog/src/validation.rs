@@ -1,5 +1,3 @@
-//! Input validation for managed MCP definitions.
-
 use reqwest::{
     Url,
     header::{HeaderName, HeaderValue},
@@ -10,7 +8,6 @@ use std::{collections::BTreeSet, fmt};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 use vw_api_mcp_management::{McpConfigValue, McpConnectionDefinition, McpRecordId};
 
-/// Reserved placeholder in the JSON editor's public projection.
 pub const SECRET_MASK: &str = "••••••••";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +31,6 @@ impl fmt::Display for ValidationError {
 
 impl std::error::Error for ValidationError {}
 
-/// Parse a native connection object into the managed connection DTO.
 pub fn parse_native(input: Value) -> Result<McpConnectionDefinition, ValidationError> {
     let Value::Object(mut fields) = input else {
         return Err(ValidationError::InvalidField("connection"));
@@ -78,7 +74,6 @@ pub fn parse_native(input: Value) -> Result<McpConnectionDefinition, ValidationE
     Ok(connection)
 }
 
-/// Check a managed connection before persisting it or resolving any credentials.
 pub fn validate_connection(connection: &McpConnectionDefinition) -> Result<(), ValidationError> {
     match connection {
         McpConnectionDefinition::Stdio { command, args, env, cwd } => {
@@ -148,8 +143,6 @@ fn validate_config_value(
     Ok(())
 }
 
-/// Check a new ID against records in the caller's authorized catalog scope.
-/// The storage write still needs to enforce uniqueness atomically.
 pub fn validate_new_name(
     name: &str,
     existing: &[McpRecordId],
@@ -164,8 +157,6 @@ pub fn validate_new_name(
     Ok(McpRecordId(name.into()))
 }
 
-/// Check a program path supplied by the authorized target host's resolver.
-/// Reads file metadata only. Call this on that host before launching stdio.
 #[cfg(unix)]
 pub fn validate_resolved_command(path: Option<&Path>) -> Result<&Path, ValidationError> {
     let path = path.filter(|path| path.is_absolute()).ok_or(ValidationError::CommandUnavailable)?;

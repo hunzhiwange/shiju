@@ -400,7 +400,6 @@ async fn ui_refresh_18_layout_and_interaction() {
     let normal =
         capture(&mut ui, &mut renderer, &Theme::Dark, size, "mcp-transport-open", no_cursor);
     let mut hovered = Vec::new();
-    // Visit the first and second rows, then leave the menu. Draw after each event.
     for (index, y) in [30.0, 68.0].into_iter().enumerate() {
         let point = iced::Point::new(trigger.center_x(), trigger.y + trigger.height + y);
         let cursor = mouse::Cursor::Available(point);
@@ -439,7 +438,6 @@ async fn ui_refresh_18_layout_and_interaction() {
     assert!(hovered.iter().all(|pixels| *pixels != left));
     assert!(send(&mut ui, &mut renderer, no_cursor, &[key(Named::Escape)]).is_empty());
     assert!(send(&mut ui, &mut renderer, no_cursor, &[key(Named::Enter)]).is_empty());
-    // The runtime only dispatches to the newly opened overlay on the next update.
     assert!(send(&mut ui, &mut renderer, no_cursor, &[key(Named::ArrowDown)]).is_empty());
     let messages = send(&mut ui, &mut renderer, no_cursor, &[key(Named::Enter)]);
     assert!(matches!(
@@ -675,7 +673,6 @@ async fn help_rollout_09_renders_contextual_help() {
         let icon = assert_help_card(&mut form, &mut renderer, context, "参数", description, true);
         assert!(click(&mut form, &mut renderer, icon).is_empty());
         if locale == DesktopLocale::English {
-            // Open the real text menu and check the messages at the OS integration boundary.
             let menu = iced::Point::new(icon.x + 29.0, icon.y + 5.0);
             let item_height =
                 f32::from(iced::advanced::text::LineHeight::default().to_absolute(12.0.into()))
@@ -1023,7 +1020,6 @@ async fn settings_help_gap_13_mcp_add_and_edit_transport_fields() {
                     "stdio · 命令 / 参数\nHTTP / SSE · URL",
                     &format!("stdio · {} / {}\nHTTP / SSE · URL", tr("命令"), tr("参数")),
                 );
-                // Exercise input after the help screenshots so caret blinking cannot affect them.
                 if transport != McpNewServerTransport::Stdio {
                     let url = &app.mcp_settings.new_server.url_input;
                     assert!(
@@ -1265,7 +1261,6 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                         ..Default::default()
                     },
                 );
-                // Cover both unknown installation state and explicitly not installed.
                 if agent == "opencode" {
                     app.acp_settings.installed.insert(agent.into(), false);
                 }
@@ -1353,8 +1348,6 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 positions.label(tr("已复制"));
                 assert!(!positions.labels.iter().any(|(label, _)| label == copy_all));
                 assert_eq!(positions.labels.iter().filter(|(label, _)| label == link).count(), 1);
-                // Draw every portion of the real page, including CJK prose and paths,
-                // using the existing fonts and software renderer before clicking the link.
                 let mut reached = false;
                 for page in 0..40 {
                     capture(
@@ -1402,7 +1395,6 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 assert!(!positions.labels.iter().any(|(label, _)| label == copy_all || label == link));
             }
 
-            // A guide without a public link still supports copying.
             let guide = crate::acp_native_model_help::NativeModelGuide {
                 doc_url: None,
                 ..crate::acp_native_model_help::guide("opencode", locale).unwrap()

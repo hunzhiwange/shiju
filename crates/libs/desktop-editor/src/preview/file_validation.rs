@@ -1,7 +1,5 @@
-//! Text preview policy and localized rejection messages.
 use preview_content::file_looks_like_text;
 
-/// Map the gateway's file-read errors to user-facing copy.
 pub fn preview_read_error_source(error: &str) -> &'static str {
     let body = error
         .strip_prefix("gateway request failed: 400 Bad Request ")
@@ -17,7 +15,6 @@ pub fn preview_read_error_source(error: &str) -> &'static str {
     }
 }
 
-/// 读取并格式化文件文本，保留桌面截断提示。
 pub fn safe_preview_text(path: &str) -> String {
     let (content, truncated) = preview_content::read_preview_text(path);
     if truncated { format!("文件较大，预览已截断。\n\n{content}") } else { content }

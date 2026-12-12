@@ -1,4 +1,3 @@
-//! Gemini adapter composes existing field projection and two-file pending transaction.
 use super::live::{WriteError, patch_dotenv::DotenvPatch, patch_json::JsonPatch};
 use serde_json::{Value, json};
 use vw_api_app_provider_profiles::gemini::*;
@@ -17,8 +16,6 @@ fn valid(value: &str, max: usize) -> Result<(), WriteError> {
     }
     Ok(())
 }
-// Dotenv quotes are not JSON escapes. Single/backtick quotes preserve literal
-// backslashes and #; double quotes additionally expand the two newline escapes.
 fn dotenv_value(value: &str) -> Result<String, WriteError> {
     for quote in ['\'', '`', '"'] {
         if !value.contains(quote)
@@ -44,7 +41,6 @@ pub fn settings(profile: &GeminiProfile) -> Result<Value, WriteError> {
     }
     Ok(json!({"env":env,"config":{"model":{"name":profile.model}}}))
 }
-/// Keep the preview projection as the sole owner of the managed-field semantics.
 pub fn patches(
     env: Option<&[u8]>,
     config: Option<&[u8]>,
@@ -74,7 +70,6 @@ pub fn patches(
             .ok_or(WriteError::InvalidResource)?
             .iter()
             .filter(|(k, _)| super::projection::fields::gemini_floor_env(k))
-            // Encode semantic strings; dotenv patch accepts raw values.
             .map(|(k, v)| {
                 Ok((k.clone(), dotenv_value(v.as_str().ok_or(WriteError::InvalidResource)?)?))
             })
@@ -111,13 +106,11 @@ impl GeminiFiles {
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(home)
             .map_err(|_| WriteError::InvalidResource)?;
-        // SAFETY: fixed child of the administrator-authorized retained HOME descriptor.
         if unsafe { libc::mkdirat(home.as_raw_fd(), c".gemini".as_ptr(), 0o700) } != 0
             && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
         {
             return Err(WriteError::Io);
         }
-        // SAFETY: fixed no-follow child, fresh fd consumed exactly once below.
         let fd = unsafe {
             libc::openat(
                 home.as_raw_fd(),
@@ -205,7 +198,6 @@ impl GeminiFiles {
     }
 }
 
-/// Decode existing dotenv/settings without consulting process credentials or login files.
 pub fn import(env: &[u8], config: Option<&[u8]>) -> Result<GeminiProfile, WriteError> {
     super::import::reject_placeholders(env)?;
     let text = std::str::from_utf8(env).map_err(|_| WriteError::InvalidResource)?;

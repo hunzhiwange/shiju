@@ -1,4 +1,3 @@
-//! 工作流步骤只决定进入规则；运行结果不隐式移动步骤。
 use crate::state_machine::AgentTaskStatus;
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
@@ -68,7 +67,6 @@ impl<'a> LifecycleBridge<'a> {
             runtime_status,
         })
     }
-    // Policy retries update the runtime in the same step. Completion/return require an explicit move.
     pub fn resolve_outcome(&self, key: &str, outcome: &str) -> Result<LifecycleStatusProjection> {
         let status = self.resolve_status(key)?;
         if !matches!(outcome, "retry" | "failure")

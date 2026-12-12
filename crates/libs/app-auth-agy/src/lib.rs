@@ -1,5 +1,3 @@
-//! Scoped AGY authentication and native keychain accounts.
-
 #[cfg(not(target_arch = "wasm32"))]
 pub use app_auth_core::flow;
 #[cfg(target_os = "macos")]

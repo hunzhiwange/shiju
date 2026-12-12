@@ -1,4 +1,3 @@
-//! Domain policy coverage; extension types are unused by these handlers.
 use agent_config::runtime::Config;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
 use gateway_pairing::pairing::PairingGuard;

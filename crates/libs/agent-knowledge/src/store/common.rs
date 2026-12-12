@@ -1,4 +1,3 @@
-//! SQLite 与 PostgreSQL 共用的知识库存储值及纯辅助逻辑。
 use gateway_error::ApiError;
 use base64::Engine as _;
 use serde_json::{Map, Value, json};

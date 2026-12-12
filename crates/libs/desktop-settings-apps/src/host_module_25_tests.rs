@@ -1,4 +1,3 @@
-//! Migrated lifecycle controller assertions use the production domain update.
 use crate::system_settings_apps::{catalog, lifecycle, uninstall};
 mod lifecycle_tests;
 mod uninstall_tests;

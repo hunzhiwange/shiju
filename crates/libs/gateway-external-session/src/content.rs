@@ -2,7 +2,6 @@ use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::{SessionContentRequest, SessionContentResponse};
 
 impl GatewayExternalSessionClient {
-    /// Read one Unicode character page of an authorized transcript's text reference.
     pub async fn external_session_content(
         &self,
         request: &SessionContentRequest,

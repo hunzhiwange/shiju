@@ -1,4 +1,3 @@
-//! Explicit real gateway process for native desktop plugin acceptance.
 use model_types::Provider;
 use crate::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
 use crate::{
@@ -81,7 +80,6 @@ async fn plugin_window_gateway_fixture() {
         "catalog",
     )
     .unwrap();
-    // A long Unicode package location exercises actual default-font shaping and path wrapping.
     let long =
         root.join("中文长路径abcdefghijklmnop".repeat(5)).join("中文目录qrstuvwxyz".repeat(5));
     std::fs::create_dir_all(&long).unwrap();

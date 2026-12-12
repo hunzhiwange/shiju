@@ -1,4 +1,3 @@
-//! 按需读取服务端会话悬浮详情。
 use vw_api_chat_identity::SessionAgentIdentity;
 #[derive(Debug, Clone, Default)]
 pub struct SessionHoverDetails {

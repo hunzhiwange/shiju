@@ -1,9 +1,6 @@
-//! 文本工具调用解析逻辑，负责识别用户消息中的斜杠工具调用并校验工具名。
-
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// 执行 parse_tool_at 操作，并返回调用方需要的结果。
 pub fn parse_tool_at(
     lines: &[&str],
     start: usize,
@@ -79,7 +76,6 @@ pub fn parse_tool_at(
     Some((name.to_string(), buf.trim().to_string(), k - start))
 }
 
-/// 执行 is_valid_tool_name 操作，并返回调用方需要的结果。
 pub fn is_valid_tool_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     if bytes.is_empty() || bytes.len() > 32 {
@@ -88,7 +84,6 @@ pub fn is_valid_tool_name(name: &str) -> bool {
     bytes.iter().all(|b| matches!(b, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_'))
 }
 
-/// 执行 query_has_any_tool_calls_with_allowed 操作，并返回调用方需要的结果。
 pub fn query_has_any_tool_calls_with_allowed(
     query: &str,
     allowed_tools: &HashSet<String>,
@@ -97,7 +92,6 @@ pub fn query_has_any_tool_calls_with_allowed(
     lines.iter().enumerate().any(|(i, _)| parse_tool_at(&lines, i, allowed_tools).is_some())
 }
 
-/// 执行 query_has_any_tool_calls 操作，并返回调用方需要的结果。
 pub fn query_has_any_tool_calls<H: crate::helpers::HelperHost>(query: &str) -> bool {
     let allowed = crate::helpers::allowed_tool_ids::<H>(None);
     query_has_any_tool_calls_with_allowed(query, &allowed)

@@ -1,5 +1,3 @@
-//! Workflow 顶层视图测试，覆盖应用切换选项、样式分支与主要视图状态。
-
 use super::*;
 use desktop_workflow_model::{WorkflowAppMeta, WorkflowDocument};
 use desktop_workflow_state::state::{
@@ -150,11 +148,9 @@ fn view_builds_saved_app_run_prompt_detail_and_preview_with_copied_error() {
         ..WorkflowState::default()
     };
 
-    // active_app_id 为空，命中已保存应用分支并叠加全部弹层。
     assert!(state.active_app_id.is_none());
     let _ = view(desktop_i18n::I18n::new(Default::default()), &state);
 
-    // run_error_copied 为 false 时仍构建预览层，覆盖另一分支。
     state.run_error_copied = false;
     let _ = view(desktop_i18n::I18n::new(Default::default()), &state);
 }
@@ -199,7 +195,6 @@ fn view_builds_start_variable_editor_layer() {
     };
     state.document.nodes.push(test_node("start", "start"));
 
-    // 通过状态方法打开 start 变量编辑器，命中 view 中对应弹层分支。
     state.open_node_editor_start_variable_create();
     assert!(
         state

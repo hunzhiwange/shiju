@@ -1,4 +1,3 @@
-//! Gemini usage from host-authorized session snapshots. No scheduling or path grants.
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -29,9 +28,6 @@ fn storage(_: rusqlite::Error) -> UsageCursorError {
     UsageStoreError::StorageUnavailable.into()
 }
 
-/// Only a host-selected instance root is accepted, never a path from a usage query.
-/// Traverse the fixed tmp/<project>/chats shape without following symbolic links.
-/// Missing tmp is an empty source; permission and malformed-directory errors propagate.
 pub fn collect_gemini_session_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     fn directory(path: &Path) -> std::io::Result<()> {
         let meta = fs::symlink_metadata(path)?;
@@ -72,8 +68,6 @@ pub fn collect_gemini_session_files(root: &Path) -> std::io::Result<Vec<PathBuf>
     Ok(files)
 }
 
-/// Native Gemini input includes cached tokens; thoughts are outside output.
-/// Preserve absent counters and u64 values instead of manufacturing zero or narrowing.
 pub fn parse_gemini_tokens(value: &Value) -> Option<UsageTokens> {
     value.as_object()?;
     let tokens = UsageTokens {
@@ -91,7 +85,6 @@ pub fn parse_gemini_tokens(value: &Value) -> Option<UsageTokens> {
 pub struct GeminiScanOutcome {
     pub imported: usize,
     pub replayed: usize,
-    /// Usage without a stable ID or valid native timestamp is not silently dated now.
     pub deferred: usize,
     pub unchanged: bool,
 }
@@ -110,15 +103,6 @@ fn snapshot(file: &mut File) -> Result<Vec<u8>, UsageCursorError> {
     Ok(bytes)
 }
 
-/// Scan an already-open authorized file. `source.file_identity` must be stable for
-/// the logical session across .json -> .jsonl migration. Initialize the shared
-/// ledger/cursor schemas before calling. Price lookup is exact for each ordered
-/// alias and must return errors rather than treating an unavailable store as free.
-///
-/// Snapshot fingerprints and ledger writes share one transaction. JSON rewrites
-/// are reread; existing native identities remain immutable under the shared ledger
-/// contract. Rewind never deletes accounted usage. Malformed/partial documents
-/// fail without advancing the cursor. No raw message content is persisted.
 pub fn scan_gemini_file(
     connection: &mut Connection,
     scope: &ProjectScope,

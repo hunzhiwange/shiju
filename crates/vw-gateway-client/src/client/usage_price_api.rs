@@ -1,4 +1,3 @@
-//! Compatibility forwards for usage prices and display preferences.
 use super::GatewayClient;
 use gateway_usage_price::*;
 

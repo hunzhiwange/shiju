@@ -1,4 +1,3 @@
-//! Antigravity usage projection. Paths and identities are resolved by the authorized host.
 use super::{
     agy_native,
     cost::{ModelPricing, calculate},
@@ -78,11 +77,6 @@ fn measured(value: i64) -> UsageMeasurement {
     UsageMeasurement { value: value as f64, kind: UsageMeasurementKind::Measured }
 }
 
-/// Rescan rewritten steps using the shared immutable source identities for replay safety.
-/// No transcript-only fingerprint shortcut: native metadata can arrive after the export.
-/// Missing native DB/individual malformed protobuf fields permit fallback; permission,
-/// schema and SQLite failures propagate without writing partial ledger records.
-/// Initialize the shared ledger schema before calling; no raw transcript is persisted.
 pub fn scan_agy_transcript(
     ledger: &mut Connection,
     scope: &ProjectScope,

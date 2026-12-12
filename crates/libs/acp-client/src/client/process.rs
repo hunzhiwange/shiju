@@ -1,8 +1,3 @@
-//! ACP 代理子进程生命周期管理。
-//!
-//! 本模块封装代理进程的启动、进程组清理和 stderr 收集，让 actor 模块只关心
-//! 运行时连接是否可用以及何时重启。
-
 use super::*;
 
 #[cfg(windows)]
@@ -121,7 +116,6 @@ impl AcpClient {
             && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
     }
 
-    /// Reject desktop routes whose native tools can execute outside client approval.
     pub fn ensure_desktop_native_access(
         agent_name: &str,
         unrestricted: bool,
@@ -150,11 +144,6 @@ impl AcpClient {
         Ok(())
     }
 
-    /// 启动 ACP 代理子进程并返回进程句柄。
-    ///
-    /// 该函数会合并配置环境变量和认证环境变量，创建可管控的 stdin/stdout/stderr
-    /// 管道。命令为空或进程启动失败时返回 [`AcpError`]。在 Unix 上，子进程会被
-    /// 放入独立进程组。Linux 还隔离进程会话，以识别已重挂的临时子进程。
     pub(crate) fn spawn_child(&self) -> Result<ProcessHandles, AcpError> {
         self.spawn_child_with_stderr(false)
     }
@@ -241,8 +230,6 @@ impl AcpClient {
             {
                 return Err(AcpError::Initialize("Invalid Linux Auggie staging or launch scope".into()));
             }
-            // The prepared command sets up its own session and pipes. Do not
-            // apply the generic argv, environment or setsid hook to it.
             let reference = self.config.env.get("VW_ACP_LAUNCH_REFERENCE")
                 .ok_or_else(|| AcpError::Initialize("Missing Auggie current launch reference".into()))?;
             let (mut command, lease) = sandbox.linux_command(self.config.command.trim(), reference)?;
@@ -276,7 +263,6 @@ impl AcpClient {
             {
                 return Err(AcpError::Initialize("Invalid KiloCode Linux model-only launch".into()));
             }
-            // Never apply generic env/argv/setsid to the restricted supervisor.
             let (mut command, lease) = sandbox.linux_command(self.config.command.trim(), &self.config.args)?;
             let child = command.spawn().map_err(AcpError::Spawn)?;
             return Ok(ProcessHandles { child: AgentChild::with_auggie(child, lease), stderr_task: None });
@@ -286,8 +272,6 @@ impl AcpClient {
         let requires_review = matches!(self.agent_name.as_str(), "deepagents" | "sigit" | "amp-acp");
         #[cfg(not(windows))]
         if requires_review {
-            // Local discovery, npx fallback and explicit overrides share this boundary.
-            // Never execute the supplier's unpatched permission/file fallbacks.
             crate::verify_reviewed_agent_executable(&self.agent_name, self.config.command.trim())
                 .map_err(AcpError::Initialize)?;
         }
@@ -312,8 +296,6 @@ impl AcpClient {
             && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
             && (args.len() != 10 || !crate::access_policy::qwen::verified_entry(&self.config.command, &args))
         {
-            // The base identity is valid during profile preparation, but a real
-            // managed spawn must never fall through to the supplier's local auth.
             return Err(AcpError::Initialize("Windows Qwen requires the configured managed model route".into()));
         }
         #[cfg(windows)]
@@ -344,8 +326,6 @@ impl AcpClient {
             && args == ["acp"]
             && (!self.mcp_servers.is_empty() || self.workflow_mcp.is_some())
         {
-            // HTTP ACP mounts use per-session workers. Apply after verifying
-            // the base executable and arguments on Windows.
             args.push("--process-per-session".into());
         }
         let managed_iflow = self.managed_linux_iflow();
@@ -402,8 +382,6 @@ impl AcpClient {
         let connection_relay = env.remove(crate::CONNECTION_RELAY_ENV).is_some()
             && env.contains_key("VW_ACP_LAUNCH_REFERENCE");
         if managed_iflow {
-            // Keep the reviewed Node launcher and request-owned model settings.
-            // Neither configured injection nor inherited credentials reach it.
             env.retain(|key, _| matches!(key.as_str(),
                 "VW_ACP_LAUNCH_REFERENCE" | "IFLOW_HOME" | "SHIJU_IFLOW_HISTORY_HOME"
                 | "IFLOW_CLI_SYSTEM_SETTINGS_PATH" | "IFLOW_apiKey" | "IFLOW_baseUrl"
@@ -452,8 +430,6 @@ impl AcpClient {
             }
         }
         if self.agent_name == "copilot" {
-            // An inherited CLI grant must not override the current host policy.
-            // Explicit authorized flags remain supported; never inject a blanket grant.
             env.remove("COPILOT_ALLOW_ALL");
         }
         if self.agent_name == "qwen"
@@ -461,8 +437,6 @@ impl AcpClient {
                 &self.config.command, &self.config.args,
             )
         {
-            // Pin the JS bootstrap, not node.exe: the supplier compares this
-            // field to import.meta.url before disabling its managed npm update.
             super::qwen_launch::pin_environment(
                 &mut env, &bootstrap,
                 !self.config.args.iter().any(|arg| arg == "--shiju-model-source"),
@@ -471,7 +445,6 @@ impl AcpClient {
         let path = Path::new(self.config.command.trim());
         #[cfg(windows)]
         let path = reviewed_windows_entry.as_deref().unwrap_or(path);
-        // The connectivity probe receives only a command, without the agent key.
         let glm_managed_path = path.ends_with("node_modules/glm-acp-agent/dist/index.js")
             || path.ends_with("node_modules/.bin/glm-acp-agent")
             || path.ends_with("node_modules/.bin/glm-acp-agent.cmd");
@@ -543,7 +516,6 @@ impl AcpClient {
             } else if !Path::new(command).is_absolute()
                 || !crate::access_policy::claude::verified_entry(command, &args)
             {
-                // The effort runtime sends native output_config even with thinking disabled.
                 return Err(AcpError::Initialize(
                     "Claude Chat conversion requires the reviewed 0.26.0 adapter".into(),
                 ));
@@ -655,14 +627,11 @@ impl AcpClient {
             if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || args != ["acp"] {
                 return Err(AcpError::Initialize("Unsupported managed VT Code launch".into()));
             }
-            // Set private directories only on the child. The host and other ACP agents
-            // retain their normal environment.
             env.insert("HOME".into(), home.clone());
             env.insert("TMPDIR".into(), home);
             env.insert("VT_ACP_ENABLED".into(), "1".into());
             env.insert("VT_ACP_ZED_ENABLED".into(), "1".into());
             let mut command = tokio::process::Command::new("/usr/bin/sandbox-exec");
-            // VT Code initializes its tool registry from process cwd before session/new.
             command
                 .current_dir(workspace)
                 .args(["-f", &policy])
@@ -770,8 +739,6 @@ impl AcpClient {
             cmd.env_remove("COPILOT_ALLOW_ALL");
         }
         if self.droid_sandbox.is_none() && self.openclaw_sandbox.is_none() && (managed_iflow || managed_claude || managed_auggie || managed_cursor || managed_droid || managed_private_provider || connection_relay) {
-            // Do not inherit OAuth, cloud backends, Node injection or proxy credentials.
-            // Keep the OS runtime paths. VT Code overrides its home in the child overlay.
             let runtime = [
                 "PATH",
                 "HOME",
@@ -787,8 +754,6 @@ impl AcpClient {
             .filter_map(|key| std::env::var_os(key).map(|value| (key, value)))
             .collect::<Vec<_>>();
             cmd.env_clear().envs(runtime);
-            // Desktop processes may have only the system PATH. Restore the runtime
-            // PATH used to resolve the adapter so its shebang can also find Node.
             #[cfg(not(windows))]
             shell_command::apply_augmented_path_tokio_command(&mut cmd);
             cmd.envs(&env);
@@ -801,9 +766,6 @@ impl AcpClient {
             .and_then(|entry| entry.file_name())
             .is_some_and(|name| name.eq_ignore_ascii_case("node.exe"))
         {
-            // Do this after configuration and credentials have been applied.
-            // Neither inherited nor explicitly configured loader settings may
-            // change what the pinned interpreter loads before the script.
             for key in std::env::vars_os().map(|(key, _)| key)
                 .chain(env.keys().map(|key| std::ffi::OsString::from(key.as_str())))
             {
@@ -820,7 +782,6 @@ impl AcpClient {
         }
         let credential_env = acp_agent_registry::EMPLOYEE_ACP_CREDENTIAL_ENV;
         if self.agent_name == acp_agent_registry::EMPLOYEE_ACP_BACKEND {
-            // Keep only OS paths needed by the bundled CLI and its process-private credential.
             cmd.env_clear().envs(
                 ["HOME", "USERPROFILE", "SystemRoot", "TMPDIR", "TMP", "TEMP"]
                     .into_iter()
@@ -838,7 +799,6 @@ impl AcpClient {
             cmd.env_remove(credential_env);
         }
         if env.contains_key("SHIJU_WORKBENCH_CONTEXT") {
-            // Workbench children receive a session-bound credential.
             cmd.env_remove("VIBEWINDOW_SERVER_PASSWORD");
         }
         cmd.args(&args);
@@ -868,7 +828,6 @@ impl AcpClient {
             .stderr(if discard_stderr { Stdio::null() } else { Stdio::piped() })
             .kill_on_drop(true);
         #[cfg(target_os = "linux")]
-        // Only call async-signal-safe operations in the forked child.
         unsafe {
             cmd.pre_exec(|| {
                 if libc::setsid() == -1 {
@@ -924,7 +883,6 @@ impl AcpClient {
                 &sandbox.model_config,
             )
             .map_err(AcpError::Spawn)?;
-            // The supervisor creates its own session before applying isolation.
             command.stderr(Stdio::null()).kill_on_drop(true);
             let child = spawn_agent_process(&mut command).map_err(AcpError::Spawn)?;
             return Ok(ProcessHandles { child, stderr_task: None });
@@ -948,7 +906,6 @@ impl AcpClient {
         workspace
     }
 
-    /// Materialize only known official launch shapes; custom argv stays byte-for-byte intact.
     pub(super) fn launch_args(&self) -> Result<Vec<String>, AcpError> {
         let unrestricted = self.full_access && self.permission_mode == PermissionMode::ApproveAll;
         if cfg!(windows) && self.agent_name == "mimo-code" {
@@ -1054,8 +1011,6 @@ impl AcpClient {
             if bypass {
                 return Err(AcpError::Initialize("Gemini native bypass and skip-trust lack safe session revocation; remove these arguments and use client approvals".into()));
             }
-            // Do not turn a session grant into workspace trust or a native mode
-            // that rewrites the model tools and system instruction.
             return Ok(self.config.args.clone());
         }
         if self.agent_name == "qwen" {
@@ -1105,11 +1060,6 @@ impl AcpClient {
         Ok(self.config.args.clone())
     }
 
-    /// 收尾 ACP 代理子进程并收集退出摘要。
-    ///
-    /// 函数先短暂等待自然退出，再依次发送终止和强制结束信号，最后读取 stderr
-    /// 片段用于错误诊断。返回值不会包含敏感环境变量，只保留退出码、信号和
-    /// stderr 文本供上层决定是否拼接到错误信息。
     #[cfg(test)]
     pub(crate) async fn finalize_child(
         &self,
@@ -1192,8 +1142,6 @@ impl AcpClient {
         let graceful_timeout = Duration::from_millis(500);
         #[cfg(target_os = "linux")]
         let mut status = {
-            // Closing stdin lets a stdio server exit on EOF. Keep the leader
-            // unreaped while the kernel still associates its PID with this session.
             drop(child.stdin.take());
             if let Some(pid) = process_id {
                 wait_for_linux_child_exit(pid, graceful_timeout).await;
@@ -1205,8 +1153,6 @@ impl AcpClient {
                 );
                 cleanup_targets.extend(process_cleanup_targets(Some(pid)));
                 send_kill_signal_to_process_targets(&cleanup_targets);
-                // The direct child handle remains safe even if a pidfd or
-                // procfs entry could not be opened.
                 if !matches!(linux_child_has_exited(pid), Ok(true)) {
                     let _ = child.start_kill();
                 }

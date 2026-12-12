@@ -1,4 +1,3 @@
-//! Local media ownership; the host coordinates ordinary chat requests.
 use super::voice_dictation as dictation;
 use audio_capture::LiveCapture;
 use desktop_voice::{local::{Cancellation, LocalSpeechError}, preferences::Preferences};
@@ -67,7 +66,6 @@ pub struct Stop {
     pub sent: bool,
 }
 
-/// Synchronous effects let the host preserve ordinary chat dispatch ordering.
 pub enum Effect { Send(String), Error(String), Resume }
 fn failed(state: &mut State, error: String) -> (iced::Task<Event>, Option<Effect>) {
     state.cancel_media();
@@ -177,7 +175,6 @@ pub fn model_completed<'a>(chat: &mut State, id: u64, session: &str, messages: i
 mod screen;
 pub use screen::{screen_call, screen_input};
 
-/// The host projects only the chat readiness conditions used by local voice.
 pub struct Readiness {
     pub has_runtime: bool,
     pub requesting: bool,

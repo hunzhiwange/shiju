@@ -1,5 +1,3 @@
-//! Vibe's ACP mode selects an entire agent profile, not just approval policy.
-//! Builtin names can be overridden locally; never switch profiles implicitly.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption, SessionModeState};
 
 pub const FULL_MODE: &str = "auto-approve";

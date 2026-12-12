@@ -1,4 +1,3 @@
-//! Validate and persist a source choice before the desktop displays it as selected.
 use vw_api_acp_model::{
     acp_model_source::{
         AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason as Reason,
@@ -43,7 +42,6 @@ pub async fn select<H: SelectionHost>(
     Ok(options)
 }
 
-/// Check a draft or session selection without opening or writing its selection store.
 pub async fn validate<H: SelectionHost>(
     session: &str,
     update: &AcpModelSourceUpdate,
@@ -106,8 +104,6 @@ pub async fn validate<H: SelectionHost>(
             )
             .ok_or(Reason::UnsupportedCli.message())?;
             let command = super::config::normalize_acp_agent_config(&update.agent, &command);
-            // Exercise the same protocol/configuration boundary as a real launch, then
-            // revoke its short-lived relay. No prompt or CLI process is started here.
             drop(
                 H::prepare_launch(&update.agent, &command, &resolved, session)
                     .await
@@ -137,7 +133,6 @@ pub(super) fn validate_source_capability(
     }).unwrap_or(Err(Reason::UnsupportedCli))
 }
 
-/// Trusted catalog resolution for the existing source-selection call path.
 pub trait SelectionHost: super::host::Host {
     fn annotate_model_source(options: &mut AcpSessionOptions, agent: &str);
     fn resolve_model(

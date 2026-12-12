@@ -1,6 +1,3 @@
-//! 解析、比较并格式化键盘快捷键描述。
-//! 模块保持键位字符串和结构化表示之间的转换集中，便于交互层复用。
-
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Info {
@@ -12,12 +9,10 @@ pub struct Info {
     pub leader: bool,
 }
 
-/// 比较快捷键；未提供 a 时返回 false。
 pub fn matches(a: Option<&Info>, b: &Info) -> bool {
     a.is_some_and(|a| a == b)
 }
 
-/// 格式化快捷键；None 返回空字符串，meta 显示为 alt。
 pub fn to_string(info: Option<&Info>) -> String {
     let Some(info) = info else { return String::new() };
     let mut parts: Vec<&str> = Vec::new();
@@ -49,7 +44,6 @@ pub fn to_string(info: Option<&Info>) -> String {
     result
 }
 
-/// 解析逗号分隔的快捷键组合；none 表示无快捷键。
 pub fn parse(key: &str) -> Vec<Info> {
     if key == "none" {
         return Vec::new();

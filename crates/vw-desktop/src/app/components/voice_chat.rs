@@ -1,4 +1,3 @@
-//! Conversation overlay uses the shared modal layout and theme palette.
 use crate::app::{
     App, Message,
     message::voice::Event,

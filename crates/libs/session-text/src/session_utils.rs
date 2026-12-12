@@ -15,7 +15,6 @@ pub struct TaskSessionSource<'a> {
     pub content: &'a str,
 }
 
-/// 为跨任务用户消息添加可持久化的内部来源块。
 pub fn encode_task_session_source_marker(source_session_id: &str, content: &str) -> Option<String> {
     let source_session_id = source_session_id.trim();
     if source_session_id.is_empty() || source_session_id.lines().count() != 1 {
@@ -27,7 +26,6 @@ pub fn encode_task_session_source_marker(source_session_id: &str, content: &str)
     ))
 }
 
-/// 严格解析位于消息开头的完整跨任务来源块。
 pub fn parse_task_session_source_marker(raw: &str) -> Option<TaskSessionSource<'_>> {
     let after_open = raw.strip_prefix(TASK_SESSION_SOURCE_OPEN)?;
     let after_id_prefix = after_open.strip_prefix(TASK_SESSION_SOURCE_ID_PREFIX)?;
@@ -42,20 +40,17 @@ pub fn parse_task_session_source_marker(raw: &str) -> Option<TaskSessionSource<'
     Some(TaskSessionSource { source_session_id, content })
 }
 
-/// 展示或复制消息前剥离合法来源块；畸形内容保持原样。
 pub fn strip_task_session_source_marker(raw: &str) -> Cow<'_, str> {
     parse_task_session_source_marker(raw)
         .map_or_else(|| Cow::Borrowed(raw), |source| Cow::Borrowed(source.content))
 }
 
-/// 在正式标题生成前，使用用户正文的首个非空行展示会话。
 pub fn initial_title_from_content(content: &str) -> Option<&str> {
     let content =
         parse_task_session_source_marker(content).map_or(content, |source| source.content);
     content.lines().map(str::trim).find(|line| !line.is_empty())
 }
 
-/// 生成短随机 slug，失败时回退为当前时间戳。
 pub fn create_slug() -> String {
     let mut bytes = [0u8; 8];
     slug_from_random_result(getrandom::fill(&mut bytes).map(|_| bytes).map_err(|_| ()))
@@ -77,7 +72,6 @@ fn slug_from_bytes(bytes: [u8; 8]) -> String {
     out
 }
 
-/// 判断标题是否仍是系统生成的默认标题。
 pub fn is_default_title(title: &str) -> bool {
     static RE: Lazy<regex::Regex> = Lazy::new(|| {
         regex::Regex::new(

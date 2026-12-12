@@ -2,7 +2,6 @@ use crate::{DesktopServiceCommand, DesktopServiceCommandResponseDto};
 use serde_json::Value;
 use crate::GatewayDesktopSettingsClient;
 
-/// 网关主机返回适用于自身平台的安装命令。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AcpInstallInstructions {
     pub supported: bool,
@@ -54,7 +53,6 @@ pub enum AcpUpstreamCheck {
     },
 }
 
-/// The exact gateway artifact and supplier terms the user is choosing.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AcpInstallTerms {
@@ -191,7 +189,6 @@ impl GatewayDesktopSettingsClient {
             .map_err(|err| gateway_http::transport_error("POST", self.transport.endpoint(), path, err))?;
         gateway_http::parse_json_response("POST", self.transport.endpoint(), path, response).await
     }
-    /// 在网关主机安装浏览器依赖，沿用认证上下文并允许下载时间。
     pub async fn browser_install(&self, backend: &str) -> Result<String, String> {
         if !matches!(backend, "agent_browser" | "auto") {
             return Err("该后端需要手工准备服务，请查看安装帮助".into());
@@ -209,12 +206,10 @@ impl GatewayDesktopSettingsClient {
         gateway_http::parse_json_response("POST", self.transport.endpoint(), &path, response).await
     }
 
-    /// 等待网关完成安装。
     pub async fn acp_install(&self, agent: &str) -> Result<String, String> {
         self.request_acp_install(agent, false, None, None).await
     }
 
-    /// Pass only a choice explicitly made by the current caller for these terms.
     pub async fn acp_install_with_consent(
         &self, agent: &str, consent: &AcpInstallConsent,
     ) -> Result<String, String> {
@@ -342,7 +337,6 @@ impl GatewayDesktopSettingsClient {
             .await
     }
 
-    /// 通过 gateway 调用本机 CLI service 生命周期命令。
     pub async fn desktop_service_command(
         &self,
         command: &str,
@@ -350,7 +344,6 @@ impl GatewayDesktopSettingsClient {
         self.desktop_service_command_typed(DesktopServiceCommand::try_from(command)?).await
     }
 
-    /// 执行经过类型约束的 service 生命周期命令。
     pub async fn desktop_service_command_typed(
         &self,
         command: DesktopServiceCommand,

@@ -1,5 +1,3 @@
-//! 集成目录与操作。
-
 use super::{
     IntegrationItem,
     IntegrationKind,

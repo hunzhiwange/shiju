@@ -1,5 +1,3 @@
-//! Authorized workspace and native memory file services.
-
 #[cfg(target_os = "macos")]
 pub mod daily_memory_files;
 #[cfg(all(test, target_os = "macos"))]

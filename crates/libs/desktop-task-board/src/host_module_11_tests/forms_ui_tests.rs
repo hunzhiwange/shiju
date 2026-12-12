@@ -1,4 +1,3 @@
-//! Exercise task board forms through the actual Iced layout, event, and draw paths.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::panel_fixture::PanelFixture;
@@ -304,7 +303,6 @@ async fn ui_refresh_34_layout_and_interaction() {
                 [Message::TaskBoard(TaskBoardMessage::SetMaxConcurrent(5))]
             ));
             assert!(click(&mut ui, &mut renderer, Point::new(1.0, 1.0)).is_empty());
-            // Shared close button uses a 28px target at the right of the modal heading.
             let close = Point::new(
                 (width as f32 + (width as f32 - 24.0).min(580.0)) / 2.0 - 38.0,
                 initial.bounds(i18n.__("任务设置")).center_y() + 10.0,

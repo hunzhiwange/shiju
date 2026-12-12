@@ -1,4 +1,3 @@
-//! Native read/count actions, kept outside generation conversion and retries.
 use axum::http::{Method, StatusCode, Uri};
 
 pub struct Request {
@@ -27,7 +26,6 @@ impl Request {
             (Some(model.to_owned()), count)
         };
         if let Some(query) = uri.query() {
-            // Client credentials and destination controls never pass through.
             if model.is_some() || query.is_empty() { return None; }
             let mut seen = std::collections::HashSet::new();
             for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {

@@ -101,7 +101,6 @@ async fn open_overflow_hides_trigger_tooltip_and_closes_only_the_hidden_tab() {
         renderer.screenshot(Size::new(260, 160), 1.0, Color::TRANSPARENT)
     };
     let idle = draw(mouse::Cursor::Unavailable);
-    // Neither tab titles nor the close, add and overflow controls may obscure the open menu.
     for x in [36.0, 102.0, 134.0, 166.0] {
         let hovered = draw(mouse::Cursor::Available(Point::new(x, 14.0)));
         assert!(idle[32 * 260 * 4..] == hovered[32 * 260 * 4..]);

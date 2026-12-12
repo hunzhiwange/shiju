@@ -1,4 +1,3 @@
-//! Documented gateway routes and startup summaries.
 #[derive(Debug, Clone, Copy)]
 pub struct GatewayRouteSummaryOptions {
     pub qq_webhook_enabled: bool,
@@ -42,7 +41,6 @@ pub fn gateway_route_entries(options: GatewayRouteSummaryOptions) -> Vec<Gateway
     routes
 }
 
-/// 返回启动摘要使用的完整文档化路由清单，供跨 crate 覆盖审计复用。
 pub fn documented_gateway_routes() -> Vec<GatewayRouteEntry> {
     gateway_route_entries(GatewayRouteSummaryOptions {
         qq_webhook_enabled: false,

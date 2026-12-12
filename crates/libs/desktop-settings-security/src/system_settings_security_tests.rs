@@ -1,5 +1,3 @@
-//! 验证安全设置的 Docker 开关、输入边界和帮助浮层。
-
 use super::*;
 use crate::security_state::{SecurityListKind, SecuritySettingsTab};
 use crate::security_message::Message;

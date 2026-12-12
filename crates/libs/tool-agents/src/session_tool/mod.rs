@@ -1,5 +1,3 @@
-//! 用户可见任务会话的创建工具。
-
 use tool_context::context::current_tool_use_context;
 use tool_types::{Tool, ToolResult};
 use session_port::{SessionScope, SessionSnapshot, task_session::*};
@@ -19,7 +17,6 @@ use session_text::encode_task_session_source_marker;
 
 pub const MAX_SESSION_READ_CHARS: usize = 64 * 1024;
 
-/// 创建并异步启动同一工作区内的用户可见任务会话。
 pub struct SessionTool<H: SessionHost> {
     parent_session_id: Option<String>,
     workspace_dir: PathBuf,
@@ -28,7 +25,6 @@ pub struct SessionTool<H: SessionHost> {
 }
 
 impl<H: SessionHost> SessionTool<H> {
-    /// 绑定当前会话和工作目录。
     pub fn new(parent_session_id: Option<String>, workspace_dir: PathBuf) -> Self {
         Self {
             parent_session_id,

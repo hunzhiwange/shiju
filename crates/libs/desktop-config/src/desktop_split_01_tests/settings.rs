@@ -1,7 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! 验证系统设置配置在应用状态与持久化结构之间的转换。
-//!
-//! 往返夹具比较持久化配置与应用设置状态，确保缺省值和可选字段不漂移。
 
 use std::ffi::OsStr;
 #[cfg(not(target_arch = "wasm32"))]
@@ -173,7 +170,6 @@ fn replay_stale_system_settings_update() {
         .block_on(access().update_system_settings_config_result_async(|config| {
             assert_eq!(config.editor_font_size, 14.0);
             assert_eq!(config.terminal_font_size, 14.0);
-            // Hold the fetched snapshot while a separate client completes the editor write.
             std::thread::spawn(|| {
                 let editor_patch = serde_json::json!({"editor_font_size": 24.0});
                 test_runtime()

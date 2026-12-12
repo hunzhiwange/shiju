@@ -1,4 +1,3 @@
-//! 桌面附件消息映射。
 #[cfg(not(target_arch = "wasm32"))]
 use crate::app::skill_hub::ExpertHubSection;
 use crate::app::{App, Message, message};

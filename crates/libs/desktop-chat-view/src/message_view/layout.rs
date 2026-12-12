@@ -1,4 +1,3 @@
-//! 消息气泡与页脚的通用布局；宿主注入跨域控件与动作。
 use super::contracts::message_footer_padding;
 use crate::presentation::is_dark_theme;
 use iced::widget::{Space, button, column, container, row, text as iced_text};
@@ -117,7 +116,6 @@ pub fn icon_action_button<'a, M: Clone + 'static>(
     compact_square: bool,
     is_user: bool,
 ) -> Element<'a, M> {
-    // 紧凑动作图标（复制、分叉、重置）与相邻元信息文字同高，避免图标显得突兀偏大。
     let icon_size = if compact_square { MESSAGE_META_TEXT_SIZE } else { 12.0 };
     let compact_button_size = MESSAGE_META_TEXT_SIZE;
     let btn = button(

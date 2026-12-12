@@ -2,7 +2,6 @@ use super::AcpLaunchProfile;
 #[cfg(unix)]
 use std::collections::HashMap;
 
-/// Bind the reviewed local Amp ThreadWorker to the selected session model.
 #[cfg(unix)]
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(

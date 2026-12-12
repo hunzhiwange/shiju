@@ -41,7 +41,6 @@ impl ClaudeDirectory {
         let directory =
             paths::open_beneath(home, &path, true).map_err(|_| WriteError::InvalidResource)?;
         let metadata = directory.metadata().map_err(|_| WriteError::Io)?;
-        // SAFETY: geteuid reads the current process identity.
         if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o022 != 0 {
             return Err(WriteError::InvalidResource);
         }
@@ -62,7 +61,6 @@ impl ClaudeDirectory {
         let directory =
             paths::open_beneath(home, &self.path, true).map_err(|_| WriteError::InvalidResource)?;
         let metadata = directory.metadata().map_err(|_| WriteError::Io)?;
-        // SAFETY: geteuid reads the current process identity.
         if (metadata.dev(), metadata.ino()) != (self.device, self.inode)
             || metadata.uid() != unsafe { libc::geteuid() }
             || metadata.mode() & 0o022 != 0
@@ -74,8 +72,6 @@ impl ClaudeDirectory {
 }
 
 impl ProviderTransactions {
-    /// Acquired before opening the physical config file. The transaction lock
-    /// follows the physical lock and is never held while acquiring this one.
     pub fn lock_claude_directory(&self) -> Result<File, WriteError> {
         self.lock_named(APP, "config-directory-lock")
     }

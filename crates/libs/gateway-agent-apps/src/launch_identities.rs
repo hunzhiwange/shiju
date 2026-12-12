@@ -1,4 +1,3 @@
-//! Identity projections from formal tenant owners, authorized for the selected execution host.
 use vw_api_app_identity::{AppId, LaunchIdentity, LaunchIdentityKind};
 use super::launch::Context;
 use agent_app_services::auth_accounts::AuthAccountStore;

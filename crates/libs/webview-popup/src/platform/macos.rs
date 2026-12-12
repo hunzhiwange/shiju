@@ -58,7 +58,6 @@ struct ContentView(Retained<NSView>);
 impl HasWindowHandle for ContentView {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let view = std::ptr::NonNull::from(&*self.0).cast();
-        // The view is retained for the lifetime of the returned handle.
         Ok(unsafe { WindowHandle::borrow_raw(AppKitWindowHandle::new(view).into()) })
     }
 }
@@ -83,7 +82,6 @@ impl Host {
             NSSize::new(size.width.max(320.0), size.height.max(240.0))
         });
         let rect = NSRect::new(NSPoint::ZERO, size);
-        // The window and its delegates are owned by the popup entry.
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 mtm.alloc(),
@@ -105,8 +103,6 @@ impl Host {
         let content_view =
             ContentView(window.contentView().ok_or(wry::Error::UnsupportedWindowHandle)?);
         let config = features.opener.target_configuration;
-        // Keep the supplied session and process relationship. The child has no
-        // toolbar IPC and needs its own user scripts instead of the parent's.
         unsafe { config.setUserContentController(&WKUserContentController::new(mtm)) };
         let webview = builder
             .with_user_agent(user_agent)

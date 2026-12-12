@@ -1,4 +1,3 @@
-//! 网络设置页的宿主消息映射与输入装配。
 use crate::app::{App, Message};
 use crate::app::message::settings::SettingsMessage;
 use iced::Element;
@@ -56,7 +55,6 @@ pub(super) fn render_help<'a>(title: &'a str, description: std::borrow::Cow<'a, 
         .map(|message| match message {
             Message::None => desktop_settings_network::Message::None,
             Message::CopyCode(text) => desktop_settings_network::Message::CopyCode(text),
-            // selectable_titled_text has no ChatOwner and only publishes these two effects.
             _ => unreachable!("plain help selection published a chat-only message"),
         })
 }

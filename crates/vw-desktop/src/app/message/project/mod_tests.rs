@@ -1,6 +1,3 @@
-// 宿主保留依据：核对宿主 project::update 的入口与未处理消息任务，属于宿主路由契约。
-// 验证项目消息类型及未处理消息的顶层回退行为。
-
 use super::{ProjectMessage, update};
 use crate::app::App;
 

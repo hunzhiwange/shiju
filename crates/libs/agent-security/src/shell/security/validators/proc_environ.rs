@@ -1,8 +1,3 @@
-//! `/proc/*/environ` 访问 validator。
-//!
-//! 读取进程环境可能暴露 token、密钥和服务凭据，因此该路径在 shell 命令中按数据外泄
-//! 风险阻断。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

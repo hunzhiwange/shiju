@@ -1,5 +1,3 @@
-//! Authorization center requests through the scoped management SDK.
-
 #[path = "agent_apps_auth_actions.rs"]
 pub(in crate::app) mod actions;
 pub(in crate::app) mod binding;

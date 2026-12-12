@@ -1,5 +1,3 @@
-//! DSML tool calls, including repeated bars, whitespace and the `calls` alias.
-//! Only tag syntax is repaired. Parameter bytes and JSON types are never rewritten.
 use super::ParsedToolCall;
 use regex::Regex;
 use serde_json::{Map, Value};

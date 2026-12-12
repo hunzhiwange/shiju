@@ -32,16 +32,13 @@ fn with_panel_background_without_file_returns_content() {
         Some(Path::new("/no/such/panel-bg.png")),
         PanelImageFit::Cover,
     );
-    // 缺文件时不应包一层；烟雾构建即可。
     let _ = wrapped;
 }
 
 #[test]
 fn with_panel_background_stack_keeps_content_driven_height_hint() {
-    // 有图时用 Stack::push + push_under：高度由内容决定，不强制 Fill。
     let content: Element<'_, ()> = text("card").height(Length::Shrink).into();
     let path = std::env::temp_dir().join("vibe-window-panel-bg-fit-test.png");
-    // 最小 1x1 PNG
     let png: &[u8] = &[
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
         0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,

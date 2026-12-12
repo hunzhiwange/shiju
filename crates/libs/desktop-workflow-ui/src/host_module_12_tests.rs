@@ -1,4 +1,3 @@
-//! Original workflow controller assertions using only domain state.
 #![allow(unused_must_use)]
 use crate::controller::*;
 use crate::controller::{app, document};

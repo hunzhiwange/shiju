@@ -1,5 +1,3 @@
-// 验证私有技能仓库、版本操作与异步结果时序保护。
-
 use super::SkillHubMessage;
 use super::skill_hub::{
     agent_install_text, dispatch_download_with, dispatch_shiju_download_with,

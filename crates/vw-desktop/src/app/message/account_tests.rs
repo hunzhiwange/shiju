@@ -1,8 +1,3 @@
-// 宿主保留账户结果对技能准备、额度、密钥同步和网关消息的装配契约；消息脱敏与通知枚举已迁入 desktop-account-ui。
-//! 验证账户登录、资料与密码编辑消息的校验、脱敏和竞态处理。
-//!
-//! 账户仓库夹具使用专用秘密类型，调试输出与失败通知必须保持脱敏。
-
 use super::*;
 use crate::app::account::{AccountIdentity, AccountProfile};
 use crate::app::skill_hub::ShijuPackageId;

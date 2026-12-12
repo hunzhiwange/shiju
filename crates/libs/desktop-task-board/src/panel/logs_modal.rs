@@ -1,7 +1,3 @@
-//! 任务看板侧栏面板模块，负责任务编辑、执行器选择和日志弹窗界面。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length, Theme};
 

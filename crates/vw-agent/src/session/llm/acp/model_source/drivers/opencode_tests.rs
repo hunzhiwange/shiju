@@ -41,7 +41,6 @@ async fn acp_model_source_opencode_missing_credentials_and_disabled_model_never_
     crate::project::instance::provide_context(context, async {
         let config = AcpAgentConfig { command:"opencode".into(), args:vec!["acp".into()], ..Default::default() };
         let active = crate::provider::provider::get_model("opencode-offline-no-account", "active-model").await.unwrap();
-        // Exercise the real relay without requiring a CLI installation in the unit suite.
         let identity = crate::session::llm::acp::model_source::launch_identity(
             relay_context.project.id.clone(), "opencode", &active, "missing-key",
         );

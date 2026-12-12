@@ -344,8 +344,6 @@ const JUNIE_X64: &[Archive] = &[
     },
 ];
 
-// The jpackage launcher defaults to the OS user's home independently of HOME.
-// Keep version probes private while passing ordinary CLI arguments through.
 const JUNIE_LAUNCHER: &[u8] = br#"#!/bin/sh
 set -eu
 entry=$(/usr/bin/readlink -f "$0")

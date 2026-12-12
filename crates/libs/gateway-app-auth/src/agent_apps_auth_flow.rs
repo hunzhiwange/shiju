@@ -1,5 +1,3 @@
-//! Managed authorization flows on the Gateway management routes.
-
 use std::fmt;
 
 use reqwest::header::CACHE_CONTROL;
@@ -13,7 +11,6 @@ use vw_api_app_auth::{
 use super::{AgentAppsAuthCredentials, GatewayAppAuthClient};
 use gateway_http::apply_request_context;
 
-/// An authorization request failure. HTTP failures retain the gateway's stable code and correlation ID.
 #[derive(Clone, PartialEq, Eq)]
 pub enum AgentAppsAuthError {
     Request(AuthErrorCode),
@@ -59,7 +56,6 @@ impl fmt::Display for AgentAppsAuthError {
 impl std::error::Error for AgentAppsAuthError {}
 
 impl GatewayAppAuthClient {
-    /// Start a flow for the selected service and execution host.
     pub async fn agent_apps_auth_start(
         &self,
         host_id: &str,
@@ -73,7 +69,6 @@ impl GatewayAppAuthClient {
         decode(send_auth_request(request.json(input), StatusCode::CREATED).await?).await
     }
 
-    /// Read one flow snapshot. Use the returned `retry_after_seconds` to schedule the next poll.
     pub async fn agent_apps_auth_poll(
         &self,
         host_id: &str,
@@ -92,7 +87,6 @@ impl GatewayAppAuthClient {
         decode(send_auth_request(request, StatusCode::OK).await?).await
     }
 
-    /// Request cancellation and wait for confirmation from the execution host.
     pub async fn agent_apps_auth_cancel(
         &self,
         host_id: &str,
@@ -112,7 +106,6 @@ impl GatewayAppAuthClient {
         Ok(())
     }
 
-    /// Submit sensitive input to the original Claude flow, then poll for the authorization result.
     pub async fn agent_apps_auth_paste(
         &self,
         host_id: &str,
@@ -141,9 +134,7 @@ impl GatewayAppAuthClient {
         credentials: &AgentAppsAuthCredentials<'_>,
     ) -> Result<RequestBuilder, AgentAppsAuthError> {
 
-        // Use the active Gateway tenant and optional skey.
         let context = self.transport.endpoint().clone();
-        // Retain the configured Gateway authentication.
         let mut url = Url::parse(&format!("{}/v1/agent-apps/auth", context.base_url()))
             .map_err(|_| AgentAppsAuthError::Transport)?;
         url.path_segments_mut().map_err(|_| AgentAppsAuthError::Transport)?.extend(path);
@@ -164,7 +155,6 @@ struct ScopeQuery<'a> {
 
 fn flow_id_segment(flow_id: &AuthFlowId) -> Result<&str, AgentAppsAuthError> {
     let id = &flow_id.0;
-    // Host-issued IDs are UUIDs. Keep the opaque ID confined to a single path segment.
     if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
         return Err(AgentAppsAuthError::Request(AuthErrorCode::InvalidInput));
     }
@@ -175,7 +165,6 @@ pub(super) async fn send_auth_request(
     request: RequestBuilder,
     expected: StatusCode,
 ) -> Result<Response, AgentAppsAuthError> {
-    // The generic HTTP helpers log URLs and error bodies. Project only the structured error fields.
     let response = request.send().await.map_err(|_| AgentAppsAuthError::Transport)?;
     let status = response.status();
     if status == expected {

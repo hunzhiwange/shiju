@@ -1,4 +1,3 @@
-//! Fail-closed fixture: specification/input tests must never reach host services.
 use crate::ports::{AgentHost, ChildCoordinator, ChildRun, ChildStreamExecutor};
 use anyhow::Result;
 use std::{future::Future, path::PathBuf, sync::{Arc, Mutex}, time::Duration};

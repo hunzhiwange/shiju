@@ -1,5 +1,3 @@
-//! 用量视图的会话菜单，负责会话选择、筛选和交互消息组装。
-
 use iced::widget::svg;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length, Point, Theme};

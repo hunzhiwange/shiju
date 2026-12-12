@@ -1,4 +1,3 @@
-//! 模型选择的桌面状态与消息映射。
 use crate::app::{App, Message, message};
 use desktop_chat_input::input_panel::acp_options::reasoning_effort_option;
 use desktop_ui_controls::single_line_label::SingleLineLabel;

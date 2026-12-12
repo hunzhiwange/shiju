@@ -1,5 +1,3 @@
-//! Desktop workflow message mapping.
-
 #[cfg(test)]
 pub(super) fn start_builtin_variables(
     i18n: desktop_i18n::I18n,

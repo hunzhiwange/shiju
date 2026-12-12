@@ -1,4 +1,3 @@
-//! Bridge the write-only desktop form to the native Claude profile.
 use serde_json::Value;
 use vw_api_app_provider_base::claude::*;
 use vw_api_app_provider_base::create::ProviderSecretWrite;
@@ -53,7 +52,6 @@ pub fn profile(request: &ClaudeFormWrite, row: Option<&Value>) -> Result<ClaudeP
         ClaudeFormConfig::ThirdParty { base_url, api_key_header, api_key } => {
             let api_key = match (api_key, old) {
                 (ProviderSecretWrite::Replace { value }, _) => value.clone(),
-                // A key saved for one upstream must not be silently sent to another.
                 (
                     ProviderSecretWrite::Keep,
                     Some(ClaudeConfig::ThirdParty { base_url: previous, api_key, .. }),

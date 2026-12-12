@@ -11,7 +11,6 @@ fn ident(s: &str) -> VoiceId {
 async fn fixture(events: Vec<Value>) -> (RealtimeSession, tokio::task::JoinHandle<Vec<Value>>) {
     fixture_mode(events, TurnMode::Manual).await
 }
-// tungstenite fixes the callback error type to an HTTP response.
 #[allow(clippy::result_large_err)]
 async fn fixture_mode(
     events: Vec<Value>,
@@ -388,7 +387,6 @@ async fn voice_task_17_realtime_screen_invalid_image_and_stale_generation_are_no
         VoiceErrorCode::Cancelled
     );
     let mut payload = screen_fixture();
-    // A valid bounded PNG header with truncated image data must fail full decoding.
     payload.png.truncate(48);
     assert!(session.input(VoiceCounter::FIRST, VoiceEvent::ScreenShare(payload)).await.is_err());
     session.stop().await;

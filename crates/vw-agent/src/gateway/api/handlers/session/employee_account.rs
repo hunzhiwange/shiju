@@ -1,4 +1,3 @@
-//! Local gateway account verification and revocation for employee chat streams.
 use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
@@ -21,7 +20,6 @@ use shiju_client::account::ShijuAccountClient;
 use tokio_util::sync::CancellationToken;
 use vw_api_transport::{DEFAULT_USER_ID, TenantScope};
 
-/// Installed by the server only on a direct loopback listener with tunneling disabled.
 #[derive(Clone, Copy)]
 pub(crate) struct LocalEmployeeGateway;
 
@@ -129,8 +127,6 @@ pub(super) async fn verify(
         return Err(unauthorized());
     }
 
-    // Preserve the platform namespace for existing ACP state. Company and
-    // user identity always come from the verified IAM response.
     let identity = serde_json::to_vec(&(tenant.platform_id().as_ref(), &user.company_id, &user.user_id))
         .expect("serializable employee identity");
     let account_scope = hex::encode(Sha256::digest(identity));
@@ -168,7 +164,6 @@ pub(super) async fn verify(
     })
 }
 
-/// Check a previously verified credential for local, read-only workbench polling.
 pub(in crate::gateway::api::handlers) fn active_scope(
     tenant: &TenantScope,
     headers: &HeaderMap,
@@ -201,7 +196,6 @@ fn revoke(tenant: &TenantScope, fingerprint: Fingerprint, explicit: bool) {
     }
 }
 
-/// The desktop calls this with the outgoing account's authenticated request context.
 pub(super) async fn revoke_account(
     Extension(tenant): Extension<TenantScope>,
     local: Option<Extension<LocalEmployeeGateway>>,

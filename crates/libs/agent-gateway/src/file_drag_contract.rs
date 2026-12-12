@@ -1,4 +1,3 @@
-//! File drag contracts over real host listeners, shared by host boundary tests.
 use agent_project as project;
 use base64::Engine;
 use std::{net::SocketAddr, time::Duration};
@@ -199,13 +198,9 @@ pub async fn file_drag_integration_recursive_link_failure_keeps_source_and_other
     }
 }
 
-// A default route can point at a VPN address that cannot accept local TCP traffic.
-// Enumerate assigned addresses and probe them instead of assuming that route is usable.
 #[cfg(unix)]
 fn assigned_non_loopback_addresses() -> Vec<std::net::Ipv4Addr> {
     let mut head = std::ptr::null_mut();
-    // SAFETY: getifaddrs initializes head on success; every node and address remains
-    // valid until freeifaddrs, and sockaddr_in is read only after checking AF_INET.
     unsafe {
         assert_eq!(libc::getifaddrs(&mut head), 0);
         let mut current = head;

@@ -42,7 +42,6 @@ fn acp_model_source_openclaw_config_routes_only_owned_gateway_and_model() {
     );
     model.capabilities.input.image = true;
     launch.apply_model(&model);
-    // Preparing material must not require or start an installed Gateway process.
     configure(&mut launch, "http://127.0.0.1:32123").unwrap();
     let config: serde_json::Value = serde_json::from_slice(
         &std::fs::read(&launch.config().env["OPENCLAW_CONFIG_PATH"]).unwrap(),
@@ -170,7 +169,6 @@ fn openclaw_gateway_resolves_cli_and_interpreter_with_desktop_path() {
         format!("export PATH=\"{}:$PATH\"\n", bin.display()),
     )
     .unwrap();
-    // Keep the desktop PATH and shell cache isolated from other tests.
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",

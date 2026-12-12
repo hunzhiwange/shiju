@@ -1,4 +1,3 @@
-//! Host-internal resolution of a scoped Codex access token.
 use super::{
     codex_device::{CLIENT_ID, TOKEN_URL, oauth_client, send, token_subject, workspace_id},
     copilot::{read_json, utc_now, valid_token},
@@ -25,7 +24,6 @@ use {
 const REFRESH_BUFFER_MS: i64 = 60_000;
 const DEFAULT_LIFETIME_SECONDS: i64 = 3600;
 
-/// Share this adapter across requests on the execution host.
 pub struct CodexRefresh {
     client: Client,
     slots: Mutex<HashMap<AccountKey, RefreshSlot>>,
@@ -64,7 +62,6 @@ impl CodexRefresh {
         Ok(Self { client: oauth_client()?, slots: Mutex::default() })
     }
 
-    /// Resolve a managed account's access token for use on the authorized host.
     pub async fn access_token(
         &self,
         credentials: &CredentialFileStore,

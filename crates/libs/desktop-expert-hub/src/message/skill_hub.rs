@@ -1,4 +1,3 @@
-//! 专家消息与技能领域之间的显式桥接。
 use super::{Message, SkillUpdate, ToastKind};
 pub use desktop_skill_hub::message::skill_hub::*;
 use desktop_skill_hub::skill_hub::*;

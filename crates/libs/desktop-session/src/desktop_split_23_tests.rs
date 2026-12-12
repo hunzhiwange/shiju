@@ -1,4 +1,3 @@
-//! 从宿主任务 23 迁入的局部路径、剪贴板载荷与跟随期限行为。
 use crate::message::chat::context::mention_display_path;
 use crate::message::chat::input::clipboard::ClipboardPastePayload;
 use crate::message::chat::orchestration::{arm_autoscroll_hold, AUTOSCROLL_HOLD_MS};

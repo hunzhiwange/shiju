@@ -1,5 +1,3 @@
-//! Model provider connections use methods and account summaries from the gateway.
-
 use crate::provider_message::ConnectionEvent;
 use crate::provider_state::{ProviderSettingsState, is_shiju_official_provider_id};
 use crate::view_message::{Message, SettingsMessage};

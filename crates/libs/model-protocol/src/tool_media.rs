@@ -1,11 +1,3 @@
-//! Shared media handling for tool outputs.
-//!
-//! Responses and Anthropic tool outputs may carry structured media blocks.
-//! Chat Completions tool messages are text-only, so protocol bridges extract
-//! those blocks and re-emit them in a synthetic user message. The media
-//! sanitizer reuses the same recognition and traversal rules when it needs to
-//! remove images for a text-only upstream.
-
 fn canonical_json_string(value: &serde_json::Value) -> String {
     value.to_string()
 }
@@ -43,22 +35,10 @@ impl ToolMediaScope {
     }
 }
 
-/// Build a Chat-compatible tool-output plan without changing no-media output.
-///
-/// Scalar strings remain scalar strings after replacement. This matters for a
-/// raw image data URL and for JSON encoded inside a tool-output string: adding
-/// another layer of JSON string quotes would change what the model sees.
-///
-/// The placeholder says the media was "moved to the following user message".
-/// Callers that re-attach the extracted media inside the same message must use
-/// [`plan_chat_tool_output_media_with_marker`] so the placeholder matches where
-/// the media actually lands.
 pub fn plan_chat_tool_output_media(output: Value) -> Option<ChatToolOutputMediaPlan> {
     plan_chat_tool_output_media_with_marker(output, TOOL_RESULT_MEDIA_MOVED_MARKER)
 }
 
-/// Same extraction as [`plan_chat_tool_output_media`], with a caller-chosen
-/// placeholder text for the stripped media blocks.
 pub fn plan_chat_tool_output_media_with_marker(
     mut output: Value,
     replacement_marker: &str,
@@ -119,8 +99,6 @@ pub fn flush_pending_chat_tool_media(
     }));
 }
 
-/// Convert one recognized tool media block to a Chat user content part. This
-/// is the single shape-recognition entry point used by extraction.
 pub fn chat_media_part_from_tool_part(part: &Value, scope: ToolMediaScope) -> Option<Value> {
     let kind = tool_media_kind(part)?;
     if !scope.allows(kind) {
@@ -146,8 +124,6 @@ pub fn chat_media_part_from_tool_part(part: &Value, scope: ToolMediaScope) -> Op
     scope.accepts_chat_part(&chat_part).then_some(chat_part)
 }
 
-/// Map a Responses `input_file` block to the Chat file payload. Kept here so
-/// top-level content and tool-output extraction share the exact same rules.
 pub fn chat_file_from_input_file(part: &Value) -> Option<Value> {
     let mut file = Map::new();
     let has_supported_file_ref = part.get("file_id").is_some() || part.get("file_data").is_some();
@@ -163,11 +139,6 @@ pub fn chat_file_from_input_file(part: &Value) -> Option<Value> {
     Some(Value::Object(file))
 }
 
-/// Recognize a complete image data URL stored as a scalar string.
-///
-/// Only whole-string matches are accepted. Embedded data URLs in HTML/CSS/SVG
-/// source are deliberately left alone. Small values remain text as well, which
-/// preserves workflows that intentionally inspect tiny inline icons.
 pub fn whole_string_image_data_url(value: &str) -> Option<Value> {
     let trimmed = value.trim();
     if trimmed.len() < WHOLE_DATA_URL_MIN_BYTES || !is_image_base64_data_url(trimmed) {
@@ -182,10 +153,6 @@ pub fn whole_string_image_data_url(value: &str) -> Option<Value> {
     }))
 }
 
-/// Extract media and clamp residual large data/base64 scalars on media-bearing
-/// outputs. Parseable JSON strings are clamped while still represented as a
-/// JSON tree, before they are canonicalized back into their original string
-/// container.
 pub fn strip_and_clamp_media_from_tool_value(
     value: &mut Value,
     media_parts: &mut Vec<Value>,
@@ -208,8 +175,6 @@ pub fn strip_and_clamp_media_from_tool_value(
     replaced
 }
 
-/// Remove residual data/base64 payloads only after a tool output has already
-/// been positively identified as media-bearing. Ordinary long text is kept.
 pub fn clamp_base64ish_strings(value: &mut Value) {
     match value {
         Value::String(text) => {
@@ -477,11 +442,6 @@ fn merge_top_level_detail(part: &Value, image_url: &mut Map<String, Value>) {
             image_url.insert("detail".to_string(), detail.clone());
         }
 
-    // OpenAI-compatible Chat gateways only accept `auto` / `low` / `high`
-    // here. Codex emits `original` (full-resolution) for models whose catalog
-    // advertises `supports_image_detail_original`, and strict gateways reject
-    // the entire request with `400 invalid_request_error`, param
-    // `messages.N.content`. Downgrade instead of forwarding it verbatim.
     if image_url.get("detail").and_then(Value::as_str) == Some("original") {
         image_url.insert("detail".to_string(), Value::String("auto".to_string()));
     }

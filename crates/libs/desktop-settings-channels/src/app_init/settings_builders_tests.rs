@@ -1,4 +1,3 @@
-//! 验证通道配置保存后重新初始化桌面状态。
 #[test]
 fn channel_default_project_reload_restores_bindings() {
     let mut config = config_channels::ChannelsConfig::default();

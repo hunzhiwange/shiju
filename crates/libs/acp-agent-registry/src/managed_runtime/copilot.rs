@@ -1,5 +1,3 @@
-//! Verify the extracted, architecture-specific Copilot ACP runtime on GNU Linux.
-
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -20,7 +18,6 @@ const LINUX_ARTIFACTS: &str =
 const ALIAS: &str = "node_modules/.bin/copilot";
 const ARGS: [&str; 3] = ["--acp", "--stdio", "--no-auto-update"];
 
-// The distribution is fixed; model and mount capability reviews are separate.
 pub(super) const PROFILE: Reviewed = Reviewed {
     supports_target: supports_current_target,
     discover,
@@ -134,8 +131,6 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     publish_linux_runtime(&runtime, &root.join(revision))
 }
 
-/// Use for staging, discovery and managed launch. Return the fixed npm alias
-/// because the model driver checks the Copilot executable name.
 fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, String> {
     let manifest = manifest()?;
     if manifest.package != contract.package

@@ -1,7 +1,3 @@
-//! # Workflow 节点操作
-//!
-//! 该模块处理节点编辑器开关、节点插入复制、下游创建和节点定位等操作逻辑。
-
 use super::*;
 use desktop_workflow_model::WorkflowHandle;
 

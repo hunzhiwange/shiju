@@ -1,6 +1,5 @@
 use crate::help::{settings_group_heading_with_help, settings_hover_help_label};
 use crate::message::{AcpMessage, AgentsMessage, Event};
-// 系统设置中 ACP 配置页面的界面拼装与交互消息转换。
 
 use config_aggregate::AcpAgentConfig;
 use desktop_assets::assets::Icon;
@@ -856,7 +855,6 @@ fn catalog_filters(input: Input<'_>) -> Element<'_, Event> {
     .into()
 }
 
-/// 构建 ACP 系统设置页。
 pub fn view(input: Input<'_>) -> Element<'_, Event> {
     let i18n = I18n::new(input.locale);
     if input.state.show_catalog_loading() {

@@ -1,6 +1,3 @@
-//! 专家中心列表测试，覆盖技能标签、访问状态、搜索分页和响应式卡片布局。
-//! 多选筛选与商业技能操作必须依赖服务器安装状态，并在两种主题下保持可读。
-
 use super::list::{description_preview, description_tooltip, detail_action_message, grid_column_count, install_action_message, market_search_messages, mine_catalog_filter_options, mine_filter_menu_entry_style, mine_filter_menu_style, mine_named_tag_filter_label, mine_status_filter_label, mine_tag_filter_options, pagination_messages, skill_tab_specs};
 use super::styles::{action_button_style, search_input_style, selected_tab_style, skill_badge_style};
 use crate::message::skill_hub::SkillHubMessage;

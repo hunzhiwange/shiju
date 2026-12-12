@@ -48,7 +48,6 @@ async fn acp_skill_mount_outbound_defaults_preserve_rules_without_body() {
         std::path::Path::new(&parsed.skill_mounts[0].path),
         skill_dir.canonicalize().unwrap()
     );
-    // A protocol-error peer records the real JSON-RPC request without simulating skill discovery.
     let script = temp.path().join("mount-error-peer.py");
     let capture = temp.path().join("mount-requests.jsonl");
     std::fs::write(&script, r#"

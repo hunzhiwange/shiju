@@ -1,5 +1,3 @@
-//! 仅在数据库内容变化时加载通道配置；支持网关与通道运行于不同进程。
-
 use super::{ChannelsConfig, Config};
 
 use secret_store::secrets::SecretStore;
@@ -8,7 +6,6 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use vw_api_transport::id::TenantScope;
 
-/// 数据库读取窄端口；宿主实现维持原数据库后端与错误语义。
 pub trait ChannelConfigStore: Clone + Send + 'static {
     fn get(&self, tenant: &TenantScope) -> Result<Option<String>>;
     fn get_project(&self, tenant: &TenantScope, project: &str) -> Result<Option<String>>;
@@ -34,12 +31,10 @@ impl<S: ChannelConfigStore> ChannelConfigWatcher<S> {
         Ok(Self { store, tenant, project, last_payload: None, apply_env, validate, merge })
     }
 
-    /// 读取创建时捕获租户的持久化配置；读取或校验失败时不推进快照；渠道解密失败只隔离故障实例。
     pub async fn poll(&mut self, current: &Config) -> Result<Option<ChannelsConfig>> {
         self.poll_inner(current, false).await
     }
 
-    /// 投递必须有持久化配置；记录删除或读取失败不能继续使用启动时的凭据。
     pub async fn load_for_delivery(&mut self, current: &Config) -> Result<ChannelsConfig> {
         Ok(self.poll_inner(current, true).await?.unwrap_or_else(|| current.channels_config.clone()))
     }
@@ -73,7 +68,6 @@ impl<S: ChannelConfigStore> ChannelConfigWatcher<S> {
                 }
                 merge_config_payload(&mut payload, patch);
             }
-            // 其它设置和随机加密后的非通道密钥不触发通道重连。
             Ok(Some(serde_json::json!({
                 "channels_config": payload.get("channels_config"),
                 "encrypt": payload.pointer("/secrets/encrypt"),
@@ -101,7 +95,6 @@ impl<S: ChannelConfigStore> ChannelConfigWatcher<S> {
         (self.validate)(&next)?;
         let mut current_channels = serde_json::to_value(&current.channels_config)?;
         let mut next_channels = serde_json::to_value(&next.channels_config)?;
-        // Display names are UI metadata and do not require reconnecting channel listeners.
         for value in [&mut current_channels, &mut next_channels] {
             if let Some(channels) = value.as_object_mut() {
                 channels.remove("wecom_cron_display_names");

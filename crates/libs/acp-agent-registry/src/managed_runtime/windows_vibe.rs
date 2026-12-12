@@ -1,4 +1,3 @@
-//! Vibe's unmodified PyInstaller tree already contains its fixed Python runtime.
 use super::*;
 
 const URL: &str = "https://github.com/mistralai/mistral-vibe/releases/download/v3.0.4/vibe-acp-windows-x86_64-3.0.4.zip";
@@ -23,7 +22,6 @@ pub(super) fn is_engine(artifact: &NativeArtifact, engine: &str) -> bool {
 }
 
 pub(super) fn stock_path(path: &str) -> bool {
-    // The single upstream resource with an internal space remains an exact pin.
     relative_file(path) || path == "_internal/setuptools/_vendor/jaraco/text/Lorem ipsum.txt"
 }
 
@@ -116,8 +114,6 @@ pub(super) async fn install(
     verify_native(&runtime, artifact, ARCH)?;
     drop(runtime_guard);
     log.step("发布托管运行时");
-    // Windows rename does not replace an existing directory; never repair an
-    // invalid installation or overwrite another installer's publication.
     std::fs::rename(&runtime, &destination).map_err(|_| "Cannot publish Vibe native runtime")?;
     verify_native(&destination, artifact, ARCH).map(|_| ())
 }

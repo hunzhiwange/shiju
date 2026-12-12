@@ -1,5 +1,3 @@
-//! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-
 use desktop_task_model::{Task, TaskDraft, TaskStatus, normalize_task_model_input, normalize_task_acp_agent_input};
 use desktop_task_model::TaskExecutorBackend;
 
@@ -59,7 +57,6 @@ pub fn import_demo_content(template: &str) -> Option<&'static str> {
 #[path = "draft_tests.rs"]
 mod draft_tests;
 
-/// 重建创建草稿并同步提示词编辑器。
 pub fn reset_create_draft(
     draft: &mut TaskDraft,
     prompt_editor: &mut iced::widget::text_editor::Content,

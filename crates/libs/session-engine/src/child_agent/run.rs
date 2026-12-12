@@ -1,8 +1,3 @@
-//! 持久化子会话执行入口。
-//!
-//! 执行前为父子关系预留稳定会话 ID。首轮有效回复落盘后提交会话，
-//! 失败和取消仍保留原 ID 及运行诊断。
-
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
@@ -34,7 +29,6 @@ transcript, and do not dump raw tool logs or hidden reasoning.";
 
 pub use session_port::child_agent::{ChildAgentRunInput, ChildAgentRunResult, ChildAgentTerminalState};
 
-/// 已创建、尚未执行首轮模型请求的持久化子会话。
 #[derive(Clone)]
 pub struct CreatedChildAgentRun<H: ChildHost> {
     input: ChildAgentRunInput,
@@ -42,7 +36,6 @@ pub struct CreatedChildAgentRun<H: ChildHost> {
     hook_started: std::sync::Arc<std::sync::atomic::AtomicBool>,
     hook_continuations: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     stop_hook_active: bool,
-    /// 新创建且已持久化的子会话 ID。
     pub child_session_id: String,
 }
 
@@ -66,10 +59,6 @@ impl<H: ChildHost> CreatedChildAgentRun<H> {
     }
 }
 
-/// 返回当前会话相对根会话的委托深度。
-///
-/// 根会话深度为 0；每经过一个 `parent_id` 增加 1。循环父链会被显式拒绝，
-/// 避免主智能体允许自委托后因损坏的会话关系绕过深度限制。
 pub async fn session_depth<H: ChildHost>(directory: String, session_id: String) -> Result<usize> {
     let directory = agent_util::filesystem::normalize_path(&directory)
         .to_string_lossy()
@@ -203,13 +192,11 @@ async fn ensure_turn_history<H: ChildHost>(
     }
 }
 
-/// 创建并同步执行持久化子会话。
 pub async fn run<H: ChildHost>(input: ChildAgentRunInput) -> Result<ChildAgentRunResult> {
     let created = create::<H>(input).await?;
     run_created::<H>(created).await
 }
 
-/// 创建持久化子会话，但不启动模型执行。
 pub async fn create<H: ChildHost>(input: ChildAgentRunInput) -> Result<CreatedChildAgentRun<H>> {
     create_with_fork::<H>(input, ForkTurns::All).await
 }
@@ -343,7 +330,6 @@ pub async fn create_with_fork<H: ChildHost>(
     })
 }
 
-/// 同步执行一个已经创建的持久化子会话。
 pub async fn run_created<H: ChildHost>(created: CreatedChildAgentRun<H>) -> Result<ChildAgentRunResult> {
     let directory = created.input.directory.clone();
     run_created_with_repeating_executor::<H, _, _>(created, move |request| {
@@ -404,7 +390,6 @@ where
     }
 }
 
-/// 将已经创建的子会话持久化为取消终态。
 pub async fn cancel_created<H: ChildHost>(
     created: CreatedChildAgentRun<H>,
     reason: impl Into<String>,
@@ -435,7 +420,6 @@ pub async fn cancel_created<H: ChildHost>(
             },
         child_session_id,
     } = created;
-    // A started gateway producer persists its own terminal checkpoint after cancellation.
     let project_fallback = !hook_started.load(std::sync::atomic::Ordering::SeqCst);
     let reason = reason.into();
     let hook_agent = agent_key.clone();
@@ -480,9 +464,6 @@ pub async fn cancel_created<H: ChildHost>(
     result
 }
 
-/// 使用可注入的 stream 收集器创建并执行持久化子会话。
-///
-/// 注入点只替代非确定的 LLM stream；真实 Session 创建与消息持久化仍由本函数负责。
 pub async fn run_with_stream_executor<H: ChildHost, F, Fut>(
     input: ChildAgentRunInput,
     execute_stream: F,
@@ -496,7 +477,6 @@ where
     run_created_with_stream_executor::<H, _, _>(created, execute_stream).await
 }
 
-/// 使用可注入的 stream 收集器执行一个已经创建的持久化子会话。
 pub async fn run_created_with_stream_executor<H: ChildHost, F, Fut>(
     created: CreatedChildAgentRun<H>,
     execute_stream: F,

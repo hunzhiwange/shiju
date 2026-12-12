@@ -1,5 +1,3 @@
-//! Markdown 增量收集、流式渲染与提交节拍。
-
 pub mod markdown_stream;
 pub mod streaming;
 

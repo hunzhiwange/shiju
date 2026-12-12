@@ -1,5 +1,3 @@
-//! 历史裁剪、转录与摘要替换的纯算法测试。
-
 use super::*;
 #[test]
 fn trim_history_keeps_system_and_recent_messages() {

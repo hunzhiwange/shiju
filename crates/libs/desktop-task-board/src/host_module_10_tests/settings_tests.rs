@@ -19,7 +19,6 @@ fn scheduler_deadline_is_preserved_while_still_in_the_future() {
     assert_eq!(app.task_board_next_scheduler_tick_at_ms, u64::MAX);
 }
 
-// 完成、失败与过期响应均按当前场景的既定契约处理。#[test]
 fn scheduler_deadline_is_refreshed_after_expiry() {
     let (mut app, _task) = super::fixture_pair();
     app.task_board_settings.scheduler_tick_interval_seconds = 2;

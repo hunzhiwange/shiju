@@ -1,4 +1,3 @@
-//! Real stdio process ownership and lifecycle acceptance.
 use plugin_mcp::mcp_connections::McpSessionConnections;
 
 use agent_client_protocol::{McpServer, McpServerStdio};
@@ -185,7 +184,6 @@ async fn codex_plugin_compat_t18_retires_changed_disabled_and_exited_servers() {
             libc::kill(first.parse().unwrap(), libc::SIGKILL);
         }
         exited(&first).await;
-        // The read side observes EOF asynchronously; do not count a stale peer as connected.
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert_ne!(pid(&pool, &server).await.unwrap(), first);
     }
@@ -242,7 +240,6 @@ async fn http_fixture(root: &Path, mode: &str) -> HttpFixture {
 async fn codex_plugin_compat_t18_reuses_streamable_http_and_legacy_sse_sessions() {
     for mode in ["http", "sse"] {
         let root = tempfile::tempdir().unwrap();
-        // File creation is not publication: require the actual server to fill its port.
         fs::write(root.path().join("port"), b"").unwrap();
         let fixture = http_fixture(root.path(), mode).await;
         let server = if mode == "http" {

@@ -1,4 +1,3 @@
-//! Claude and Gemini pure editor projections, adapted from live/project and services/provider.
 use super::{Error, Projected, fields};
 use serde_json::{Map, Value, json};
 fn object(value: &Value) -> Map<String, Value> {
@@ -16,8 +15,6 @@ pub fn claude(
 ) -> Result<Projected, Error> {
     claude_with_residue(live, row, previous, exclusive, true)
 }
-/// Mode exits have a durable value owner; legacy residue guesses must not erase
-/// a different externally edited value, even if it matches an old preset.
 pub fn claude_with_residue(
     live: Value,
     row: &Value,

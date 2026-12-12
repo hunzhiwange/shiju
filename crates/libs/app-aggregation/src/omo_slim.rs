@@ -1,4 +1,3 @@
-//! Host-local configuration for the OpenCode OMO Slim variant.
 use app_provider_native::providers::opencode::open_config_directory;
 use super::omo_read::{OmoReadError, read_candidate, remove_credentials, take_object};
 use app_auth::providers::{
@@ -70,12 +69,10 @@ pub struct OmoSlimSnapshot {
 }
 
 impl OmoSlimSnapshot {
-    /// Existing files are configuration even when they contain an empty object.
     pub fn configuration_present(&self) -> bool {
         self.files.iter().any(Option::is_some)
     }
 
-    /// The authorized caller supplies the saved Slim provider from the same scope.
     pub fn read(&self, current_provider_id: Option<&str>) -> Result<OmoSlimRead, OmoSlimError> {
         if let Some(id) = current_provider_id {
             validate_identity(id).map_err(|_| OmoSlimError::InvalidConfiguration)?;
@@ -100,8 +97,6 @@ impl OmoSlimSnapshot {
 }
 
 pub enum OmoSlimChange<'a> {
-    /// These fields are projected from a saved Slim provider. A saved current
-    /// standard OMO provider blocks the apply until it has been disabled.
     Apply {
         fields: &'a Map<String, Value>,
         standard_provider_id: Option<&'a str>,
@@ -109,7 +104,6 @@ pub enum OmoSlimChange<'a> {
     Disable,
 }
 
-/// Capture both candidates so a newly appearing fallback cannot survive disable.
 pub fn snapshot(
     home: &Path,
     directory_override: Option<&str>,
@@ -150,8 +144,6 @@ fn identity(directory: &File) -> Result<(u64, u64), OmoSlimError> {
     Ok((metadata.dev(), metadata.ino()))
 }
 
-/// Run on the authorized execution host. The caller rechecks the saved
-/// directory override, variant selections, and provider revision before publish.
 pub fn write(
     home: &Path,
     transactions: &ProviderTransactions,

@@ -1,5 +1,3 @@
-//! Built-in packages embedded in the gateway distributed on each desktop platform.
-
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use anyhow::{Context, Result, bail, ensure};
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -49,19 +47,16 @@ const PACKAGES: &[(&str, &[(&str, &[u8])])] = &[
     ),
 ];
 
-/// Match the stable local ID so the same name from a marketplace stays independent.
 pub fn is_builtin_plugin(id: &str) -> bool {
     matches!(id, COMPUTER_CONTROL_ID | DEMO_ID)
 }
 
-/// Native computer control requires the macOS execution service.
 pub fn is_plugin_supported_on_platform(identity: &crate::PluginIdentity) -> bool {
     cfg!(target_os = "macos")
         || identity.name() != COMPUTER_CONTROL_ID
         || identity.marketplace_name().is_some()
 }
 
-/// Install missing built-in packages using the same audited transaction as local plugins.
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub fn seed_bundled_plugins(plugins_dir: &Path) -> Result<()> {
     ensure_install_root(plugins_dir)?;
@@ -91,7 +86,6 @@ fn seed_plugin(files: &[(&str, &[u8])], plugins_dir: &Path, name: &str) -> Resul
         fs::create_dir_all(path.parent().context("missing bundled file directory")?)?;
         if cfg!(windows) && name == DEMO_ID && matches!(*relative, ".mcp.json" | "hooks/hooks.json")
         {
-            // Standard Python 3 installations expose python.exe on Windows.
             fs::write(path, windows_demo_config(relative, contents)?)?;
         } else {
             fs::write(path, contents)?;
@@ -106,7 +100,6 @@ fn seed_plugin(files: &[(&str, &[u8])], plugins_dir: &Path, name: &str) -> Resul
         plugins_dir,
         Some("builtin"),
     ) {
-        // A concurrent launch or a manual installation may have published it first.
         ensure_installed_plugin_dir(&destination, name).map_err(|_| error)?;
     }
     Ok(())

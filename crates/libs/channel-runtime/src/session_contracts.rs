@@ -1,4 +1,3 @@
-//! 会话领域断言由真实宿主端口驱动；不模拟会话处理器。
 use channel_support::{runtime_state::ChannelRuntimeContext, scope::*, routing::ChannelRouteSelection, session::sender_session_store};
 use channel_types as traits;
 use crate::host::ChannelHost;
@@ -180,7 +179,6 @@ pub async fn channel_project_scope_sessions_follow_snapshot_and_isolate_rooms(ho
         host.session_id(&selected_b, &msg, None).await.unwrap(),
         host.session_id(&room, &other, None).await.unwrap()
     );
-    // 旧快照不受后续默认项目更新影响。
     assert_eq!(session_a, host.session_id(&a, &msg, None).await.unwrap());
 }
 

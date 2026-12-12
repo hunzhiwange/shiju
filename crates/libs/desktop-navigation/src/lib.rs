@@ -51,7 +51,6 @@ mod host_module_15_tests;
 
 pub mod mobile_layout;
 
-/// Explicit native acceptance fixtures.
 pub mod acceptance;
 
 #[cfg(test)]

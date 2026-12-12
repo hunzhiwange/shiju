@@ -1,4 +1,3 @@
-//! 工具循环的阈值、错误分类、超时与完成声明规则。
 pub mod constants;
 pub mod errors;
 pub mod timeouts;

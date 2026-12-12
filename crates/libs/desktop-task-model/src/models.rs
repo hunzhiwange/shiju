@@ -1,7 +1,3 @@
-//! 任务领域模型与任务输入规范化逻辑。
-//!
-//! 该模块定义桌面端任务流转使用的数据结构、状态枚举和兼容旧配置的转换函数，是执行器、存储和界面之间的契约层。
-
 use crate::workflow::{TaskStateMachine, TaskTransitionError, TaskTransitionIntent};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -212,11 +208,6 @@ pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>,
         .collect()
 }
 
-/// 进程级自定义状态 key 驻留表。
-///
-/// 把任意稳定 key 去重为唯一的 `&'static str`，使 `TaskStatus::Custom` 能以 `Copy`
-/// 载荷承载自定义状态，避免破坏 `TaskStatus: Copy` 契约与全链路按值传递的既有代码。
-/// 驻留集合受用户自定义状态的有限基数约束，重复 key 直接复用同一引用，不会无界泄漏。
 fn intern_status_key(key: &str) -> &'static str {
     use std::collections::HashSet;
     use std::sync::{LazyLock, Mutex};
@@ -233,11 +224,6 @@ fn intern_status_key(key: &str) -> &'static str {
     leaked
 }
 
-/// 公开的 TaskStatus 枚举，描述该模块支持的一组离散状态或事件。
-///
-/// 9 个内置变体是引擎规范词汇；`Custom` 承载用户自定义状态的稳定 key，
-/// 以驻留得到的 `&'static str` 保持整体 `Copy`。序列化对内置变体保持历史
-/// PascalCase 线格式（旧 JSON 存档兼容），对 `Custom` 直接写出其原始 key 字符串。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TaskStatus {
     #[default]
@@ -250,14 +236,10 @@ pub enum TaskStatus {
     PrSubmitted,
     Completed,
     Archived,
-    /// 用户自定义状态，载荷为驻留后的稳定 key。
     Custom(&'static str),
 }
 
 impl TaskStatus {
-    /// 公开的 all 函数。
-    ///
-    /// 委托到内置枚举目录，返回完整有序状态集合。
     pub fn all() -> [TaskStatus; 9] {
         let definitions = crate::workflow::default_task_workflow_statuses();
         let mut statuses = [TaskStatus::Pool; 9];
@@ -267,7 +249,6 @@ impl TaskStatus {
         statuses
     }
 
-    /// 按工作流 id 返回有序状态集合；未知 id 回退默认工作流。
     pub fn all_for_workflow_id(workflow_id: &str) -> Vec<TaskStatus> {
         crate::workflow::task_workflow_by_id(workflow_id)
             .or_else(|| {
@@ -279,9 +260,6 @@ impl TaskStatus {
             .unwrap_or_else(|| Self::all().to_vec())
     }
 
-    /// 公开的 label 函数。
-    ///
-    /// 委托到内置枚举目录返回展示标签；自定义状态回退到自身 key。
     pub fn label(&self) -> &'static str {
         if let TaskStatus::Custom(key) = self {
             return key;
@@ -293,7 +271,6 @@ impl TaskStatus {
             .unwrap_or_default()
     }
 
-    /// 按工作流 id 返回展示标签；未知工作流或工作流未定义该状态时回退默认标签。
     pub fn label_for_workflow_id(&self, workflow_id: &str) -> String {
         crate::workflow::task_workflow_by_id(workflow_id)
             .or_else(|| {
@@ -305,14 +282,10 @@ impl TaskStatus {
             .unwrap_or_else(|| self.label().to_string())
     }
 
-    /// 公开的 next 函数。
-    ///
-    /// 委托到默认工作流元数据返回默认下一状态。
     pub fn next(&self) -> Option<TaskStatus> {
         crate::workflow::default_task_workflow().next_status(*self)
     }
 
-    /// 按工作流 id 返回默认下一状态；未知工作流或工作流未定义该状态时回退默认工作流。
     pub fn next_for_workflow_id(&self, workflow_id: &str) -> Option<TaskStatus> {
         if let Some(workflow) = crate::workflow::task_workflow_by_id(workflow_id).or_else(|| {
             crate::workflow::task_workflow_by_id(crate::workflow::DEFAULT_TASK_WORKFLOW_ID)
@@ -323,10 +296,6 @@ impl TaskStatus {
         self.next()
     }
 
-    /// 公开的 parse_key 函数。
-    ///
-    /// 把稳定 key 反解为状态：命中内置变体返回对应枚举；非空的未知 key 驻留为
-    /// `Custom` 并保留原始 key；空字符串无法表达任何状态，返回 `None`。
     pub fn parse_key(s: &str) -> Option<TaskStatus> {
         match s {
             "pool" | "Pool" => Some(TaskStatus::Pool),
@@ -343,9 +312,6 @@ impl TaskStatus {
         }
     }
 
-    /// 公开的 to_string_key 函数。
-    ///
-    /// 委托到默认工作流元数据返回稳定序列化 key；自定义状态直接返回其驻留 key。
     pub fn to_string_key(&self) -> &'static str {
         if let TaskStatus::Custom(key) = self {
             return key;
@@ -357,8 +323,6 @@ impl TaskStatus {
             .unwrap_or_default()
     }
 
-    /// 返回 serde 线格式所用的字符串：内置变体为历史 PascalCase 变体名（保持旧存档逐字节兼容），
-    /// 自定义状态为其原始 key。
     fn serde_name(&self) -> &'static str {
         match self {
             TaskStatus::Pool => "Pool",
@@ -402,8 +366,6 @@ impl<'de> Deserialize<'de> for TaskStatus {
             where
                 E: serde::de::Error,
             {
-                // 内置变体（含历史 PascalCase 与 snake_case 两种写法）映射回枚举，
-                // 非空未知 key 驻留为 Custom；空字符串不是合法状态。
                 TaskStatus::parse_key(value)
                     .ok_or_else(|| E::custom("empty task status key is not allowed"))
             }
@@ -734,11 +696,6 @@ impl Task {
         self.logs.push(TaskLogEntry::new_status_change(old_status, new_status));
     }
 
-    /// 按转移意图经默认工作流状态机校验后写入状态。
-    ///
-    /// 校验通过才调用 `set_status` 落状态；被拒绝时不改状态、写一条清晰拒绝日志，
-    /// 并返回携带 from、to、intent 与工作流 id 的错误，交由调用方按安全默认处理，
-    /// 不在执行器结果路径伪装成功。
     pub fn apply_task_transition(
         &mut self,
         new_status: TaskStatus,
@@ -775,11 +732,6 @@ impl Task {
         self.last_active_at_ms = now;
     }
 
-    /// 公开的 start_execution 函数。
-    ///
-    /// 先经状态机校验 `StartExecution` 来源状态（仅 Pending/Failed 合法），
-    /// 通过后才推进到 Running 并维护重试、分支与执行起始时间字段；来源非法时不改状态、
-    /// 不消耗重试次数，写拒绝日志并返回错误，由调用方决定安全默认，不伪装已开始执行。
     pub fn start_execution(&mut self, trigger_log: String) -> Result<(), TaskTransitionError> {
         let machine = TaskStateMachine::default_lifecycle();
         if let Err(error) = machine.validate_transition(
@@ -816,11 +768,6 @@ impl Task {
             && self.merge_target_branch.as_deref().is_some_and(|value| !value.trim().is_empty())
     }
 
-    /// 公开的 mark_execution_failed 函数。
-    ///
-    /// 失败是执行器结果路径的安全默认落点（Failed 可经 `Failed -> Running` 重试），
-    /// 不走前进边校验：无论来源状态如何都直接落 Failed，避免把执行前预分配失败等
-    /// 非 Running 来源的失败困死在原状态。
     pub fn mark_execution_failed(&mut self, error: String) {
         self.last_error = Some(error.clone());
         if let Some(started_at) = self.execution_started_at_ms {
@@ -840,10 +787,6 @@ impl Task {
         self.execution_started_at_ms = None;
     }
 
-    /// 公开的 mark_paused 函数。
-    ///
-    /// 暂停是状态机拒绝或审核/合并校验失败时的安全默认落点，不走前进边校验：
-    /// 任意来源都直接落 Paused，保证拒绝路径有确定终点，不伪装成功继续推进。
     pub fn mark_paused(&mut self, reason: String) {
         self.pause_reason = Some(reason.clone());
         if let Some(started_at) = self.execution_started_at_ms {
@@ -908,7 +851,6 @@ pub struct TaskBoardSettings {
     pub running_timeout_minutes: u32,
     #[serde(default = "default_pr_submitted_stall_timeout_seconds")]
     pub pr_submitted_stall_timeout_seconds: u32,
-    /// 项目选用的任务工作流 id，默认 `generic_task`；旧配置缺字段时落默认。
     #[serde(default = "default_task_workflow_id")]
     pub workflow_id: String,
     #[serde(skip)]

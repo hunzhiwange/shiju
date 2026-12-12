@@ -1,4 +1,3 @@
-//! Snapshot the active conversation once, retaining only sources, never decoded images.
 use super::{Event, Source};
 use crate::app::components::chat_panel::message_view::workspace_links;
 use crate::app::message::chat::media_jobs;
@@ -98,7 +97,6 @@ fn conversation(app: &App) -> Vec<Source> {
             parsed = owned_blocks_from_raw(&text);
             &parsed
         };
-        // A plain attachment card replaces Markdown in the message bubble.
         if (has_image || raw.contains("DOCUMENT:") || raw.contains("Document:"))
             && blocks.iter().all(|block| matches!(block, ParsedChatBlock::Text { .. }))
         {
@@ -123,7 +121,6 @@ fn conversation(app: &App) -> Vec<Source> {
 
         let start = items.len();
         let mut add_target = |target: &LinkTarget| {
-            // Reuse link click resolution, including the workspace check for inferred files.
             if let Some(target @ LinkTarget::File(_)) = (links.visible)(target)
                 && let Message::ChatImagePreview(Event::Open(source)) =
                     (links.open)(Some(index), target)
@@ -147,7 +144,6 @@ fn conversation(app: &App) -> Vec<Source> {
                 }
             }
         } else {
-            // Virtualized messages outside the render cache still belong to this conversation.
             for block in blocks {
                 if let ParsedChatBlock::Text { content } = block
                     && let Some(text) = normalized_visible_text(content)

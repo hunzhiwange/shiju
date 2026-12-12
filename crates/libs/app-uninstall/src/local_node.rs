@@ -1,4 +1,3 @@
-//! Fresh execution-host Node metadata gate; called again by preview under the write lock.
 use super::WriteEnvironment;
 use app_discovery::version::probe_local_version;
 use app_versions::node::{self, NodeRequirement};
@@ -16,7 +15,6 @@ pub(super) fn check_at(
     write: &WriteEnvironment,
     registry: &str,
 ) -> Result<(), String> {
-    // Preview and run are blocking host operations, outside async runtime workers.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

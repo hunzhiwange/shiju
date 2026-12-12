@@ -17,13 +17,11 @@ fn is_not_found(err: &str) -> bool {
 }
 
 impl GatewayCronClient {
-    /// Returns an explicit error on gateways without the schedule preview contract.
     pub async fn cron_schedule_preview(
         &self,
         request: &CronPreviewRequest,
     ) -> Result<CronPreviewResponse, String> {
         self.transport.post_json("/v1/cron/preview", &[], request).await.map_err(|err| {
-            // Old /cron/{id} update routes can capture "preview" and return an update error or DTO.
             if is_not_found(&err)
                 || is_method_not_allowed(&err)
                 || err.contains("Failed to update cron job")
@@ -39,7 +37,6 @@ impl GatewayCronClient {
     }
 
     async fn require_schedule_api(&self) -> Result<(), String> {
-        // Old update routes reject local_at without absolute at before applying any patch.
         self.cron_schedule_preview(&CronPreviewRequest {
             schedule_kind: "at".into(),
             local_at: Some("9999-01-01T00:00".into()),

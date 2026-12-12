@@ -1,4 +1,3 @@
-//! Display-only USD conversion. Ledger amounts never pass through this service.
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -60,7 +59,6 @@ pub struct ExchangeSettings {
     pub mode: RateMode,
     pub manual_rates: BTreeMap<String, f64>,
     pub cache: Option<CachedRates>,
-    /// Fixed diagnostic; never contains upstream response bodies or URLs.
     pub refresh_error: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,7 +156,6 @@ impl ExchangeSettings {
         display
     }
 }
-/// Uses fixed sources only. The host supplies its configured HTTP client.
 pub async fn fetch_usd_rates(client: &reqwest::Client, now_ms: i64) -> Result<CachedRates, String> {
     if now_ms <= 0 {
         return Err("Invalid exchange-rate timestamp".into());
@@ -184,7 +181,6 @@ pub async fn fetch_usd_rates(client: &reqwest::Client, now_ms: i64) -> Result<Ca
     }
     Err("Exchange-rate sources unavailable".into())
 }
-/// Formatting consumes an amount by value and cannot mutate the USD ledger.
 pub fn format_money(usd: f64, digits: usize, display: &MoneyDisplay) -> String {
     let value = usd * display.rate;
     if !usd.is_finite() || !valid(display.rate) || !value.is_finite() {

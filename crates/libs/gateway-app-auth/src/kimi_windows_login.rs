@@ -1,4 +1,3 @@
-//! Native login uses the same management authentication and tenant context as account flows.
 use super::agent_apps_auth_flow::send_auth_request;
 use super::{AgentAppsAuthCredentials, AgentAppsAuthError, GatewayAppAuthClient};
 use reqwest::{Method, StatusCode};
@@ -7,7 +6,6 @@ use vw_api_app_auth::{
 };
 
 impl GatewayAppAuthClient {
-    /// Explicit user action; no supplier-advertised command is accepted by this API.
     pub async fn kimi_windows_login_start(
         &self,
         host_id: &str,
@@ -28,7 +26,6 @@ impl GatewayAppAuthClient {
             .map_err(|_| AgentAppsAuthError::Decode)
     }
 
-    /// Display challenge output only in the user's current authorization interaction.
     pub async fn kimi_windows_login_read(
         &self,
         host_id: &str,
@@ -49,7 +46,6 @@ impl GatewayAppAuthClient {
             .map_err(|_| AgentAppsAuthError::Decode)
     }
 
-    /// Request contained process-tree cleanup; poll until a terminal phase is returned.
     pub async fn kimi_windows_login_cancel(
         &self,
         host_id: &str,

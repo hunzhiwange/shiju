@@ -1,4 +1,3 @@
-//! Register only the host-validated selection in the managed siGit scanner.
 use super::super::{
     Error, host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error,
 };

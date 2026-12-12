@@ -1,5 +1,3 @@
-//! Project host search targets into the settings navigation.
-
 use crate::app::components::system_settings_search::{
     SystemSettingsSearchEntry, SystemSettingsSearchTarget, navigation_label, search_results,
 };

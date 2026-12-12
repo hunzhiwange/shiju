@@ -1,4 +1,3 @@
-//! Instance route composition and host integration.
 use axum::{Router, http::HeaderMap};
 use gateway_instance::host::{HostFuture, InstanceHost, InstanceQuery};
 use crate::gateway::ApiError;

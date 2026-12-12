@@ -1,4 +1,3 @@
-//! Configure Corust's native OneRouter client with the request-owned Chat relay.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use serde_json::json;
 use std::{collections::HashMap, path::Path};
@@ -46,7 +45,6 @@ pub fn configure(
     let runtime = profile.directory();
     let config_dir = runtime.join("corust/config");
     std::fs::create_dir_all(&config_dir)?;
-    // The native inference client appends an absolute path without joining it.
     let gateway_url = endpoint.as_str().trim_end_matches('/');
     let base = json!({
         "version": "0.6.0",

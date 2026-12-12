@@ -44,7 +44,6 @@ impl<'a> Endpoint<'a> {
             }
             Some(_) => return None,
             None => {
-                // SCP 风格的仓库路径可以是相对路径，解析时保留原样。
                 let authority_end = match url.find('[') {
                     Some(start) if !url[..start].contains([':', '/', '\\']) => url.find(']')? + 1,
                     _ => 0,
@@ -100,7 +99,6 @@ impl<'a> Endpoint<'a> {
         Ok(Some(match (self.scheme, port) {
             (Some(scheme), Some(port)) => format!("{scheme}://{authority}:{port}/{}", self.path),
             (Some(scheme), None) => format!("{scheme}://{authority}/{}", self.path),
-            // libgit2 接受 [user@host:port]:path，保留原 SCP 路径语义。
             (None, Some(port)) => format!("[{authority}:{port}]:{}", self.path),
             (None, None) => format!("{authority}:{}", self.path),
         }))
@@ -180,7 +178,6 @@ pub(super) fn override_endpoint(
     pushing: bool,
     endpoint: &str,
 ) -> Result<tempfile::TempDir, Error> {
-    // 仅覆盖当前 Repository 实例，保留命名远端的 refspec 与跟踪分支。
     let temp = tempfile::tempdir().map_err(|_| Error::from_str("无法创建临时 Git 配置"))?;
     let path = temp.path().join("config");
     let key = if pushing { "pushurl" } else { "url" };

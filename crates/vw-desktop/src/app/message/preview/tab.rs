@@ -1,4 +1,3 @@
-//! 桌面跨域效果编排；预览标签业务由 desktop-editor 实现。
 use super::PreviewMessage;
 use crate::app::{App, AppTab, FocusArea, Message, Screen, state::{WorkResourceMode, WorkspaceMode}};
 use crate::app::message::ViewMessage;
@@ -143,7 +142,6 @@ pub(crate) fn finish_io(
     let mut pending_goto = None;
     let mut actions = Vec::new();
     let task = if let Some(mut state) = state_for_project(app, project_path) {
-        // Background file I/O must not move the caret in the visible editor.
         state.pending_preview_goto = &mut pending_goto;
         domain::update(&mut state, appearance, &mut actions, message)
     } else {
@@ -308,7 +306,6 @@ pub(super) fn file_action(app: &mut App, path: &str, action: TabFileAction) -> T
         return Task::none();
     };
     let root = tab.standalone_project_root.as_deref().or(current_project(app));
-    // 网关返回的绝对路径可能采用与客户端不同的平台格式。
     let absolute = Path::new(path).is_absolute()
         || matches!(path.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..])
         || path.starts_with(r"\\");

@@ -1,5 +1,3 @@
-// 验证记忆后端、保留策略与嵌入参数的规范化和钳制。
-
 use super::*;
 use crate::app::App;
 use crate::app::state::MemorySettingsTab;

@@ -1,12 +1,8 @@
-//! Compatibility exports for application domain libraries.
-//! Implementations and tests live with their domain owners in crates/libs.
-
 pub use app_icons as icons;
 
 
 pub use app_operations as apps;
 
-// Provider modes and publication are owned by app-providers.
 pub mod providers;
 
 pub mod auth;
@@ -15,7 +11,6 @@ pub mod models;
 
 pub mod usage;
 
-// Aggregation services are owned by app-providers.
 pub mod aggregation;
 
 pub mod mcp;

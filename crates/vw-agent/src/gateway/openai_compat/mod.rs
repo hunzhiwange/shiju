@@ -1,4 +1,3 @@
-//! OpenAI protocol host composition.
 use super::AppState;
 use axum::{extract::{State, ConnectInfo}, http::HeaderMap, response::IntoResponse};
 use std::net::SocketAddr;

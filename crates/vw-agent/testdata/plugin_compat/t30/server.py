@@ -1,4 +1,3 @@
-# Synthetic local protocol fixture; repository license. No network or credentials.
 import json
 import pathlib
 import sys

@@ -1,5 +1,3 @@
-//! Loopback-only Hermes dashboard probe on the authorized executor.
-//! Callers authorize the project/action and dispatch before entering this module.
 use std::time::Duration;
 
 const DEFAULT_PORT: u16 = 9119;
@@ -28,8 +26,6 @@ impl std::fmt::Display for DashboardError {
 }
 impl std::error::Error for DashboardError {}
 
-/// Reads HERMES_WEB_PORT only on the executing host. No browser is opened here;
-/// remote loopback URLs must not be opened on the desktop without host support.
 pub async fn probe_dashboard(
     authorized_host: &str,
     executor_host: &str,
@@ -47,8 +43,6 @@ fn port_from_env(value: Option<&str>) -> u16 {
 
 fn page_url(port: u16, page: Option<&str>) -> Result<String, DashboardError> {
     let page = page.unwrap_or("");
-    // A page is a path, not a URL/query/fragment. Reject escaped delimiters too,
-    // so a browser or application cannot reinterpret them as another authority.
     if page.starts_with("//")
         || page.contains(['\\', ':', '?', '#', '%'])
         || page.chars().any(|c| c.is_control() || c.is_whitespace())
@@ -73,8 +67,6 @@ async fn probe_port(port: u16, page: Option<&str>) -> Result<DashboardStatus, Da
         .timeout(Duration::from_millis(1200))
         .build()
         .map_err(|_| DashboardError::Client)?;
-    // Any HTTP response, including auth failures, server failures and redirects,
-    // proves reachability. Do not follow redirects outside the loopback boundary.
     match client.get(format!("http://127.0.0.1:{port}/api/status")).send().await {
         Ok(_) => Ok(DashboardStatus::Online { url }),
         Err(_) => Ok(DashboardStatus::Offline),

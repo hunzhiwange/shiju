@@ -1,6 +1,5 @@
 use super::*;
 
-// 测试从配置创建策略时所有字段正确映射
 #[test]
 fn from_config_maps_all_fields() {
     let autonomy_config = AutonomyConfig {
@@ -71,7 +70,6 @@ fn from_default_config_maps_redirect_policy_to_allow() {
     assert_eq!(policy.shell_redirect_policy, ShellRedirectPolicy::Allow);
 }
 
-// 测试从配置创建策略时正确规范化允许的根目录
 #[test]
 fn from_config_normalizes_allowed_roots() {
     let autonomy_config = AutonomyConfig {
@@ -91,7 +89,6 @@ fn from_config_normalizes_allowed_roots() {
     assert_eq!(policy.allowed_roots[1], workspace.join("shared-data"));
 }
 
-// 测试解析路径违规消息包含允许根目录的指导信息
 #[test]
 fn resolved_path_violation_message_includes_allowed_roots_guidance() {
     let p = default_policy();
@@ -100,7 +97,6 @@ fn resolved_path_violation_message_includes_allowed_roots_guidance() {
     assert!(msg.contains("allowed_roots"));
 }
 
-// 测试默认策略具有合理的默认值
 #[test]
 fn default_policy_has_sane_values() {
     let p = SecurityPolicy::default();

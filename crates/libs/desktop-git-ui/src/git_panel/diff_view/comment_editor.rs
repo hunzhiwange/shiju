@@ -1,10 +1,5 @@
-//! Git diff 局部渲染辅助。
-//!
-//! 本模块负责 diff 行、行号、选区、上下文菜单和配色的局部组合。
-
 use desktop_ui_controls::system_settings_common::primary_action_btn_style;
 use iced::widget::{Space, button, column, container, row, text};
-/// 重新导出 use iced::{Background, Border, Color, Element, Length}，让上层模块通过稳定路径访问。
 use iced::{Background, Border, Color, Element, Length};
 
 use super::{DiffMessage as Message, GitDiffCommentDraft};
@@ -82,14 +77,12 @@ pub fn diff_comment_editor_card_style(
     }
 }
 
-/// 处理 diff comment editor 对应的局部职责。
 pub fn diff_comment_editor<'a>(locale: config_ui::DesktopLocale, draft: Option<&'a GitDiffCommentDraft>) -> Option<Element<'a, Message>> {
     let draft = draft?;
     let file_label = diff_comment_file_label(&draft.range.file);
 
     let header = iced::widget::row![
         text(desktop_i18n::I18n::new(locale).__("添加评论")).size(15),
-        // Space 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         Space::new().width(Length::Fill),
         text(file_label).size(12),
         text(desktop_i18n::git::comment_range(

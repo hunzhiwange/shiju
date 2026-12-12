@@ -1,4 +1,3 @@
-//! HTTP credentials are read at connection time, never copied into serializable ACP metadata.
 use super::mcp_legacy::{PluginMcpDeclaration, PluginMcpParseOutcome, PluginMcpServerError};
 use plugin_types::PluginManifest;
 use super::source_host::SourceHost;
@@ -27,7 +26,6 @@ const AUTH_FIELDS: &[&str] = &[
     "extensions",
 ];
 
-// Only paths, routing identity and digests travel through ACP. No header or OAuth secret values.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HttpContext {
@@ -113,7 +111,6 @@ pub fn bind(server: &mut McpServerHttp, context: HttpContext) -> Result<()> {
     Ok(())
 }
 
-/// Re-read the exact source declaration before connecting. Changed endpoints or packages fail closed.
 pub fn source_config(host: &dyn SourceHost, server: &McpServerHttp) -> Result<Option<Map<String, Value>>> {
     let Some(value) = server.meta.as_ref().and_then(|meta| meta.get(CONTEXT_KEY)) else {
         return Ok(None);
@@ -154,7 +151,6 @@ pub fn source_config(host: &dyn SourceHost, server: &McpServerHttp) -> Result<Op
     Ok(Some(config))
 }
 
-/// Revalidates package identity before making credential-free discovery requests.
 pub async fn discover_oauth(
     host: &dyn SourceHost,
     server: &McpServerHttp,
@@ -187,7 +183,6 @@ pub async fn discover_oauth(
         }
     }
     let mut discovered = super::mcp_oauth_discovery::discover(&server.url).await?;
-    // Only the public identifier is returned; secrets and package headers never reach discovery.
     discovered.client_id = config
         .get("extensions")
         .and_then(|v| v.pointer("/com.openai/auth/client/clientId"))
@@ -445,7 +440,6 @@ fn validate_oauth(config: &Map<String, Value>) -> Result<()> {
     Ok(())
 }
 
-/// Verify the source before resolving a hook's package-local server name.
 pub fn hook_source_matches(
     host: &dyn SourceHost,
     server: &McpServerHttp,

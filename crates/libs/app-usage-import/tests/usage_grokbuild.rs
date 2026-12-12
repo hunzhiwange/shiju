@@ -1,4 +1,3 @@
-//! Authored for later validation; no native client or network is required.
 use std::{fs::{File, OpenOptions}, io::Write};
 use rusqlite::Connection;
 use serde_json::json;
@@ -34,7 +33,6 @@ fn usage17_grokbuild_unsettled_update_is_deferred_until_stable() {
     assert_eq!(scan_grokbuild_file(&mut db, &scope, &key, &mut file, 1060, |_| Ok(None)).unwrap().imported, 1);
     assert_eq!(scan_grokbuild_file(&mut db, &scope, &key, &mut file, 1061, |_| Ok(None)).unwrap().imported, 0);
     let mut append = OpenOptions::new().append(true).open(temp.path()).unwrap();
-    // Same-prompt cumulative replay is empty; an increase contributes only its delta.
     write!(append, "{}{}{}", event("prompt", 100), event("prompt", 150), event("next", 100)).unwrap();
     assert_eq!(scan_grokbuild_file(&mut db, &scope, &key, &mut file, 1061, |_| Ok(None)).unwrap().imported, 2);
     let rows: Vec<StoredUsageRecord> = db.prepare("SELECT payload_json FROM usage_records").unwrap()

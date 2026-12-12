@@ -65,7 +65,6 @@ fn image_urls(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// 渲染已解析的 Markdown。宿主提供已加载的图片，并决定如何打开链接。
 pub fn preview<'a>(
     document: &'a PreviewDocument,
     settings: impl Into<markdown::Settings>,
@@ -94,7 +93,6 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
     read_only_area(body, selection, source, i18n, None)
 }
 
-/// 为宿主已解析的 Markdown 添加只读选区，使用原文作为整段复制的内容。
 pub fn selectable_markdown<'a, Message: SelectionMessage + 'a>(
     items: &'a [markdown::Item],
     source: &'a str,
@@ -333,7 +331,6 @@ where
                 }
                 spans.extend(line.spans(settings.style).iter().cloned());
             }
-            // 保留高亮色和字重，避免高亮器自带的等宽字体影响中文渲染。
             for span in &mut spans {
                 if let Some(span_font) = &mut span.font {
                     span_font.family = font.family;

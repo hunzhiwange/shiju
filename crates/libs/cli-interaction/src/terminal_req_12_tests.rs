@@ -1,5 +1,3 @@
-//! 跨终端事件、真实组合器、附件校验和 Gateway 请求的验收资产。
-//! 平台剪贴板与网络不在本组测试内。
 use std::path::PathBuf;
 use std::sync::Arc;
 

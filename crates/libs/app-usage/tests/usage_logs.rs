@@ -1,4 +1,3 @@
-//! Deferred verification: these tests have not been executed by task 37.
 use rusqlite::Connection;
 use app_usage::logs::*;
 use app_usage_store::store::*;

@@ -1,4 +1,3 @@
-//! Ordinary browser lifecycle and event-loop orchestration.
 #![cfg(not(any(target_arch = "wasm32", coverage)))]
 
 mod launch;

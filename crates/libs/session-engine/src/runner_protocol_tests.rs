@@ -1,5 +1,3 @@
-//! Context preflight uses the library protocol directly.
-
 #[test]
 fn skill_catalog_survives_an_unknown_context_window_and_replays_actual_invocation() {
     use serde_json::json;

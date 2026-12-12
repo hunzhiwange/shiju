@@ -1,4 +1,3 @@
-//! Scoped display settings on the host-owned database; separate from USD accounting.
 use super::exchange::{CachedRates, Currency, ExchangeSettings, RateMode, TARGET_CURRENCIES};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::collections::BTreeMap;
@@ -8,7 +7,6 @@ use vw_api_transport::id::ProjectScope;
 pub struct DisplayPatch {
     pub currency: Option<Currency>,
     pub mode: Option<RateMode>,
-    /// Merge only supplied currencies; do not replace the latest manual map.
     pub manual_rates: BTreeMap<String, f64>,
 }
 fn key(scope: &ProjectScope, host: &str) -> Result<String, String> {
@@ -21,7 +19,6 @@ fn storage(_: rusqlite::Error) -> String {
     "Exchange settings storage unavailable".into()
 }
 
-/// Invoked by the host migration alongside initialize_usage_store.
 pub fn initialize_exchange_store(connection: &Connection) -> Result<(), String> {
     connection
         .execute_batch(
@@ -95,8 +92,6 @@ pub fn save_display_patch(
         settings.manual_rates.extend(patch.manual_rates);
     })
 }
-/// Persist after awaiting the network, reloading current settings inside a transaction.
-/// Failure retains the last successful cache. Clients cannot supply successful fetch results.
 pub fn save_refresh_result(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -115,7 +110,6 @@ pub fn save_refresh_result(
         }
     update(connection, scope, host, |settings| match result {
         Ok(cache) => {
-            // A slower, older refresh cannot replace a newer successful snapshot.
             if settings.cache.as_ref().is_none_or(|current| current.fetched_at <= cache.fetched_at)
             {
                 settings.cache = Some(cache);

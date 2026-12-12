@@ -1,4 +1,3 @@
-//! Local discovery projection. Callers supply only the authorized saved catalog.
 use serde_json::{Value, json};
 use vw_api_model_catalog::ModelCatalogEntry;
 use vw_api_app_identity::{AppId};

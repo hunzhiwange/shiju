@@ -26,7 +26,6 @@ fn start() -> VoiceSessionStart {
         turn_mode: TurnMode::Manual,
     }
 }
-// tungstenite's server callback fixes the large HTTP response error type.
 #[allow(clippy::result_large_err)]
 async fn loopback(
     bad_path: bool,

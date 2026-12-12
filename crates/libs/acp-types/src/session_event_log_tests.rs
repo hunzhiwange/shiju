@@ -1,7 +1,3 @@
-//! 验证会话事件日志的安全文件名、轮转默认值与主目录路径。
-//!
-//! 临时主目录和最小会话记录 fixture 用于隔离事件与偏好状态。
-
 use super::*;
 use acp_paths::queue_paths::default_home_dir;
 
@@ -37,7 +33,6 @@ impl Drop for EnvVarGuard {
     }
 }
 
-// 下列行为用例覆盖类型默认值及平台主目录回退。
 #[test]
 fn session_event_log_uses_default_rotation_limits() {
     let log = session_event_log("s1", "/tmp/home");

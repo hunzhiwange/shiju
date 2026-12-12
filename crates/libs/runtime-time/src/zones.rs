@@ -1,5 +1,3 @@
-//! Bundled IANA zones for callers that still exchange Chrono date types.
-
 use chrono::{
     Datelike, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone,
     Timelike,
@@ -9,7 +7,6 @@ use tz::datetime::FoundDateTimeKind;
 
 pub use tzdb::TZ_NAMES;
 
-/// A named IANA time zone from the bundled time zone database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NamedTimeZone(&'static str);
 

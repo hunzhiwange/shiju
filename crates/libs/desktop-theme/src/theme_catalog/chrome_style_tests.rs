@@ -69,7 +69,6 @@ fn chrome_style_overrides_input_background() {
         Color { a: 200.0 / 255.0, ..Color::from_rgb8(0x11, 0x22, 0x33) },
     );
     assert_color(overrides.input_border.expect("input_border"), Color::from_rgb8(0x44, 0x55, 0x66));
-    // 仅设背景时文字回退 palette.text
     assert_color(overrides.input_text.expect("input_text fallback"), theme.palette().text);
     assert_eq!(overrides.radius_px, Some(14.0));
 }

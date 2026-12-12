@@ -1,4 +1,3 @@
-//! Publish a validated selection to the reviewed TRAE private user scanner.
 use super::super::{Error, host::SkillLease, to_api_error};
 use std::path::Path;
 

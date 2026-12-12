@@ -1,4 +1,3 @@
-//! Goose ACP server v1.57.0 exposes session-local tool approval modes.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 
 pub const RESTRICTED_MODE: &str = "approve";
@@ -35,7 +34,6 @@ pub fn advertises_mode(options: Option<&[SessionConfigOption]>, value: &str) -> 
     })
 }
 
-/// Goose refreshes available model choices when it changes mode.
 pub fn same_selected_settings(
     previous: &[SessionConfigOption],
     current: &[SessionConfigOption],

@@ -1,7 +1,3 @@
-//! # Workflow 视图模块
-//!
-//! 该模块构建 workflow 整体界面，包含头部工具区、画布区、各类弹层编辑器与交互控件。
-
 use self::PageMessage as Message;
 use crate::message::WorkflowMessage;
 pub(super) use desktop_workflow_state::state;

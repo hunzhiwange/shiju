@@ -1,5 +1,3 @@
-//! Normalize the metadata returned with the account's Shiju model IDs.
-
 use model_types::{CapabilityIO, Model};
 use serde_json::Value;
 

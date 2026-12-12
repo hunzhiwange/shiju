@@ -1,4 +1,3 @@
-//! Shared QR-code authorization contract for chat channels.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::HashMap;

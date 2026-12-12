@@ -1,4 +1,3 @@
-//! Hermes custom-provider list edits; shared transactions own publication.
 use super::live::write_guard::WriteError;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::OsStr, path::Path};
@@ -116,8 +115,6 @@ pub fn state(pre: Option<&[u8]>) -> Result<HermesState, WriteError> {
         members: rows.into_keys().collect(),
     })
 }
-/// Replace only the named list entry. Verify the resulting document against the intended value.
-/// Ambiguous flow sections, anchors that cross the edited node and unsupported layouts fail closed.
 pub fn patch(
     pre: Option<&[u8]>,
     id: &str,
@@ -126,7 +123,6 @@ pub fn patch(
     super::validate_identity(id).map_err(|_| WriteError::InvalidResource)?;
     let mut expected = document(pre)?;
     let rows = declarations(pre)?;
-    // A dict key may differ from its display name; neither spelling may shadow the overlay.
     let list =
         expected.get("custom_providers").and_then(Value::as_array).cloned().unwrap_or_default();
     let index = list.iter().position(|p| p["name"].as_str() == Some(id));
@@ -149,7 +145,6 @@ pub fn patch(
         let mut merged =
             index.map(|i| normalize_declaration(&list[i])).transpose()?.unwrap_or(json!({}));
         let obj = merged.as_object_mut().ok_or(WriteError::InvalidResource)?;
-        // Unknown native fields and omitted associated credentials survive partial forms.
         for (k, v) in v.as_object().ok_or(WriteError::InvalidResource)? {
             obj.insert(k.clone(), v.clone());
         }
@@ -199,7 +194,6 @@ pub fn patch(
         if line.trim() == "..." {
             return invalid();
         }
-        // Parse root key spelling; semantic verification catches any ambiguous boundary.
         let Some((key, _)) = line.split_once(':') else {
             return invalid();
         };
@@ -249,7 +243,6 @@ pub fn patch(
             stop -= 1;
         }
         let emitted = emit(entry.as_ref(), indent)?;
-        // Empty/null sections must have their header value normalized before appending.
         if list.is_empty() && !tail.is_empty() {
             let comment = lines[h]
                 .find('#')
@@ -287,8 +280,6 @@ fn emit(entry: Option<&Value>, indent: usize) -> Result<String, WriteError> {
     let Some(entry) = entry else {
         return Ok(String::new());
     };
-    // Parse JSON text so arbitrary_precision numbers become native YAML scalars,
-    // rather than serde_json's private serialization marker maps.
     let json = serde_json::to_string(&vec![entry]).map_err(|_| WriteError::InvalidResource)?;
     let yaml: serde_yaml::Value =
         serde_yaml::from_str(&json).map_err(|_| WriteError::InvalidResource)?;
@@ -321,7 +312,6 @@ pub(super) fn directory_components(
     }
     Ok(parts)
 }
-/// Read only the configured Hermes directory beneath the authorized execution HOME.
 pub fn read(home: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     let parts = directory_components(home, std::env::var_os("HERMES_HOME").as_deref())?;
     let mut components: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -348,13 +338,11 @@ impl HermesFiles {
         for component in directory_components(home, std::env::var_os("HERMES_HOME").as_deref())? {
             let name =
                 std::ffi::CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed single child of the retained authorized directory.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),
@@ -420,7 +408,6 @@ impl HermesFiles {
     }
 }
 
-/// Allowlisted read-only model projection. Native configuration stays private.
 pub fn model_snapshot(pre: Option<&[u8]>) -> Result<Option<vw_api_hermes_memory::HermesModelSnapshot>, WriteError> {
     let document = document(pre)?;
     let Some(model) = document.get("model").filter(|v| !v.is_null()) else { return Ok(None) };

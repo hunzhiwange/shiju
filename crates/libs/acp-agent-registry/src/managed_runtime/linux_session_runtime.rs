@@ -1,5 +1,3 @@
-//! Binds a private launch tree to a currently installed, reviewed Linux release.
-
 use super::{
     Stage,
     linux_profiles::{Profile, Reviewed, profile, sigit},
@@ -16,20 +14,15 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
-/// Provider-owned, compiled release metadata. Session data never supplies this contract.
 #[derive(Clone, serde::Deserialize, Serialize)]
 pub struct LinuxRuntimeContract {
     pub revision: String,
     pub version: String,
-    /// The GNU target triple for the selected manifest.
     pub target: String,
-    /// The same relative path in the versioned install and the launch tree.
     pub entry: PathBuf,
     pub args: Vec<String>,
-    /// An optional distinct wrapper for ordinary CLI-local launch.
     #[serde(default)]
     pub native: Option<LinuxRuntimeEntry>,
-    /// Every file under each covered top-level path, including libraries and scripts.
     pub files: BTreeMap<PathBuf, LinuxRuntimeFile>,
 }
 
@@ -69,7 +62,6 @@ struct Binding {
 static ACTIVE: LazyLock<Mutex<BTreeMap<PathBuf, Binding>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
-/// A request-owned authorization to use the staged runtime. Drop revokes it.
 pub struct LinuxRuntimeLease {
     command: PathBuf,
     args: Vec<String>,
@@ -237,7 +229,6 @@ pub(super) fn verify_tree(
     for prefix in &prefixes {
         visit(root, &root.join(prefix), contract, stage)?;
     }
-    // The traversal rejects additions. Independently require every declared member.
     if !contract.files.keys().all(|file| root.join(file).is_file()) {
         return Err("Missing content in reviewed Linux runtime".into());
     }
@@ -398,8 +389,6 @@ fn installed_builtin_command(
     if selected.contract.native.is_some() {
         return installed_native(root, selected);
     }
-    // The host entry is the model-selection identity. Its discovery does not
-    // authorize running it as a generic/native process.
     installed_host_command(root, selected)
 }
 
@@ -519,8 +508,6 @@ pub(super) fn discover_host(agent: &str) -> Result<Option<(String, Vec<String>)>
     Ok(entry)
 }
 
-/// Verify the host entry for model/session selection without authorizing a
-/// generic launch. The sandbox must launch the request's derived entry.
 pub fn verify_reviewed_linux_host_entry(
     agent: &str,
     command: &str,
@@ -529,8 +516,6 @@ pub fn verify_reviewed_linux_host_entry(
     verify_host_entry(agent, Path::new(command), Some(args))
 }
 
-/// Attest the exact persistent Auggie Node entry in one installation check.
-/// The request host still derives and rechecks its private runtime for execution.
 pub fn verify_auggie_linux_persistent_host_entry(
     command: &str,
     args: &[String],
@@ -592,8 +577,6 @@ pub(super) fn verify_host_entry(
     Err("No matching reviewed Linux host entry or arguments".into())
 }
 
-/// Derive a runtime in the request owner's fresh, private launch directory.
-/// Only the reviewed payload is copied. The caller owns workspace and state setup.
 pub fn stage_reviewed_linux_runtime(
     agent: &str,
     launch: &Path,
@@ -601,8 +584,6 @@ pub fn stage_reviewed_linux_runtime(
     stage_current_installation(agent, launch, None)
 }
 
-/// Derive a private runtime only if the freshly verified installation matches
-/// the profile's exact persistent host command and arguments.
 pub fn stage_reviewed_linux_runtime_for_entry(
     agent: &str,
     launch: &Path,
@@ -659,8 +640,6 @@ fn create_stage_parents(stage: &Path, relative: &Path) -> Result<(), String> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(_) => return Err("Cannot create Linux runtime stage directory".into()),
         }
-        // Only reuse canonical, private directories. Never chmod a path that
-        // may already exist or descend through a redirected parent.
         directory_id(&directory, true)?;
     }
     Ok(())
@@ -674,7 +653,6 @@ fn stage(
 ) -> Result<LinuxRuntimeLease, String> {
     let launch_identity = directory_id(launch, true)?;
     let destination = launch.join("linux");
-    // A new request must derive a fresh tree. Never adopt an existing stage.
     match destination.symlink_metadata() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         _ => return Err("Linux launch directory already exists or cannot be inspected".into()),
@@ -721,7 +699,6 @@ fn reserved_path(command: &Path) -> bool {
     })
 }
 
-/// Detect an owned or reserved session entry so a generic spawn cannot use it.
 pub fn is_linux_session_runtime_entry(agent: &str, command: &Path) -> bool {
     let canonical = command.canonicalize().ok();
     if ACTIVE.lock().is_ok_and(|bindings| {
@@ -735,8 +712,6 @@ pub fn is_linux_session_runtime_entry(agent: &str, command: &Path) -> bool {
         && (reserved_path(command) || canonical.as_deref().is_some_and(reserved_path))
 }
 
-/// Check the exact command and arguments of a live, request-owned Linux launch.
-/// Both trees are checked again at this boundary. Persistent entries cannot pass.
 pub fn verify_active_linux_session_runtime(
     agent: &str,
     command: &Path,
@@ -807,7 +782,6 @@ fn verify_registered(
         .ok_or("Linux session runtime was not derived by this request host")?;
     let (contract, source) = current_installation(&binding)?;
     verify_binding(agent, command, args, &binding, &contract, &source)?;
-    // The owner can revoke the lease while the files are being read.
     let bindings = ACTIVE.lock().map_err(|_| "Cannot inspect Linux launch runtime")?;
     if bindings.get(command) != Some(&binding) {
         return Err("Linux session runtime lease changed during verification".into());

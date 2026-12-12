@@ -11,15 +11,11 @@ fn project_scope(tenant: &vw_api_project::TenantScopeDto, project: ProjectId) ->
  vw_api_project::ProjectScopeDto::new(tenant.clone(), project).map_err(|error| error.to_string())
 }
 #[derive(Debug, Clone)]
-/// GatewayFileContext 保存该流程中跨函数传递的结构化数据。
-///
-/// 使用具名字段保留领域含义，避免在消息链路中传递松散的动态数据。
 pub struct GatewayFileContext {
     pub project_id: ProjectId,
     pub worktree_id: Option<WorktreeId>,
     pub base_directory: String,
 }
-/// Resolve a selected checkout without falling back to another directory.
 pub async fn resolve_checkout_file_context(
     client: &vw_gateway_client::GatewayClient,
     project_id: ProjectId,
@@ -104,7 +100,6 @@ pub async fn list_gateway_project_sessions(
     };
     let mut sessions: Vec<session_info::Info> =
         gateway_session::GatewaySessionClient::new(client.transport().clone()).session_list_for_project(&project.id).await?;
-    // Older gateways may ignore the project query parameter.
     sessions.retain(|info| info.project_id == project.id.0);
     Ok(sessions)
 }

@@ -105,7 +105,6 @@ use vw_api_app_provider_base::AppProviderWrite;
         matches!(result,Err(ref error) if error=="provider request options require a native application adapter")
     );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
-    // Explicit clearing leaves the original no-options launch semantics usable.
     profile.request_options = Some(serde_json::from_value(json!({"requestHeaders":{}})).unwrap());
     let launch = prepare_provider_launch(AppId::Claude, &profile, material(), root.path()).unwrap();
     drop(launch);

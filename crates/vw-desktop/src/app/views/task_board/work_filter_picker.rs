@@ -306,7 +306,6 @@ fn field_list<'a>(app: &'a App, i18n: I18n, query: &str, narrow: bool) -> Elemen
                 trigger.into()
             }
         };
-        // Keep the field's anchor in place while its draft values are being edited.
         if applied.is_some() {
             enabled.push(option);
         } else if matches!(field, WorkFilterField::Property(_)) {

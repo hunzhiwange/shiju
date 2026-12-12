@@ -1,4 +1,3 @@
-//! External target selection; native opening/reveal/clipboard remain host ports.
 use crate::components::top_bar::types::ExternalOpenApp;
 use std::collections::HashMap;
 pub struct State {

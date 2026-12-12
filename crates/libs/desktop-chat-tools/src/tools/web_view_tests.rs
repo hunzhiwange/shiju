@@ -1,6 +1,3 @@
-//! 验证网页工具的状态标题、元数据优先级与空值回退行为。
-//! 权限状态优先于错误，驼峰渲染提示优先于蛇形提示和普通数据字段。
-
 use super::tool_permission::ToolPermissionState;
 use crate::tool_text_support::tool_text_key;
 use super::web_view::{
@@ -11,8 +8,6 @@ use super::view_fixture::TestApp as App;
 use crate::card_style::chat_context_target_key;
 use iced::widget::text_editor;
 use serde_json::json;
-
-// ─── web_tool_title ───────────────────────────────────────────────────
 
 #[test]
 fn web_tool_title_running_suffix() {
@@ -82,7 +77,6 @@ fn web_tool_title_base_title() {
 
 #[test]
 fn web_tool_title_permission_takes_precedence_over_error() {
-    // permission_state is checked before is_error, so permission title should win
     let title = web_tool_title(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         "网页搜索",
@@ -92,8 +86,6 @@ fn web_tool_title_permission_takes_precedence_over_error() {
     );
     assert_eq!(title, "网页搜索待批准");
 }
-
-// ─── web_metadata_field ───────────────────────────────────────────────
 
 #[test]
 fn web_metadata_field_from_render_hint_camel() {
@@ -173,8 +165,6 @@ fn web_metadata_field_falls_back_after_unusable_higher_priority_values() {
     assert_eq!(web_metadata_field(&value, "provider"), Some("fallback".to_string()));
 }
 
-// ─── web_metadata_number ──────────────────────────────────────────────
-
 #[test]
 fn web_metadata_number_from_render_hint_camel() {
     let value = json!({"renderHint":{"metadata":{"result_count":42}}});
@@ -214,8 +204,6 @@ fn web_metadata_number_falls_back_after_negative_higher_priority_value() {
 
     assert_eq!(web_metadata_number(&value, "result_count"), Some(7));
 }
-
-// ─── web_metadata_bool ────────────────────────────────────────────────
 
 #[test]
 fn web_metadata_bool_from_render_hint_camel() {
@@ -264,8 +252,6 @@ fn web_metadata_bool_false_at_highest_priority_is_authoritative() {
     assert!(!web_metadata_bool(&value, "truncated"));
 }
 
-// ─── web_string_field ─────────────────────────────────────────────────
-
 #[test]
 fn web_string_field_from_data() {
     let value = json!({"data":{"url":"https://example.test"}});
@@ -295,20 +281,16 @@ fn web_string_field_urls_special_handling() {
 
 #[test]
 fn web_string_field_urls_special_handling_precedes_data() {
-    // Special "urls" handling checks first, but only if value.input exists as JSON string
     let value = json!({
         "input":"{\"urls\":[\"https://from-input.test\"]}",
         "data":{"urls":"https://from-data.test"}
     });
-    // The special "urls" branch runs first and finds urls via parsing input
     assert_eq!(web_string_field(&value, &["urls"]), Some("https://from-input.test".to_string()));
 }
 
 #[test]
 fn web_string_field_fallback_from_tool_input() {
-    // When data key is missing, fallback parses tool_input(value) as JSON
     let value = json!({"input":"{\"query\":\"latest docs\"}"});
-    // no data.query, so it falls through to the serde_json fallback which parses tool_input
     assert_eq!(web_string_field(&value, &["query"]), Some("latest docs".to_string()));
 }
 
@@ -324,7 +306,6 @@ fn web_string_field_data_trumps_fallback() {
         "data":{"query":"from data"},
         "input":"{\"query\":\"from input\"}"
     });
-    // data.query is found first
     assert_eq!(web_string_field(&value, &["query"]), Some("from data".to_string()));
 }
 
@@ -353,8 +334,6 @@ fn web_string_field_uses_raw_input_and_skips_blank_candidate() {
 
     assert_eq!(web_string_field(&value, &["url", "query"]), Some("fallback query".to_string()));
 }
-
-// ─── web_metadata_text ────────────────────────────────────────────────
 
 #[test]
 fn web_metadata_text_web_fetch_has_url() {
@@ -472,8 +451,6 @@ fn web_metadata_text_join_parts_with_separator() {
     assert_eq!(text, "https://example.test · custom");
 }
 
-// ─── tool_web_view ────────────────────────────────────────────────────
-
 fn app() -> App {
     App::new().0
 }
@@ -487,9 +464,7 @@ fn tool_web_view_rejects_non_web_tool() {
 #[test]
 fn tool_web_view_rejects_malformed_header() {
     let app = app();
-    // No "tool " prefix
     assert!(tool_web_view(&app.files().card, 0, 0, "web_fetch\n{\"output\":\"ok\"}").is_none());
-    // No newline
     assert!(tool_web_view(&app.files().card, 0, 0, "tool web_fetch").is_none());
 }
 
@@ -550,7 +525,6 @@ fn tool_web_view_returns_some_for_denied_status() {
 #[test]
 fn tool_web_view_returns_none_for_empty_body_not_running() {
     let app = app();
-    // No status, no output, no summary → empty body, not running → None
     let visible = r#"tool web_fetch
 {}"#;
     assert!(tool_web_view(&app.files().card, 0, 0, visible).is_none());

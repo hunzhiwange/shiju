@@ -1,16 +1,12 @@
-//! Read one group without publishing partial or fabricated snapshots.
 use {vw_api_transport::id::ProjectScope, vw_api_project_profiles::ProjectProfileCategory, vw_api_project_profiles::ProjectProfilePayload, vw_api_project_profiles::ProjectProfileScope, vw_api_project_profiles::ProjectProfileSkillRef};
 use vw_api_app_provider_environment::mode_state::ProviderModeStatus;
 
-/// Executor-owned context, assembled after host/project and domain authorization.
-/// Passing a host name is not authorization and never permits local fallback.
 pub struct SnapshotScope<'a> {
     pub project: &'a ProjectScope,
     pub target_host_id: &'a str,
     pub group: ProjectProfileScope,
 }
 
-/// Stable errors deliberately exclude native payloads and credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnapshotReadFailure {
     Denied,
@@ -35,15 +31,6 @@ impl std::fmt::Display for SnapshotError {
 
 impl std::error::Error for SnapshotError {}
 
-/// Invoke each authorized domain reader exactly once for the same host/group.
-/// Readers must inspect effective state: provider mode observation, native MCP
-/// bindings and deployed skill installations.
-/// They must return errors for unreadable/unmanaged state, unsupported capabilities,
-/// stale projections or remote hosts without an executor. Empty collections represent successful observations.
-///
-/// Readers are lazy so a failed category stops the operation. Nothing is persisted
-/// here; callers may save only the complete returned payload on the execution host.
-/// Native observations are sequential, not an atomic transaction across domains.
 pub fn snapshot_current<P, M, S>(
     scope: &SnapshotScope<'_>,
     read_provider: P,
@@ -61,7 +48,6 @@ where
         return Err(error(Provider, SnapshotReadFailure::Denied));
     }
     let provider = read_provider(scope).map_err(|reason| error(Provider, reason))?;
-    // Direct selection is not the effective route while proxy mode is selected.
     let provider = provider.in_use_provider
         .ok_or_else(|| error(Provider, SnapshotReadFailure::NoActiveProvider))?;
     if provider.trim().is_empty() {

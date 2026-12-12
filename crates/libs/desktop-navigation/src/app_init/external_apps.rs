@@ -1,5 +1,3 @@
-//! 检测本机外部应用并选择已配置或按平台优先的默认入口。
-
 use std::collections::HashMap;
 use crate::components::top_bar::types::{ExternalOpenApp, RuntimePlatform};
 
@@ -50,7 +48,7 @@ pub fn resolve_external_apps(
         let cmd_exists = |cmd: &str| {
             std::process::Command::new("where.exe")
                 .arg(cmd)
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .creation_flags(0x0800_0000)
                 .output()
                 .is_ok_and(|output| output.status.success())
         };

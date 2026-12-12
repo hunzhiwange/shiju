@@ -1,4 +1,3 @@
-//! Mount extension parsing and response metadata; no filesystem or MCP side effects.
 use agent_client_protocol::{Error, McpServer, Meta, Result};
 
 use acp_types::session_mounts::{
@@ -6,11 +5,9 @@ use acp_types::session_mounts::{
     SetSessionMountsResponse,
 };
 
-/// Complete new/load input. `None` restores saved skills on load; `Some([])` clears them.
 #[derive(Debug, Clone)]
 pub struct BackendMountRequest {
     pub skills: Option<SessionMountSelection>,
-    /// Standard ACP MCP list, without conversion or credential persistence.
     pub mcp_servers: Vec<McpServer>,
 }
 

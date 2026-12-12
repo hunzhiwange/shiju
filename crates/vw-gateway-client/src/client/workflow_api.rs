@@ -1,4 +1,3 @@
-//! 工作流兼容门面。
 use super::GatewayClient;
 use gateway_workflow::GatewayWorkflowClient;
 pub use gateway_workflow::{GatewayWorkflowDefaultStreamRequest, GatewayWorkflowResponseMode, GatewayWorkflowRunOutcome, GatewayWorkflowStreamError, GatewayWorkflowStreamEvent, GatewayWorkflowStreamRequest};

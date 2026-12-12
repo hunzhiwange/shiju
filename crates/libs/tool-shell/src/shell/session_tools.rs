@@ -1,4 +1,3 @@
-//! Model-facing shell process protocol. Scope always comes from trusted runtime context.
 use super::processes::{
     DockerContainer, ManagedCommand, ShellProcessScope, ShellProcessSnapshot, ShellProcessState, ShellProcesses,
 };
@@ -32,7 +31,6 @@ fn metadata() -> &'static Mutex<HashMap<String, ProcessMetadata>> {
 }
 
 pub(super) fn trusted_tenant<H: ContextHost>() -> String {
-    // Capture before synchronous bridges replace the caller's task-local runtime.
     serde_json::to_string(&H::current_tenant_scope())
         .expect("TenantScope serialization is infallible")
 }
@@ -54,7 +52,6 @@ impl<H: ContextHost> ShellTool<H> {
         input: serde_json::Value,
     ) -> anyhow::Result<ToolCallResult> {
         let args = self.parse_args(&input)?;
-        // Validate scope before starting a child.
         let scope = trusted_scope::<H>(&self.tenant, &self.security.workspace_dir)?;
         let plan = match self.validate_execution_plan(&args) {
             Ok(plan) => plan,
@@ -82,7 +79,6 @@ impl<H: ContextHost> ShellTool<H> {
             .await?;
         {
             let mut records = metadata().lock();
-            // Mirror the host's bounded retention, including expired terminal entries.
             records.retain(|id, record| host.snapshot(&record.scope, id).is_ok());
             records.insert(
                 snapshot.process_id.clone(),
@@ -160,7 +156,6 @@ fn session_result(
     if snapshot.state != ShellProcessState::Running {
         result.data["exit_code"] = json!(snapshot.exit_code);
     }
-    // Running is successful acceptance; only state=exited reports command completion.
     result.model_result = result.data.clone();
     let mut hint = ToolRenderHint::titled(title);
     hint.metadata = result.data.clone();
@@ -168,13 +163,11 @@ fn session_result(
     Ok(result)
 }
 
-/// Reads incremental output from an already authorized command.
 pub struct BashWaitTool<H: ContextHost> {
     host: PhantomData<H>,
     security: Arc<SecurityPolicy>,
     tenant: String,
 }
-/// Stops an already authorized command and waits for process-tree cleanup.
 pub struct BashCancelTool<H: ContextHost> {
     host: PhantomData<H>,
     security: Arc<SecurityPolicy>,

@@ -1,5 +1,3 @@
-//! 创建 Shell 或 Agent 定时任务，沿用当前工具调用的权限与项目范围。
-
 use super::{
     failure,
     options::{job_properties, parse_options},
@@ -34,7 +32,6 @@ impl CronAddTool {
         }
     }
 
-    /// 显式参数优先；新任务的权限受当前会话约束。
     pub fn with_execution_defaults(
         mut self,
         project_path: impl AsRef<Path>,

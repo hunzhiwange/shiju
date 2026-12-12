@@ -1,5 +1,3 @@
-//! 逻辑工位池：保留容量与租约管理，目录资源由显式工具绑定。
-
 use anyhow::{Context, Result, bail};
 use project_types as project;
 use std::collections::HashMap;
@@ -96,7 +94,6 @@ impl TaskWorktreePoolService {
         })
     }
 
-    /// 将现有智能体运行投射到工位；同一定义可绑定多个独立运行。
     pub async fn bind_run(
         &self,
         project: &project::Info,
@@ -126,7 +123,6 @@ impl TaskWorktreePoolService {
         })
     }
 
-    /// 仅在调用者确认运行退出后清理其逻辑归属，不触碰目录。
     pub async fn finish_run(
         &self,
         project: &project::Info,
@@ -264,7 +260,6 @@ impl TaskWorktreePoolService {
                     holder_task_id: Some(holder.task_id.clone()),
                 });
             }
-            // 续锁（同任务）或抢占（陈旧锁）：覆盖为当前任务并刷新加锁时刻。
         }
 
         pool.merge_target_locks.insert(

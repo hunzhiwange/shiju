@@ -1,5 +1,3 @@
-// 覆盖桌面技能目录解析、详情读取、脚手架创建与安装。
-
 #[test]
 fn router_builds_with_unit_state() {
     let _ = super::router::<()>();
@@ -48,7 +46,6 @@ description: Helps with demos.
     assert_eq!(parsed.description.as_deref(), Some("Helps with demos."));
 }
 
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 #[test]
 fn parse_skill_frontmatter_rejects_missing_or_unclosed_blocks() {
     assert!(super::parse_skill_frontmatter("# Demo").is_none());

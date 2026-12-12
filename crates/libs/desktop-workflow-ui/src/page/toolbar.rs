@@ -1,5 +1,3 @@
-//! Desktop workflow message mapping.
-
 #[cfg(test)]
 pub(super) fn build_center_toolbar(
     i18n: desktop_i18n::I18n,

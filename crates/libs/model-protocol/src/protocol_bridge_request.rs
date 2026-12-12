@@ -1,4 +1,3 @@
-//! Encode the validated Chat history without provider state or endpoint selection.
 use super::*;
 fn copy(chat: &Value, output: &mut Value, fields: &[(&str, &str)]) {
     for (source, target) in fields {
@@ -56,7 +55,6 @@ fn format(chat: &Value) -> Result<Option<&Value>> {
     Ok(Some(v))
 }
 pub(super) fn messages(chat: &Value) -> Result<Value> {
-    // Messages requires an explicit bound; transport fills the selected model's limit.
     let mut out =
         json!({"model":chat["model"],"messages":[],"max_tokens":max(chat).ok_or(INVALID)?});
     copy(
@@ -192,7 +190,6 @@ pub(super) fn responses(chat: &Value) -> Result<Value> {
             .map(|mut f| {
                 f["type"] = "function".into();
                 if f.get("strict").is_none() {
-                    // Responses can normalize omitted strictness and make optional properties required.
                     f["strict"] = false.into();
                 }
                 f
@@ -231,7 +228,6 @@ pub(super) fn gemini(chat: &Value) -> Result<Value> {
         if role == "tool" {
             let id = string(m, "tool_call_id")?;
             let name = names.remove(id).ok_or(INVALID)?;
-            // Tool output is an opaque text value. Do not parse/reinterpret its JSON.
             parts.push(json!({"functionResponse":{"id":id,"name":name,"response":{"output":t}}}));
             if let Some(previous) = contents.last_mut()
                 && previous["role"] == "user"

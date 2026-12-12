@@ -1,4 +1,3 @@
-//! Register selected project skills in Cortex's private launch directory.
 use super::super::{Error, host::SkillLease, to_api_error};
 use std::path::Path;
 

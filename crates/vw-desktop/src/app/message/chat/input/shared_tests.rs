@@ -1,6 +1,3 @@
-//! 处理聊天输入区的局部消息。
-//! 本模块将编辑器操作、文件检索和工具细节限制在输入面板边界内。
-
 use super::shared::{
     locate_chat_message, locate_chat_message_index,
     sync_global_input_editor_if_needed,

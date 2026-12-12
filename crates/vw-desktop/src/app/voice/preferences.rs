@@ -1,4 +1,3 @@
-//! Desktop path selection for device-local voice preferences.
 pub use desktop_voice::preferences::*;
 use std::path::PathBuf;
 

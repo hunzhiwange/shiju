@@ -1,16 +1,3 @@
-//! 顶层 CLI 参数引导与运行计划构建。
-//!
-//! 本模块位于 CLI 入口和具体命令执行之间，负责把原始 argv、stdin、
-//! 当前工作目录与配置文件整理成可执行的计划对象。
-//!
-//! # 主要阶段
-//!
-//! - Bootstrap：识别版本查询、队列所有者模式、初始工作目录等早期分支
-//! - Runtime Plan：基于解析后的配置生成输出策略、公共命令计划和提示词输入
-//! - Prompt Input：统一处理位置参数、文件输入与 stdin 输入三种来源
-//!
-//! 这样可以把 CLI 入口保持为薄壳，同时让计划构建逻辑具备更好的可测试性。
-
 use std::collections::HashSet;
 use std::future::Future;
 use std::io::Read;
@@ -24,15 +11,10 @@ use crate::{
     text_prompt,
 };
 
-/// CLI 根命令允许识别的顶层动词集合。
-///
-/// 该常量主要用于在早期参数分析阶段快速判断当前 argv 的意图，
-/// 以便在完整命令树构建前先做模式分流。
 pub const TOP_LEVEL_VERBS: &[&str] = &[
     "prompt", "exec", "cancel", "flow", "set-mode", "set", "sessions", "status", "config", "help",
 ];
 
-/// 性能采集文件中记录的当前进程角色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PerfCaptureRole {
     Cli,
@@ -48,10 +30,6 @@ impl PerfCaptureRole {
     }
 }
 
-/// 早期启动阶段产出的 CLI 引导计划。
-///
-/// 该结构只包含无需依赖完整配置即可判断的信息，
-/// 例如是否进入队列所有者模式、是否打印版本、初始工作目录等。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliBootstrapPlan {
     pub cli_args: Vec<String>,
@@ -64,10 +42,6 @@ pub struct CliBootstrapPlan {
     pub suppress_reads: bool,
 }
 
-/// 基于配置和 argv 生成的运行期 CLI 计划。
-///
-/// 与 `CliBootstrapPlan` 相比，这一层已经包含输出策略和公共命令分发结果，
-/// 可以直接供入口层执行。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliRuntimePlan {
     pub requested_output_format: OutputFormat,
@@ -75,7 +49,6 @@ pub struct CliRuntimePlan {
     pub public_cli_plan: crate::PublicCliPlan,
 }
 
-/// CLI 计划构建与提示词输入处理过程中的错误集合。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CliCoreError {
     #[error("{0}")]

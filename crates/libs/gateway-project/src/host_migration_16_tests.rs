@@ -297,7 +297,6 @@ fn map_worktree_uses_default_name_for_blank_directory() {
     assert_eq!(dto.branch, "");
 }
 
-// These mapping tests inject only the session-count port; bootstrapping is not used.
 fn project_host() -> crate::ProjectHost {
     crate::ProjectHost {
         session_count: |_| 0,

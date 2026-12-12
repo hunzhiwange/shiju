@@ -1,4 +1,3 @@
-//! Native editor file access and preview dispatch.
 use serde_json::Value;
 use vw_api_app_provider_edit::editor_merge::*;
 pub use app_provider_core::editor_merge::{MergeError, merge};
@@ -32,7 +31,6 @@ impl ClaudeFile {
                 .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
                 .open(home)
                 .map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed child and retained trusted HOME descriptor; fresh descriptor consumed once.
             let fd = unsafe {
                 libc::openat(
                     home.as_raw_fd(),
@@ -97,7 +95,6 @@ impl ClaudeFile {
         )
     }
 }
-/// Same projection as preview; unsupported ownership shapes remain explicit failures.
 pub fn project(live: &[u8], row: &Value) -> Result<Value, MergeError> {
     let live = serde_json::from_slice(live).map_err(|_| MergeError::Invalid)?;
     super::projection::claude(live, row, Some(row), None)

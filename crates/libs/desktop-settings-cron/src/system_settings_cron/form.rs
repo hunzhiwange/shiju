@@ -1,4 +1,3 @@
-//! 新增和编辑共用的任务表单，保存边界位于固定弹窗页脚。
 use super::*;
 use crate::message::SettingsMessage as S;
 use crate::state::{CronEditorTab, CronJobDraft};

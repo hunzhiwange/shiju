@@ -1,4 +1,3 @@
-//! MCP directory declaration validation through actual discovery and path auditing.
 use crate::PluginDiscoveryOptions;
 use agent_client_protocol::McpServer;
 use serde_json::{Value, json};

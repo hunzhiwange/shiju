@@ -14,7 +14,6 @@ use security_framework::{
 };
 use vw_api_app_auth::{AuthAccount, AuthCredentialState, AuthErrorCode};
 
-/// Invalidate the owned AGY records and any matching native login.
 pub fn logout_accounts(
     flows: &AuthFlows,
     scope: AuthAccountScope<'_>,
@@ -54,7 +53,6 @@ pub(crate) fn logout_accounts_in(
             LogoutSelection::All => None,
         }
     };
-    // Flow completion can acquire the same keychain lock.
     flows.cancel_for_logout(scope, selected.as_deref())?;
     let (_lock, keychain) = locked_keychain(&home)?;
     let ids = match selected {
@@ -103,7 +101,6 @@ pub(super) fn signed_out_owner(scope: AuthAccountScope<'_>) -> Result<String, Au
     account_id_for(scope, "signed-out-owner")
 }
 
-/// Read only the requested owner’s managed records and compare them with the authorized live slot.
 pub fn read_accounts(
     scope: AuthAccountScope<'_>,
     native: AgyNativeTarget<'_>,
@@ -112,15 +109,12 @@ pub fn read_accounts(
     read_accounts_in(scope, native, &entry)
 }
 
-/// Confirm a scoped AGY reference without resolving the native default.
 pub fn require_account(
     scope: AuthAccountScope<'_>,
     native: AgyNativeTarget<'_>,
     id: &str,
 ) -> Result<(), AuthErrorCode> {
     let home = native_home(scope, native)?;
-    // The public API already validated the general ID syntax. A different service's
-    // opaque ID is absent in this keychain namespace.
     validate_account_id(id).map_err(|_| AuthErrorCode::NotFound)?;
     let (_lock, keychain) = read_keychain(&home)?;
     managed_record(&keychain, scope, id).map(|_| ())

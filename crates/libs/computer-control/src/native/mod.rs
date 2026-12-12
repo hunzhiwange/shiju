@@ -1,6 +1,3 @@
-//! Application-scoped observations for a trusted local host session.
-//! Observations never prompt. Only explicit trusted UI requests may ask macOS for access.
-
 use crate::policy::ComputerControlPolicy;
 use base64::Engine;
 use parking_lot::{Mutex, RwLock};
@@ -30,7 +27,6 @@ pub enum NativeObservationError {
     ScreenRecordingRequired,
 }
 impl NativeObservationError {
-    /// Guidance describes a real missing permission; this never requests it.
     pub fn guidance(&self) -> &'static str {
         match self {
             Self::AccessibilityRequired => {
@@ -57,7 +53,6 @@ impl From<ControlErrorCode> for NativeObservationError {
     }
 }
 
-/// Process start time prevents a recycled PID from selecting a different instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApplicationInstance {
     pub bundle_id: String,
@@ -73,7 +68,6 @@ impl ApplicationInstance {
         }
     }
 }
-/// Only the two system permissions required by native observation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativePermission {
     Accessibility,
@@ -104,8 +98,6 @@ struct WindowGeometry {
     width: f64,
     height: f64,
 }
-/// Quartz global logical points (top left), including negative display origins.
-/// Pixel ratios may differ after a bounded resize; never assume a Retina scale.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct ScreenshotGeometry {
     pub x: f64,
@@ -155,7 +147,6 @@ struct ElementObservation {
     state: PlatformObservation,
 }
 
-// The only simulated boundary in tests is the OS. Policy and media stay real.
 #[async_trait::async_trait]
 trait ObservationPlatform: Send + Sync {
     fn request_permission(
@@ -195,7 +186,6 @@ fn platform() -> Result<Box<dyn ObservationPlatform>, NativeObservationError> {
 fn local_user() -> String {
     #[cfg(unix)]
     {
-        // SAFETY: geteuid has no preconditions.
         format!("uid:{}", unsafe { libc::geteuid() })
     }
     #[cfg(not(unix))]
@@ -220,10 +210,6 @@ pub(crate) fn approval_target(target: &ComputerControlTarget) -> Result<Applicat
     }
     Ok(app)
 }
-/// Called only after an explicit user action in the owning host. Never call this
-/// from observation, enumeration or a model tool request. An OS prompt is not a grant.
-/// The owning .app must be registered with Launch Services so macOS can resolve
-/// its bundle ID when showing the permissions list; a valid signature alone is insufficient.
 pub fn request_native_permission(
     permission: NativePermission,
 ) -> Result<NativePermissions, NativeObservationError> {
@@ -266,9 +252,6 @@ struct StoredScreenshot {
     window: WindowGeometry,
     geometry: ScreenshotGeometry,
 }
-/// Created only by trusted host code after issuing its target-bound session.
-/// Drop on disconnect/stop. Cancellation, lock state and live policy are rechecked
-/// before reading and before delivery; screenshots live only in this session.
 pub struct NativeObserver {
     policy: Arc<RwLock<ComputerControlPolicy>>,
     locked: Arc<AtomicBool>,
@@ -398,8 +381,6 @@ impl NativeObserver {
         *self.element_observation.lock() = observation_id.map(|id| ElementObservation { id, state: observed });
         Ok(ControlOutput::Observation { text, screenshots })
     }
-    /// Called by the owning session's image resolver. IDs are not bearer tokens.
-    /// Returning the existing image data-URI format allows model image delivery.
     pub fn resolve_screenshot(
         &self,
         reference: &ScreenshotReference,

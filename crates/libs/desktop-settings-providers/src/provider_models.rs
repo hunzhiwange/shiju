@@ -1,5 +1,3 @@
-//! 处理模型提供商设置子模块的目录、认证和连接状态。
-
 use desktop_i18n::settings_models::messages::Feedback;
 use model_types as model_provider;
 use crate::provider_state::{CustomProviderDraft, ModelCapabilityDefaults};
@@ -418,8 +416,6 @@ pub(crate) fn custom_provider_patch_from_draft(
         .cloned()
         .unwrap_or_default();
 
-    // Gateway config patches deep-merge objects; omitted model keys are kept.
-    // Explicit `null` is required to delete renamed or removed models.
     let mut models_obj = serde_json::Map::new();
     let mut draft_model_ids = HashSet::new();
     let mut kept_model_ids = HashSet::new();
@@ -433,7 +429,6 @@ pub(crate) fn custom_provider_patch_from_draft(
             .get(model_id)
             .or_else(|| m.original_model_id.as_deref().and_then(|id| existing_models.get(id)));
         let existed_in_config = existing_model.is_some();
-        // Keep untouched disabled catalog models out of user config.
         if m.from_catalog && !m.enabled && !existed_in_config {
             continue;
         }

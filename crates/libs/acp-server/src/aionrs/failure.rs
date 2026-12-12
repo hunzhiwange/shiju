@@ -1,4 +1,3 @@
-//! Only adapter-owned constants may cross the protocol error boundary.
 use crate::server::BackendError;
 
 #[derive(Clone, Copy)]
@@ -49,7 +48,6 @@ pub(super) fn public_message(error: &BackendError) -> &'static str {
             }
         }
     }
-    // Never forward an upstream/provider/MCP diagnostic or a partially matching prefix.
     "aionrs session terminated after a protocol failure"
 }
 

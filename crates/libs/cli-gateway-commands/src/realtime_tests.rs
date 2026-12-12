@@ -1,5 +1,3 @@
-//! `realtime` 推理、SSE、stop 与 WebSocket 协议测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

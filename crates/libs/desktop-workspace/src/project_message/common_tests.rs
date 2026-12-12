@@ -1,5 +1,3 @@
-// 验证会话配置数值钳制与可选文本规范化辅助函数。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();

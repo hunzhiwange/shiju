@@ -1,5 +1,3 @@
-//! 执行器领域契约与脚本流夹具；宿主用真实 GatewayExecutorHost 实现调用。
-//! 仅 test-support 开启，保留原断言及真实上下文注入，不提供模拟权限宿主。
 use std::{path::PathBuf, sync::{Arc, Mutex}, collections::VecDeque};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -255,7 +253,6 @@ pub fn task_pool_recovery_gateway_passes_stop_to_stream<H: GatewayExecutorHost>(
     let mut request = execution_request(None, None)?;
     request.project_path = project.path().to_path_buf();
     request.scheduler_context = { use crate::store::AgentSchedulerStorageContext; crate::domain::AgentSchedulerContext::new(request.project_path.storage_scope()?, request.project_path.clone())? };
-    // A missing/cancelled run must stop the transport, and still await its result.
     let executor = GatewayLocalAgentExecutor::<H>::new_with_chat_stream(store, Arc::new(CancelStream));
     assert!(
         executor.execute(request).unwrap_err().to_string().contains("acknowledged cancellation")

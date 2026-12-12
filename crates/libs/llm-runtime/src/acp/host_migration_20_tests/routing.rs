@@ -73,7 +73,6 @@ fn test_provider(key: Option<&str>) -> provider::Info {
 }
 
 #[tokio::test]
-// 中止信号在配置和认证前检查，取消请求不应产生额外读取。
 async fn stream_request_reports_abort_before_config_lookup() {
     let (_tx, rx) = watch::channel(true);
     let mut events = Vec::new();

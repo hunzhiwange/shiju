@@ -137,7 +137,7 @@ async fn agent_config_cleanup_five_tabs_render_in_both_themes() {
                 assert_eq!(count("系统提示词"), 1);
             } else if tab == crate::state::AGENT_DETAIL_IDENTITY_TAB {
                 assert_eq!(count("提示词内容"), 1);
-                assert_eq!(labels.1, 1); // a single editable system prompt
+                assert_eq!(labels.1, 1);
                 assert_eq!(count("描述"), 0);
             }
             element.as_widget().draw(
@@ -330,7 +330,6 @@ async fn agent_runtime_visibility_actual_modal_renders_native_and_acp_in_both_th
                 dispatch(&mut app, AgentsMessage::ProfileRuntimeChanged(backend.into()));
             }
             for tab in ["basic", "identity", "skills", "mcp", "tools"] {
-                // Exercise the view's defensive fallback as well as reducer validation.
                 app.agents_settings.active_detail_tab = tab.into();
                 let mut element = overlay(
                     &app,

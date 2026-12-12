@@ -1,5 +1,3 @@
-//! 工具目录、问题、权限及网关运维交互客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayInteractionClient {
     transport: gateway_http::GatewayTransport,

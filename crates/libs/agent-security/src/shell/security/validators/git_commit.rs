@@ -1,8 +1,3 @@
-//! git commit 消息注入 validator。
-//!
-//! 专门检查 `git commit -m` 中的命令替换/进程替换，避免提交消息参数在 shell 层触发
-//! 额外命令执行。
-
 use super::{SecurityCategory, SecurityValidator, block, info, raw};
 use crate::shell::ast::ParsedCommand;
 

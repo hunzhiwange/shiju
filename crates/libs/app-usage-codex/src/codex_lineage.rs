@@ -1,7 +1,3 @@
-//! Cross-rollout usage projection. Callers supply only authorized source paths.
-//!
-//! Results replace a rollout projection using its stable line identities; they
-//! must not be appended blindly on every scan. No ledger or cursor is owned here.
 use std::{
     collections::{BTreeMap, HashMap},
     fs::File,
@@ -95,7 +91,6 @@ fn uuid(value: &str) -> io::Result<String> {
         .map_err(|_| invalid("invalid Codex lineage UUID"))
 }
 
-/// (logical thread, segment). A single UUID filename identifies both.
 fn filename_ids(path: &Path) -> io::Result<(String, String)> {
     let logical = rollout::logical_path(path);
     let stem = logical
@@ -153,7 +148,6 @@ impl Timeline {
             && segment != thread
             && (paginated || history.is_some() || parent.is_some()))
             || history.as_ref() == Some(&thread);
-        // Usage before root metadata cannot be assigned a safe lineage.
         if events[..meta_line].iter().any(|event| signature(event).is_some()) {
             return Err(invalid("token usage precedes root session_meta"));
         }
@@ -169,8 +163,6 @@ impl Timeline {
     }
 }
 
-/// Index and read cache for one authorized source scope. Do not reuse across
-/// tenants or execution hosts. Refresh the file list when discovery changes.
 #[derive(Debug, Default)]
 pub struct CodexLineage {
     index: HashMap<String, Vec<PathBuf>>,
@@ -184,8 +176,6 @@ impl CodexLineage {
         Ok(result)
     }
 
-    /// Rebuild atomically; additions, removals and archive moves take effect on
-    /// the next projection, including a previously missing parent.
     pub fn replace_files(&mut self, files: Vec<PathBuf>) -> io::Result<()> {
         let mut index: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for path in rollout::dedupe_siblings(files) {
@@ -230,7 +220,6 @@ impl CodexLineage {
             if reader.read_until(b'\n', &mut line)? == 0 {
                 break;
             }
-            // Preserve physical line identity even for damaged/non-JSON lines.
             events.push(serde_json::from_slice(&line).unwrap_or(Value::Null));
         }
         if before != FileStamp::read(&file)? || before != FileStamp::read(&File::open(path)?)? {
@@ -253,8 +242,6 @@ impl CodexLineage {
         let current = rollout::logical_path(path);
         candidates.retain(|p| rollout::logical_path(p).file_name() < current.file_name());
         candidates.sort_by_key(|p| rollout::logical_path(p).file_name().map(|s| s.to_owned()));
-        // Compare replicas of the immediately preceding segment before trusting
-        // a baseline. Never fall back to an older page on a read/content error.
         let previous = candidates.last().ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "missing preceding Codex segment")
         })?;
@@ -315,8 +302,6 @@ impl CodexLineage {
         Ok(result)
     }
 
-    /// Recompute a rollout, excluding inherited history. An error defers the
-    /// whole projection; callers must retain their last committed cursor/data.
     pub fn project(&mut self, path: &Path) -> io::Result<Vec<CodexUsageDelta>> {
         if !self.index.values().any(|paths| paths.iter().any(|p| p == path)) {
             return Err(invalid("rollout is outside the supplied source index"));
@@ -326,7 +311,6 @@ impl CodexLineage {
         let mut replay = Vec::new();
         if !child.continuation
             && let Some(parent) = &child.parent {
-                // An idle fork has no replay to reconcile until it records usage.
                 if !child.events.iter().any(|event| signature(event).is_some()) {
                     return Ok(Vec::new());
                 }
@@ -341,8 +325,6 @@ impl CodexLineage {
         for event in &child.events {
             let sig = signature(event);
             if !initialized && sig.is_some() {
-                // Exact last usage establishes its own local baseline and does
-                // not require a preceding page to be available.
                 if sig.as_ref().is_some_and(|s| s.last.is_none()) {
                     let baseline = self.previous_baseline(path, &child)?;
                     parser.inherit_baseline(&baseline, event);
@@ -364,11 +346,8 @@ impl CodexLineage {
             } else {
                 false
             };
-            // Inherited snapshots still advance cumulative and dedup state.
             if let Some(mut delta) = parser.observe(event)
                 && !inherited {
-                    // Replayed metadata may name an ancestor; ownership always
-                    // comes from this rollout's validated root metadata.
                     delta.session_id = Some(child.thread.clone());
                     result.push(delta);
                 }

@@ -1,5 +1,3 @@
-// 本文件验证渠道消息执行的会话权限、可靠性快照、取消与超时结果。
-
 use super::*;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
@@ -116,7 +114,6 @@ async fn cleanup_sender_session(ctx: &ChannelRuntimeContext, msg: &traits::Chann
 }
 
 #[tokio::test]
-// 预先取消必须在启动提供者前短路，避免产生副作用。
 async fn run_message_execution_returns_cancelled_when_token_is_already_cancelled() {
     let (_workspace, ctx, msg) = setup();
     let route = ChannelRouteSelection {
@@ -257,7 +254,6 @@ async fn shell_outer_timeout_explicit_budget_is_reported() {
     )
     .await;
     let after = host.snapshot(&scope, &started.process_id).unwrap();
-    // Clean up even when the regression assertion fails.
     host.cancel_scope(&scope).unwrap();
     cleanup_sender_session(&ctx, &msg).await;
     assert_eq!(after.state, ShellProcessState::Cancelled, "channel budget must reap its processes");

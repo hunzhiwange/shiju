@@ -1,5 +1,3 @@
-//! 维护系统设置状态及其按领域拆分的派生逻辑。
-
 pub use desktop_settings_shell::GeneralSettingsTab;
 
 
@@ -14,7 +12,6 @@ mod computer_control;
 pub(crate) use computer_control::*;
 mod channels;
 mod cron_frequency;
-// 模板目录由下一批次的卡片与草稿入口消费。
 #[allow(dead_code)]
 mod cron_templates;
 #[allow(unused_imports)]

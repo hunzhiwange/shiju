@@ -1,4 +1,3 @@
-//! 从真实控件树读取文案并点击分页按钮，验证消息与状态边界。
 use crate::message::knowledge::KnowledgeMessage;
 use super::{Message, ViewInput};
 use desktop_account::SecretSkey;
@@ -289,7 +288,6 @@ async fn shiju_knowledge_view_browses_all_server_pages_and_opens_documents() {
         );
         assert_eq!(app.expert_hub.knowledge.bases.query.page, 3);
     }
-    // 服务端总数收缩，真实状态应纠正到新末页，界面显示新总数。
     let state = &mut app.expert_hub.knowledge;
     let request = state.begin_documents().unwrap();
     assert_eq!(

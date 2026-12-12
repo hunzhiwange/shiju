@@ -185,7 +185,6 @@ impl EditForm {
     }
 }
 
-/// Borrowed edit transaction fields used to reject stale provider responses.
 pub struct ProviderEditState<'a> {
     pub scope: Option<&'a crate::Scope>,
     pub generation: u64,

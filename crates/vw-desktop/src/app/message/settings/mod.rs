@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 mod acp;
 pub(in crate::app) mod agents;
 pub(crate) mod aggregation_omo;
@@ -167,7 +165,6 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
     }
 }
 
-// These panels keep their form values in App state while the user edits them.
 fn update_config_panel(
     app: &mut App,
     message: SettingsMessage,

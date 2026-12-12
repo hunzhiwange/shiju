@@ -1,8 +1,3 @@
-//! 进入隔离 Git worktree 的工具实现。
-//!
-//! 该工具创建真实 worktree，并把当前工具上下文绑定到新目录。后续文件、命令等
-//! 工具可以通过上下文切换到隔离工作区，避免直接污染主工作树。
-
 use crate::GitToolHost;
 use tool_context::context::current_tool_use_context;
 use tool_types::{
@@ -21,17 +16,10 @@ struct Args {
     start_command: Option<String>,
 }
 
-/// 创建并绑定会话 worktree 的工具。
-///
-/// 工具会调用 `worktree_core` 子系统完成实际创建，并把目录、分支和名称记录到
-/// `ToolUseContext`。创建失败或当前会话已有绑定时会返回错误。
 #[derive(Clone)]
 pub struct EnterWorktreeTool<H: GitToolHost>(std::marker::PhantomData<H>);
 
 impl<H: GitToolHost> EnterWorktreeTool<H> {
-    /// 创建进入 worktree 工具。
-    ///
-    /// 返回无状态工具实例；具体的 Git 和上下文错误在 `Tool::call` 中处理。
     pub fn new() -> Self {
         Self(std::marker::PhantomData)
     }
@@ -95,7 +83,6 @@ impl<H: GitToolHost> Tool for EnterWorktreeTool<H> {
             owner.validate()?;
         }
 
-        // 创建成功后再写入上下文绑定，避免失败路径留下半绑定状态。
         #[cfg(not(target_arch = "wasm32"))]
         H::initialize_worktree_host();
         let info = worktree_core::create(Some(worktree_core::CreateInput {

@@ -177,7 +177,6 @@ fn native_cli_agents_commands_sigit() {
     apply(&archives[1], &old_path, &install).unwrap();
     let before = observe().pop().unwrap();
     assert_eq!(before.version.as_deref(), Some(old));
-    // The test build reports the official version but lacks the stock executable digest.
     assert!(fixture.status(app).managed_installation.is_none());
     assert!(fixture.apply(Fixture::request(app, new, Some(before.id.clone()))).is_err());
     let update = Fixture::request(app, new, Some(before.id.clone()));

@@ -1,4 +1,3 @@
-//! Catalog data; cross-domain panels are supplied by the desktop composition.
 use crate::AgentAppsContext;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,7 +62,6 @@ pub struct AppsCatalogState<
     pub generation: u64,
     pub loaded_at: Option<web_time::Instant>,
 }
-// Credentials must never enter App/Message debug output.
 impl<
     ExternalSessions,
     ProjectProfiles,
@@ -177,10 +175,8 @@ impl<
     } }
 }
 
-/// Transient copy feedback uses a monotonically increasing request identity.
 #[derive(Clone, Debug, Default)]
 pub struct CommandsState {
-    /// 1: install, 2: uninstall, 3: installation diagnostics.
     pub panel: Option<u8>,
     pub platform: usize,
     pub method: usize,
@@ -202,7 +198,6 @@ impl CommandsState {
     }
 }
 
-/// Metadata is separate from authorized installation observations.
 #[derive(Clone, Debug, Default)]
 pub struct UpdatesState {
     pub checking: bool,

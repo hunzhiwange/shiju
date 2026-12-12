@@ -1,5 +1,3 @@
-//! Subagent roster and conversation header for the workspace side pane.
-
 use std::cmp::Reverse;
 
 use desktop_assets::assets::Icon;

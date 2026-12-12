@@ -1,5 +1,3 @@
-//! Vertex Express uses the global Google publisher endpoint and a dedicated API key.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use model_types::ApiInfo;
 
@@ -10,8 +8,6 @@ pub(super) const ANTHROPIC_PROVIDER: &str = "google-vertex-anthropic";
 pub(super) const ENVIRONMENT_KEY: &str = "GOOGLE_VERTEX_API_KEY";
 const BASE: &str = model_protocol::endpoint_urls::VERTEX_EXPRESS_GEMINI_BASE;
 
-// Text-generation model IDs published in Google's Express Mode availability table.
-// Image-only models and Live are outside the gateway's Gemini conversation transport.
 const MODELS: &[&str] = &[
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",

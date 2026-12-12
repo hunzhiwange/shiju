@@ -380,7 +380,6 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     assert_eq!(app.autonomy_settings.allowed_commands, ["fixture-tool --inspect"]);
     assert_eq!(app.autonomy_settings.forbidden_paths.len(), 12);
 
-    // Enter sends the original list action, but the validation path schedules no save.
     let env = AutonomyListKind::ShellEnvPassthrough;
     app.autonomy_settings.list_editor.set_draft(env, "invalid-name".into());
     let mut ui = scene(view(&app), &mut renderer, size);
@@ -428,7 +427,6 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     drop(ui);
     assert!(app.security_settings.bash.policy.workspace_paths);
 
-    // An exact duplicate in a security list must not change the saved list or schedule a save.
     let baseline = SecurityListKind::SyscallAnomalyBaselineSyscalls;
     app.security_settings.active_tab = SecuritySettingsTab::Syscall;
     app.security_settings.list_editor.set_draft(baseline, "read".into());
@@ -569,7 +567,6 @@ fn assert_help_card(
     let idle = capture(ui, renderer, theme, size, &format!("{prefix}-idle"), cursor);
     let icon = [
         iced::Point::new(bounds.x + bounds.width + 15.0, bounds.center_y()),
-        // The shared help label can wrap its icon below long labels.
         iced::Point::new(bounds.x + 11.0, bounds.y + bounds.height + 15.0),
     ]
     .into_iter()

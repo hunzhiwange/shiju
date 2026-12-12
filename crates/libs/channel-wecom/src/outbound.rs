@@ -1,5 +1,3 @@
-//! Connection-local outbound acknowledgements. No queued frame survives a reconnect.
-
 use super::*;
 use channel_support::markdown_chunk::split_markdown;
 use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKind};
@@ -9,7 +7,6 @@ use tokio::sync::oneshot;
 
 pub(super) const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_OUTBOUND_ITEMS: usize = 64;
-// Conservative local delivery budgets, measured after table alignment and JSON escaping.
 const BODY_BYTES: usize = 3000;
 const FRAME_BYTES: usize = 16 * 1024;
 
@@ -24,7 +21,6 @@ pub(super) async fn send_reply(
     request_id: &str,
     content: &str,
 ) -> anyhow::Result<()> {
-    // Normalize once before splitting: padding a table after splitting could exceed its budget.
     let normalized = format_wecom_markdown_tables(content);
     let chunks = split_markdown(&normalized, BODY_BYTES)
         .map_err(|_| delivery_error(DeliveryFailureKind::NotSent))?;
@@ -46,7 +42,6 @@ pub(super) async fn send_proactive(
     let frames = chunks
         .iter()
         .map(|part| {
-            // Each part has its own ACK identity, independent of inbound callbacks.
             let request_id = format!("aibot_send_msg_{}", Uuid::new_v4());
             let frame = json!({
                 "cmd": "aibot_send_msg",
@@ -140,7 +135,6 @@ struct PendingReply {
 pub(super) struct OutboundReplies {
     queued: VecDeque<OutboundItem>,
     pending: HashMap<String, PendingReply>,
-    // Never reuse an ambiguous req_id on this connection: a late ACK has no sequence number.
     blocked: HashSet<String>,
 }
 
@@ -163,7 +157,6 @@ impl OutboundReplies {
     }
 
     pub fn begin(&mut self, mut item: OutboundItem) {
-        // A failed socket write can still have submitted bytes, so it is conservatively Unknown.
         item.written = true;
         self.pending.insert(
             item.request_id.clone(),
@@ -217,7 +210,6 @@ impl OutboundReplies {
             .map(|(request_id, _)| request_id.clone())
             .collect();
         for request_id in expired {
-            // Drop resolves written items as Unknown and unsent queued items as NotSent.
             self.pending.remove(&request_id);
             self.block(request_id);
         }

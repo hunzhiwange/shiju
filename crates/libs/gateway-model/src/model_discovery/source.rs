@@ -144,7 +144,8 @@ fn http_credentials(
             .map_err(|_| unsupported)?;
             Ok((identity.endpoint, profile.api_key.ok_or(unsupported)?, OpenaiResponses))
         }
-        AppId::Claude if let Some(native) = row.get("claude") => {
+        AppId::Claude if row.get("claude").is_some() => {
+            let native = row.get("claude").ok_or(unsupported)?;
             let profile: ClaudeProfile =
                 serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
             let ClaudeConfig::ThirdParty { base_url, api_key, .. } = profile.config else {
@@ -152,7 +153,8 @@ fn http_credentials(
             };
             Ok((base_url, api_key, Anthropic))
         }
-        AppId::Gemini if let Some(native) = row.get("gemini") => {
+        AppId::Gemini if row.get("gemini").is_some() => {
+            let native = row.get("gemini").ok_or(unsupported)?;
             let profile: GeminiProfile =
                 serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
             let GeminiConfig::ThirdParty { base_url, api_key } = profile.config else {

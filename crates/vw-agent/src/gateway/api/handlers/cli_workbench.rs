@@ -1199,15 +1199,19 @@ async fn collect_turn(
             Some("chat.step_finish") => {
                 reason = payload["finish_reason"].as_str().map(str::to_owned)
             }
-            Some("chat.delta") if let Some(delta) = payload["delta"].as_str() => {
-                with_turn(session_id, turn_id, |turn| {
-                    turn.update(|message| append_output(message, delta))
-                });
+            Some("chat.delta") => {
+                if let Some(delta) = payload["delta"].as_str() {
+                    with_turn(session_id, turn_id, |turn| {
+                        turn.update(|message| append_output(message, delta))
+                    });
+                }
             }
-            Some("chat.tool") if let Some(tool) = normalize_chat_tool_event(&payload) => {
-                with_turn(session_id, turn_id, |turn| {
-                    turn.update(|message| append_tool_update(message, tool))
-                });
+            Some("chat.tool") => {
+                if let Some(tool) = normalize_chat_tool_event(&payload) {
+                    with_turn(session_id, turn_id, |turn| {
+                        turn.update(|message| append_tool_update(message, tool))
+                    });
+                }
             }
             Some("chat.done") => {
                 if let Some(assistant_id) = payload["message_id"].as_str()

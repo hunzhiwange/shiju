@@ -392,16 +392,19 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
                     state.gesture.range = Some((position, position));
                 }
             }
-            Event::Mouse(CursorMoved { .. } | ButtonReleased(Left))
+            Event::Mouse(CursorMoved { .. } | ButtonReleased(Left)) => {
                 if let (Some(press), Some(point), Some((anchor, _))) =
                     (state.press, position, state.gesture.range)
-                && (state.gesture.dragged || press.distance(point) > 3.0) => {
-                    state.gesture.dragged = true;
-                    if let Some(end) = fragments.position(point, false) {
-                        state.gesture.range = Some((anchor, end));
+                {
+                    if state.gesture.dragged || press.distance(point) > 3.0 {
+                        state.gesture.dragged = true;
+                        if let Some(end) = fragments.position(point, false) {
+                            state.gesture.range = Some((anchor, end));
+                        }
+                        shell.request_redraw();
                     }
-                    shell.request_redraw();
                 }
+            }
             _ => {}
         }
         self.selection.0.set(state.gesture);

@@ -279,7 +279,7 @@ impl ChatHeightIndex {
 }
 
 fn least_significant_bit(value: usize) -> usize {
-    value.isolate_lowest_one()
+    value & value.wrapping_neg()
 }
 
 fn highest_power_of_two_at_most(value: usize) -> usize {

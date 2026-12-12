@@ -72,9 +72,20 @@ impl WorkflowRunBudget {
         if self.is_cancelled() {
             return Err("workflow run cancelled".into());
         }
-        self.steps
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |steps| steps.checked_sub(1))
-            .map(|_| ())
-            .map_err(|_| "workflow shared execution step budget exhausted".into())
+        let mut steps = self.steps.load(Ordering::SeqCst);
+        loop {
+            let Some(remaining) = steps.checked_sub(1) else {
+                return Err("workflow shared execution step budget exhausted".into());
+            };
+            match self.steps.compare_exchange_weak(
+                steps,
+                remaining,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return Ok(()),
+                Err(current) => steps = current,
+            }
+        }
     }
 }

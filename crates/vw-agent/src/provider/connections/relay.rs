@@ -296,34 +296,36 @@ pub(crate) async fn credential(
         RelayCredential::Key(key) if provider == super::tencent_coding::PROVIDER => {
             BoundCredential::tencent_coding(key)
         }
-        RelayCredential::Key(key) if let Some(base) = super::alibaba_token::base(&provider) => {
-            if !super::alibaba_token::accepts_key(&provider, &key) {
+        RelayCredential::Key(key) => {
+            if let Some(base) = super::alibaba_token::base(&provider) {
+                if !super::alibaba_token::accepts_key(&provider, &key) {
+                    return Err(StatusCode::UNAUTHORIZED);
+                }
+                return BoundCredential::alibaba_token(key, base);
+            }
+            if !super::alibaba_coding::accepts_key(&provider, &key) {
                 return Err(StatusCode::UNAUTHORIZED);
             }
-            BoundCredential::alibaba_token(key, base)
+            if let Some(base) = super::alibaba_coding::base(&provider) {
+                return BoundCredential::alibaba_coding(key, base);
+            }
+            if provider == super::volcengine_coding::PROVIDER {
+                return BoundCredential::volcengine_coding(key);
+            }
+            if !super::tencent_token::accepts_key(&provider, &key) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            if let Some(base) = super::tencent_token::base(&provider) {
+                return BoundCredential::tencent_token(key, base);
+            }
+            if let Some(endpoint) = super::stepfun_plan::target(&provider) {
+                return BoundCredential::stepfun_plan(key, &endpoint);
+            }
+            match super::minimax_token::base(&provider) {
+                Some(base) => BoundCredential::minimax_token(key, base),
+                None => BoundCredential::api_key(key),
+            }
         }
-        RelayCredential::Key(key) if !super::alibaba_coding::accepts_key(&provider, &key) => {
-            Err(StatusCode::UNAUTHORIZED)
-        }
-        RelayCredential::Key(key) if let Some(base) = super::alibaba_coding::base(&provider) => {
-            BoundCredential::alibaba_coding(key, base)
-        }
-        RelayCredential::Key(key) if provider == super::volcengine_coding::PROVIDER => {
-            BoundCredential::volcengine_coding(key)
-        }
-        RelayCredential::Key(key) if !super::tencent_token::accepts_key(&provider, &key) => {
-            Err(StatusCode::UNAUTHORIZED)
-        }
-        RelayCredential::Key(key) if let Some(base) = super::tencent_token::base(&provider) => {
-            BoundCredential::tencent_token(key, base)
-        }
-        RelayCredential::Key(key) if let Some(endpoint) = super::stepfun_plan::target(&provider) => {
-            BoundCredential::stepfun_plan(key, &endpoint)
-        }
-        RelayCredential::Key(key) => match super::minimax_token::base(&provider) {
-            Some(base) => BoundCredential::minimax_token(key, base),
-            None => BoundCredential::api_key(key),
-        },
         RelayCredential::BedrockKey { key, base } => BoundCredential::bedrock_key(key, base),
         RelayCredential::KimiCode { key, base } => {
             BoundCredential::kimi_code(key, base, &crate::installation::user_agent())

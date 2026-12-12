@@ -45,7 +45,8 @@ impl SavedProfile {
             return Err(unsupported);
         }
         let (endpoint, model, credential, default, messages_bearer) = match app {
-            AppId::Claude if let Some(native) = row.get("claude") => {
+            AppId::Claude if row.get("claude").is_some() => {
+                let native = row.get("claude").ok_or(unsupported)?;
                 let profile: ClaudeProfile =
                     serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
                 let ClaudeConfig::ThirdParty { base_url, api_key, api_key_header } = profile.config
@@ -70,7 +71,8 @@ impl SavedProfile {
                 };
                 (endpoint, None, credential, GenerationProtocol::Messages, bearer)
             }
-            AppId::Gemini if let Some(native) = row.get("gemini") => {
+            AppId::Gemini if row.get("gemini").is_some() => {
+                let native = row.get("gemini").ok_or(unsupported)?;
                 let profile: GeminiProfile =
                     serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
                 let GeminiConfig::ThirdParty { base_url, api_key } = profile.config else {

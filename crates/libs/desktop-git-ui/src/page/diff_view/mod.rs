@@ -39,6 +39,7 @@ pub(crate) fn diff_render_ctx<'a>(app: &ViewContext<'a>) -> DiffRenderCtx<'a> {
     DiffRenderCtx {
         read_only: false,
         history_file: None,
+        history_old_path: None,
         history_notice: None,
         selected_new_lines: app
             .git

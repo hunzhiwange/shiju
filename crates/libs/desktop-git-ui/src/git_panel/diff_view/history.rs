@@ -60,6 +60,7 @@ pub fn view_history_diff<Message: 'static>(
         file.path
     );
     let mut context = super::DiffRenderCtx::history(index, key);
+    context.history_old_path = file.old_path.clone();
     context.history_notice = file.notice.clone();
     let diff = HistoryDiff { context, status, theme, colors: [background, add_line, add_word, del_line, del_word] };
     render_file(&diff).map(move |event| history_event(index, event))

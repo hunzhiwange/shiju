@@ -359,18 +359,20 @@ pub fn view_file(
                     }
                 });
 
+        let history_rename = render_ctx.read_only && status == FileStatus::Renamed;
+        let (title, wrapping) = match render_ctx.history_old_path.as_deref() {
+            Some(old_path) => (format!("{old_path} → {file}"), text::Wrapping::WordOrGlyph),
+            None => (file.to_owned(), text::Wrapping::None),
+        };
+        let title = text(title).size(11).wrapping(wrapping).style(|theme: &iced::Theme| {
+            iced::widget::text::Style { color: Some(theme.palette().text.scale_alpha(0.92)) }
+        });
+        let rename_label = history_rename
+            .then(|| text(i18n.__("重命名")).size(11).style(settings_muted_text_style));
         let title_with_stats = row![
             status_dot,
-            container(
-                text(file.to_string()).size(11).wrapping(iced::widget::text::Wrapping::None).style(
-                    |theme: &iced::Theme| iced::widget::text::Style {
-                        color: Some(theme.palette().text.scale_alpha(0.92)),
-                    }
-                ),
-            )
-            .width(Length::Fill)
-            .padding([4, 6])
-            .clip(true),
+            rename_label,
+            container(title).width(Length::Fill).padding([4, 6]).clip(true),
             stats.map(|stats| container(stats).padding([0, 4])),
             submodule_needs_commit
                 .then(|| text(submodule_hint).size(11).style(settings_muted_text_style))

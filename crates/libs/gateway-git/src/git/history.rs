@@ -125,8 +125,14 @@ pub(super) fn detail(path: &str, sha: &str) -> Result<HistoryDetail, String> {
                 git2::Delta::Typechange => vw_api_git::GitFileStatus::TypeChanged,
                 _ => return Err(git2::Error::from_str("unsupported historical file status")),
             };
+            let old_path = if status == vw_api_git::GitFileStatus::Renamed {
+                delta.old_file().path().map(|path| path.to_string_lossy().into_owned())
+            } else {
+                None
+            };
             files.push(HistoryFile {
                 path,
+                old_path,
                 status,
                 old_content,
                 new_content,

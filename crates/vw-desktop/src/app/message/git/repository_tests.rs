@@ -9,6 +9,7 @@ async fn history_preview_uses_committed_snapshot_including_deleted_files() {
         message: String::new(),
         files: vec![GitHistoryFileDto {
             path: "/gateway-only/中文文件.txt".into(),
+            old_path: None,
             status: GitFileStatus::Deleted,
             old_content: Some("提交中的已删除内容".into()),
             new_content: Some(String::new()),

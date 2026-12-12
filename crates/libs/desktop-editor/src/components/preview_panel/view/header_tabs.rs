@@ -330,7 +330,7 @@ where
         .trigger_tooltip(hint, tooltip::Position::Bottom)
         .width(Length::Fixed(CONTROL_WIDTH))
         .height(TAB_HEIGHT)
-        .roomy_menu(true)
+        .compact_tab_menu()
         .align_menu_right()
         .open_on_right_click()
         .into()

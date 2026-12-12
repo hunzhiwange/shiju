@@ -261,6 +261,9 @@ pub struct GitRepositoryDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitHistoryFileDto {
     pub path: String,
+    /// 重命名前的文件路径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
     pub status: GitFileStatus,
     pub old_content: Option<String>,
     pub new_content: Option<String>,

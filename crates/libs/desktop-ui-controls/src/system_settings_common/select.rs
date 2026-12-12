@@ -71,7 +71,7 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
         icon_only: false,
         trigger_height: None,
         menu_min_width: None,
-        roomy_menu: false,
+        menu_layout: menu::MenuLayout::STANDARD,
         open_on_right_click: false,
         align_menu_right: false,
         option_tooltips: OptionTooltips::None,
@@ -102,7 +102,7 @@ pub struct SettingsSelect<'a, T, Message> {
     icon_only: bool,
     trigger_height: Option<f32>,
     menu_min_width: Option<f32>,
-    roomy_menu: bool,
+    menu_layout: menu::MenuLayout,
     open_on_right_click: bool,
     align_menu_right: bool,
     option_tooltips: OptionTooltips,
@@ -148,7 +148,13 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
 
     /// Use taller options and allow the menu to extend beyond its scroll area.
     pub fn roomy_menu(mut self, roomy: bool) -> Self {
-        self.roomy_menu = roomy;
+        self.menu_layout = if roomy { menu::MenuLayout::ROOMY } else { menu::MenuLayout::STANDARD };
+        self
+    }
+
+    /// Use tight tab rows and position the menu within the window.
+    pub fn compact_tab_menu(mut self) -> Self {
+        self.menu_layout = menu::MenuLayout::COMPACT_TAB;
         self
     }
 
@@ -569,11 +575,10 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             );
         }
         let anchor = layout.bounds() + translation;
-        if self.roomy_menu && anchor.intersection(viewport).is_none() {
+        if self.menu_layout.within_window && anchor.intersection(viewport).is_none() {
             state.menu.open = false;
             return None;
         }
-        let row_height = if self.roomy_menu { 42.0 } else { menu::ROW_HEIGHT };
         let option_tooltips = match &self.option_tooltips {
             OptionTooltips::None => None,
             OptionTooltips::Labels => Some(self.labels.as_slice()),
@@ -583,7 +588,7 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             &self.labels,
             self.selected,
             state.menu.keyboard_option,
-            row_height,
+            self.menu_layout,
             option_tooltips,
             self.on_selected.as_ref(),
             self.on_option_close.as_deref(),
@@ -599,8 +604,7 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             viewport: *viewport,
             on_selected: self.on_selected.as_ref(),
             option_count: self.labels.len(),
-            row_height,
-            roomy: self.roomy_menu,
+            menu_layout: self.menu_layout,
             align_right: self.align_menu_right,
         })))
     }

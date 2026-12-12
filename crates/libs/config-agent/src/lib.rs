@@ -149,8 +149,8 @@ pub struct AgentDefinitionConfig {
     /// 该智能体每个会话保留的历史消息上限。
     #[serde(default = "default_agent_max_history_messages")]
     pub max_history_messages: usize,
-    /// 是否允许该智能体在同一轮并行执行工具。
-    #[serde(default)]
+    /// 是否允许该智能体在同一轮并行调用子智能体。
+    #[serde(default = "default_parallel_tools")]
     pub parallel_tools: bool,
     /// 最大执行步数限制。
     #[serde(default)]
@@ -177,6 +177,10 @@ fn default_allow_as_subagent() -> bool {
 }
 
 fn default_delegate_agentic() -> bool {
+    true
+}
+
+fn default_parallel_tools() -> bool {
     true
 }
 
@@ -221,7 +225,7 @@ impl Default for AgentDefinitionConfig {
             permission: Value::Null,
             max_iterations: default_max_iterations(),
             max_history_messages: default_agent_max_history_messages(),
-            parallel_tools: false,
+            parallel_tools: default_parallel_tools(),
             steps: None,
         }
     }

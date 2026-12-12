@@ -153,7 +153,7 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert_eq!(agent.observer.name(), "noop");
     assert_eq!(agent.config.max_iterations, 50_000);
     assert_eq!(agent.config.max_history_messages, 1_000);
-    assert!(!agent.config.parallel_tools);
+    assert!(agent.config.parallel_tools);
     assert_eq!(agent.model_name, "");
     assert_eq!(agent.temperature, 0.7);
     assert_eq!(agent.workspace_dir, PathBuf::from("."));

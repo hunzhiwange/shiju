@@ -10,7 +10,6 @@ fn turn_policy_uses_selected_agent_and_positive_fallbacks() {
         agent_config::runtime_schema::DelegateAgentConfig {
             max_iterations: 23,
             max_history_messages: 64,
-            parallel_tools: true,
             ..Default::default()
         },
     );
@@ -20,6 +19,7 @@ fn turn_policy_uses_selected_agent_and_positive_fallbacks() {
             max_iterations: 7,
             max_history_messages: 31,
             max_parallel_subagents: 10,
+            parallel_tools: false,
             ..Default::default()
         },
     );

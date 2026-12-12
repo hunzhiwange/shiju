@@ -30,6 +30,7 @@ fn agent_definition_defaults_and_builtin_specs_are_stable() {
     assert_eq!(definition.max_iterations, 50_000);
     assert_eq!(definition.max_history_messages, 1_000);
     assert!(!definition.parallel_tools);
+    assert!(definition.parallel_tools);
 
     assert_eq!(super::BUILTIN_AGENT_SPECS.len(), 12);
     assert_eq!(super::BUILTIN_AGENT_SPECS[0].key, "main");
@@ -57,7 +58,12 @@ fn agent_definition_defaults_include_subagent_controls() {
     assert_eq!(value["max_parallel_subagents"], 5);
     assert!(value.get("compact_context").is_none());
     assert_eq!(value["max_history_messages"], 1_000);
-    assert_eq!(value["parallel_tools"], false);
+    assert_eq!(value["parallel_tools"], true);
+
+    let mut disabled = value;
+    disabled["parallel_tools"] = serde_json::json!(false);
+    let config: super::AgentDefinitionConfig = serde_json::from_value(disabled).unwrap();
+    assert!(!config.parallel_tools);
 }
 
 #[test]

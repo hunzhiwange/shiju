@@ -82,7 +82,7 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
     assert_eq!(entry.allowed_tools, vec!["read"]);
     assert_eq!(entry.allowed_skills, vec!["skill-a"]);
     assert_eq!(entry.max_history_messages, 1_000);
-    assert!(!entry.parallel_tools);
+    assert!(entry.parallel_tools);
 }
 
 #[test]

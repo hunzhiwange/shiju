@@ -29,7 +29,6 @@ fn agent_definition_defaults_and_builtin_specs_are_stable() {
     assert_eq!(definition.max_depth, 3);
     assert_eq!(definition.max_iterations, 50_000);
     assert_eq!(definition.max_history_messages, 1_000);
-    assert!(!definition.parallel_tools);
     assert!(definition.parallel_tools);
 
     assert_eq!(super::BUILTIN_AGENT_SPECS.len(), 12);

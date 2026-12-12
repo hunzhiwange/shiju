@@ -2,7 +2,6 @@
 pub type CreateThreadTool = tool_agents::thread_tool::CreateThreadTool<super::agent_hosts::ToolAgentHost>;
 pub type SendMessageToThreadTool = tool_agents::thread_tool::SendMessageToThreadTool<super::agent_hosts::ToolAgentHost>;
 pub type ForkThreadTool = tool_agents::thread_tool::ForkThreadTool<super::agent_hosts::ToolAgentHost>;
-pub type HandoffThreadTool = tool_agents::thread_tool::HandoffThreadTool<super::agent_hosts::ToolAgentHost>;
 pub type ListThreadsTool = tool_agents::thread_tool::ListThreadsTool<super::agent_hosts::ToolAgentHost>;
 pub type SetThreadPinnedTool = tool_agents::thread_tool::SetThreadPinnedTool<super::agent_hosts::ToolAgentHost>;
 pub type ReadThreadTool = tool_agents::thread_tool::ReadThreadTool<super::agent_hosts::ToolAgentHost>;

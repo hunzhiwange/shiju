@@ -55,6 +55,31 @@ fn tool_spec(id: &str) -> ToolSpec {
 }
 
 #[test]
+fn static_instructions_leave_conditional_schemas_to_the_round() {
+    let mut specs = [
+        "file_read",
+        "apply_patch",
+        "bash",
+        "tool_search",
+        "memory_recall",
+        "glob",
+        "grep",
+        "file_edit",
+        "file_write",
+    ]
+    .map(tool_spec);
+    let initial = build_tool_instructions_from_specs(&specs);
+    for id in ["glob", "grep", "file_edit", "file_write"] {
+        assert!(!initial.contains(&format!("**{id}**")));
+    }
+    assert!(initial.contains("**tool_search**"));
+    specs[2].exposure = vw_api_tools::ToolExposure::Hidden;
+    let fallback = build_tool_instructions_from_specs(&specs);
+    assert!(fallback.contains("**glob**"));
+    assert!(fallback.contains("**file_edit**"));
+}
+
+#[test]
 fn tool_instructions_include_each_tool_spec() {
     let instructions = build_tool_instructions_from_specs(&[tool_spec("shell"), tool_spec("grep")]);
 

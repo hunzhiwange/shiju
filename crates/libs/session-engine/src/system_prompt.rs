@@ -75,7 +75,7 @@ fn runtime_capability_instructions(available_tool_ids: &[String], recursive_poli
 
     if has_tool(&tool_ids, &["bash", "shell"]) {
         sections.push(
-            "## Command Execution\n- Use `bash` for project CLIs, builds, tests, and Git. Check the exit code of every result; when a command fails, investigate the cause first and do not treat failed output as valid evidence.\n- Do not use shell commands such as `cat`, `find`, or `grep` to bypass available specialized file tools unless project protocols explicitly require it."
+            "## Command Execution\n- Use `bash` for project CLIs, builds, tests, and Git. Check the exit code of every result; when a command fails, investigate the cause first and do not treat failed output as valid evidence.\n- For file searches without a dedicated tool, use permitted shell commands such as `rg`, `find`, or `grep`. Respect command approvals and file access restrictions."
                 .to_string(),
         );
     }

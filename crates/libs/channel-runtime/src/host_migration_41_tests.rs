@@ -15,10 +15,7 @@ fn channel_system_prompt(
     channel_support::prompt::build_system_prompt_with_mode(workspace, model, tools, skills,
         false, agent_config::runtime_schema::SkillsPromptInjectionMode::Full, timezone, "")
 }
-fn build_runtime_tool_visibility_prompt(tools: &[Box<dyn Tool>], excluded: &[String], native: bool) -> String {
-    channel_support::prompt::build_runtime_tool_visibility_prompt(tools, excluded, native,
-        agent_loop::instructions::build_tool_instructions_from_specs)
-}
+use crate::prompt::build_runtime_tool_visibility_prompt;
 fn make_workspace() -> TempDir {
     let tmp = TempDir::new().unwrap();
     std::fs::write(tmp.path().join("SOUL.md"), "# Soul\nBe helpful.").unwrap();

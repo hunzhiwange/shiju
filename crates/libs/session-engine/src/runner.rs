@@ -386,32 +386,37 @@ pub fn run<H: RunnerHost>(
         crate::child_agent::coordinator::global_child_agent_coordinator()
             .configure_team_capacity(&req.session, turn_policy.max_parallel_subagents);
     }
+    let query = if req.options["desktop_resume_history_only"].as_bool() == Some(true) {
+        ""
+    } else {
+        req.query.as_str()
+    };
+    let exposure = tool_assembly::exposure::TurnToolExposure::new(ctx.tool_use_context().as_ref(), query);
+    let tool_security = (use_tool_catalog && !is_acp).then(|| ctx.path_security_policy());
     let available_tool_specs = catalog_snapshot
         .as_ref()
         .map(|snapshot| snapshot.specs())
-        .unwrap_or_else(|| if use_tool_catalog { H::tool_specs(&ctx) } else { Vec::new() })
-        .into_iter()
-        // Exclude worker-ineligible tools before required-tool expansion.
-        .filter(|spec| can_delegate || spec.id != "AgentTool")
-        .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
-        .collect::<Vec<_>>();
-    let resolve_tools = |specs: &[tool_types::ToolSpec], options: &Value, context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
-        let mut allowed = match workflow_handoff.as_ref().filter(|_| !is_acp) {
-            Some(handoff) => crate::helpers::workflow_allowed_tool_ids(specs, options, handoff, |spec| {
+        .unwrap_or_else(|| if use_tool_catalog { H::tool_specs(&ctx) } else { Vec::new() });
+    let resolve_tools = |mut specs: Vec<tool_types::ToolSpec>,
+                         options: &Value,
+                         context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
+        // Delegation limits apply before required-tool expansion, even after a catalog refresh.
+        specs.retain(|spec| {
+            (can_delegate || spec.id != "AgentTool") && context.delegated_tool_is_allowed(&spec.id)
+        });
+        let specs = exposure.apply(specs);
+        let allowed = match workflow_handoff.as_ref().filter(|_| !is_acp) {
+            Some(handoff) => crate::helpers::workflow_allowed_tool_ids(&specs, options, handoff, |spec| {
                 context.native_permission_action(&spec.id, &spec.aliases, "*")
                     != permission_runtime::next::Action::Deny
             })?,
-            None => allowed_tool_ids_for_request_from_specs(specs, options),
+            None => allowed_tool_ids_for_request_from_specs(&specs, options),
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        if context.is_task_reply()
-            || context.run_worktree_owner().is_some_and(|owner| !owner.can_move_workflow_step(context.session()))
-        {
-            allowed.remove("move_workflow_step");
-        }
-        Ok(allowed)
+        let mut authorized = specs.into_iter().filter(|spec| allowed.contains(&spec.id)).collect::<Vec<_>>();
+        exposure.defer_coding_tools(&mut authorized, context, tool_security.as_deref());
+        Ok((allowed, authorized))
     };
-    let mut allowed_tools = match resolve_tools(&available_tool_specs, &req.options, &ctx.tool_use_context()) {
+    let (mut allowed_tools, authorized) = match resolve_tools(available_tool_specs, &req.options, &ctx.tool_use_context()) {
         Ok(tools) => tools,
         Err(error) => {
             on_event(StreamEvent::Error(error.into()));
@@ -430,13 +435,11 @@ pub fn run<H: RunnerHost>(
             }
         }
     }
-    let mut discovery = std::sync::Arc::new(H::new_discovery(
-        available_tool_specs.into_iter().filter(|spec| allowed_tools.contains(&spec.id)).collect(),
-    ));
+    let mut discovery = std::sync::Arc::new(H::new_discovery(authorized));
     ctx = ctx.clone().with_tool_use_context(
         ctx.tool_use_context().as_ref().clone().with_tool_discovery(discovery.clone()),
     );
-    let prompt_tool_ids = allowed_tools.iter().cloned().collect::<Vec<_>>();
+    let prompt_tool_ids = H::exposed_specs(&discovery).into_iter().map(|spec| spec.id).collect::<Vec<_>>();
     base_system = H::runtime_prompt(
         base_system,
         selected_model.step_event_model(),
@@ -612,23 +615,15 @@ pub fn run<H: RunnerHost>(
                 .as_ref()
                 .is_none_or(|previous| !std::sync::Arc::ptr_eq(previous, &snapshot))
             {
-                let specs = snapshot
-                    .specs()
-                    .into_iter()
-                    .filter(|spec| can_delegate || spec.id != "AgentTool")
-                    .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
-                    .collect::<Vec<_>>();
-                allowed_tools = match resolve_tools(&specs, &req.options, &ctx.tool_use_context()) {
+                let (allowed, authorized) = match resolve_tools(snapshot.specs(), &req.options, &ctx.tool_use_context()) {
                     Ok(tools) => tools,
                     Err(error) => {
                         on_event(StreamEvent::Error(error.into()));
                         return;
                     }
                 };
-                discovery = std::sync::Arc::new(H::rebase_discovery(
-                    &discovery,
-                    specs.into_iter().filter(|spec| allowed_tools.contains(&spec.id)).collect(),
-                ));
+                allowed_tools = allowed;
+                discovery = std::sync::Arc::new(H::rebase_discovery(&discovery, authorized));
                 catalog_snapshot = Some(snapshot);
             }
         }

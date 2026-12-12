@@ -93,7 +93,7 @@ async fn call_exit_worktree_in_instance(
 fn exit_worktree_reports_expected_metadata() {
     let tool = ExitWorktreeTool::new();
 
-    assert_eq!(tool.name(), crate::app::agent::tools::EXIT_WORKTREE_TOOL_ID);
+    assert_eq!(tool.name(), "exit_worktree");
     assert_eq!(
         tool.description(),
         "Exit the currently bound worktree. By default the worktree must be clean; force removes it regardless."
@@ -113,17 +113,11 @@ fn exit_worktree_reports_expected_metadata() {
     );
 
     let spec = tool.spec();
-    assert_eq!(spec.id, crate::app::agent::tools::EXIT_WORKTREE_TOOL_ID);
+    assert_eq!(spec.id, "exit_worktree");
     assert_eq!(spec.display_name, "ExitWorktree");
-    assert_eq!(spec.name, crate::app::agent::tools::EXIT_WORKTREE_TOOL_ID);
+    assert_eq!(spec.name, "exit_worktree");
     assert_eq!(spec.parameters, tool.parameters_schema());
-    assert_eq!(
-        spec.aliases,
-        crate::app::agent::tools::EXIT_WORKTREE_TOOL_ALIASES
-            .iter()
-            .map(|alias| alias.to_string())
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(spec.aliases, ["ExitWorktree"]);
     assert!(!spec.read_only);
     assert!(spec.destructive);
     assert!(!spec.concurrency_safe);

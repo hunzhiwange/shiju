@@ -16,14 +16,17 @@ where
         tools.push(Box::new(tool_services::batch::BatchTool::<H::Context>::new(Arc::new(inner))));
         let provider = DiscoveryProvider::new(
             true,
-            vec![vec![
-                ("search", "tool_search", serde_json::json!({"query":"ledger"})),
-                (
-                    "batch",
-                    "batch",
-                    serde_json::json!({"tool_calls":[{"tool":DISCOVERY_LEDGER,"args":{}}]}),
-                ),
-            ]],
+            vec![
+                vec![("load-batch", "tool_search", serde_json::json!({"query":"batch","limit":1}))],
+                vec![
+                    ("search", "tool_search", serde_json::json!({"query":"ledger"})),
+                    (
+                        "batch",
+                        "batch",
+                        serde_json::json!({"tool_calls":[{"tool":DISCOVERY_LEDGER,"args":{}}]}),
+                    ),
+                ],
+            ],
         );
         let history = run_discovery_loop::<H>(&provider, tools, &excluded).await;
         let result = history
@@ -65,6 +68,7 @@ where
     let provider = DiscoveryProvider::new(
         true,
         vec![
+            vec![("load-batch", "tool_search", serde_json::json!({"query":"batch","limit":1}))],
             vec![("search", "tool_search", serde_json::json!({"query":"ledger"}))],
             vec![(
                 "permitted",
@@ -84,9 +88,9 @@ where
         .filter(|message| message.role == "tool")
         .map(|message| serde_json::from_str::<serde_json::Value>(&message.content).unwrap())
         .collect();
-    assert!(results[1]["content"].as_str().unwrap().contains("permitted-batch-content"));
-    assert!(results[2]["content"].as_str().unwrap().contains("ledger access denied"));
-    assert!(!results[2]["content"].as_str().unwrap().contains("permitted-batch-content"));
+    assert!(results[2]["content"].as_str().unwrap().contains("permitted-batch-content"));
+    assert!(results[3]["content"].as_str().unwrap().contains("ledger access denied"));
+    assert!(!results[3]["content"].as_str().unwrap().contains("permitted-batch-content"));
 }
 
 pub async fn dynamic_tools_core_replacement_visible_next_request<H>()

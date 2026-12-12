@@ -307,10 +307,9 @@ pub struct BuiltinAgentSpec {
     pub max_iterations: usize,
 }
 
-const READONLY_CODE_TOOLS: &[&str] = &["file_read", "ls", "glob", "grep", "computer_control"];
+const READONLY_CODE_TOOLS: &[&str] = &["file_read", "glob", "grep", "computer_control"];
 const RESEARCHER_TOOLS: &[&str] = &[
     "file_read",
-    "ls",
     "glob",
     "grep",
     "web_fetch",
@@ -326,7 +325,6 @@ const CODER_TOOLS: &[&str] = &[
     "bash",
     "bash_wait",
     "bash_cancel",
-    "ls",
     "glob",
     "grep",
     "computer_control",
@@ -334,7 +332,6 @@ const CODER_TOOLS: &[&str] = &[
 const MAIN_TOOLS: &[&str] = config_tools::DEFAULT_ENABLED_TOOL_IDS;
 const DOCUMENT_TOOLS: &[&str] = &[
     "file_read",
-    "ls",
     "glob",
     "skill",
     "bash",
@@ -348,7 +345,6 @@ const TASK_PLAN_TOOLS: &[&str] = &[
     "file_read",
     "file_write",
     "file_edit",
-    "ls",
     "glob",
     "grep",
     "skill",
@@ -361,14 +357,12 @@ const TASK_PLAN_TOOLS: &[&str] = &[
 const READONLY_PERMISSION: &str = r#"{
     "*": "deny",
     "file_read": "allow",
-    "ls": "allow",
     "glob": "allow",
     "grep": "allow"
 }"#;
 const RESEARCHER_PERMISSION: &str = r#"{
     "*": "deny",
     "file_read": "allow",
-    "ls": "allow",
     "glob": "allow",
     "grep": "allow",
     "web_fetch": "allow",
@@ -384,7 +378,6 @@ const CODER_PERMISSION: &str = r#"{
     "bash": "allow",
     "bash_wait": "allow",
     "bash_cancel": "allow",
-    "ls": "allow",
     "glob": "allow",
     "grep": "allow"
 }"#;
@@ -400,14 +393,12 @@ const MAIN_PERMISSION: &str = r#"{
     "bash": "allow",
     "bash_wait": "allow",
     "bash_cancel": "allow",
-    "ls": "allow",
     "glob": "allow",
     "grep": "allow"
 }"#;
 const DOCUMENT_PERMISSION: &str = r#"{
     "*": "deny",
     "file_read": "allow",
-    "ls": "allow",
     "glob": "allow",
     "skill": "allow",
     "bash": "ask",
@@ -420,7 +411,6 @@ const TASK_PLAN_PERMISSION: &str = r#"{
     "file_read": "allow",
     "file_write": "allow",
     "file_edit": "allow",
-    "ls": "allow",
     "glob": "allow",
     "grep": "allow",
     "skill": "allow",

@@ -48,8 +48,6 @@ pub mod file_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod file_write;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod git_operations;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod glob;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod glob_search;
@@ -58,8 +56,6 @@ pub mod grep;
 mod hooks;
 pub mod http_request;
 pub mod image_asset_read;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod ls;
 pub mod mcp_common;
 pub mod mcp_inspect;
 pub(crate) mod mcp_resource;
@@ -133,8 +129,6 @@ pub use file_read::FileReadTool;
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_write::FileWriteTool;
 #[cfg(not(target_arch = "wasm32"))]
-pub use git_operations::GitOperationsTool;
-#[cfg(not(target_arch = "wasm32"))]
 pub use glob::GlobTool;
 #[cfg(not(target_arch = "wasm32"))]
 pub use glob_search::GlobSearchTool;
@@ -142,8 +136,6 @@ pub use glob_search::GlobSearchTool;
 pub use grep::GrepTool;
 pub use http_request::HttpRequestTool;
 pub use image_asset_read::ImageAssetReadTool;
-#[cfg(not(target_arch = "wasm32"))]
-pub use ls::LsTool;
 pub use mcp_status::McpStatusTool;
 pub use memory_forget::MemoryForgetTool;
 pub use memory_recall::MemoryRecallTool;

@@ -17,6 +17,7 @@ pub struct ToolDiscoveryCatalog {
 struct CatalogSnapshot {
     specs: BTreeMap<String, Arc<ToolSpec>>,
     documents: Vec<SearchDocument>,
+    exact_names: BTreeMap<String, Arc<ToolSpec>>,
     document_frequencies: BTreeMap<String, usize>,
     average_length: f64,
 }
@@ -77,6 +78,7 @@ impl ToolDiscoveryCatalog {
         let specs: BTreeMap<_, _> =
             specs.into_iter().map(|(id, spec)| (id, Arc::new(spec))).collect();
         let mut documents = Vec::new();
+        let mut exact_names = BTreeMap::new();
         let mut document_frequencies = BTreeMap::new();
         for spec in specs.values().filter(|spec| spec.exposure.is_deferred()) {
             let mut terms = BTreeMap::new();
@@ -92,6 +94,16 @@ impl ToolDiscoveryCatalog {
                     *terms.entry(token).or_insert(0) += 1;
                 }
             }
+            if spec.source == vw_api_tools::ToolSource::Builtin {
+                for keyword in builtin_keywords(&spec.id).split_whitespace().chain(spec.aliases.iter().map(String::as_str)) {
+                    exact_names.entry(keyword.to_lowercase()).or_insert_with(|| Arc::clone(spec));
+                    for token in tokenize(keyword) {
+                        *terms.entry(token).or_insert(0) += 1;
+                    }
+                }
+            }
+            // Stable IDs take precedence over aliases and local search vocabulary.
+            exact_names.insert(spec.id.to_lowercase(), Arc::clone(spec));
             let source = match spec.source {
                 vw_api_tools::ToolSource::Builtin => "builtin",
                 vw_api_tools::ToolSource::Mcp => "mcp",
@@ -115,6 +127,7 @@ impl ToolDiscoveryCatalog {
             snapshot: Arc::new(CatalogSnapshot {
                 specs,
                 documents,
+                exact_names,
                 document_frequencies,
                 average_length,
             }),
@@ -132,6 +145,23 @@ impl ToolDiscoveryCatalog {
 
     pub fn contains(&self, id: &str) -> bool {
         self.snapshot.specs.contains_key(id)
+    }
+
+    pub(crate) fn is_deferred_builtin(&self, id: &str) -> bool {
+        self.snapshot.specs.get(id).is_some_and(|spec| {
+            spec.source == vw_api_tools::ToolSource::Builtin && spec.exposure.is_deferred()
+        })
+    }
+
+    /// Only advertise names from this authorized catalog, never schemas or client IDs.
+    pub fn deferred_builtin_names(&self) -> Vec<&str> {
+        self.snapshot
+            .documents
+            .iter()
+            .map(|document| &self.snapshot.specs[&document.id])
+            .filter(|spec| spec.source == vw_api_tools::ToolSource::Builtin)
+            .map(|spec| spec.id.as_str())
+            .collect()
     }
 
     /// Authorized namespaces only, without materializing tool schemas.
@@ -156,9 +186,26 @@ impl ToolDiscoveryCatalog {
             anyhow::bail!("limit must be between 1 and {MAX_SEARCH_LIMIT}");
         }
         let query = query.trim().to_lowercase();
-        let terms: BTreeSet<_> = tokenize(&query).into_iter().collect();
+        // A list of stable IDs can load several related tools in one round. Keep
+        // the requested order and avoid loading other schemas sharing ID tokens.
+        let mut seen = BTreeSet::new();
+        let exact = query.split([',', '，', '、'])
+            .filter_map(|name| self.snapshot.exact_names.get(name.trim()))
+            .filter(|spec| seen.insert(spec.id.clone()))
+            .take(limit)
+            .map(|spec| spec.as_ref().clone())
+            .collect::<Vec<_>>();
+        if !exact.is_empty() {
+            return Ok(exact);
+        }
+
+        let mut terms: BTreeSet<_> = tokenize(&query).into_iter().collect();
         if terms.is_empty() {
             anyhow::bail!("query must contain a searchable word or character");
+        }
+        // Prefer adjacent Chinese characters over isolated matches such as 文 or 件.
+        if terms.iter().any(|term| term.chars().count() == 2 && term.chars().all(is_cjk)) {
+            terms.retain(|term| !(term.chars().count() == 1 && term.chars().all(is_cjk)));
         }
         let mut ranked = Vec::new();
         for document in &self.snapshot.documents {
@@ -318,6 +365,38 @@ fn append_schema_terms(
                 append_schema_terms(child, depth + 1, budget, terms);
             }
         }
+    }
+}
+
+// Search vocabulary only. These terms never become aliases for execution or authorization.
+fn builtin_keywords(id: &str) -> &'static str {
+    match id {
+        "glob" => "查找文件 文件名 文件路径 路径匹配 通配符 目录列表",
+        "grep" => "搜索代码 内容搜索 文本搜索 搜索文件内容 正则匹配",
+        "file_edit" => "编辑文件 修改文件 替换文本 局部修改",
+        "file_write" => "写入文件 新建文件 创建文件 覆盖文件",
+        "create_thread" => "创建线程 新建会话 创建对话",
+        "fork_thread" => "分叉线程 复制会话 派生对话",
+        "list_threads" => "列出线程 会话列表 对话列表",
+        "read_thread" => "读取线程 查看会话 对话历史",
+        "wait_threads" => "等待线程 等待会话",
+        "send_message_to_thread" => "发送消息 给线程发消息 会话追问",
+        "set_thread_title" => "修改标题 重命名线程 会话改名",
+        "set_thread_archived" => "归档线程 取消归档 恢复会话",
+        "set_thread_pinned" => "置顶线程 取消置顶 固定会话",
+        "read_task_board" => "查看任务板 读取任务看板 任务列表",
+        "manage_task_board" => "管理任务板 修改任务看板 创建任务 更新任务",
+        "memory_store" => "保存记忆 存储记忆 记住偏好",
+        "memory_recall" => "搜索记忆 查询记忆 检索记忆 回忆",
+        "memory_forget" => "删除记忆 清除记忆 忘记 遗忘",
+        "pdf_read" => "读取pdf 解析pdf 阅读文档",
+        "screenshot" => "截图 截屏 屏幕捕获",
+        "image_asset_read" => "查看图片 读取图片 图片资产 图像资源",
+        "Config" => "系统设置 配置管理 修改配置",
+        "McpStatus" => "mcp状态 服务状态 连接状态",
+        "Sleep" => "休眠 延时 等待一段时间",
+        "batch" => "批量调用 批处理 并行执行",
+        _ => "",
     }
 }
 

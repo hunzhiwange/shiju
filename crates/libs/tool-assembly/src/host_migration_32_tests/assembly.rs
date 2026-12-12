@@ -306,6 +306,13 @@ fn default_tools_wrapper_uses_native_runtime() {
 
     assert!(names.contains(&"file_read"));
     assert!(names.contains(&"batch"));
+    assert_eq!(names.iter().filter(|name| **name == TOOL_SEARCH_ID).count(), 1);
+    let session = crate::tool_search::ToolDiscoverySession::new(
+        tools.iter().map(|tool| tool.spec()).collect(),
+    );
+    assert!(!session.exposed_specs().iter().any(|spec| spec.id == "batch"));
+    session.search(json!({"query": "批量调用"})).unwrap();
+    assert!(session.exposed_specs().iter().any(|spec| spec.id == "batch"));
 }
 
 #[test]
@@ -496,11 +503,58 @@ fn codex_discovery_tool_factory_registers_search_for_deferred_tools() {
 }
 
 #[test]
-fn codex_discovery_tool_factory_omits_search_without_deferred_tools() {
+fn butler_and_current_attachments_promote_only_matching_tools() {
+    let visible = |context: &ToolUseContext, query: &str| {
+        let specs =
+            ["Config", "McpStatus", "pdf_read", "image_asset_read", "screenshot", "tool_search"]
+                .into_iter()
+                .map(|id| crate::ToolSpec::new(id, id, json!({})))
+                .collect();
+        let turn = crate::exposure::TurnToolExposure::new(context, query);
+        crate::tool_search::ToolDiscoverySession::new(turn.apply(specs))
+            .exposed_specs()
+            .into_iter()
+            .map(|spec| spec.id)
+            .collect::<Vec<_>>()
+    };
+    let context = ToolUseContext::new("coding", None);
+    assert_eq!(visible(&context, "[DOCUMENT:notes.txt] [IMAGE: ]"), ["tool_search"]);
+    assert_eq!(
+        visible(&context, "[DOCUMENT:notes.txt] [DOCUMENT:/tmp/a.PDF]"),
+        ["pdf_read", "tool_search"]
+    );
+    assert_eq!(visible(&context, "[IMAGE:picture.png]"), ["image_asset_read", "tool_search"]);
+    assert_eq!(visible(&context, ""), ["tool_search"]);
+    let butler = context.with_agent_name(config_agent::SHIJU_BUTLER_AGENT_KEY);
+    assert_eq!(visible(&butler, ""), ["Config", "McpStatus", "tool_search"]);
+}
+
+#[test]
+fn codex_discovery_tool_factory_can_find_builtins_without_mcp() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = ToolRuntimeContext::new("discovery-empty", Some(dir.path().display().to_string()))
         .with_test_config(test_config(dir.path()));
-    assert!(tool_specs_for_context::<Host>(&ctx).iter().all(|spec| spec.id != "tool_search"));
+    let specs = tool_specs_for_context::<Host>(&ctx);
+    assert_eq!(specs.iter().filter(|spec| spec.id == TOOL_SEARCH_ID).count(), 1);
+    let selected = specs
+        .into_iter()
+        .filter(|spec| matches!(spec.id.as_str(), "tool_search" | "batch" | "create_thread"))
+        .collect::<Vec<_>>();
+    let discovery = crate::tool_search::ToolDiscoverySession::new(selected.clone());
+    let first = discovery.exposed_specs();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].id, TOOL_SEARCH_ID);
+    assert!(first[0].description.contains("create_thread"));
+    assert!(!first[0].description.contains("memory_store"));
+    discovery.search(json!({"query": "create_thread", "limit": 1})).unwrap();
+    let refreshed = discovery.rebase(selected.clone());
+    let next = refreshed.exposed_specs();
+    assert!(next.iter().any(|spec| spec.id == "create_thread"));
+    assert!(!next.iter().any(|spec| spec.id == "batch"));
+    let revoked =
+        refreshed.rebase(selected.into_iter().filter(|spec| spec.id != "create_thread").collect());
+    assert!(!revoked.authorizes("create_thread"));
+    assert!(!revoked.exposed_specs()[0].description.contains("create_thread"));
 }
 
 #[test]

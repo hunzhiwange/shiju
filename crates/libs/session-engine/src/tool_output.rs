@@ -25,7 +25,7 @@ pub fn tool_fingerprint(name: &str, input_sanitized: &str, session_message: &str
 
 /// 执行 is_streaming_tool 操作，并返回调用方需要的结果。
 pub fn is_streaming_tool(name: &str) -> bool {
-    matches!(name, "bash" | "shell" | "grep" | "read" | "file_read" | "pdf_read" | "glob" | "ls")
+    matches!(name, "bash" | "shell" | "grep" | "read" | "file_read" | "pdf_read" | "glob")
 }
 
 /// 执行 sanitize_tool_input 操作，并返回调用方需要的结果。

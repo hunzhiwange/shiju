@@ -264,7 +264,7 @@ pub async fn create_with_fork<H: ChildHost>(
                 "subagent workspace mismatch"
             );
         }
-        input.allowed_tools.retain(|tool| parent.tool_is_exposed(tool));
+        input.allowed_tools.retain(|tool| parent.tool_is_delegable(tool));
         input.trusted_user_selected_skills =
             parent.trusted_user_selected_skills().iter().cloned().collect();
         if let Some((DelegateCapabilityPolicy::Strict, defaults)) = parent.delegate_skill_policy() {

@@ -241,6 +241,22 @@ fn builtin_agent_configs_apply_role_specific_permissions() {
 }
 
 #[test]
+fn readonly_agents_can_explore_files_without_shell_access() {
+    for key in ["explore", "reviewer", "researcher"] {
+        let agent = super::builtin_agent_config(key).unwrap();
+        assert_eq!(agent.permission["*"], "deny");
+        for id in ["file_read", "glob", "grep"] {
+            assert!(agent.allowed_tools.iter().any(|tool| tool == id), "{key}: {id}");
+            assert_eq!(agent.permission[id], "allow", "{key}: {id}");
+        }
+        for id in ["ls", "bash", "shell", "git_operations", "enter_worktree", "exit_worktree"] {
+            assert!(!agent.allowed_tools.iter().any(|tool| tool == id), "{key}: {id}");
+            assert!(agent.permission.get(id).is_none(), "{key}: {id}");
+        }
+    }
+}
+
+#[test]
 fn builtin_agent_configs_do_not_enable_git_or_semantic_analysis_by_default() {
     for key in super::builtin_agent_keys() {
         let config = super::builtin_agent_config(key).expect("builtin config");

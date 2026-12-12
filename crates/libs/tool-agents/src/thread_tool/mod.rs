@@ -310,26 +310,6 @@ query_tool!(
 );
 
 query_tool!(
-    HandoffThreadTool<H>,
-    "handoff_thread",
-    "Report that thread handoff is unsupported by this runtime.",
-    json!({"type":"object","properties":{"thread_id":{"type":"string","minLength":1}},"required":["thread_id"],"additionalProperties":false}),
-    |tool: HandoffThreadTool<H>, args: Value| async move {
-        let object = query_args(&args, &["thread_id"])?;
-        let id = object
-            .get("thread_id")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("thread_id must be a non-empty string"))?;
-        query_child::<H>(&tool.parent_id, &tool.directory, id).await?;
-        anyhow::bail!(
-            "handoff_thread is unsupported: this runtime cannot transfer threads between hosts or worktrees"
-        )
-    }
-);
-
-query_tool!(
     ListThreadsTool<H>,
     "list_threads",
     "List visible threads in the current project and parent thread.",

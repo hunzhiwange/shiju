@@ -18868,7 +18868,6 @@ dependencies = [
  "config-agent",
  "config-agent-profile",
  "config-security",
- "git2",
  "mcp-client",
  "model-types",
  "permission-runtime",
@@ -18889,7 +18888,6 @@ dependencies = [
  "tool-catalog",
  "tool-context",
  "tool-files",
- "tool-git",
  "tool-mcp",
  "tool-memory",
  "tool-services",
@@ -19038,10 +19036,8 @@ dependencies = [
 name = "tool-git"
 version = "0.7.10"
 dependencies = [
- "agent-security",
  "anyhow",
  "async-trait",
- "chrono",
  "git2",
  "permission-types",
  "serde",

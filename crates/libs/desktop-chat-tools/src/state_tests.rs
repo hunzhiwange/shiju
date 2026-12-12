@@ -153,7 +153,6 @@ fn thread_tools_can_be_disabled_individually() {
         "list_threads",
         "read_thread",
         "send_message_to_thread",
-        "handoff_thread",
         "set_thread_title",
         "set_thread_pinned",
         "set_thread_archived",
@@ -284,16 +283,11 @@ fn tool_display_name_title_cases_unknown_ids() {
 
 #[test]
 fn advanced_surface_specs_cover_exact_mappings_and_reject_unknown_tools() {
-    let expected = [
-        ("enter_worktree", "进入 worktree", AdvancedToolSurfaceState::Available),
-        ("exit_worktree", "退出 worktree", AdvancedToolSurfaceState::Available),
-        ("mcp_linear", "mcp_* 集成", AdvancedToolSurfaceState::Planned),
-    ];
-
-    for (tool_id, expected_label, expected_state) in expected {
-        let spec = explicit_advanced_tool_surface_spec(tool_id).expect("known advanced surface");
-        assert_eq!(spec.label, expected_label);
-        assert_eq!(spec.state, expected_state);
+    let spec = explicit_advanced_tool_surface_spec("mcp_linear").unwrap();
+    assert_eq!(spec.label, "mcp_* 集成");
+    assert_eq!(spec.state, AdvancedToolSurfaceState::Planned);
+    for id in ["enter_worktree", "exit_worktree"] {
+        assert!(explicit_advanced_tool_surface_spec(id).is_none());
     }
 
     assert_eq!(AdvancedToolSurfaceState::Available.label(), "available");
@@ -421,7 +415,7 @@ fn selector_tab_labels_and_tool_groups_cover_every_variant() {
     let cases = [
         ("file_write", SessionToolGroup::Files),
         ("code_search", SessionToolGroup::Search),
-        ("git_operations", SessionToolGroup::Execute),
+        ("bash", SessionToolGroup::Execute),
         ("http_request", SessionToolGroup::Web),
         ("question", SessionToolGroup::Collaboration),
         ("memory_forget", SessionToolGroup::Memory),
@@ -448,7 +442,7 @@ fn tool_buckets_cover_supported_runtime_aliases() {
     let cases = [
         ("file_read", SessionToolBucket::ReadOnly),
         ("pdf_read", SessionToolBucket::ReadOnly),
-        ("ls", SessionToolBucket::ReadOnly),
+        ("glob", SessionToolBucket::ReadOnly),
         ("lsp", SessionToolBucket::ReadOnly),
         ("write", SessionToolBucket::Edit),
         ("edit", SessionToolBucket::Edit),

@@ -15,7 +15,6 @@ pub const BUILTIN_REQUIRED_TOOL_IDS: &[&str] = &[
     "file_read",
     "file_write",
     "file_edit",
-    "ls",
     "glob",
     "grep",
     "apply_patch",
@@ -32,7 +31,6 @@ pub const BUILTIN_REQUIRED_TOOL_IDS: &[&str] = &[
 pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "file_read",
     "file_write",
-    "ls",
     "glob",
     "grep",
     "apply_patch",
@@ -49,7 +47,6 @@ pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "list_threads",
     "read_thread",
     "send_message_to_thread",
-    "handoff_thread",
     "read_task_board",
     "manage_task_board",
     "move_workflow_step",

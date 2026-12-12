@@ -113,14 +113,28 @@ fn request_can_inherit_live_mcp_tools_without_enabling_other_tools() {
         hidden,
         mcp,
     ];
-    let options = json!({"allowed_tools": ["file_read", INHERIT_MCP_TOOLS]});
+    let inherited = json!({"allowed_tools": ["file_read", INHERIT_MCP_TOOLS]});
+    let without_search = allowed_tool_ids_for_request_from_specs(&specs, &inherited);
+    assert_eq!(
+        without_search,
+        HashSet::from(["file_read", "mcp__rustcodegraph__search"].map(String::from))
+    );
+    let fallback = ToolDiscoverySession::new(
+        specs.iter().filter(|spec| without_search.contains(&spec.id)).cloned().collect(),
+    );
+    assert!(fallback.exposed_specs().iter().any(|spec| spec.source == ToolSource::Mcp));
+    assert!(!fallback.authorizes(TOOL_SEARCH_ID));
+
+    let options = json!({"allowed_tools": ["file_read", TOOL_SEARCH_ID, INHERIT_MCP_TOOLS]});
     let allowed = allowed_tool_ids_for_request_from_specs(&specs, &options);
     assert_eq!(
         allowed,
-        HashSet::from(["file_read", TOOL_SEARCH_ID, "mcp__rustcodegraph__search"].map(String::from)),
+        HashSet::from(
+            ["file_read", TOOL_SEARCH_ID, "mcp__rustcodegraph__search"].map(String::from)
+        ),
     );
     assert_eq!(
-        allowed_tool_ids_for_request_from_specs(&specs[..specs.len() - 1], &options),
+        allowed_tool_ids_for_request_from_specs(&specs[..specs.len() - 1], &inherited),
         HashSet::from(["file_read".to_string()]),
     );
     assert_eq!(
@@ -291,4 +305,26 @@ fn request_filter_keeps_shell_lifecycle_but_does_not_restore_optional_tools() {
         allowed_tool_ids_for_request_from_specs(&specs, &json!({"allowed_tools":["pdf_read"]}));
     assert!(selected.contains("pdf_read"));
     assert!(!selected.contains("memory_store"));
+}
+
+#[test]
+fn workflow_search_requires_a_request_grant_and_permission() {
+    use super::workflow_allowed_tool_ids;
+    let mut deferred = tools::ToolSpec::new("memory_recall", "Recall", json!({}));
+    deferred.exposure = vw_api_tools::ToolExposure::Deferred;
+    let specs = [tools::ToolSpec::new("tool_search", "Search", json!({})), deferred];
+    let handoff = json!({"tool_ids": ["memory_recall"]});
+    for (options, permitted, expected) in [
+        (json!({}), true, true),
+        (json!({"allowed_tools":["memory_recall", "tool_search"]}), true, true),
+        (json!({"allowed_tools":["memory_recall"]}), true, false),
+        (json!({}), false, false),
+    ] {
+        let allowed = workflow_allowed_tool_ids(&specs, &options, &handoff, |spec| {
+            spec.id != "tool_search" || permitted
+        })
+        .unwrap();
+        assert_eq!(allowed.contains("tool_search"), expected);
+        assert!(allowed.contains("memory_recall"));
+    }
 }

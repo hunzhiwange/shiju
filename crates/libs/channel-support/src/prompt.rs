@@ -274,15 +274,12 @@ pub fn build_system_prompt_with_mode(
 use tool_types::Tool;
 use model_types::ChatMessage;
 pub fn build_runtime_tool_visibility_prompt(
-    tools_registry: &[Box<dyn Tool>],
+    mut specs: Vec<tool_types::ToolSpec>,
     excluded_tools: &[String],
     native_tools: bool,
     build_tool_instructions_from_specs: fn(&[tool_types::ToolSpec]) -> String,
 ) -> String {
     let mut prompt = String::new();
-
-    // 从注册表中筛选出当前运行时允许的工具规格
-    let mut specs = filtered_tool_specs_for_runtime(tools_registry, excluded_tools);
 
     // 按稳定工具 ID 排序，确保提示里的调用名和运行时保持一致。
     specs.sort_by(|a, b| a.id.cmp(&b.id));
@@ -293,7 +290,7 @@ pub fn build_runtime_tool_visibility_prompt(
     prompt.push_str("\n## Runtime Tool Availability (Authoritative)\n\n");
     prompt.push_str(
         "This section is generated from current runtime policy for this message. \
-         Only the listed tools may be called in this turn.\n\n",
+         Start with the listed tools. Search results become callable in the next model request.\n\n",
     );
 
     // 列出允许的工具

@@ -11,7 +11,7 @@ use tool_shell::ShellTool;
 use tool_shell::shell::session_tools::{BashWaitTool, BashCancelTool};
 #[cfg(target_os = "windows")]
 use tool_shell::PowerShellTool;
-use tool_files::{file_read::FileReadTool, file_edit::FileEditTool, file_write::FileWriteTool, ls::LsTool, glob::GlobTool, grep::GrepTool, pdf_read::PdfReadTool};
+use tool_files::{file_read::FileReadTool, file_edit::FileEditTool, file_write::FileWriteTool, glob::GlobTool, grep::GrepTool, pdf_read::PdfReadTool};
 use tool_web::{HttpRequestTool, WebFetchTool, WebSearchTool};
 #[cfg(not(target_arch = "wasm32"))]
 use tool_services::apply_patch::ApplyPatchTool;
@@ -53,9 +53,6 @@ ToolConstruction::FileWriteTool => { let security = context.security;
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::ApplyPatchTool => { let security = context.security;
  Arc::new(ApplyPatchTool::<H>::new(security.clone())) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::LsTool => { let security = context.security;
- Arc::new(LsTool::<H>::new(security.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::GlobTool => { let security = context.security;
  Arc::new(GlobTool::<H>::new(security.clone())) },
@@ -191,12 +188,6 @@ let session_id = context.session_id.expect("session");
 ToolConstruction::ForkThreadTool => { let workspace_dir = context.workspace_dir.expect("workspace");
 let session_id = context.session_id.expect("session");
  Arc::new(ForkThreadTool::<H>::new(
-        Some(session_id.to_string()),
-        workspace_dir.to_path_buf(),
-    )) },
-ToolConstruction::HandoffThreadTool => { let workspace_dir = context.workspace_dir.expect("workspace");
-let session_id = context.session_id.expect("session");
- Arc::new(HandoffThreadTool::<H>::new(
         Some(session_id.to_string()),
         workspace_dir.to_path_buf(),
     )) },

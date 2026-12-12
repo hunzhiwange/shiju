@@ -787,7 +787,7 @@ async fn help_rollout_08_identity_and_tools_keep_controls_visible() {
     }
     let mut app = fixture();
     app.agents_settings.active_detail_tab = AGENT_DETAIL_IDENTITY_TAB.into();
-    app.agents_settings.available_tools.push("git_operations".into());
+    app.agents_settings.available_tools.push("process".into());
     let mut renderer = renderer().await;
     for (locale, theme, width) in [
         (DesktopLocale::English, Theme::Dark, 420),

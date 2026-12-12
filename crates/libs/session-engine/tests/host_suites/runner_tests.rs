@@ -2026,10 +2026,38 @@ fn codex_discovery_processor_same_round_search_cannot_authorize_direct_call() {
 }
 
 #[test]
+fn coding_request_can_search_builtins_without_mcp() {
+    with_discovery_processor_test(|workspace, _| {
+        let mut req = discovery_request(workspace.path());
+        req.session_tools = Default::default();
+        req.options["allowed_tools"] =
+            serde_json::json!(["tool_search", "create_thread", "move_workflow_step", "batch"]);
+        discovery_stream(&[(
+            "load-edit",
+            "tool_search",
+            serde_json::json!({"query":"file_edit","limit":1}),
+        )]);
+        discovery_stream(&[]);
+        super::run(req, |_| true);
+        let ids = super::llm_runner::take_test_llm_stream_tool_ids();
+        assert_eq!(ids.len(), 2);
+        assert!(ids[0].iter().any(|id| id == "tool_search"));
+        assert!(!ids[0].iter().any(|id| id == "create_thread"));
+        for id in ["glob", "grep", "file_edit", "file_write"] {
+            assert!(!ids[0].iter().any(|name| name == id), "{id}");
+        }
+        assert!(ids[1].iter().any(|id| id == "file_edit"));
+        assert!(!ids[1].iter().any(|id| id == "file_write"));
+        assert!(ids.iter().flatten().all(|id| id != "move_workflow_step" && id != "batch"));
+    });
+}
+
+#[test]
 fn codex_discovery_processor_same_round_search_cannot_authorize_batch_inner_call() {
     with_discovery_processor_test(|workspace, _| {
         let req = discovery_request(workspace.path());
         let session = req.session.clone();
+        discovery_stream(&[("load-batch", "tool_search", serde_json::json!({"query":"batch","limit":1}))]);
         discovery_stream(&[
             ("search", "tool_search", serde_json::json!({"query":"alpha"})),
             (
@@ -2046,9 +2074,9 @@ fn codex_discovery_processor_same_round_search_cannot_authorize_batch_inner_call
         discovery_stream(&[]);
         super::run(req, |_| true);
         let requests = super::llm_runner::take_test_llm_messages(&session);
-        assert!(requests[1].messages.iter().any(|m| m["tool_call_id"] == "batch"
+        assert!(requests[2].messages.iter().any(|m| m["tool_call_id"] == "batch"
             && m["content"].as_str().is_some_and(|s| s.contains("not exposed"))));
-        assert!(requests[2].messages.iter().any(|m| m["tool_call_id"] == "later"
+        assert!(requests[3].messages.iter().any(|m| m["tool_call_id"] == "later"
             && m["content"].as_str().is_some_and(|s| s.contains("local fixture completed"))));
         assert!(workspace.path().join("alpha").exists());
     });

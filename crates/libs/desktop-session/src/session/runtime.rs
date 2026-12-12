@@ -32,8 +32,8 @@ pub fn request_allowed_tools_from_inventory(
         return None;
     }
 
-    let allowed_tools = sorted_unique_tools(selector.filter_tools(&inventory.base_tools));
-    (!allowed_tools.is_empty()).then_some(allowed_tools)
+    // None inherits the live catalog. An explicitly empty selection must stay empty.
+    Some(sorted_unique_tools(selector.filter_tools(&inventory.base_tools)))
 }
 
 pub fn new_session_full_access(restored: bool, last: Option<bool>, default: bool) -> bool {
@@ -90,10 +90,6 @@ pub fn allowed_tools_for_request(
             allowed_tools.push("AgentTool".to_string());
             allowed_tools.sort_unstable();
         }
-    } else if inventory.restricts_tools
-        && registered_tools.iter().any(|tool| tool.eq_ignore_ascii_case("AgentTool"))
-    {
-        allowed_tools = Some(vec!["AgentTool".to_string()]);
     }
     allowed_tools
 }

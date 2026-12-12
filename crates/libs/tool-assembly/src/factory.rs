@@ -26,8 +26,6 @@ FileWriteTool,
 #[cfg(not(target_arch = "wasm32"))]
 ApplyPatchTool,
 #[cfg(not(target_arch = "wasm32"))]
-LsTool,
-#[cfg(not(target_arch = "wasm32"))]
 GlobTool,
 #[cfg(not(target_arch = "wasm32"))]
 GrepTool,
@@ -53,13 +51,7 @@ ShellToolWithSyscallDetector,
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 PowerShellTool,
 #[cfg(not(target_arch = "wasm32"))]
-GitOperationsTool,
-#[cfg(not(target_arch = "wasm32"))]
 FileReadToolWithSession,
-#[cfg(not(target_arch = "wasm32"))]
-EnterWorktreeTool,
-#[cfg(not(target_arch = "wasm32"))]
-ExitWorktreeTool,
 #[cfg(not(target_arch = "wasm32"))]
 BrowserOpenTool,
 #[cfg(not(target_arch = "wasm32"))]
@@ -84,7 +76,6 @@ TodoWriteToolScoped,
 QuestionTool,
 CreateThreadTool,
 ForkThreadTool,
-HandoffThreadTool,
 ListThreadsTool,
 ReadThreadTool,
 WaitThreadsTool,
@@ -151,7 +142,6 @@ pub fn default_tools_with_runtime<H: FactoryHost>(
         tool_arcs.push(H::construct(ToolConstruction::FileEditTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::FileWriteTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::ApplyPatchTool, &construction));
-        tool_arcs.push(H::construct(ToolConstruction::LsTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::GlobTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::GrepTool, &construction));
     }
@@ -161,6 +151,7 @@ pub fn default_tools_with_runtime<H: FactoryHost>(
         tool_arcs.push(H::batch(batch_tools));
     }
 
+    register_search::<H>(&mut tool_arcs);
     boxed_registry_from_arcs(tool_arcs)
 }
 
@@ -290,8 +281,6 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         tool_arcs.push(H::construct(ToolConstruction::BashCancelTool, &construction));
         #[cfg(target_os = "windows")]
         tool_arcs.push(H::construct(ToolConstruction::PowerShellTool, &construction));
-        tool_arcs
-            .push(H::construct(ToolConstruction::GitOperationsTool, &construction));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -300,11 +289,8 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         tool_arcs.push(H::construct(ToolConstruction::FileEditTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::FileWriteTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::ApplyPatchTool, &construction));
-        tool_arcs.push(H::construct(ToolConstruction::LsTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::GlobTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::GrepTool, &construction));
-        tool_arcs.push(H::construct(ToolConstruction::EnterWorktreeTool, &construction));
-        tool_arcs.push(H::construct(ToolConstruction::ExitWorktreeTool, &construction));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -373,7 +359,6 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
     tool_arcs.push(H::construct(ToolConstruction::QuestionTool, &construction));
     tool_arcs.push(H::construct(ToolConstruction::CreateThreadTool, &construction));
     tool_arcs.push(H::construct(ToolConstruction::ForkThreadTool, &construction));
-    tool_arcs.push(H::construct(ToolConstruction::HandoffThreadTool, &construction));
     tool_arcs.push(H::construct(ToolConstruction::ListThreadsTool, &construction));
     tool_arcs.push(H::construct(ToolConstruction::ReadThreadTool, &construction));
     tool_arcs.push(H::construct(ToolConstruction::WaitThreadsTool, &construction));
@@ -397,10 +382,7 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
     let mcp_config = H::load_runtime_mcp_config(workspace_dir);
     H::block_on(crate::mcp::register_dynamic_mcp_tools::<H>(&mut tool_arcs, mcp_config, connections));
 
-    let catalog = ToolDiscoveryCatalog::new(tool_arcs.iter().map(|tool| tool.spec()).collect());
-    if catalog.has_deferred_tools() {
-        tool_arcs.push(H::search_tool(&catalog));
-    }
+    register_search::<H>(&mut tool_arcs);
 
     // A paid media submission requires its own runtime call ID for replay.
     let batch_tools = Arc::new(
@@ -409,6 +391,15 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
     );
     tool_arcs.push(H::batch(batch_tools));
     boxed_registry_from_arcs(tool_arcs)
+}
+
+fn register_search<H: FactoryHost>(tool_arcs: &mut Vec<Arc<dyn Tool>>) {
+    let catalog = ToolDiscoveryCatalog::new(
+        tool_arcs.iter().map(|tool| crate::exposure::registered_spec(tool.spec())).collect(),
+    );
+    if catalog.has_deferred_tools() {
+        tool_arcs.push(H::search_tool(&catalog));
+    }
 }
 
 pub fn enabled_delegate_agents_with_project_skills<H: FactoryHost>(

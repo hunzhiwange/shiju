@@ -26,6 +26,21 @@ fn unified_prompt_omits_unavailable_capability_instructions() {
 }
 
 #[test]
+fn coding_prompt_allows_shell_search_and_preserves_patch_guidance() {
+    let prompt = render_unified_prompt(
+        "provider/model",
+        "/workspace",
+        &["bash".into(), "file_read".into(), "apply_patch".into(), "tool_search".into()],
+        "",
+    );
+    assert!(prompt.contains("permitted shell commands"));
+    assert!(prompt.contains("prefer `apply_patch`"));
+    assert!(!prompt.contains("Use `glob`"));
+    assert!(!prompt.contains("file_write"));
+    assert!(!prompt.contains("file_edit"));
+}
+
+#[test]
 fn system_prompt_uses_registered_thread_tools_for_visible_tasks() {
     let prompt = render_unified_prompt(
         "provider/model",

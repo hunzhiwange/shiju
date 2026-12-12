@@ -67,7 +67,7 @@ impl Tool for ArcDelegatingTool {
     }
 
     fn spec(&self) -> ToolSpec {
-        self.inner.spec()
+        crate::exposure::registered_spec(self.inner.spec())
     }
 }
 

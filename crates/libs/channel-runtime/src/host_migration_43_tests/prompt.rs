@@ -204,6 +204,23 @@ fn channel_keeps_unspecified_model_empty() {
 }
 
 #[test]
+fn runtime_tool_visibility_matches_first_model_request() {
+    let tools: Vec<Box<dyn Tool>> = vec![
+        Box::new(NamedTool("tool_search")),
+        Box::new(NamedTool("memory_recall")),
+        Box::new(NamedTool("move_workflow_step")),
+    ];
+    for native in [true, false] {
+        let prompt = build_runtime_tool_visibility_prompt(&tools, &[], native);
+        assert!(prompt.contains("- Allowed tools (1):"));
+        assert!(prompt.contains("  - `tool_search`"));
+        assert!(!prompt.contains("  - `memory_recall`"));
+        assert!(!prompt.contains("**memory_recall**"));
+        assert!(!prompt.contains("move_workflow_step"));
+    }
+}
+
+#[test]
 fn runtime_tool_visibility_sorts_filters_and_uses_native_protocol_text() {
     let tools: Vec<Box<dyn Tool>> = vec![
         Box::new(NamedTool("zeta")),

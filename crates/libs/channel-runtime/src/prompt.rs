@@ -24,7 +24,7 @@ use std::path::Path;
 use model_types::ChatMessage;
 use agent_skills as skills;
 use tool_types::Tool;
-use agent_loop::instructions::build_tool_instructions_from_specs;
+use agent_loop::instructions::{build_exposed_tool_instructions, initial_tool_specs};
 
 /// Returns the model request passed to the session processor for a channel message.
 ///
@@ -112,7 +112,10 @@ pub use channel_support::prompt::build_channel_system_prompt;
 /// );
 /// ```
 pub fn build_runtime_tool_visibility_prompt(tools_registry: &[Box<dyn Tool>], excluded_tools: &[String], native_tools: bool) -> String {
-    channel_support::prompt::build_runtime_tool_visibility_prompt(tools_registry, excluded_tools, native_tools, build_tool_instructions_from_specs)
+    let specs = channel_support::prompt::filtered_tool_specs_for_runtime(tools_registry, excluded_tools);
+    channel_support::prompt::build_runtime_tool_visibility_prompt(
+        initial_tool_specs(specs), excluded_tools, native_tools, build_exposed_tool_instructions,
+    )
 }
 
 /// 判断是否应跳过某个记忆上下文条目

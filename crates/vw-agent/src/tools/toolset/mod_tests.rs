@@ -74,33 +74,179 @@ fn all_tools_wrapper_registers_default_network_tools() {
 }
 
 #[test]
-fn thread_tools_visible_without_tool_search() {
+fn retired_tools_are_absent_even_when_explicitly_requested() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = ToolRuntimeContext::new("tool-catalog", Some(dir.path().display().to_string()));
+    let specs = tool_specs_for_context(&ctx);
+    let retired = [
+        "git_operations", "ls", "enter_worktree", "exit_worktree", "EnterWorktree", "ExitWorktree",
+    ];
+    let allowed = crate::session::processor::allowed_tool_ids_for_request_from_specs(
+        &specs,
+        &json!({"allowed_tools": retired}),
+    );
+    for id in retired {
+        assert!(!allowed.contains(id), "unexpected tool or alias {id}");
+    }
+    for id in ["file_read", "glob", "grep"] {
+        assert!(allowed.contains(id), "missing read-only tool {id}");
+    }
+}
+
+#[test]
+fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
     let dir = tempfile::tempdir().unwrap();
     let ctx =
         ToolRuntimeContext::new("parent-session", Some(dir.path().to_string_lossy().to_string()));
-    let specs = tool_specs_for_context(&ctx);
-    let expected = [
+    let mut config = test_config(dir.path());
+    config.browser.enabled = false;
+    config.http_request.enabled = false;
+    config.web_fetch.enabled = false;
+    config.web_search.enabled = false;
+    let (tools, context) = execution_environment_for_config(&ctx, Arc::new(config));
+    let exposure = tool_assembly::exposure::TurnToolExposure::new(context.as_ref(), "");
+    let specs = exposure.apply(tools.iter().map(|tool| tool.spec()).collect());
+    let deferred = [
         "create_thread",
         "fork_thread",
         "list_threads",
         "read_thread",
         "send_message_to_thread",
-        "handoff_thread",
         "set_thread_title",
         "set_thread_pinned",
         "set_thread_archived",
         "wait_threads",
+        "read_task_board",
+        "manage_task_board",
+        "memory_store",
+        "memory_recall",
+        "memory_forget",
+        "pdf_read",
+        "screenshot",
+        "image_asset_read",
+        "Config",
+        "McpStatus",
+        "Sleep",
+        "batch",
+        "glob",
+        "grep",
+        "file_edit",
+        "file_write",
     ];
-    for name in expected {
-        assert!(specs.iter().any(|spec| spec.id == name), "missing {name}");
+    for id in ["SessionTool", "handoff_thread", "move_workflow_step"] {
+        assert!(!specs.iter().any(|spec| spec.id == id));
     }
-    assert!(!specs.iter().any(|spec| spec.id == "SessionTool"));
+    // Ordinary coding selection, with optional network and desktop integrations off.
+    let direct = [
+        "bash",
+        "bash_wait",
+        "bash_cancel",
+        "file_read",
+        "apply_patch",
+        "skill",
+        "AskUserQuestion",
+        "TodoRead",
+        "TodoWrite",
+        "AgentTool",
+        "tool_search",
+    ];
+    let selection = config_tools::DEFAULT_ENABLED_TOOL_IDS
+        .iter()
+        .copied()
+        .filter(|id| *id != config_tools::COMPUTER_CONTROL_TOOL_ID)
+        .collect::<Vec<_>>();
+    let allowed = crate::session::processor::allowed_tool_ids_for_request_from_specs(
+        &specs,
+        &json!({"allowed_tools": selection}),
+    );
+    let mut authorized =
+        specs.iter().filter(|spec| allowed.contains(&spec.id)).cloned().collect::<Vec<_>>();
+    exposure.defer_coding_tools(&mut authorized, context.as_ref(), context.security());
+    let discovery = tool_assembly::tool_search::ToolDiscoverySession::new(authorized);
+    let first = discovery.exposed_specs();
+    assert_eq!(discovery.authorized_specs().len(), 11 + 25);
+    assert_eq!(first.len(), 11);
+    for id in direct {
+        assert!(first.iter().any(|spec| spec.id == id), "missing {id}");
+    }
+    for id in deferred {
+        assert!(discovery.authorizes(id), "missing {id}");
+        assert!(!first.iter().any(|spec| spec.id == id), "prematurely exposed {id}");
+    }
+
+    for id in ["glob", "grep", "file_edit", "file_write"] {
+        assert!(config_tools::BUILTIN_REQUIRED_TOOL_IDS.contains(&id));
+        discovery.search(json!({"query": id, "limit": 1})).unwrap();
+        let loaded = discovery.exposed_specs().into_iter().find(|spec| spec.id == id).unwrap();
+        let original = specs.iter().find(|spec| spec.id == id).unwrap();
+        assert_eq!(loaded.input_schema, original.input_schema);
+        assert_eq!(loaded.aliases, original.aliases);
+        assert_eq!(loaded.read_only, original.read_only);
+    }
 
     let disabled = crate::session::processor::allowed_tool_ids_for_request_from_specs(
         &specs,
         &json!({"disable_tools": true}),
     );
     assert!(disabled.is_empty());
+}
+
+#[test]
+fn live_main_and_butler_keep_search_but_respect_explicit_filters() {
+    use crate::tools::tool_search::ToolDiscoverySession;
+    for agent in ["main", config_agent::SHIJU_BUTLER_AGENT_KEY] {
+        let context = ToolUseContext::new("live", None).with_agent_name(agent);
+        let exposure = tool_assembly::exposure::TurnToolExposure::new(&context, "");
+        let specs = exposure.apply(
+            ["tool_search", "Config", "memory_recall", "move_workflow_step"]
+                .map(|id| ToolSpec::new(id, id, json!({})))
+                .to_vec(),
+        );
+        for (options, search) in [
+            (json!({}), true),
+            (json!({"allowed_tools": ["tool_search", "memory_recall", "Config"]}), true),
+            (json!({"allowed_tools": ["memory_recall", "Config"]}), false),
+        ] {
+            let allowed = crate::session::processor::allowed_tool_ids_for_request_from_specs(
+                &specs, &options,
+            );
+            let discovery = ToolDiscoverySession::new(
+                specs.iter().filter(|spec| allowed.contains(&spec.id)).cloned().collect(),
+            );
+            let first = discovery.exposed_specs();
+            let visible = |id: &str| first.iter().any(|spec| spec.id == id);
+            assert_eq!(visible("tool_search"), search);
+            assert_eq!(visible("memory_recall"), !search);
+            assert_eq!(visible("Config"), !search || agent == config_agent::SHIJU_BUTLER_AGENT_KEY);
+            assert!(!visible("move_workflow_step"));
+        }
+    }
+}
+
+#[test]
+fn child_inherits_only_configured_authorized_tools_without_loading_them_for_parent() {
+    use crate::tools::tool_search::ToolDiscoverySession;
+    let mut edit = ToolSpec::new("file_edit", "Edit", json!({}));
+    edit.exposure = vw_api_tools::ToolExposure::Deferred;
+    let mut client = ToolSpec::new("client", "Client", json!({}));
+    client.source = vw_api_tools::ToolSource::Client;
+    client.exposure = vw_api_tools::ToolExposure::Deferred;
+    let mut hidden = ToolSpec::new("hidden", "Hidden", json!({}));
+    hidden.exposure = vw_api_tools::ToolExposure::Hidden;
+    let search = ToolSpec::new("tool_search", "Search", json!({}));
+    let parent = ToolUseContext::new("parent", None)
+        .with_tool_discovery(Arc::new(ToolDiscoverySession::new(vec![
+            search, edit, client, hidden,
+        ])))
+        .with_tool_exposure_snapshot(["tool_search".into()]);
+    assert!(!parent.tool_is_exposed("file_edit"));
+    assert!(parent.tool_is_delegable("file_edit"));
+    for id in ["file_write", "client", "hidden"] {
+        assert!(!parent.tool_is_delegable(id));
+    }
+    let child = parent.clone().for_child("child".into(), vec!["file_edit".into()]);
+    assert!(!child.tool_is_delegable("tool_search"));
+    assert!(!parent.with_tool_exposure_snapshot(Vec::new()).tool_is_delegable("file_edit"));
 }
 
 #[test]
@@ -255,3 +401,7 @@ fn default_tools_include_native_capability_tools() {
     assert!(names.contains(&"file_read"));
     assert!(names.contains(&"batch"));
 }
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "rag-pdf"))]
+#[path = "tool_comparison_tests.rs"]
+mod tool_comparison_tests;

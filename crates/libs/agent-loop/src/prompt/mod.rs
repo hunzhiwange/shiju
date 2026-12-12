@@ -349,10 +349,8 @@ impl PromptSection for ToolsSection {
         out.push_str("You have access to the following tools:\n\n");
 
         // Initial prompts must not duplicate deferred schemas from registration.
-        let discovery = tool_assembly::tool_search::ToolDiscoverySession::new(
-            ctx.tools.iter().map(|tool| tool.spec()).collect(),
-        );
-        for spec in discovery.exposed_specs() {
+        let specs = ctx.tools.iter().map(|tool| tool.spec()).collect();
+        for spec in crate::instructions::initial_tool_specs(specs) {
             if spec.id == "skill" {
                 out.push_str("- **skill**: Load a skill from the current developer catalog.\n");
                 continue;

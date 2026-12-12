@@ -73,16 +73,15 @@ pub async fn task_pool_actions_explicit_git_steps_use_native_tool_permissions<F:
     let signature = git2::Signature::now("Fixture", "fixture@example.invalid").unwrap();
     repo.commit(Some("refs/heads/feature"), &signature, &signature, "source", &tree, &[&base])
         .unwrap();
-    let target = repo.head().unwrap().shorthand().unwrap().to_string();
     let steps = vec![
-        json!({"type":"tool","provider":"shiju","tool_name":"git_operations","inputs":{"operation":"add","paths":"output.txt"}}),
-        json!({"type":"tool","provider":"shiju","tool_name":"git_operations","inputs":{"operation":"commit","message":"explicit"}}),
-        json!({"type":"tool","provider":"shiju","tool_name":"git_operations","inputs":{"operation":"merge","source":"feature","target":target}}),
+        json!({"type":"tool","provider":"shiju","tool_name":"bash","inputs":{"command":"git add -- output.txt","description":"Stage the explicit workflow output"}}),
+        json!({"type":"tool","provider":"shiju","tool_name":"bash","inputs":{"command":"git commit -m explicit","description":"Commit the staged workflow output"}}),
+        json!({"type":"tool","provider":"shiju","tool_name":"bash","inputs":{"command":"git merge --no-edit feature","description":"Merge the feature into the current branch"}}),
     ];
     let denied = action_graph(&factory, dir.path(), steps.clone(), vec![]).await;
     assert_eq!(denied.status, vw_api_workflow::WorkflowRunStatus::Failed);
     assert_eq!(repo.head().unwrap().target(), before);
-    let allowed = action_graph(&factory, dir.path(), steps, vec!["git_operations"]).await;
+    let allowed = action_graph(&factory, dir.path(), steps, vec!["bash"]).await;
     assert_eq!(allowed.status, vw_api_workflow::WorkflowRunStatus::Succeeded, "{allowed:?}");
     assert_ne!(repo.head().unwrap().target(), before);
     let merged = repo.head().unwrap().peel_to_commit().unwrap();
@@ -94,9 +93,9 @@ pub async fn task_pool_actions_explicit_git_steps_use_native_tool_permissions<F:
 pub async fn task_pool_actions_upstream_failure_skips_downstream_send<F: Fn(&std::path::Path, Vec<&str>) -> (WorkflowRuntime, tempfile::TempDir)>(factory: F) {
     let dir = tempfile::tempdir().unwrap();
     let response = action_graph(&factory, dir.path(), vec![
-        json!({"type":"tool","provider":"shiju","tool_name":"git_operations","inputs":{"operation":"commit","message":"non git"}}),
+        json!({"type":"tool","provider":"shiju","tool_name":"bash","inputs":{"command":"git rev-parse --verify HEAD","description":"Check for an existing Git commit"}}),
         json!({"type":"tool","provider":"shiju","tool_name":"send_message_to_thread","inputs":{"thread_id":"unavailable","prompt":"never send"}}),
-    ], vec!["git_operations","send_message_to_thread"]).await;
+    ], vec!["bash","send_message_to_thread"]).await;
     assert_eq!(response.status, vw_api_workflow::WorkflowRunStatus::Failed);
     assert!(!response.nodes.iter().any(|node| node.node_id == "action1"));
 }

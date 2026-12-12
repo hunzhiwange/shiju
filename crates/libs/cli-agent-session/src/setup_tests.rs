@@ -47,10 +47,20 @@ fn resolve_setup_name_preserves_explicit_empty_override() {
 fn tool_descriptions_always_include_core_tools() {
     let descriptions = build_tool_descriptions(false, false, false);
 
-    for name in
-        ["shell", "file_read", "file_write", "memory_store", "cron_add", "screenshot", "schedule"]
-    {
+    for name in ["shell", "file_read", "apply_patch", "tool_search", "cron_add", "schedule"] {
         assert!(has_tool(&descriptions, name), "missing core tool description: {name}");
+    }
+    for name in [
+        "file_write",
+        "file_edit",
+        "glob",
+        "grep",
+        "memory_store",
+        "memory_recall",
+        "memory_forget",
+        "screenshot",
+    ] {
+        assert!(!has_tool(&descriptions, name));
     }
 }
 

@@ -138,16 +138,6 @@ pub struct AdvancedToolSurfaceSpec {
     pub state: AdvancedToolSurfaceState,
 }
 
-const ADVANCED_TOOL_SURFACES: [AdvancedToolSurfaceSpec; 3] = [
-    AdvancedToolSurfaceSpec {
-        label: "进入 worktree", state: AdvancedToolSurfaceState::Available
-    },
-    AdvancedToolSurfaceSpec {
-        label: "退出 worktree", state: AdvancedToolSurfaceState::Available
-    },
-    AdvancedToolSurfaceSpec { label: "mcp_* 集成", state: AdvancedToolSurfaceState::Planned },
-];
-
 /// 执行 explicit_advanced_tool_surface_spec 对应的领域操作。
 ///
 /// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
@@ -155,12 +145,10 @@ const ADVANCED_TOOL_SURFACES: [AdvancedToolSurfaceSpec; 3] = [
 pub fn explicit_advanced_tool_surface_spec(
     tool_id: &str,
 ) -> Option<AdvancedToolSurfaceSpec> {
-    match tool_id {
-        "enter_worktree" => Some(ADVANCED_TOOL_SURFACES[0]),
-        "exit_worktree" => Some(ADVANCED_TOOL_SURFACES[1]),
-        _ if tool_id.starts_with("mcp_") => Some(ADVANCED_TOOL_SURFACES[2]),
-        _ => None,
-    }
+    tool_id.starts_with("mcp_").then_some(AdvancedToolSurfaceSpec {
+        label: "mcp_* 集成",
+        state: AdvancedToolSurfaceState::Planned,
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -612,13 +600,13 @@ impl ShijuSkillSelection {
 
 pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
     match tool_id {
-        "read" | "file_read" | "read_file" | "pdf_read" | "ls" | "grep" | "content_search"
+        "read" | "file_read" | "read_file" | "pdf_read" | "grep" | "content_search"
         | "glob" | "glob_search" | "code_search" | "codesearch" | "lsp" | "memory_recall" => {
             SessionToolBucket::ReadOnly
         }
         "write" | "file_write" | "apply_patch" | "edit" | "edit_file" | "editfile"
         | "file_edit" | "notebook_edit" => SessionToolBucket::Edit,
-        "bash" | "shell" | "bash_wait" | "bash_cancel" | "process" | "git_operations" => {
+        "bash" | "shell" | "bash_wait" | "bash_cancel" | "process" => {
             SessionToolBucket::Execution
         }
         "browser" | "browser_open" | "http_request" | "web_fetch" | "fetch_webpage"
@@ -631,7 +619,6 @@ pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
         | "list_threads"
         | "read_thread"
         | "send_message_to_thread"
-        | "handoff_thread"
         | "set_thread_title"
         | "set_thread_pinned"
         | "set_thread_archived"
@@ -648,8 +635,6 @@ pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
         | "cron_runs"
         | "todoread"
         | "todowrite"
-        | "enter_worktree"
-        | "exit_worktree"
         | "question"
         | "skill"
         | "memory_store"
@@ -664,13 +649,13 @@ pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
 /// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn tool_group(tool_id: &str) -> SessionToolGroup {
     match tool_id {
-        "read" | "file_read" | "pdf_read" | "ls" | "write" | "file_write" => {
+        "read" | "file_read" | "pdf_read" | "write" | "file_write" => {
             SessionToolGroup::Files
         }
         "grep" | "content_search" | "glob" | "glob_search" | "code_search" | "codesearch"
         | "lsp" => SessionToolGroup::Search,
         "apply_patch" | "edit" | "edit_file" | "editfile" | "file_edit" | "notebook_edit"
-        | "bash" | "shell" | "bash_wait" | "bash_cancel" | "process" | "git_operations" => {
+        | "bash" | "shell" | "bash_wait" | "bash_cancel" | "process" => {
             SessionToolGroup::Execute
         }
         "browser" | "browser_open" | "http_request" | "web_fetch" | "fetch_webpage"
@@ -681,7 +666,6 @@ pub fn tool_group(tool_id: &str) -> SessionToolGroup {
         | "list_threads"
         | "read_thread"
         | "send_message_to_thread"
-        | "handoff_thread"
         | "set_thread_title"
         | "set_thread_pinned"
         | "set_thread_archived"
@@ -699,9 +683,7 @@ pub fn tool_group(tool_id: &str) -> SessionToolGroup {
         | "cron_run"
         | "cron_runs"
         | "todoread"
-        | "todowrite"
-        | "enter_worktree"
-        | "exit_worktree" => SessionToolGroup::Collaboration,
+        | "todowrite" => SessionToolGroup::Collaboration,
         "memory_recall" | "memory_store" | "memory_forget" => SessionToolGroup::Memory,
         "batch" => SessionToolGroup::Integration,
         id if id.starts_with("mcp__") => SessionToolGroup::Mcp,
@@ -742,7 +724,6 @@ pub fn tool_display_name(tool_id: &str) -> String {
         "list_threads" => "列出任务".to_string(),
         "read_thread" => "读取任务".to_string(),
         "send_message_to_thread" => "续发任务消息".to_string(),
-        "handoff_thread" => "交接任务".to_string(),
         "set_thread_title" => "修改任务标题".to_string(),
         "set_thread_pinned" => "置顶任务".to_string(),
         "set_thread_archived" => "归档任务".to_string(),

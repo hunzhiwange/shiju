@@ -1645,7 +1645,6 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
 /// - **read/write/apply_patch**: 显示 filePath/path 参数
 /// - **glob**: 显示 pattern 参数
 /// - **grep**: 显示 pattern 和 path 参数
-/// - **ls**: 显示 path 参数
 /// - **其他工具**: 显示截断后的参数 JSON（最多 200 字符）
 pub fn describe_batch_call(tool: &str, params: &serde_json::Value) -> String {
     let mut details: Option<String> = None;
@@ -1696,7 +1695,6 @@ pub fn describe_batch_call(tool: &str, params: &serde_json::Value) -> String {
                     _ => None,
                 }
             }
-            "ls" => get(&["path"]),
             _ => None,
         };
     }

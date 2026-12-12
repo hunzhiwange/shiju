@@ -133,28 +133,14 @@ pub(super) fn build_tool_descriptions(
     let mut tool_descs = vec![
         (
             "shell",
-            "Execute terminal commands. Use when: running local checks, build/test commands, diagnostics. Don't use when: a safer dedicated tool exists, or command is destructive without approval.",
+            "Run permitted searches, diagnostics, builds, and tests. Follow command approval requirements.",
         ),
         (
             "file_read",
             "Read file contents. Use when: inspecting project files, configs, logs. Don't use when: a targeted search is enough.",
         ),
-        (
-            "file_write",
-            "Write file contents. Use when: applying focused edits, scaffolding files, updating docs/code. Don't use when: side effects are unclear or file ownership is uncertain.",
-        ),
-        (
-            "memory_store",
-            "Save to memory. Use when: preserving durable preferences, decisions, key context. Don't use when: information is transient/noisy/sensitive without need.",
-        ),
-        (
-            "memory_recall",
-            "Search memory. Use when: retrieving prior decisions, user preferences, historical context. Don't use when: answer is already in current context.",
-        ),
-        (
-            "memory_forget",
-            "Delete a memory entry. Use when: memory is incorrect/stale or explicitly requested for removal. Don't use when: impact is uncertain.",
-        ),
+        ("apply_patch", "Make focused changes to project files."),
+        ("tool_search", "Find deferred tools by name or keyword before using them."),
         (
             "cron_add",
             "Create a Shell or Agent scheduled task with a calendar, anchored biweekly, one-time, or fixed interval rule, with optional delivery.",
@@ -168,10 +154,6 @@ pub(super) fn build_tool_descriptions(
         ),
         ("cron_run", "Run a scheduled task within its execution window and record the result."),
         ("cron_runs", "Show recent task runs, workspace history including active runs, or retained output for a run ID."),
-        (
-            "screenshot",
-            "Capture a screenshot of the current screen. Returns file path and base64-encoded PNG. Use when: visual verification, UI inspection, debugging displays.",
-        ),
     ];
 
     if browser_enabled {

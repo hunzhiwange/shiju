@@ -127,8 +127,8 @@ fn selector_button<Message: Clone + 'static>(
 
 fn resource_header_icons(fullscreen: bool) -> [Icon; 3] {
     [
-        if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
         Icon::LayoutTextWindow,
+        if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
         Icon::LayoutSidebarReverse,
     ]
 }
@@ -163,7 +163,13 @@ pub fn resource_tooltip<'a, Message: Clone + 'a>(
 }
 
 pub fn new_tab_button<Message: Clone + 'static>(message: Message) -> Element<'static, Message> {
-    let plus = desktop_ui_controls::icons::icon_svg(Icon::Plus, 13.0);
+    let plus = desktop_ui_controls::icons::themed_svg_handle(
+        svg::Handle::from_memory(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../assets/icons/feather/plus.svg"
+        ))),
+        24.0,
+    );
     button(container(plus).center(Length::Fill))
         .on_press(message)
         .width(NEW_TAB_SIZE)
@@ -383,7 +389,7 @@ fn header<'a, Message: Clone + 'static>(
     event: fn(ResourceEvent) -> Message,
     inline: bool,
 ) -> (Element<'a, Message>, f32) {
-    let [fullscreen_icon, half_fullscreen_icon, collapse_icon] =
+    let [half_fullscreen_icon, fullscreen_icon, collapse_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
     let mut modes = row![
@@ -423,18 +429,18 @@ fn header<'a, Message: Clone + 'static>(
     let modes = modes.spacing(4).align_y(iced::Alignment::Center);
     let mut controls = row![
         resource_header_icon_button(
-            fullscreen_icon,
-            if fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏") },
-            Some(FULLSCREEN_SHORTCUT),
-            fullscreen,
-            event(ResourceEvent::FullscreenToggled),
-        ),
-        resource_header_icon_button(
             half_fullscreen_icon,
             if half_fullscreen { i18n.__("退出半屏") } else { i18n.__("半屏") },
             None,
             half_fullscreen,
             event(ResourceEvent::HalfFullscreenToggled),
+        ),
+        resource_header_icon_button(
+            fullscreen_icon,
+            if fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏") },
+            Some(FULLSCREEN_SHORTCUT),
+            fullscreen,
+            event(ResourceEvent::FullscreenToggled),
         ),
         resource_header_icon_button(
             collapse_icon,

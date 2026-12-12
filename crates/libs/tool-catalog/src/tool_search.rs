@@ -20,7 +20,11 @@ impl ToolDiscoverySession {
     pub fn new(authorized_specs: Vec<ToolSpec>) -> Self {
         let search_allowed = authorized_specs
             .iter()
-            .any(|spec| spec.id == TOOL_SEARCH_ID && spec.exposure.is_direct());
+            .any(|spec| {
+                spec.source == vw_api_tools::ToolSource::Builtin
+                    && spec.id == TOOL_SEARCH_ID
+                    && spec.exposure.is_direct()
+            });
         let catalog = ToolDiscoveryCatalog::new(authorized_specs);
         let search_enabled = search_allowed && catalog.has_deferred_tools();
         Self {
@@ -41,6 +45,10 @@ impl ToolDiscoverySession {
 
     pub fn authorizes(&self, id: &str) -> bool {
         self.catalog.contains(id) && (id != TOOL_SEARCH_ID || self.search_enabled)
+    }
+
+    pub fn is_deferred_builtin(&self, id: &str) -> bool {
+        self.search_enabled && self.catalog.is_deferred_builtin(id)
     }
 
     pub fn search_tool(&self) -> ToolSearchTool {
@@ -108,15 +116,19 @@ pub struct ToolSearchTool {
 
 impl ToolSearchTool {
     pub fn new(catalog: &ToolDiscoveryCatalog) -> Self {
-        Self {
-            description: format!(
-                "Search deferred tool names, descriptions, parameter schemas and sources with BM25. First search for the required tool, \
-                 then invoke its returned stable ID in the next model call. Search only reads \
-                 the authorized local catalog and never executes remote actions. \
-                 Available tool namespaces: {}.",
-                catalog.deferred_namespace_names().join(", ")
-            ),
+        let mut description = String::from(
+            "Search authorized tools by keywords (including Chinese) or comma-separated exact IDs. Invoke returned tools \
+             in the next model call. Search only reads the local catalog.",
+        );
+        let builtins = catalog.deferred_builtin_names();
+        if !builtins.is_empty() {
+            description.push_str(&format!(" Built-in tools: {}.", builtins.join(", ")));
         }
+        let namespaces = catalog.deferred_namespace_names();
+        if !namespaces.is_empty() {
+            description.push_str(&format!(" Available tool namespaces: {}.", namespaces.join(", ")));
+        }
+        Self { description }
     }
 }
 

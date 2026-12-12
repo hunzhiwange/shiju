@@ -15,7 +15,7 @@ fn tool_fingerprint_depends_on_name_input_length_and_head() {
 
 #[test]
 fn streaming_tool_detection_matches_known_streaming_tools() {
-    for name in ["bash", "shell", "grep", "read", "file_read", "pdf_read", "glob", "ls"] {
+    for name in ["bash", "shell", "grep", "read", "file_read", "pdf_read", "glob"] {
         assert!(super::is_streaming_tool(name), "{name} should stream");
     }
     assert!(!super::is_streaming_tool("todowrite"));

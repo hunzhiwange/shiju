@@ -164,7 +164,7 @@ pub fn tool_preset_meta() -> [ToolPresetMeta; 5] {
         ToolPresetMeta {
             key: "coding",
             label: "编码",
-            description: "补齐读写、编辑、命令和 Git。",
+            description: "启用文件读写、编辑和命令执行。",
         },
         ToolPresetMeta {
             key: "research",
@@ -184,13 +184,13 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
     match preset_key {
         "minimal" => tool_matches_any(
             tool_id,
-            &["ls", "read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
+            &["read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
         ),
         "coding" => {
             tool_in_preset(tool_id, "minimal")
                 || tool_matches_any(
                     tool_id,
-                    &["write", "file_write", "apply_patch", "bash", "shell", "git_operations"],
+                    &["write", "file_write", "apply_patch", "bash", "shell"],
                 )
         }
         "research" => {
@@ -220,7 +220,6 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "list_threads",
                         "read_thread",
                         "send_message_to_thread",
-                        "handoff_thread",
                         "read_task_board",
                         "manage_task_board",
                         "move_workflow_step",
@@ -316,11 +315,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "从工作区 PDF 中提取纯文本，可限制返回字符数；纯图片或加密 PDF 可能为空。",
             group: ToolGroup::Files,
         },
-        "ls" => ToolMeta {
-            name: "目录列表",
-            description: "列出目录树结构，支持忽略模式过滤，适合快速查看项目层级。",
-            group: ToolGroup::Files,
-        },
         "write" | "file_write" => ToolMeta {
             name: "写入文件",
             description: "向目标路径写入完整内容；已有文件会整体覆盖，通常要求先读取再写入。",
@@ -379,11 +373,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
         "process" => ToolMeta {
             name: "后台进程",
             description: "启动长时间运行的后台命令、查看输出并终止进程。",
-            group: ToolGroup::Execute,
-        },
-        "git_operations" => ToolMeta {
-            name: "Git 操作",
-            description: "以结构化参数执行 status、diff、log、add、commit、checkout、stash 等操作。",
             group: ToolGroup::Execute,
         },
         "notebook_edit" | "NotebookEdit" => ToolMeta {
@@ -461,11 +450,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "由正在执行的智能体完成或退回自己的任务步骤。",
             group: ToolGroup::Collaboration,
         },
-        "handoff_thread" => ToolMeta {
-            name: "交接任务",
-            description: "当前运行时暂不支持任务交接，调用时会返回明确错误。",
-            group: ToolGroup::Collaboration,
-        },
         "set_thread_title" => ToolMeta {
             name: "修改任务标题",
             description: "修改可见任务的标题。",
@@ -540,16 +524,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             name: "写入任务计划",
             description: "覆盖或合并当前会话任务清单，用于持续更新执行进度。",
             group: ToolGroup::Collaboration,
-        },
-        "enter_worktree" | "EnterWorktree" => ToolMeta {
-            name: "进入 Worktree",
-            description: "创建并绑定真实 Git worktree，后续工具调用切换到该隔离工作区。",
-            group: ToolGroup::Execute,
-        },
-        "exit_worktree" | "ExitWorktree" => ToolMeta {
-            name: "退出 Worktree",
-            description: "退出当前绑定的 worktree；默认要求工作树干净，force 可强制移除。",
-            group: ToolGroup::Execute,
         },
         "question" | "AskUserQuestion" => ToolMeta {
             name: "用户提问",

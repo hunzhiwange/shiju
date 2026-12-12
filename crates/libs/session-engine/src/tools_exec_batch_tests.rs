@@ -120,7 +120,6 @@ fn describe_batch_call_formats_known_tools_and_falls_back_to_sanitized_json() {
         "- grep pattern=TODO"
     );
     assert_eq!(super::describe_batch_call("grep", &json!({ "path": "src" })), "- grep path=src");
-    assert_eq!(super::describe_batch_call("ls", &json!({ "path": "src" })), "- ls src");
     assert_eq!(super::describe_batch_call("custom", &json!({})), "- custom {}");
 }
 
@@ -166,7 +165,6 @@ fn describe_batch_call_covers_empty_string_values_and_unmatched_grep_details() {
         "- shell {\"command\":\"   \"}"
     );
     assert_eq!(super::describe_batch_call("grep", &json!({})), "- grep {}");
-    assert_eq!(super::describe_batch_call("ls", &json!({ "path": "" })), "- ls {\"path\":\"\"}");
     assert_eq!(
         super::describe_batch_call("glob", &json!({ "pattern": "   " })),
         "- glob {\"pattern\":\"   \"}"

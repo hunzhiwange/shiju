@@ -253,13 +253,13 @@ fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
     match preset_key {
         "minimal" => tool_matches_any(
             tool_id,
-            &["ls", "read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
+            &["read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
         ),
         "coding" => {
             tool_in_preset(tool_id, "minimal")
                 || tool_matches_any(
                     tool_id,
-                    &["write", "file_write", "apply_patch", "bash", "shell", "git_operations"],
+                    &["write", "file_write", "apply_patch", "bash", "shell"],
                 )
         }
         "research" => {

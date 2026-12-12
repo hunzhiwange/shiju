@@ -17,13 +17,13 @@ fn work_resource_surface_uses_the_shared_panel_border_in_both_themes() {
 }
 
 #[test]
-fn work_resource_header_uses_fullscreen_half_screen_and_collapse_icons() {
+fn work_resource_header_uses_half_screen_fullscreen_and_collapse_icons() {
     assert_eq!(
         resource_header_icons(false),
-        [Icon::Fullscreen, Icon::LayoutTextWindow, Icon::LayoutSidebarReverse]
+        [Icon::LayoutTextWindow, Icon::Fullscreen, Icon::LayoutSidebarReverse]
     );
     assert_eq!(
         resource_header_icons(true),
-        [Icon::FullscreenExit, Icon::LayoutTextWindow, Icon::LayoutSidebarReverse]
+        [Icon::LayoutTextWindow, Icon::FullscreenExit, Icon::LayoutSidebarReverse]
     );
 }

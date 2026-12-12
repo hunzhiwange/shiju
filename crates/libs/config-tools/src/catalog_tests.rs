@@ -5,7 +5,6 @@ fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
         "file_read",
         "file_write",
         "file_edit",
-        "ls",
         "glob",
         "grep",
         "apply_patch",
@@ -46,8 +45,12 @@ fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
 
 #[test]
 fn optional_tools_default_enabled_without_becoming_required() {
-    assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS.len(), 14);
+    assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS.len(), 13);
     for id in [
+        "ls",
+        "git_operations",
+        "enter_worktree",
+        "exit_worktree",
         "schedule",
         "cron_add",
         "cron_list",

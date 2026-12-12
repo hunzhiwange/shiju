@@ -81,6 +81,26 @@ mod tests {
         assert!(!result.output.contains("b.rs"));
     }
 
+    #[tokio::test]
+    async fn readonly_glob_lists_files_under_the_selected_directory() {
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("src/nested")).unwrap();
+        std::fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+        std::fs::write(dir.path().join("src/nested/item.rs"), "").unwrap();
+        std::fs::write(dir.path().join("outside.txt"), "").unwrap();
+        let tool = GlobTool::new(Arc::new(SecurityPolicy {
+            autonomy: AutonomyLevel::ReadOnly,
+            workspace_dir: dir.path().to_path_buf(),
+            workspace_only: true,
+            ..SecurityPolicy::default()
+        }));
+        let result = tool.execute(json!({"path": "src", "pattern": "**/*"})).await.unwrap();
+        assert!(result.success, "{:?}", result.error);
+        assert!(result.output.contains("src/lib.rs"));
+        assert!(result.output.contains("src/nested/item.rs"));
+        assert!(!result.output.contains("outside.txt"));
+    }
+
     /// 测试相对路径参数的使用
     ///
     /// 场景：

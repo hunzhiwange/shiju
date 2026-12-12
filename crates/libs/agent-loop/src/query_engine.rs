@@ -458,12 +458,8 @@ fn build_tool_descriptions(config: &Config) -> Vec<(&'static str, &'static str)>
     let mut tool_descs = vec![
         ("bash", "Execute terminal commands."),
         ("file_read", "Read file contents."),
-        ("file_edit", "Edit existing file contents by targeted replacement."),
-        ("file_write", "Create files or fully overwrite files."),
-        ("memory_store", "Save to memory."),
-        ("memory_recall", "Search memory."),
-        ("memory_forget", "Delete a memory entry."),
-        ("screenshot", "Capture a screenshot."),
+        ("apply_patch", "Make focused changes to project files."),
+        ("tool_search", "Find deferred tools by name or keyword before using them."),
     ];
 
     if config.browser.enabled {

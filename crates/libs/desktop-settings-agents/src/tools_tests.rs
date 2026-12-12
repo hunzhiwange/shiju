@@ -25,8 +25,8 @@ fn tool_in_preset_rejects_unknown_preset() {
 #[test]
 fn tool_in_preset_accepts_declared_members_and_inheritance() {
     let minimal =
-        ["ls", "read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"];
-    let coding_only = ["write", "file_write", "apply_patch", "bash", "shell", "git_operations"];
+        ["read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"];
+    let coding_only = ["write", "file_write", "apply_patch", "bash", "shell"];
     let research_only = [
         "browser",
         "browser_open",
@@ -44,7 +44,6 @@ fn tool_in_preset_accepts_declared_members_and_inheritance() {
         "list_threads",
         "read_thread",
         "send_message_to_thread",
-        "handoff_thread",
         "read_task_board",
         "manage_task_board",
         "move_workflow_step",
@@ -154,7 +153,7 @@ fn tool_group_metadata_and_order_are_exact() {
 fn tool_preset_metadata_is_exact_and_ordered() {
     let expected = [
         ("minimal", "最小", "只保留只读分析能力。"),
-        ("coding", "编码", "补齐读写、编辑、命令和 Git。"),
+        ("coding", "编码", "启用文件读写、编辑和命令执行。"),
         ("research", "研究", "补齐浏览器、联网和页面取证。"),
         ("collab", "协作", "补齐委托、调度和记忆写入。"),
         ("full", "全部", "启用当前可见的全部工具。"),
@@ -173,7 +172,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("read", "读取文件", ToolGroup::Files),
         ("file_read", "读取文件", ToolGroup::Files),
         ("pdf_read", "读取文档", ToolGroup::Files),
-        ("ls", "目录列表", ToolGroup::Files),
         ("write", "写入文件", ToolGroup::Files),
         ("file_write", "写入文件", ToolGroup::Files),
         ("file_edit", "编辑文件", ToolGroup::Files),
@@ -188,7 +186,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("bash", "命令行", ToolGroup::Execute),
         ("shell", "命令行", ToolGroup::Execute),
         ("process", "后台进程", ToolGroup::Execute),
-        ("git_operations", "Git 操作", ToolGroup::Execute),
         ("browser", "浏览器交互", ToolGroup::Web),
         ("Browser", "浏览器交互", ToolGroup::Web),
         ("browser_open", "打开页面", ToolGroup::Web),
@@ -207,7 +204,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("list_threads", "列出任务", ToolGroup::Collaboration),
         ("read_thread", "读取任务", ToolGroup::Collaboration),
         ("send_message_to_thread", "续发任务消息", ToolGroup::Collaboration),
-        ("handoff_thread", "交接任务", ToolGroup::Collaboration),
         ("read_task_board", "查看任务池", ToolGroup::Collaboration),
         ("manage_task_board", "管理任务池", ToolGroup::Collaboration),
         ("move_workflow_step", "流转当前步骤", ToolGroup::Collaboration),
@@ -227,10 +223,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("TodoRead", "读取任务计划", ToolGroup::Collaboration),
         ("todowrite", "写入任务计划", ToolGroup::Collaboration),
         ("TodoWrite", "写入任务计划", ToolGroup::Collaboration),
-        ("enter_worktree", "进入 Worktree", ToolGroup::Execute),
-        ("EnterWorktree", "进入 Worktree", ToolGroup::Execute),
-        ("exit_worktree", "退出 Worktree", ToolGroup::Execute),
-        ("ExitWorktree", "退出 Worktree", ToolGroup::Execute),
         ("question", "用户提问", ToolGroup::Collaboration),
         ("AskUserQuestion", "用户提问", ToolGroup::Collaboration),
         ("Sleep", "短暂等待", ToolGroup::Collaboration),

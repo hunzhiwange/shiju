@@ -600,7 +600,6 @@ fn default_tool_read_only(tool_id: &str) -> bool {
     matches!(
         tool_id,
         "file_read"
-            | "ls"
             | "glob"
             | "glob_search"
             | "content_search"
@@ -625,7 +624,6 @@ fn default_tool_destructive(tool_id: &str) -> bool {
             | "apply_patch"
             | "shell"
             | "process"
-            | "git_operations"
             | "cron_add"
             | "cron_remove"
             | "cron_update"

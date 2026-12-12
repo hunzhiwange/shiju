@@ -1,6 +1,7 @@
 //! Authorized executable catalogs and tool discovery.
 pub mod catalog;
 pub mod discovery;
+pub mod exposure;
 pub mod tool_search;
 pub use tool_types::{Tool, ToolCallResult, ToolRenderHint, ToolResult, ToolSpec};
 pub use tool_context::{ExecutedToolCall, ToolCallError};

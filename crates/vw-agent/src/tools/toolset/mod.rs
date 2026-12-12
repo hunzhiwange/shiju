@@ -184,16 +184,6 @@ let config = context.config.expect("full factory config");
         )) },
 ToolConstruction::CronRunsTool => { let config = context.config.expect("full factory config");
  Arc::new(CronRunsTool::new(config.clone())) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::GitOperationsTool => { let security = context.security;
-let workspace_dir = context.workspace_dir.expect("workspace");
- Arc::new(GitOperationsTool::new(security.clone(), workspace_dir.to_path_buf())) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::EnterWorktreeTool => {
- Arc::new(EnterWorktreeTool::new()) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ExitWorktreeTool => {
- Arc::new(ExitWorktreeTool::new()) },
 ToolConstruction::ImageAssetReadTool => {
  Arc::new(ImageAssetReadTool::new()) },
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,7 +1,6 @@
 use super::{
-    CreateThreadTool, ForkThreadTool, HandoffThreadTool, ListThreadsTool, ReadThreadTool,
-    SendMessageToThreadTool, SetThreadArchivedTool, SetThreadPinnedTool, SetThreadTitleTool,
-    WaitThreadsTool,
+    CreateThreadTool, ForkThreadTool, ListThreadsTool, ReadThreadTool, SendMessageToThreadTool,
+    SetThreadArchivedTool, SetThreadPinnedTool, SetThreadTitleTool, WaitThreadsTool,
 };
 use tool_types::Tool;
 use crate::session::runtime::{CreateSessionInput, SessionScope, create_session, load_session};
@@ -11,60 +10,6 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tempfile::TempDir;
 use vw_api_transport::id::TenantScope;
-
-#[tokio::test]
-async fn handoff_thread_rejects_unsupported_transfer() {
-    let project = TempDir::new().expect("project");
-    let scope = SessionScope::new(TenantScope::default(), project.path()).expect("scope");
-    let parent = create_session(CreateSessionInput {
-        scope: scope.clone(),
-        parent_id: None,
-        title: Some("Parent".into()),
-        permission: None,
-    })
-    .await
-    .expect("parent");
-    let child = crate::session::runtime::create_visible_task_session(CreateSessionInput {
-        scope: scope.clone(),
-        parent_id: Some(parent.info.id.clone()),
-        title: Some("Task".into()),
-        permission: None,
-    })
-    .await
-    .expect("child");
-    let tool = HandoffThreadTool::new(Some(parent.info.id.clone()), project.path().to_path_buf());
-    assert_eq!(tool.name(), "handoff_thread");
-    assert_eq!(tool.parameters_schema()["required"], json!(["thread_id"]));
-    let error =
-        tool.execute(json!({"thread_id": child.info.id})).await.expect_err("transfer unsupported");
-    assert!(error.to_string().contains("handoff_thread is unsupported"));
-    assert!(
-        tool.execute(json!({"thread_id": child.info.id, "destination_host_id": "remote"}))
-            .await
-            .is_err()
-    );
-    assert!(tool.execute(json!({"thread_id": ""})).await.is_err());
-    assert_eq!(
-        load_session(scope.clone(), &child.info.id).await.expect("unchanged").info.parent_id,
-        child.info.parent_id
-    );
-    assert_eq!(
-        crate::session::runtime::visible_tasks_for_parent(scope, &parent.info.id)
-            .await
-            .expect("tasks")
-            .len(),
-        1
-    );
-    let context = super::super::toolset::ToolRuntimeContext::new(
-        parent.info.id,
-        Some(project.path().to_string_lossy().into_owned()),
-    );
-    assert!(
-        super::super::toolset::tool_specs_for_context(&context)
-            .iter()
-            .any(|spec| spec.name == "handoff_thread")
-    );
-}
 
 #[tokio::test]
 async fn set_thread_pinned_round_trip_and_rejects_foreign_child() {

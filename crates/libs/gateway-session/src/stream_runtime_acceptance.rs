@@ -321,7 +321,7 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
     runtime.block_on(H::update_config(serde_json::json!({
         "agents": {
             "main": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["file_read"],"defaults":{"mcp":{"mode":"fixed","value":["selected"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]},
-            "reviewer": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["skill","file_read"],"defaults":{"mcp":{"mode":"fixed","value":["selected","offline"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]}
+            "reviewer": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["skill","file_read","tool_search"],"defaults":{"mcp":{"mode":"fixed","value":["selected","offline"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]}
         }
     }))).unwrap();
     for name in ["researcher", "coder", "explore"] {
@@ -333,13 +333,14 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
             }, "system_prompt":"NATIVE_DEFAULT_RULE", "skill_policy":"strict", "allowed_skills":["review"]}}
         }))).unwrap();
     }
-    for (name, allowed_tools, expects_mcp_search) in [
-        ("main", Some(vec!["file_read".into(), vw_api_chat::INHERIT_MCP_TOOLS.into()]), true),
-        ("reviewer", None, true),
-        ("reviewer", Some(vec!["file_read".into()]), false),
-        ("researcher", None, false),
-        ("coder", Some(vec!["skill".into(), "file_read".into(), "AgentTool".into()]), false),
-        ("explore", None, false),
+    for (name, allowed_tools, expects_mcp_search, direct_mcp) in [
+        ("main", Some(vec!["file_read".into(), "tool_search".into(), vw_api_chat::INHERIT_MCP_TOOLS.into()]), true, false),
+        ("main", Some(vec!["file_read".into(), vw_api_chat::INHERIT_MCP_TOOLS.into()]), false, true),
+        ("reviewer", None, true, false),
+        ("reviewer", Some(vec!["file_read".into()]), false, false),
+        ("researcher", None, false, false),
+        ("coder", Some(vec!["skill".into(), "file_read".into(), "AgentTool".into()]), false, false),
+        ("explore", None, false, false),
     ] {
         let session_id = format!("ses_defaults_{}", uuid::Uuid::new_v4());
         H::enqueue(vec![
@@ -395,7 +396,9 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
         } else {
             assert!(discovery.is_none(), "the request did not authorize MCP discovery");
         }
-        assert!(!captured[0].tool_specs.iter().any(|spec| spec.id.starts_with("mcp__")));
+        let mcp = captured[0].tool_specs.iter().filter(|spec| spec.id.starts_with("mcp__")).collect::<Vec<_>>();
+        assert_eq!(!mcp.is_empty(), direct_mcp);
+        assert!(mcp.iter().all(|spec| spec.id.starts_with("mcp__selected__")));
 
         let bodies = captured[0]
             .messages

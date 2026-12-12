@@ -58,8 +58,6 @@ test-support = ["dep:tempfile"]
 [dev-dependencies]
 tempfile = "3"
 agent-paths = { path = "../agent-paths" }
-tool-git = { path = "../tool-git" }
-git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
 acp-types = { path = "../acp-types" }
 agent-defaults = { path = "../agent-defaults" }
 permission-runtime = { path = "../permission-runtime" }

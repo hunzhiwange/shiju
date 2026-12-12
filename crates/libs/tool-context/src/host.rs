@@ -42,6 +42,9 @@ pub trait ContextHost: Clone + HostValue + 'static {
     fn permission_action(policy: &Self::EffectiveDefaults, permission: &str, aliases: &[String], pattern: &str) -> permission_types::Action;
     fn catalog_authorizes(catalog: &Self::ToolCatalogSnapshot, id: &str) -> bool;
     fn discovery_authorizes(discovery: &Self::ToolDiscoverySession, id: &str) -> bool;
+    fn discovery_deferred_builtin(_discovery: &Self::ToolDiscoverySession, _id: &str) -> bool {
+        false
+    }
     fn catalog_registry(catalog: &Self::ToolCatalogSnapshot) -> Vec<Box<dyn Tool>>;
     fn security_workspace(security: &Self::SecurityPolicy) -> PathBuf;
     fn image_scope_key(scope: &Self::ImageAssetScope) -> String;

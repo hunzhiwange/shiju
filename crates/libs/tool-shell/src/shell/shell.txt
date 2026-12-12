@@ -14,10 +14,10 @@ Security restrictions:
 - Dangerous commands require user confirmation.
 
 Recommended usage:
-- Use the glob/grep tools instead of `find`/`grep` commands.
-- Use the file_edit tool instead of `sed`/`awk` commands.
-- Use the file_read tool instead of `cat`/`head`/`tail` commands.
-- Use the file_write tool instead of `echo > file` commands.
+- Use Git commands for authorized repository operations. Leave managed worktree creation and removal to the gateway.
+- For path and content searches, use permitted commands such as `rg --files` and `rg -n`, or `find` and `grep` where available.
+- Use `file_read` to inspect files and `apply_patch` for focused edits. Shell output does not establish a file_read snapshot.
+- If a dedicated file tool is needed and not listed, look it up with `tool_search` when available. Read existing files with `file_read` before editing or overwriting them.
 
 Process sessions:
 - For ordinary commands, omit `yield_time_ms`. Bash waits up to 30000 ms for completion and returns as soon as the command exits. Set a shorter wait (250–30000 ms) only when intentionally returning early. The optional `timeout` sets the command's execution deadline.

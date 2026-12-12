@@ -509,11 +509,26 @@ impl<H: ContextHost> ToolUseContext<H> {
         self.tool_catalog.as_ref()
     }
 
-    pub fn tool_is_exposed(&self, id: &str) -> bool {
+    fn tool_is_authorized(&self, id: &str) -> bool {
         self.delegated_tool_is_allowed(id)
             && self.tool_catalog.as_ref().is_none_or(|catalog| H::catalog_authorizes(catalog, id))
             && self.tool_discovery.as_ref().is_none_or(|discovery| H::discovery_authorizes(discovery, id))
+    }
+
+    pub fn tool_is_exposed(&self, id: &str) -> bool {
+        self.tool_is_authorized(id)
             && self.tool_exposure_snapshot.as_ref().is_none_or(|ids| ids.contains(id))
+    }
+
+    /// Intersect the child's configured IDs with the parent's grants. A child gets
+    /// its own discovery session, never the parent's loaded IDs or execution snapshot.
+    pub fn tool_is_delegable(&self, id: &str) -> bool {
+        self.tool_is_authorized(id)
+            && (self.tool_exposure_snapshot.as_ref().is_none_or(|ids| ids.contains(id))
+                || (self.tool_is_exposed("tool_search")
+                    && self.tool_discovery.as_ref().is_some_and(|discovery| {
+                        H::discovery_deferred_builtin(discovery, id)
+                    })))
     }
 
     /// 返回当前会话是否启用了完全访问权限。

@@ -22,8 +22,12 @@ pub fn build_tool_instructions(tools_registry: &[Box<dyn Tool>]) -> String {
 pub fn build_tool_instructions_from_specs(
     tool_specs: &[tool_types::ToolSpec],
 ) -> String {
-    let discovery = tool_assembly::tool_search::ToolDiscoverySession::new(tool_specs.to_vec());
-    build_exposed_tool_instructions(&discovery.exposed_specs())
+    build_exposed_tool_instructions(&initial_tool_specs(tool_specs.to_vec()))
+}
+
+/// Static prompts describe the first request. Later requests use the turn's discovery session.
+pub fn initial_tool_specs(specs: Vec<tool_types::ToolSpec>) -> Vec<tool_types::ToolSpec> {
+    tool_assembly::exposure::static_prompt_specs(specs)
 }
 
 /// Render a request's already-authorized exposure snapshot without resetting it.

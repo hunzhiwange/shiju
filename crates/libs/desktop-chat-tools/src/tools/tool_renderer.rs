@@ -49,7 +49,7 @@ pub fn shared_tool_render_kind(raw: &str) -> Option<SharedToolRenderKind> {
         "skill" => SharedToolRenderKind::Skill,
         "workflow_node" => SharedToolRenderKind::Workflow,
         "AgentTool" | "Agent" | "browser" | "browser_open" | "open_browser_page"
-        | "enter_worktree" | "exit_worktree" | "task_complete" => SharedToolRenderKind::Advanced,
+        | "task_complete" => SharedToolRenderKind::Advanced,
         _ => SharedToolRenderKind::Text,
     })
 }

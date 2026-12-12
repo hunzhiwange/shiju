@@ -329,7 +329,6 @@ fn fresh_agents_settings_patch_preserves_builtin_role_boundaries() {
             "file_read",
             "glob",
             "grep",
-            "ls",
             "pdf_read",
             "web_fetch",
             "web_search_tool"

@@ -69,16 +69,12 @@ pub fn allowed_tool_ids_for_request_from_specs(
         .collect();
 
     if requested.contains(INHERIT_MCP_TOOLS) && !is_acp_request(options) {
-        // The request catalog already applies workspace, service and delegated permissions.
-        let mut has_deferred_mcp = false;
+        // The MCP wildcard selects server tools only. An explicit selection
+        // must independently grant the built-in search entry.
         for spec in specs.iter().filter(|spec| {
             spec.source == ToolSource::Mcp && (spec.exposure.is_direct() || spec.exposure.is_deferred())
         }) {
             allowed.insert(spec.id.clone());
-            has_deferred_mcp |= spec.exposure.is_deferred();
-        }
-        if has_deferred_mcp && specs.iter().any(|spec| spec.id == TOOL_SEARCH_ID) {
-            allowed.insert(TOOL_SEARCH_ID.to_string());
         }
     }
     allowed
@@ -92,6 +88,8 @@ pub(crate) fn workflow_allowed_tool_ids(
     permitted: impl Fn(&tools::ToolSpec) -> bool,
 ) -> Result<HashSet<String>, &'static str> {
     let mut allowed = allowed_tool_ids_for_request_from_specs(specs, options);
+    let search_allowed = allowed.contains(TOOL_SEARCH_ID)
+        && specs.iter().any(|spec| spec.id == TOOL_SEARCH_ID && spec.exposure.is_direct() && permitted(spec));
     for (key, source) in [("tool_ids", ToolSource::Builtin), ("mcp_tool_ids", ToolSource::Mcp)] {
         let Some(requested) = handoff.get(key).and_then(Value::as_array) else { continue };
         let mut selected = HashSet::new();
@@ -105,9 +103,6 @@ pub(crate) fn workflow_allowed_tool_ids(
             }).ok_or("workflow tool or MCP selection is unavailable in this scope")?;
             selected.insert(spec.id.clone());
             selected.extend(spec.aliases.iter().cloned());
-            if spec.exposure.is_deferred() && allowed.contains(TOOL_SEARCH_ID) {
-                selected.insert(TOOL_SEARCH_ID.into());
-            }
         }
         for spec in specs.iter().filter(|spec| spec.source == source) {
             if spec.id == "move_workflow_step" || selected.contains(&spec.id) {
@@ -122,10 +117,11 @@ pub(crate) fn workflow_allowed_tool_ids(
     if specs.iter().any(|spec| spec.id == "move_workflow_step" && !permitted(spec)) {
         allowed.remove("move_workflow_step");
     }
-    if specs.iter().any(|spec| spec.exposure.is_deferred() && allowed.contains(&spec.id))
-        && specs.iter().any(|spec| spec.id == TOOL_SEARCH_ID && permitted(spec))
-    {
+    // A workflow can narrow the selection, never restore a disabled search entry.
+    if search_allowed && specs.iter().any(|spec| spec.exposure.is_deferred() && allowed.contains(&spec.id)) {
         allowed.insert(TOOL_SEARCH_ID.into());
+    } else if !search_allowed {
+        allowed.remove(TOOL_SEARCH_ID);
     }
     Ok(allowed)
 }

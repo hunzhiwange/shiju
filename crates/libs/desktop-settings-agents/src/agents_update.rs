@@ -320,6 +320,9 @@ fn edit_allowed_tools(
     agent_key: &str,
     edit: impl FnOnce(&[String], &DelegateAgentSettingsEntry) -> Option<Vec<String>>,
 ) -> Task<Message> {
+    if agent_key == crate::acp::EMPLOYEE_ACP_PROFILE {
+        return Task::none();
+    }
     let available_tools = app.state.available_tools.clone();
     let live_mcp_tools = if agent_key == config_agent::SHIJU_BUTLER_AGENT_KEY {
         app.state
@@ -616,6 +619,15 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 | AgentsMessage::CatalogCardToggled(_)
         )
     {
+        return Task::none();
+    }
+    if matches!(&message,
+        AgentsMessage::SkillPolicyChanged(key, _)
+        | AgentsMessage::AllowedSkillToggled(key, _, _)
+        | AgentsMessage::AllowedSkillsSelectAll(key, _)
+        | AgentsMessage::AllowedSkillsInvertSelection(key, _)
+        if key == crate::acp::EMPLOYEE_ACP_PROFILE
+    ) {
         return Task::none();
     }
     let invert_skill_selection =
@@ -992,15 +1004,18 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
         }
         AgentsMessage::DetailTabSelected(tab_key) => {
             app.state.profile_icon_picker = false;
-            let acp_draft = app.state.profile_modal.as_ref().is_some_and(|draft| {
-                matches!(draft.runtime, config_agent_profile::AgentRuntime::Acp { .. })
+            let unsupported = app.state.profile_modal.as_ref().is_some_and(|draft| {
+                match tab_key.as_str() {
+                    AGENT_DETAIL_TOOLS_TAB => matches!(draft.runtime, config_agent_profile::AgentRuntime::Acp { .. }),
+                    AGENT_DETAIL_SKILLS_TAB | AGENT_DETAIL_MCP_TAB => draft.is_employee(),
+                    _ => false,
+                }
             });
-            app.state.active_detail_tab =
-                if acp_draft && tab_key == crate::state::AGENT_DETAIL_TOOLS_TAB {
-                    crate::state::AGENT_DETAIL_BASIC_TAB.to_string()
-                } else {
-                    tab_key
-                };
+            app.state.active_detail_tab = if unsupported {
+                AGENT_DETAIL_BASIC_TAB.to_string()
+            } else {
+                tab_key
+            };
             app.state.save_error = None;
             Task::none()
         }

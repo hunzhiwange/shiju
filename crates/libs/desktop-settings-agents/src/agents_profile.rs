@@ -44,6 +44,9 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 app.state.selected_agent = key;
                 app.state.active_detail_tab =
                     crate::state::AGENT_DETAIL_BASIC_TAB.to_string();
+                if draft.is_employee() {
+                    return refresh_model_source(app);
+                }
                 return Task::batch([
                     refresh_tools_task(app.access.clone(), app.client.clone()),
                     refresh_skill_catalog(app),
@@ -200,7 +203,11 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 return Task::none();
             };
             match message {
-                AgentsMessage::ProfileDefaultsChanged(value) => draft.defaults = value,
+                AgentsMessage::ProfileDefaultsChanged(value) => {
+                    if !draft.is_employee() {
+                        draft.defaults = value;
+                    }
+                }
                 AgentsMessage::ProfileModelChanged(value) => {
                     match &value {
                         config_agent_profile::AgentDefault::Fixed(model) => {

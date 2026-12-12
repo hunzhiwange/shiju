@@ -84,5 +84,14 @@ pub struct AgentDefaults {
     pub mcp: AgentDefault<Vec<String>>,
 }
 
+impl AgentDefaults {
+    /// 数字员工不继承本地技能或 MCP，也不能开启完全访问。
+    pub fn restrict_for_employee(&mut self) {
+        self.skills = AgentDefault::Fixed(Vec::new());
+        self.mcp = AgentDefault::Fixed(Vec::new());
+        self.full_access = false;
+    }
+}
+
 #[cfg(test)]
 mod agent_profile_tests;

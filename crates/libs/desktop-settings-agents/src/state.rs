@@ -49,6 +49,10 @@ pub struct DelegateAgentSettingsEntry {
 }
 
 impl DelegateAgentSettingsEntry {
+    pub(crate) fn is_employee(&self) -> bool {
+        self.key == crate::acp::EMPLOYEE_ACP_PROFILE
+    }
+
     pub(crate) fn runtime_is_fixed(&self) -> bool {
         self.key == config_agent::SHIJU_NATIVE_AGENT_KEY
             || acp_agent_registry::agent_registry::built_in_backend_for_profile(&self.key).is_some()
@@ -78,6 +82,11 @@ impl DelegateAgentSettingsEntry {
             None => AgentSettingsEntryKind::Custom,
         };
         let mut config = config.unwrap_or_else(|| default_agent_config_for_key(key));
+        if key == crate::acp::EMPLOYEE_ACP_PROFILE {
+            config.defaults.restrict_for_employee();
+            config.allowed_skills.clear();
+            config.allowed_tools.clear();
+        }
         if config.force_model_selection
             && config.has_complete_model_binding()
             && matches!(config.defaults.model, config_agent_profile::AgentDefault::Inherit)
@@ -255,7 +264,7 @@ pub fn apply_default_allowed_tools(
     }
 
     for entry in entries {
-        if !entry.role_controls_locked && entry.allowed_tools.is_empty() {
+        if !entry.is_employee() && !entry.role_controls_locked && entry.allowed_tools.is_empty() {
             let defaults = available_tools
                 .iter()
                 .filter(|tool| {

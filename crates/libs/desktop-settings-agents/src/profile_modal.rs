@@ -63,8 +63,8 @@ fn profile_form<'a>(
             Some(detail_tab(label("基础参数"), crate::state::AGENT_DETAIL_BASIC_TAB)),
             Some(detail_tab(label("系统提示词"), crate::state::AGENT_DETAIL_IDENTITY_TAB)),
             native.then(|| detail_tab(label("工具"), crate::state::AGENT_DETAIL_TOOLS_TAB)),
-            Some(detail_tab(label("技能"), crate::state::AGENT_DETAIL_SKILLS_TAB)),
-            Some(detail_tab("MCP", crate::state::AGENT_DETAIL_MCP_TAB)),
+            (!draft.is_employee()).then(|| detail_tab(label("技能"), crate::state::AGENT_DETAIL_SKILLS_TAB)),
+            (!draft.is_employee()).then(|| detail_tab("MCP", crate::state::AGENT_DETAIL_MCP_TAB)),
         ]
         .into_iter()
         .flatten(),
@@ -190,7 +190,7 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
                     entry,
                 )
             }
-            crate::state::AGENT_DETAIL_SKILLS_TAB => crate::skills::view(
+            crate::state::AGENT_DETAIL_SKILLS_TAB if !entry.is_employee() => crate::skills::view(
                 crate::skills::Input {
                     locale: input.locale,
                     theme: input.theme,
@@ -204,7 +204,7 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
                 },
                 entry,
             ),
-            crate::state::AGENT_DETAIL_MCP_TAB => crate::mcp::view(
+            crate::state::AGENT_DETAIL_MCP_TAB if !entry.is_employee() => crate::mcp::view(
                 crate::mcp::Input {
                     help: input.help,
                     locale: input.locale,

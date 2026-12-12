@@ -315,6 +315,31 @@ fn agent_runtime_creation_reloaded_profiles_follow_runtime_policy() {
 }
 
 #[test]
+fn employee_profile_rejects_external_tabs_and_access_changes() {
+    use crate::state::{AGENT_DETAIL_BASIC_TAB, AGENT_DETAIL_MCP_TAB, AGENT_DETAIL_SKILLS_TAB};
+    let mut app = ProfileFixture::default();
+    app.agents_settings.config_ready = true;
+    let key = crate::acp::EMPLOYEE_ACP_PROFILE;
+    let mut entry = crate::state::DelegateAgentSettingsEntry::from_config(key, None);
+    entry.runtime = config_agent_profile::AgentRuntime::Acp {
+        backend: crate::acp::EMPLOYEE_ACP_BACKEND.into(),
+    };
+    app.agents_settings.entries.push(entry);
+    dispatch(&mut app, AgentsMessage::ProfileOpen(key.into()));
+    for tab in [AGENT_DETAIL_MCP_TAB, AGENT_DETAIL_SKILLS_TAB] {
+        dispatch(&mut app, AgentsMessage::DetailTabSelected(tab.into()));
+        assert_eq!(app.agents_settings.active_detail_tab, AGENT_DETAIL_BASIC_TAB);
+    }
+    let mut defaults = config_agent_profile::AgentDefaults::default();
+    defaults.full_access = true;
+    dispatch(&mut app, AgentsMessage::ProfileDefaultsChanged(defaults));
+    let draft = app.agents_settings.profile_modal.as_ref().unwrap();
+    assert!(!draft.defaults.full_access);
+    assert_eq!(draft.defaults.skills, config_agent_profile::AgentDefault::Fixed(vec![]));
+    assert_eq!(draft.defaults.mcp, config_agent_profile::AgentDefault::Fixed(vec![]));
+}
+
+#[test]
 fn agent_runtime_visibility_switch_closes_and_rejects_tools_tab_without_clearing_values() {
     use crate::state::{AGENT_DETAIL_BASIC_TAB, AGENT_DETAIL_TOOLS_TAB};
     let mut app = runtime_creation_draft();

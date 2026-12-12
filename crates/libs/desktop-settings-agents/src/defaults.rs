@@ -238,6 +238,9 @@ pub fn view<'a>(
     } else {
         settings_responsive_row(model_label, "", model_control)
     };
+    if draft.is_employee() {
+        return settings_group_card(column![model]).padding([14, 0]).into();
+    }
     let permission = settings_responsive_row(label("权限"), "", move || {
         checkbox(defaults.full_access)
             .label(label("完全访问权限"))

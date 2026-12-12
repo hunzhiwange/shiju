@@ -51,3 +51,37 @@ async fn agent_config_cleanup_full_access_session_state_preserves_explicit_false
     assert!(!crate::binding_store::resolve_full_access_scoped(home.path().to_path_buf(), session_store::ui_store::current_tenant_scope(), &project, "off", None, false).await.unwrap());
     assert!(!crate::binding_store::resolve_full_access_scoped(home.path().to_path_buf(), session_store::ui_store::current_tenant_scope(), "other-project", "new", None, false).await.unwrap());
 }
+
+#[tokio::test]
+async fn employee_binding_ignores_legacy_extensions_and_full_access() {
+    use crate::binding_store::{SessionSettings, confirmed_full_access, resolve_full_access_scoped};
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().to_path_buf();
+    let tenant = session_store::ui_store::current_tenant_scope();
+    let definition = AgentDefinitionConfig {
+        runtime: config_agent_profile::AgentRuntime::Acp { backend: "employee-acp".into() },
+        defaults: AgentDefaults {
+            full_access: true,
+            skills: AgentDefault::Fixed(vec!["legacy".into()]),
+            mcp: AgentDefault::Fixed(vec!["external".into()]),
+            ..Default::default()
+        },
+        allowed_tools: vec!["mcp__external__read".into()],
+        allowed_skills: vec!["legacy".into()],
+        ..Default::default()
+    };
+    let binding = AgentBinding::from_definition("acp-employee-acp".into(), &definition);
+    SessionSettings { binding: Some(binding), full_access: Some(true) }
+        .save(path.clone(), tenant.clone(), "project", "employee").await.unwrap();
+    let settings = SessionSettings::load(path.clone(), tenant.clone(), "project", "employee")
+        .await.unwrap();
+    assert_eq!(settings.full_access, Some(false));
+    let binding = settings.binding.unwrap();
+    assert!(!binding.defaults.full_access);
+    assert!(binding.allowed_tools.is_empty() && binding.allowed_skills.is_empty());
+    assert_eq!(binding.defaults.skills, AgentDefault::Fixed(vec![]));
+    assert_eq!(binding.defaults.mcp, AgentDefault::Fixed(vec![]));
+    assert!(!confirmed_full_access(path.clone(), tenant.clone(), "project", "employee").await.unwrap());
+    assert!(!resolve_full_access_scoped(path, tenant, "project", "employee", Some(true), true)
+        .await.unwrap());
+}

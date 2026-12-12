@@ -123,9 +123,14 @@ pub async fn prepare_with_employee<H: AdmissionHost>(
         provisional.validate_employee_selection(requested_target)?;
         None
     };
-    let mcp = H::mcp(workspace, &provisional.runtime).await?;
+    let (mcp, skills) = if provisional.is_employee() {
+        definition.defaults.restrict_for_employee();
+        (Default::default(), Default::default())
+    } else {
+        (H::mcp(workspace, &provisional.runtime).await?, H::skills(workspace, &config))
+    };
     let context = DefaultsContext {
-        skills: H::skills(workspace, &config),
+        skills,
         mcp,
         permission_ceiling: H::permission_ceiling(&agent).await?,
     };

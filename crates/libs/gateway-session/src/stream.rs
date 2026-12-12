@@ -1302,6 +1302,14 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         if content.as_str().is_none_or(|text| text.trim().is_empty()) {
             return Err(invalid_text());
         }
+        // Employee chat has no local tool, skill or MCP selection.
+        body.allowed_tools = Some(Vec::new());
+        body.acp_allowed_tools = Some(Vec::new());
+        if let Some(options) = body.options.as_mut().and_then(Value::as_object_mut) {
+            for key in ["tool_ids", "skill_ids", "mcp_tool_ids"] {
+                options.remove(key);
+            }
+        }
         // The product owns model selection for employee chat.
         body.model = None;
         body.reasoning_effort = None;

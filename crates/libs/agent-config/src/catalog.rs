@@ -32,6 +32,7 @@ pub fn merged_agent_catalog(
             entry.model.clear();
             entry.force_model_selection = false;
             entry.defaults = Default::default();
+            entry.defaults.restrict_for_employee();
             entry.allowed_tools.clear();
             entry.allowed_skills.clear();
             if entry.label.as_deref() == Some("数字员工") {

@@ -28,7 +28,7 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
         let observer: Arc<dyn Observer> =
             Arc::from(observability::create_observer(&config.observability));
         let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-            Arc::from(runtime::create_runtime(&config.runtime)?);
+            runtime::create_runtime(&config.security.sandbox);
         let security = Arc::new(SecurityPolicy::from_configs(
             &config.autonomy,
             &config.security,
@@ -67,7 +67,6 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             provider_api_url: config.api_url.clone(),
             vibewindow_dir: config.config_path.parent().map(std::path::PathBuf::from),
             secrets_encrypt: config.secrets.encrypt,
-            reasoning_enabled: config.runtime.reasoning_enabled,
             reasoning_level: config.effective_provider_reasoning_level(),
             custom_provider_api_mode: config.provider_api.map(|mode| mode.as_compatible_mode()),
             model_support_vision: config.model_support_vision,

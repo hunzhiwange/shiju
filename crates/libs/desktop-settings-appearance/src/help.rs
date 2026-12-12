@@ -138,27 +138,6 @@ const MEMORY_HELP: &str = r#"记忆系统说明
 - 需要按场景使用不同嵌入模型时，先在"嵌入路由"中定义路由，再在此处用 hint:模式名 引用。
 "#;
 
-const RUNTIME_HELP: &str = r#"运行时配置说明
-
-一、作用
-- 本页控制代理执行环境的类型，以及 Docker / WASM 的资源与安全边界。
-- 运行时配置直接决定工具隔离能力、性能成本和可访问资源范围。
-
-二、主要区域
-1) 运行时类型
-- 在 native、docker、wasm 之间选择执行环境。
-2) Docker 配置
-- 管理镜像、网络、内存、CPU、只读根文件系统和工作区挂载。
-3) WASM 配置
-- 管理工具目录、燃料、内存、模块大小和宿主安全策略。
-4) 推理覆盖
-- 覆盖 reasoning_enabled / reasoning_level 等运行时提示。
-
-三、建议
-- 对高风险工具优先使用 docker 或 wasm，并显式收紧读写范围。
-- 修改 runtime kind 后，最好回归一次关键工具链路。
-"#;
-
 const TUNNEL_HELP: &str = r#"隧道配置说明
 
 一、作用
@@ -300,7 +279,6 @@ fn help_content(tab: SystemTab) -> Option<(&'static str, &'static str)> {
         SystemTab::Agents => Some(("对话流配置帮助", DIALOGUE_FLOW_HELP)),
         SystemTab::Channels => Some(("通道配置帮助", CHANNELS_HELP)),
         SystemTab::Memory => Some(("记忆系统帮助", MEMORY_HELP)),
-        SystemTab::Runtime => Some(("运行时配置帮助", RUNTIME_HELP)),
         SystemTab::Tunnel => Some(("隧道配置帮助", TUNNEL_HELP)),
         SystemTab::Hooks => Some(("钩子配置帮助", HOOKS_HELP)),
         SystemTab::WebSearch => Some(("网页搜索帮助", WEB_SEARCH_HELP)),

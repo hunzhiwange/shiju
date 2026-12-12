@@ -41,7 +41,6 @@ mod query_classification;
 mod quick_messages;
 mod reliability;
 pub(crate) mod routing_persistence;
-mod runtime;
 mod scheduler;
 mod security;
 mod sessions;
@@ -146,10 +145,6 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
             &mut app.skills_settings,
             save_error,
         ),
-        "runtime" => desktop_settings_runtime::save_feedback::runtime_saved(
-            &mut app.runtime_settings,
-            save_error,
-        ),
         "model_routes" => desktop_settings_providers::save_feedback::model_routes_saved(
             &mut app.model_routes_settings.save_error,
             raw_error,
@@ -226,9 +221,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             "query_classification_settings",
             query_classification::update,
         ),
-        SettingsRoute::Runtime(message) => {
-            update_config_panel(app, message, "runtime_settings", runtime::update)
-        }
         SettingsRoute::Browser(message) => {
             update_config_panel(app, message, "browser_settings", browser::update)
         }
@@ -334,5 +326,3 @@ pub(crate) use messages::GatewayMessage;
 pub(crate) use messages::HooksMessage;
 #[cfg(test)]
 pub(crate) use messages::MemoryMessage;
-#[cfg(test)]
-pub(crate) use messages::RuntimeMessage;

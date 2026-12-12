@@ -62,11 +62,6 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
         &["dialogue flow", "permission", "时间线", "推理摘要", "reasoning summary", "edit patch"],
     ),
     SettingsTabDescriptor::new(
-        AgentConfigTab::Runtime,
-        "运行时",
-        &["runtime", "native", "docker", "wasm", "隔离", "工作区挂载"],
-    ),
-    SettingsTabDescriptor::new(
         AgentConfigTab::Acp,
         "ACP",
         &[
@@ -136,7 +131,6 @@ fn tab_help(app: &App, tab: AgentConfigTab, label: &'static str) -> Option<Eleme
     let description = match tab {
         AgentConfigTab::DialogueFlow => "配置时间线中的推理摘要、工具展开和跟进行为。",
         AgentConfigTab::QuickMessages => "配置聊天输入框上方的常用消息、摘要接力与 Git 动作。",
-        AgentConfigTab::Runtime => "配置 native、docker 执行环境及推理覆盖项。",
         AgentConfigTab::Reliability => {
             "统一配置 provider 重试、频道重连退避和调度重试策略。"
         }
@@ -145,9 +139,6 @@ fn tab_help(app: &App, tab: AgentConfigTab, label: &'static str) -> Option<Eleme
     let summary = tab_description(app, label, description);
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let details = match tab {
-        AgentConfigTab::Runtime => Some(SettingsMessage::SystemHelpOpen(
-            super::system_settings::SystemTab::Runtime,
-        )),
         AgentConfigTab::Reliability => Some(SettingsMessage::ReliabilityHelpOpen),
         _ => None,
     };
@@ -282,13 +273,6 @@ fn tab_content<'a>(
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .height(Length::Fill)
         .into(),
-        AgentConfigTab::Runtime => scrollable(
-            container(crate::app::components::system_settings_runtime::embedded_view(app))
-                .padding(form_padding),
-        )
-        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-        .height(Length::Fill)
-        .into(),
         AgentConfigTab::Acp => crate::app::components::system_settings_acp::view(app),
         AgentConfigTab::Mcp => scrollable(
             container(crate::app::components::system_settings_mcp::view(app))
@@ -361,7 +345,6 @@ fn tab_save_error(app: &App, tab: AgentConfigTab) -> Option<&str> {
             None
         }
         AgentConfigTab::Agents => app.agents_settings.save_error.as_deref(),
-        AgentConfigTab::Runtime => app.runtime_settings.save_error.as_deref(),
         AgentConfigTab::Acp if app.acp_settings.loading => None,
         AgentConfigTab::Acp => app.acp_settings.save_error.as_deref(),
         AgentConfigTab::Reliability => app.reliability_settings.save_error.as_deref(),

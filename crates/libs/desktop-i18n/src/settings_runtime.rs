@@ -27,9 +27,6 @@ pub fn validation_error(locale: DesktopLocale, raw: &str) -> String {
         "列表项不能为空" => i18n.__(raw).to_owned(),
         "要删除的列表项不存在" => i18n.__(raw).to_owned(),
         "connect_timeout_secs 必须是整数秒或留空" => i18n.__(raw).to_owned(),
-        "reasoning_level 仅支持 minimal / low / medium / high / xhigh" => {
-            i18n.__(raw).to_owned()
-        }
         "Docker 内存限制 必须是非负整数" => i18n.__(raw).to_owned(),
         "Docker 内存限制 必须是数字" => i18n.__(raw).to_owned(),
         "Docker 内存限制 必须大于 0" => i18n.__(raw).to_owned(),

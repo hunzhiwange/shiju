@@ -184,7 +184,7 @@ async fn serve_gateway(
     let temperature = config.default_temperature;
     let mem = initialize_gateway_memory(&config).await;
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-        Arc::from(agent_runtime::create_runtime(&config.runtime)?);
+        agent_runtime::create_runtime(&config.security.sandbox);
     let security = Arc::new(SecurityPolicy::from_configs(
         &config.autonomy,
         &config.security,

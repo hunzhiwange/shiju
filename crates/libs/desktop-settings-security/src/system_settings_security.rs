@@ -6,7 +6,7 @@
 //! # 主要功能
 //!
 //! - **沙箱配置**：启用或关闭 Docker 沙箱
-//! - **资源限制**：显示 Docker 沙箱的资源配置入口说明
+//! - **资源限制**：设置 Docker 沙箱的内存上限与 CPU 配额
 //! - **审计日志**：配置审计日志的开启、路径、大小限制和签名
 //! - **系统调用异常检测**：监控系统调用行为，检测异常活动
 //!
@@ -65,7 +65,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         bash_bool_row(
             app,
             security_text(locale, "危险 Shell 结构"),
-            security_text(locale, "检查危险的 Shell 组合结构。"),
+            security_text(locale, "未允许危险 Shell 结构时，echo $HOME 这样的未加引号变量展开会被拒绝，因为实际参数要到执行时才能确定。"),
             s.bash.policy.unsafe_shell_patterns,
             policy_items_active,
             |v| Message::SecurityBashPolicyCheckToggled(P::UnsafeShellPatterns, v)
@@ -74,7 +74,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         bash_bool_row(
             app,
             security_text(locale, "命令规则"),
-            security_text(locale, "应用允许命令与规则引擎约束。"),
+            security_text(locale, "对照允许命令和权限规则检查命令。例如允许列表只有 echo 时，pwd 会被拒绝。"),
             s.bash.policy.command_rules,
             policy_items_active,
             |v| Message::SecurityBashPolicyCheckToggled(P::CommandRules, v)
@@ -83,7 +83,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         bash_bool_row(
             app,
             security_text(locale, "工作区路径"),
-            security_text(locale, "限制命令访问工作区外路径。"),
+            security_text(locale, "启用仅限工作区后，命令访问许可范围外的路径会被拒绝，例如 cat ../notes.txt 指向未授权的上级目录时。"),
             s.bash.policy.workspace_paths,
             policy_items_active,
             |v| Message::SecurityBashPolicyCheckToggled(P::WorkspacePaths, v)
@@ -92,7 +92,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         bash_bool_row(
             app,
             security_text(locale, "禁止路径"),
-            security_text(locale, "检查明确禁止访问的路径。"),
+            security_text(locale, "命令参数指向禁止路径时会被拒绝。例如禁止列表含 /etc 时，cat /etc/hosts 会被拦截。"),
             s.bash.policy.forbidden_paths,
             policy_items_active,
             |v| Message::SecurityBashPolicyCheckToggled(P::ForbiddenPaths, v)
@@ -101,7 +101,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         bash_bool_row(
             app,
             security_text(locale, "风险等级"),
-            security_text(locale, "应用高、中风险命令策略。"),
+            security_text(locale, "git push 属于中风险，在监督模式开启中风险审批时需批准。rm 属于高风险，开启高风险阻断时会被拒绝。"),
             s.bash.policy.risk,
             policy_items_active,
             |v| Message::SecurityBashPolicyCheckToggled(P::Risk, v)
@@ -110,7 +110,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         bash_bool_row(
             app,
             security_text(locale, "重定向"),
-            security_text(locale, "检查 Shell 输入输出重定向。"),
+            security_text(locale, "按重定向策略处理命令。例如 echo ok 2>&1 在阻止模式下被拒绝，剥离模式会移除支持的重定向，允许模式会保留它。"),
             s.bash.policy.redirects,
             policy_items_active,
             |v| Message::SecurityBashPolicyCheckToggled(P::Redirects, v)
@@ -145,137 +145,137 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         settings_divider(),
         validator_row!(
             security_text(locale, "空命令"),
-            security_text(locale, "拒绝空白或空命令。"),
+            security_text(locale, "命令为空或只有空格时会被拒绝。例如 Shell 工具收到三个空格时，没有可执行的程序。"),
             empty_command,
             EmptyCommand
         ),
         settings_divider(),
-        validator_row!("Heredoc", security_text(locale, "检查 heredoc 结构。"), heredoc, Heredoc),
+        validator_row!("Heredoc", security_text(locale, "未加引号的结束标记（如 cat <<EOF）允许正文展开变量，因而会被阻止。cat <<'EOF' 使用字面正文。"), heredoc, Heredoc),
         settings_divider(),
         validator_row!(
             "Git commit",
-            security_text(locale, "检查 Git 提交命令结构。"),
+            security_text(locale, "检查 git commit -m 的提交说明。例如 git commit -m \"$(date)\" 会被拦截。普通提交说明可通过此项。git push 的审批由风险策略控制。"),
             git_commit,
             GitCommit
         ),
         settings_divider(),
-        validator_row!("jq", security_text(locale, "检查 jq 命令结构。"), jq, Jq),
+        validator_row!("jq", security_text(locale, "jq 命令含 import、def 或 modulemeta 时会被拒绝，例如 jq 'def f: .; f'。普通字段查询如 jq '.name' 可通过此项。"), jq, Jq),
         settings_divider(),
         validator_row!(
             security_text(locale, "Shell 元字符"),
-            security_text(locale, "检查敏感 Shell 元字符。"),
+            security_text(locale, "拒绝以 eval、exec、source 或点命令开头的调用，例如 eval 'echo ok'。出现 ;; 等 case 分隔符也会触发。"),
             metacharacters,
             Metacharacters
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "危险变量"),
-            security_text(locale, "检查危险变量引用。"),
+            security_text(locale, "引用 $ENV 或修改 IFS 会被阻止。读取 $SHLVL 或 $SECONDS 会产生警告，因为它们可用于探测 Shell 环境。"),
             dangerous_vars,
             DangerousVars
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "命令替换"),
-            security_text(locale, "检查命令替换结构。"),
+            security_text(locale, "echo $(date) 会先执行内层命令。此项也检查反引号和进程替换，严格检查时阻止，宽松检查时警告。"),
             substitution,
             Substitution
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "语法重定向"),
-            security_text(locale, "检查重定向语法。"),
+            security_text(locale, "重定向指向 /etc/ 等敏感目录时会被阻止。普通覆盖写入如 > out.txt 或文件描述符复制如 2>&1 会产生警告。"),
             redirection,
             Redirection
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "换行注入"),
-            security_text(locale, "检查命令换行注入。"),
+            security_text(locale, "引号外的实际换行或回车会被阻止。例如一次调用分两行提交 pwd 和 date 时会触发，可拆成两次调用。"),
             newline_injection,
             NewlineInjection
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "IFS 注入"),
-            security_text(locale, "检查 IFS 注入。"),
+            security_text(locale, "命令中出现 IFS=、$IFS 或 ${IFS} 会被阻止。这些写法可修改或引用 Shell 用来拆分参数的分隔符。"),
             ifs_injection,
             IfsInjection
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "进程环境"),
-            security_text(locale, "检查 /proc 环境访问。"),
+            security_text(locale, "命令中出现 /proc/self/environ 或 /proc/数字/environ 等进程环境路径时会被阻止，因为这些文件可能包含凭据。"),
             proc_environ,
             ProcEnviron
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "异常命令"),
-            security_text(locale, "检查格式异常的命令。"),
+            security_text(locale, "解析器只能识别部分命令，或无法拆出任何参数时会拒绝执行。例如 echo 后的引号没有闭合。"),
             malformed,
             Malformed
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "混淆参数"),
-            security_text(locale, "检查混淆命令参数。"),
+            security_text(locale, "用引号拼接来隐藏选项时会被阻止。例如 echo ''-n 会把空引号与选项连在一起。"),
             obfuscated_flags,
             ObfuscatedFlags
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "反斜杠"),
-            security_text(locale, "检查可疑反斜杠。"),
+            security_text(locale, "反斜杠转义空格、制表符、换行或某些操作符时会被阻止。例如 echo a\\ b 中的空格被转义。"),
             backslash,
             Backslash
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "花括号扩展"),
-            security_text(locale, "检查花括号扩展。"),
+            security_text(locale, "echo {a,b} 或 echo {1..3} 会展开成多个参数。开启后，检测到这类列表或数字范围就会阻止执行。"),
             brace_expansion,
             BraceExpansion
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "Unicode 空白"),
-            security_text(locale, "检查 Unicode 空白字符。"),
+            security_text(locale, "从网页复制命令时，参数之间可能混入不换行空格（U+00A0）或全角空格（U+3000）。检测到这些字符会拒绝执行。"),
             unicode_whitespace,
             UnicodeWhitespace
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "哈希注释"),
-            security_text(locale, "检查哈希注释结构。"),
+            security_text(locale, "单词中间出现未加引号的井号会被阻止，例如 echo a#b。引号内的井号如 echo '#tag' 可通过此项。"),
             hash_comment,
             HashComment
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "注释引号同步"),
-            security_text(locale, "检查注释与引号状态不同步。"),
+            security_text(locale, "同一命令既含井号又有未配对的引号时会被阻止。例如注释文字中只有一个双引号，可能让解析器误判命令边界。"),
             comment_quote_desync,
             CommentQuoteDesync
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "引号内换行"),
-            security_text(locale, "拒绝引号内换行；默认关闭以支持多行提交消息。"),
+            security_text(locale, "引号中的文字跨行时会被阻止，例如把 git commit -m 的提交说明写成两行。默认关闭，以支持多行说明。"),
             quoted_newline,
             QuotedNewline
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "Zsh 危险结构"),
-            security_text(locale, "检查 Zsh 危险结构。"),
+            security_text(locale, "检测到 Zsh 特有的扩展写法时会阻止执行，例如 echo =ls 中的 =ls 会被 Zsh 展开为命令路径。"),
             zsh_dangerous,
             ZshDangerous
         ),
         settings_divider(),
         validator_row!(
             security_text(locale, "控制字符"),
-            security_text(locale, "检查命令中的控制字符。"),
+            security_text(locale, "命令文本含隐藏控制字符时会被阻止，例如粘贴时带入的 DEL（U+007F）。删除该字符后可重新提交。"),
             control_chars,
             ControlChars
         ),
@@ -283,11 +283,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
     .spacing(0);
     let sandbox_enabled_row = bool_row(
         "Docker",
-        if s.sandbox_enabled {
-            security_text(locale, "Docker 沙箱的内存和 CPU 配额可在「运行时 → Docker 配置」中调整。")
-        } else {
-            ""
-        },
+        "",
         s.sandbox_enabled,
         security_text(locale, "开启"),
         Message::SecuritySandboxEnabledChanged,
@@ -457,35 +453,73 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
                 security_text(locale, "Bash 安全检查"),
                 security_text(
                     locale,
-                    "优先级为总开关 → 分组开关 → 单项开关；关闭父级不会改写已保存的子项。"
+                    "执行 Shell 工具前，只有总开关、分组和单项都开启的检查才生效。普通命令如 pwd 可通过检查。完全访问会绕过这些检查，关闭父级会保留子项设置。"
                 )
             ),
             settings_group_card(bash_security_row),
             settings_group_heading_with_help(
                 app,
                 security_text(locale, "策略检查"),
-                security_text(locale, "命令、路径、风险与重定向策略。")
+                security_text(locale, "执行前检查命令权限、路径、风险和重定向。例如 git push 属于中风险，监督模式开启中风险审批时需要批准。关闭本组会停用下列策略。")
             ),
             settings_group_card(policy_rows),
             settings_group_heading_with_help(
                 app,
                 security_text(locale, "Shell 语法检测"),
-                security_text(locale, "按 validator 独立控制 Shell 语法检查。")
+                security_text(locale, "逐项检查命令文本。例如花括号扩展检查会阻止 echo {a,b}。阻断会停止执行，警告提示风险，同一命令可能触发多项检查。")
             ),
             settings_group_card(validator_rows),
         ]
         .spacing(16)
         .into(),
-        SecuritySettingsTab::SandboxAndResources => column![
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "沙箱"),
-                security_text(locale, "在 Docker 容器中执行 Shell 命令。Docker 不可用时，命令会报错。")
-            ),
-            settings_group_card(sandbox_enabled_row),
-        ]
-        .spacing(16)
-        .into(),
+        SecuritySettingsTab::SandboxAndResources => {
+            let mut section = column![
+                settings_group_heading_with_help(
+                    app,
+                    security_text(locale, "沙箱"),
+                    security_text(locale, "在 Docker 容器中执行 Shell 命令。Docker 不可用时，命令会报错。"),
+                ),
+                settings_group_card(sandbox_enabled_row),
+            ].spacing(16);
+            if s.sandbox_enabled {
+                let roots = SecurityListKind::DockerWorkspaceRoots;
+                section = section.push(settings_group_heading_with_help(
+                    app, security_text(locale, "Docker 配置"),
+                    security_text(locale, "Shell 沙箱容器禁用网络。"),
+                )).push(settings_group_card(column![
+                    text_row(app, security_text(locale, "镜像 (image)"), security_text(locale, "默认执行镜像。"),
+                        "alpine:3.20", &s.docker.image, Message::DockerImageChanged),
+                    settings_divider(),
+                    bool_row(security_text(locale, "只读根文件系统 (read_only_rootfs)"), "",
+                        s.docker.read_only_rootfs, security_text(locale, "启用"), Message::DockerReadOnlyChanged),
+                    settings_divider(),
+                    bool_row(security_text(locale, "挂载工作区 (mount_workspace)"), "",
+                        s.docker.mount_workspace, security_text(locale, "启用"), Message::DockerMountChanged),
+                    settings_divider(),
+                    list_editor(app, roots, security_text(locale, "允许的工作区根目录 (allowed_workspace_roots)"),
+                        security_text(locale, "仅放行明确需要挂载的根目录。"), security_text(locale, "输入路径"),
+                        s.list(roots), s.list_editor.draft(roots), s.list_editor.pending_remove_index(roots)),
+                ].spacing(0)));
+                section = section.push(settings_group_heading_with_help(
+                    app,
+                    security_text(locale, "资源限制"),
+                    security_text(locale, "内存上限和 CPU 配额适用于每个 Shell 沙箱容器。"),
+                )).push(settings_group_card(column![
+                    text_row(
+                        app, security_text(locale, "内存上限（MB）"),
+                        security_text(locale, "留空表示不限制。"), security_text(locale, "留空表示不限制"),
+                        &s.docker_memory_mb, Message::DockerMemoryLimitChanged,
+                    ),
+                    settings_divider(),
+                    text_row(
+                        app, security_text(locale, "CPU 配额（核）"),
+                        security_text(locale, "例如 1 / 1.5 / 2。"), security_text(locale, "留空表示不限制"),
+                        &s.docker_cpu_limit, Message::DockerCpuLimitChanged,
+                    ),
+                ].spacing(0)));
+            }
+            section.into()
+        }
         SecuritySettingsTab::Audit => column![
             settings_group_heading_with_help(
                 app,

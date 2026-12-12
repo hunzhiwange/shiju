@@ -193,7 +193,6 @@ pub mod system_settings_reliability;
 pub mod system_settings_multimodal;
 
 /// 配置 runtime 类型以及 Docker/WASM 执行环境参数。
-pub mod system_settings_runtime;
 
 /// 通过内部标签统一展示网页搜索、HTTP 请求与浏览器配置。
 pub mod system_settings_network;

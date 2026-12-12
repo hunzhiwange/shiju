@@ -112,7 +112,7 @@ pub async fn run_channels(
     let observer: Arc<dyn Observer> =
         Arc::from(observability::create_observer(&config.observability));
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-        Arc::from(agent_runtime::create_runtime(&config.runtime)?);
+        agent_runtime::create_runtime(&config.security.sandbox);
     let security = Arc::new(SecurityPolicy::from_configs(
         &config.autonomy,
         &config.security,
@@ -280,7 +280,6 @@ pub fn build_provider_runtime_options(
         provider_api_url: config.api_url.clone(),
         vibewindow_dir: Some(config.workspace_dir.clone()),
         secrets_encrypt: config.secrets.encrypt,
-        reasoning_enabled: config.runtime.reasoning_enabled,
         reasoning_level: config.effective_provider_reasoning_level(),
         custom_provider_api_mode: config.provider_api.map(|mode| mode.as_compatible_mode()),
         max_tokens_override: None,

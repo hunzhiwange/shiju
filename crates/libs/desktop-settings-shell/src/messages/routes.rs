@@ -19,7 +19,6 @@ pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     Storage(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     ModelRoutes(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     QueryClassification(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    Runtime(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     Browser(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     WebSearch(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     HttpRequest(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
@@ -99,7 +98,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
             message @ SettingsMessage::Storage(_) => SettingsRoute::Storage(message),
             message @ SettingsMessage::ModelRoutes(_) => SettingsRoute::ModelRoutes(message),
             message @ SettingsMessage::QueryClassification(_) => SettingsRoute::QueryClassification(message),
-            message @ SettingsMessage::Runtime(_) => SettingsRoute::Runtime(message),
             message @ SettingsMessage::Browser(_) => SettingsRoute::Browser(message),
             message @ SettingsMessage::WebSearch(_) => SettingsRoute::WebSearch(message),
             message @ SettingsMessage::HttpRequest(_) => SettingsRoute::HttpRequest(message),
@@ -367,6 +365,11 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SecurityListRemoveRequested(_, _)
         | SettingsMessage::SecurityListRemoveConfirmed(_, _)
         | SettingsMessage::SecurityListRemoveCanceled
+        | SettingsMessage::SecurityDockerImageChanged(_)
+        | SettingsMessage::SecurityDockerReadOnlyChanged(_)
+        | SettingsMessage::SecurityDockerMountChanged(_)
+        | SettingsMessage::SecurityDockerMemoryLimitChanged(_)
+        | SettingsMessage::SecurityDockerCpuLimitChanged(_)
         | SettingsMessage::SecuritySandboxEnabledChanged(_)
         | SettingsMessage::SecurityResourcesMaxMemoryMbChanged(_)
         | SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(_)

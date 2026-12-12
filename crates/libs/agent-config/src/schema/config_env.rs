@@ -141,37 +141,6 @@ pub fn apply_env_overrides(config: &mut Config, host: &EnvironmentHost) {
         config.default_temperature = temp;
     }
 
-    // ==================== 推理功能配置 ====================
-    // 推理启用覆盖：VIBEWINDOW_REASONING_ENABLED 或 REASONING_ENABLED
-    // 支持多种布尔值表示：1|0|true|false|yes|no|on|off
-    if let Ok(flag) = std::env::var("VIBEWINDOW_REASONING_ENABLED")
-        .or_else(|_| std::env::var("REASONING_ENABLED"))
-    {
-        let normalized = flag.trim().to_ascii_lowercase();
-        match normalized.as_str() {
-            "1" | "true" | "yes" | "on" => config.runtime.reasoning_enabled = Some(true),
-            "0" | "false" | "no" | "off" => config.runtime.reasoning_enabled = Some(false),
-            _ => {}
-        }
-    }
-
-    // 已废弃的推理级别别名：VIBEWINDOW_REASONING_LEVEL 或 REASONING_LEVEL
-    // 此环境变量已废弃，建议使用 config 中的 provider.reasoning_level 配置
-    let alias_level = std::env::var("VIBEWINDOW_REASONING_LEVEL")
-        .ok()
-        .map(|value| ("VIBEWINDOW_REASONING_LEVEL", value))
-        .or_else(|| std::env::var("REASONING_LEVEL").ok().map(|value| ("REASONING_LEVEL", value)));
-    if let Some((env_name, level)) = alias_level
-        && let Some(normalized) = Config::normalize_reasoning_level_override(Some(&level), env_name)
-    {
-        tracing::warn!(
-            env_name,
-            reasoning_level = %normalized,
-            "{env_name} 已废弃，建议使用 config 中的 provider.reasoning_level 配置"
-        );
-        config.runtime.reasoning_level = Some(normalized);
-    }
-
     // ==================== 视觉支持配置 ====================
     // 视觉支持覆盖：VIBEWINDOW_MODEL_SUPPORT_VISION 或 MODEL_SUPPORT_VISION
     if let Ok(flag) = std::env::var("VIBEWINDOW_MODEL_SUPPORT_VISION")

@@ -186,7 +186,6 @@ pub struct App {
     /// Hooks 设置状态
     pub(crate) hooks_settings: HooksSettingsState,
     /// 运行时设置状态
-    pub(crate) runtime_settings: RuntimeSettingsState,
     /// 技能设置状态
     pub(crate) skills_settings: SkillsSettingsState,
     /// Web 搜索设置状态

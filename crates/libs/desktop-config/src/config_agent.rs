@@ -3,7 +3,6 @@ use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
 use config_automation::{CronConfig, SchedulerConfig};
 use config_reliability::ReliabilityConfig;
-use config_runtime::RuntimeConfig;
 use iced::Task;
 use std::collections::{BTreeMap, HashMap};
 use config_skills::SkillsConfig;
@@ -567,10 +566,6 @@ pub fn update_gateway_config(&self, update: impl FnOnce(&mut GatewayConfig)) {
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_runtime_config(&self) -> RuntimeConfig {
-    self.load_agent_config_via_gateway().runtime
-}
-#[cfg(not(target_arch = "wasm32"))]
 pub fn load_model_routes_config(&self) -> Vec<ModelRouteConfig> {
     self.load_agent_config_via_gateway().model_routes
 }
@@ -616,10 +611,6 @@ pub fn load_full_agent_config_result(&self) -> Result<Config, String> {
 }
 #[cfg(target_arch = "wasm32")]
 pub fn update_gateway_config(&self, _update: impl FnOnce(&mut GatewayConfig)) {}
-#[cfg(target_arch = "wasm32")]
-pub fn load_runtime_config(&self) -> RuntimeConfig {
-    RuntimeConfig::default()
-}
 #[cfg(target_arch = "wasm32")]
 pub fn load_model_routes_config(&self) -> Vec<ModelRouteConfig> {
     Vec::new()
@@ -945,25 +936,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
             #[cfg(target_arch = "wasm32")]
             pub fn update_skills_config(&self, _update: impl FnOnce(&mut SkillsConfig)) {}
             #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_runtime_config_result(&self, update: impl FnOnce(&mut RuntimeConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.runtime;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["runtime"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_runtime_config(&self, update: impl FnOnce(&mut RuntimeConfig)) {
-                if let Err(err) = self.update_runtime_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_runtime_config_result(&self, _update: impl FnOnce(&mut RuntimeConfig)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_runtime_config(&self, _update: impl FnOnce(&mut RuntimeConfig)) {}
-            #[cfg(not(target_arch = "wasm32"))]
             pub fn update_model_routes_config_result(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_result()?.model_routes;
                 update(&mut cfg);
@@ -1134,12 +1106,6 @@ pub async fn update_skills_config_result_async(&self, update: impl FnOnce(&mut S
                 let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
                 self.patch_full_agent_config_async(serde_json::json!({ ["skills"][0]: value })).await
             }
-pub async fn update_runtime_config_result_async(&self, update: impl FnOnce(&mut RuntimeConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.runtime;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["runtime"][0]: value })).await
-            }
 pub async fn update_model_routes_config_result_async(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_async().await?.model_routes;
                 update(&mut cfg);
@@ -1243,11 +1209,6 @@ pub fn update_skills_config_async(&self, update: impl FnOnce(&mut SkillsConfig) 
 let access = self.clone();
 
                 spawn_gateway_task(["skills"][0], async move { access.update_skills_config_result_async(update).await })
-            }
-pub fn update_runtime_config_async(&self, update: impl FnOnce(&mut RuntimeConfig) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["runtime"][0], async move { access.update_runtime_config_result_async(update).await })
             }
 pub fn update_model_routes_config_async(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>) + Send + 'static) -> Task<ConfigSaved> {
 let access = self.clone();

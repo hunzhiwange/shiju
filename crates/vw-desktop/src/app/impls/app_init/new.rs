@@ -262,7 +262,6 @@ impl App {
 
             hooks_settings: settings::build_hooks_settings(&full_agent_cfg),
 
-            runtime_settings: settings::build_runtime_settings(&full_agent_cfg),
 
             skills_settings: desktop_settings_skills::update::state::build_skills_settings(&full_agent_cfg.skills),
 

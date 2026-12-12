@@ -8,7 +8,7 @@
 //! - **容器隔离**：每个 Shell 命令在独立的 Docker 容器中运行
 //! - **资源限制**：支持内存、CPU 和文件系统的限制配置
 //! - **工作区挂载**：可选地将宿主机工作目录挂载到容器内
-//! - **网络安全**：可配置容器网络模式
+//! - **网络安全**：容器禁用网络
 //! - **只读根文件系统**：支持只读模式以增强安全性
 //!
 //! # 安全考虑
@@ -18,7 +18,7 @@
 //! - 默认使用 `--init` 和 `--rm` 标志确保容器清理
 
 use runtime_types::RuntimeAdapter;
-use config_runtime::DockerRuntimeConfig;
+use config_security::DockerSandboxConfig;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -31,9 +31,9 @@ use std::path::{Path, PathBuf};
 ///
 /// ```rust,ignore
 /// use agent_runtime::docker::DockerRuntime;
-/// use config_runtime::DockerRuntimeConfig;
+/// use config_security::DockerSandboxConfig;
 ///
-/// let config = DockerRuntimeConfig {
+/// let config = DockerSandboxConfig {
 ///     image: "alpine:latest".to_string(),
 ///     mount_workspace: true,
 ///     memory_limit_mb: Some(512),
@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 pub struct DockerRuntime {
     /// Docker 运行时配置
-    config: DockerRuntimeConfig,
+    config: DockerSandboxConfig,
 }
 
 impl DockerRuntime {
@@ -64,7 +64,7 @@ impl DockerRuntime {
     /// ```rust,ignore
     /// let runtime = DockerRuntime::new(config);
     /// ```
-    pub fn new(config: DockerRuntimeConfig) -> Self {
+    pub fn new(config: DockerSandboxConfig) -> Self {
         Self { config }
     }
 
@@ -122,7 +122,7 @@ impl DockerRuntime {
 
         if !allowed {
             anyhow::bail!(
-                "Workspace path {} is not in runtime.docker.allowed_workspace_roots",
+                "Workspace path {} is not in security.sandbox.docker.allowed_workspace_roots",
                 resolved.display()
             );
         }
@@ -246,7 +246,7 @@ impl RuntimeAdapter for DockerRuntime {
     /// 生成的命令类似：
     /// ```bash
     /// docker run --rm --init --interactive \
-    ///   --network bridge \
+    ///   --network none \
     ///   --memory 512m \
     ///   --volume /host/workspace:/workspace:rw \
     ///   --workdir /workspace \
@@ -289,11 +289,7 @@ impl DockerRuntime {
     ) -> anyhow::Result<()> {
         process.args(["--rm", "--init", "--interactive"]);
 
-        // 配置网络模式（如果指定）
-        let network = self.config.network.trim();
-        if !network.is_empty() {
-            process.arg("--network").arg(network);
-        }
+        process.args(["--network", "none"]);
 
         // 配置内存限制（如果指定且大于 0）
         if let Some(memory_limit_mb) = self.config.memory_limit_mb.filter(|mb| *mb > 0) {
@@ -326,7 +322,7 @@ impl DockerRuntime {
         }
 
         // 设置容器镜像和要执行的命令
-        process.arg(self.config.image.trim()).arg("sh").arg("-c").arg(command);
+        process.arg("--").arg(self.config.image.trim()).arg("sh").arg("-c").arg(command);
 
         Ok(())
     }

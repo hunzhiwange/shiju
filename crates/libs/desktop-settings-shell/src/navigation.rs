@@ -185,7 +185,6 @@ fn tab_icon(tab: SystemTab) -> Icon {
         SystemTab::Gateway => Icon::HddNetwork,
         SystemTab::WebSearch | SystemTab::HttpRequest | SystemTab::Browser => Icon::Globe,
         SystemTab::Proxy | SystemTab::Tunnel => Icon::Link45Deg,
-        SystemTab::Runtime => Icon::Terminal,
         SystemTab::Security => Icon::ShieldLock,
         SystemTab::Autonomy => Icon::Sliders,
         SystemTab::Hooks => Icon::GitBranch,

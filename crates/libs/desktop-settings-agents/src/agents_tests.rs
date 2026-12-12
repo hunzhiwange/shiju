@@ -26,7 +26,6 @@ fn agents_settings_default_waits_for_config_before_allowing_save() {
     let config_tabs = [
         AgentConfigTab::Agents,
         AgentConfigTab::Channels,
-        AgentConfigTab::Runtime,
         AgentConfigTab::Acp,
         AgentConfigTab::Mcp,
         AgentConfigTab::Plugins,
@@ -34,7 +33,7 @@ fn agents_settings_default_waits_for_config_before_allowing_save() {
         AgentConfigTab::DialogueFlow,
         AgentConfigTab::QuickMessages,
     ];
-    assert_eq!(config_tabs.len(), 9);
+    assert_eq!(config_tabs.len(), 8);
     assert_eq!(state.active_detail_tab, AGENT_DETAIL_BASIC_TAB);
     assert_eq!(state.active_tools_list_tab, AGENT_TOOLS_OPTIONAL_TAB);
     assert!(state.new_agent_key_input.is_empty());

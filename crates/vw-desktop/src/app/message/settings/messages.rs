@@ -4,7 +4,7 @@ pub use desktop_settings_shell::messages::{
     BrowserMessage, ChannelsMessage, GatewayClientMessage, GatewayMessage,
     GeneralSettingsMessage, HooksMessage, HttpRequestMessage, McpMessage, MemoryMessage,
     ModelConfigTabMessage, ModelRoutesMessage, MultimodalMessage, QueryClassificationMessage,
-    QuickMessagesMessage, RuntimeMessage, ThemesMessage, WebSearchMessage,
+    QuickMessagesMessage, ThemesMessage, WebSearchMessage,
 };
 pub type SettingsMessage = desktop_settings_shell::messages::SettingsMessage<
     crate::app::SettingsTab,

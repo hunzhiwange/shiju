@@ -31,7 +31,6 @@ use config_plugins::PluginsConfig;
 use config_proxy::ProxyConfig;
 use config_reliability::ReliabilityConfig;
 use config_routing::{EmbeddingRouteConfig, ModelRouteConfig, QueryClassificationConfig};
-use config_runtime::RuntimeConfig;
 use config_security::{AutonomyConfig, IdentityConfig, SecretsConfig, SecurityConfig};
 use config_skills::SkillsConfig;
 use config_tools::{
@@ -147,9 +146,6 @@ pub struct Config {
 
     #[serde(default)]
     pub security: SecurityConfig,
-
-    #[serde(default)]
-    pub runtime: RuntimeConfig,
 
     #[serde(default)]
     pub reliability: ReliabilityConfig,
@@ -343,7 +339,6 @@ impl Default for Config {
             observability: ObservabilityConfig::default(),
             autonomy: AutonomyConfig::default(),
             security: SecurityConfig::default(),
-            runtime: RuntimeConfig::default(),
             reliability: ReliabilityConfig::default(),
             scheduler: SchedulerConfig::default(),
             workspaces: WorkspacesConfig::default(),
@@ -404,47 +399,12 @@ impl Config {
         }
     }
 
-    /// 解析最终生效的 provider 推理等级。
-    ///
-    /// 优先级如下：
-    /// 1. `provider.reasoning_level`
-    /// 2. `runtime.reasoning_level`（兼容旧配置，已弃用）
+    /// 解析 provider 配置的推理等级。
     pub fn effective_provider_reasoning_level(&self) -> Option<String> {
-        let provider_level = Self::normalize_reasoning_level_override(
+        Self::normalize_reasoning_level_override(
             self.provider.reasoning_level.as_deref(),
             "provider.reasoning_level",
-        );
-        let runtime_level = Self::normalize_reasoning_level_override(
-            self.runtime.reasoning_level.as_deref(),
-            "runtime.reasoning_level",
-        );
-
-        match (provider_level, runtime_level) {
-            (Some(provider_level), Some(runtime_level)) => {
-                if provider_level == runtime_level {
-                    tracing::warn!(
-                        reasoning_level = %provider_level,
-                        "`runtime.reasoning_level` is deprecated; keep only `provider.reasoning_level`"
-                    );
-                } else {
-                    tracing::warn!(
-                        provider_reasoning_level = %provider_level,
-                        runtime_reasoning_level = %runtime_level,
-                        "`runtime.reasoning_level` is deprecated and ignored when `provider.reasoning_level` is set"
-                    );
-                }
-                Some(provider_level)
-            }
-            (Some(provider_level), None) => Some(provider_level),
-            (None, Some(runtime_level)) => {
-                tracing::warn!(
-                    reasoning_level = %runtime_level,
-                    "`runtime.reasoning_level` is deprecated; using it as compatibility fallback to `provider.reasoning_level`"
-                );
-                Some(runtime_level)
-            }
-            (None, None) => None,
-        }
+        )
     }
 
     /// 按名称查找模型 provider 档案。

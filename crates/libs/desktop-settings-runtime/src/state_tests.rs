@@ -1,7 +1,7 @@
 use crate::state::*;
 
 #[test]
-fn hooks_and_runtime_defaults_match_secure_native_runtime() {
+fn hooks_defaults() {
     let hooks = HooksSettingsState::default();
     assert!(hooks.enabled);
     assert!(!hooks.command_logger);
@@ -16,18 +16,6 @@ fn hooks_and_runtime_defaults_match_secure_native_runtime() {
     assert!(hooks.mutation_error.is_none());
     assert!(hooks.save_error.is_none());
 
-    let runtime = RuntimeSettingsState::default();
-    assert_eq!(runtime.kind, "native");
-    assert_eq!(runtime.docker_image, "alpine:3.20");
-    assert_eq!(runtime.docker_network, "none");
-    assert_eq!(runtime.docker_memory_limit_mb_input, "512");
-    assert_eq!(runtime.docker_cpu_limit_input, "1");
-    assert!(runtime.docker_read_only_rootfs);
-    assert!(runtime.docker_mount_workspace);
-    assert!(runtime.docker_allowed_workspace_roots_input.is_empty());
-    assert_eq!(runtime.reasoning_enabled_input, "auto");
-    assert!(runtime.reasoning_level_input.is_empty());
-    assert!(runtime.save_error.is_none());
 }
 
 #[test]
@@ -66,23 +54,4 @@ fn observability_defaults_match_runtime_config() {
     assert_eq!(observability.runtime_trace_max_entries, 200);
     assert!(!observability.show_help_modal);
     assert!(observability.save_error.is_none());
-}
-
-#[test]
-fn runtime_state_clones_are_independent() {
-    let mut original = RuntimeSettingsState {
-        kind: "docker".to_string(),
-        docker_image: "custom/image:latest".to_string(),
-        save_error: Some("old error".to_string()),
-        ..RuntimeSettingsState::default()
-    };
-    let cloned = original.clone();
-
-    original.kind = "native".to_string();
-    original.docker_image = "changed".to_string();
-    original.save_error = None;
-
-    assert_eq!(cloned.kind, "docker");
-    assert_eq!(cloned.docker_image, "custom/image:latest");
-    assert_eq!(cloned.save_error.as_deref(), Some("old error"));
 }

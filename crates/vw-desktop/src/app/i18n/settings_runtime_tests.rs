@@ -4,7 +4,7 @@ use config_ui::DesktopLocale;
 fn desktop_i18n_settings_runtime_views_and_search_follow_locale() {
     use crate::app::components::{
         system_settings_memory as memory, system_settings_observability as observability,
-        system_settings_runtime as runtime, system_settings_search as search,
+        system_settings_search as search,
         system_settings_security as security, system_settings_storage as storage,
     };
     use crate::app::{
@@ -42,7 +42,7 @@ fn desktop_i18n_settings_runtime_views_and_search_follow_locale() {
             std::hint::black_box(Tree::new(element.as_widget()));
         }
         for element in
-            [runtime::view(&app), storage::embedded_view(&app), observability::view(&app)]
+            [storage::embedded_view(&app), observability::view(&app)]
         {
             std::hint::black_box(Tree::new(element.as_widget()));
         }

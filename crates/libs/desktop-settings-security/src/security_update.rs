@@ -3,6 +3,26 @@ use crate::security_state::{SecurityListKind, SecuritySettingsState};
 use crate::security_message::Message;
 pub use crate::security_config::apply_security_settings_to_config;
 
+fn parse_optional_u64(input: &str, field: &str) -> Result<Option<u64>, String> {
+    let value = input.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    value.parse::<u64>().map(Some).map_err(|_| format!("{field} 必须是非负整数"))
+}
+
+fn parse_optional_f64(input: &str, field: &str) -> Result<Option<f64>, String> {
+    let value = input.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let parsed = value.parse::<f64>().map_err(|_| format!("{field} 必须是数字"))?;
+    if !parsed.is_finite() || parsed <= 0.0 {
+        return Err(format!("{field} 必须大于 0"));
+    }
+    Ok(Some(parsed))
+}
+
 fn save_security_settings(state: &mut SecuritySettingsState) -> bool {
     state.save_error = None;
     true
@@ -235,6 +255,32 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
             false
         }
 
+        Message::DockerImageChanged(value) => {
+            state.docker.image = value;
+            save_security_settings(state)
+        }
+        Message::DockerReadOnlyChanged(value) => {
+            state.docker.read_only_rootfs = value;
+            save_security_settings(state)
+        }
+        Message::DockerMountChanged(value) => {
+            state.docker.mount_workspace = value;
+            save_security_settings(state)
+        }
+        Message::DockerMemoryLimitChanged(value) => {
+            state.docker_memory_mb = value;
+            match parse_optional_u64(&state.docker_memory_mb, "Docker 内存限制") {
+                Ok(limit) => { state.docker.memory_limit_mb = limit; save_security_settings(state) }
+                Err(error) => { state.save_error = Some(error); false }
+            }
+        }
+        Message::DockerCpuLimitChanged(value) => {
+            state.docker_cpu_limit = value;
+            match parse_optional_f64(&state.docker_cpu_limit, "Docker CPU 限制") {
+                Ok(limit) => { state.docker.cpu_limit = limit; save_security_settings(state) }
+                Err(error) => { state.save_error = Some(error); false }
+            }
+        }
         Message::CopyCode(_) | Message::OpenUrlExternal(_) | Message::AppendText(_) | Message::None => false,
     }
 }

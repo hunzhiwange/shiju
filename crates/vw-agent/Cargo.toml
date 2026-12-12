@@ -173,7 +173,6 @@ vw-api-todo = { path = "../libs/api-todo" }
 config-gateway = { path = "../libs/config-gateway" }
 config-memory = { path = "../libs/config-memory" }
 snapshot-types = { path = "../libs/snapshot-types" }
-config-runtime = { path = "../libs/config-runtime" }
 vw-api-acp-model = { path = "../libs/api-acp-model" }
 config-observability = { path = "../libs/config-observability" }
 config-hooks = { path = "../libs/config-hooks" }

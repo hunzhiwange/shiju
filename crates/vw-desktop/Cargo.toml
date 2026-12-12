@@ -190,7 +190,6 @@ config-memory = { path = "../libs/config-memory" }
 desktop-i18n = { path = "../libs/desktop-i18n" }
 desktop-update = { path = "../libs/desktop-update" }
 gateway-files = { path = "../libs/gateway-files" }
-config-runtime = { path = "../libs/config-runtime" }
 vw-api-acp-model = { path = "../libs/api-acp-model" }
 provider-config-reader = { path = "../libs/provider-config-reader" }
 gateway-project = { path = "../libs/gateway-project" }

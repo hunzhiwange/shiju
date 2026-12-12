@@ -31,6 +31,10 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     // 配置 Bash 命令执行前安全检查
     security.bash = bash;
 
+    security.sandbox.docker = s.docker.clone();
+    if security.sandbox.docker.image.trim().is_empty() {
+        security.sandbox.docker.image = config_security::DockerSandboxConfig::default().image;
+    }
     security.sandbox.enabled = s.sandbox_enabled;
 
     // 配置资源限制（带边界检查）

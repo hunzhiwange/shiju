@@ -90,7 +90,7 @@ fn global_database_path_uses_shared_database_directory() {
     );
 }
 
-// 推理级别接受受控别名，提供方专属设置始终优先于运行时兼容字段。
+// 提供方推理级别接受受控别名。
 #[test]
 fn reasoning_level_normalization_accepts_known_values() {
     // All valid values
@@ -150,35 +150,13 @@ fn reasoning_level_normalization_accepts_known_values() {
 }
 
 #[test]
-fn provider_reasoning_level_takes_precedence_over_runtime_alias() {
+fn provider_reasoning_level_uses_provider_configuration() {
     let mut config = super::Config::default();
-
-    // provider set, runtime also set → provider wins
-    config.provider.reasoning_level = Some("medium".into());
-    config.runtime.reasoning_level = Some("high".into());
-    assert_eq!(config.effective_provider_reasoning_level(), Some("medium".to_string()));
-
-    // provider cleared, runtime set → runtime used as fallback
-    config.provider.reasoning_level = None;
-    assert_eq!(config.effective_provider_reasoning_level(), Some("high".to_string()));
-
-    // both set to the same value
-    config.provider.reasoning_level = Some("high".into());
-    config.runtime.reasoning_level = Some("high".into());
-    assert_eq!(config.effective_provider_reasoning_level(), Some("high".to_string()));
-
-    // both None → None
-    config.provider.reasoning_level = None;
-    config.runtime.reasoning_level = None;
     assert_eq!(config.effective_provider_reasoning_level(), None);
-
-    // provider set, runtime None → provider wins
-    config.provider.reasoning_level = Some("low".into());
-    config.runtime.reasoning_level = None;
-    assert_eq!(config.effective_provider_reasoning_level(), Some("low".to_string()));
+    config.provider.reasoning_level = Some("X-High".into());
+    assert_eq!(config.effective_provider_reasoning_level().as_deref(), Some("xhigh"));
 }
 
-// 模型提供方名称按不区分大小写查找，但返回的仍是原始配置条目。
 #[test]
 fn lookup_model_provider_profile_finds_by_case_insensitive_name() {
     let mut config = super::Config::default();

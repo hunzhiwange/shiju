@@ -614,7 +614,6 @@ dependencies = [
  "config-proxy",
  "config-reliability",
  "config-routing",
- "config-runtime",
  "config-runtime-paths",
  "config-security",
  "config-skills",
@@ -1366,8 +1365,8 @@ name = "agent-runtime"
 version = "0.7.10"
 dependencies = [
  "anyhow",
- "config-runtime",
  "config-runtime-paths",
+ "config-security",
  "directories",
  "runtime-types",
  "tempfile",
@@ -4937,7 +4936,6 @@ dependencies = [
  "config-proxy",
  "config-reliability",
  "config-routing",
- "config-runtime",
  "config-runtime-paths",
  "config-security",
  "config-skills",
@@ -5077,15 +5075,6 @@ version = "0.7.10"
 dependencies = [
  "schemars",
  "serde",
-]
-
-[[package]]
-name = "config-runtime"
-version = "0.7.10"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -6096,7 +6085,6 @@ dependencies = [
  "config-hooks",
  "config-observability",
  "config-reliability",
- "config-runtime",
  "config-runtime-paths",
  "config-skills",
  "config-tools",
@@ -6832,7 +6820,6 @@ dependencies = [
  "config-observability",
  "config-reliability",
  "config-routing",
- "config-runtime",
  "config-tools",
  "config-ui",
  "desktop-assets",
@@ -20316,7 +20303,6 @@ dependencies = [
  "config-proxy",
  "config-reliability",
  "config-routing",
- "config-runtime",
  "config-runtime-paths",
  "config-security",
  "config-skills",
@@ -21188,7 +21174,6 @@ dependencies = [
  "config-proxy",
  "config-reliability",
  "config-routing",
- "config-runtime",
  "config-runtime-paths",
  "config-security",
  "config-skills",
@@ -21231,7 +21216,6 @@ dependencies = [
  "config-proxy",
  "config-reliability",
  "config-routing",
- "config-runtime",
  "config-runtime-paths",
  "config-security",
  "config-skills",

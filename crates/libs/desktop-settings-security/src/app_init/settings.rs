@@ -8,6 +8,9 @@ pub fn build_security_settings(
     crate::security_state::SecuritySettingsState {
         active_tab: crate::security_state::SecuritySettingsTab::Bash,
         bash: security_cfg.bash.clone(),
+        docker: security_cfg.sandbox.docker.clone(),
+        docker_memory_mb: security_cfg.sandbox.docker.memory_limit_mb.map(|n| n.to_string()).unwrap_or_default(),
+        docker_cpu_limit: security_cfg.sandbox.docker.cpu_limit.map(|n| n.to_string()).unwrap_or_default(),
         sandbox_enabled: security_cfg.sandbox.enabled,
         resources_max_memory_mb: security_cfg.resources.max_memory_mb.clamp(32, 65_536),
         resources_max_cpu_time_seconds: security_cfg

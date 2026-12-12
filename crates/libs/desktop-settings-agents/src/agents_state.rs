@@ -5,7 +5,6 @@ pub enum AgentConfigTab {
     #[default]
     Agents,
     Channels,
-    Runtime,
     Acp,
     Mcp,
     Plugins,

@@ -26,7 +26,6 @@ fn runtime_options_default_is_secure_and_unset() {
     assert!(options.auth_profile_override.is_none());
     assert!(options.provider_api_url.is_none());
     assert!(options.vibewindow_dir.is_none());
-    assert!(options.reasoning_enabled.is_none());
     assert!(options.reasoning_level.is_none());
     assert!(options.custom_provider_api_mode.is_none());
     assert!(options.max_tokens_override.is_none());

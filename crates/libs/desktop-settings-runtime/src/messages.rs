@@ -15,22 +15,6 @@ pub enum HooksMessage {
 }
 
 #[derive(Debug, Clone)]
-pub enum RuntimeMessage {
-    Refresh,
-    KindChanged(String),
-    DockerImageChanged(String),
-    DockerNetworkChanged(String),
-    DockerMemoryLimitMbChanged(String),
-    DockerCpuLimitChanged(String),
-    DockerReadOnlyRootfsToggled(bool),
-    DockerMountWorkspaceToggled(bool),
-    DockerAllowedWorkspaceRootsChanged(String),
-    DockerAllowedWorkspaceRootsEdited(desktop_ui_controls::system_settings_common::tag_editor::DelimitedTagEdit),
-    ReasoningEnabledChanged(String),
-    ReasoningLevelChanged(String),
-}
-
-#[derive(Debug, Clone)]
 pub enum MultimodalMessage {
     MaxImagesChanged(u32),
     MaxImageSizeMbChanged(u32),
@@ -88,7 +72,6 @@ ObservabilityRuntimeTraceMaxEntriesChanged(u32),
 ObservabilityHelpOpen,
 ObservabilityHelpClose,
 Hooks(HooksMessage),
-Runtime(RuntimeMessage),
 Multimodal(MultimodalMessage),
 QueryClassification(QueryClassificationMessage),
 NavigateModelRoutes,

@@ -124,14 +124,6 @@ fn snapshot(
 fn fixture() -> App {
     assert_eq!(crate::app::config::gateway_client_endpoint().normalized_host(), "[");
     let mut app = App::new().0;
-    app.runtime_settings.kind = "docker".into();
-    app.runtime_settings.docker_image = "fixture/alpine:1.0".into();
-    app.runtime_settings.docker_network = "none".into();
-    app.runtime_settings.docker_cpu_limit_input = "1.5".into();
-    app.runtime_settings.docker_read_only_rootfs = true;
-    app.runtime_settings.docker_mount_workspace = false;
-    app.runtime_settings.docker_allowed_workspace_roots_input =
-        "/workspace/虚构/測試/long-fixture-directory/only-this-root".into();
     app.reliability_settings.provider_retries = 3;
     app.reliability_settings.provider_backoff_ms = 60_000;
     app.reliability_settings.channel_initial_backoff_secs = 12;
@@ -143,7 +135,6 @@ fn fixture() -> App {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ui_refresh_21_renders_pages_and_narrow_help() {
-    use crate::app::components::system_settings_runtime;
     if !isolated("ui_refresh_21_renders_pages_and_narrow_help") {
         return;
     }
@@ -156,13 +147,6 @@ async fn ui_refresh_21_renders_pages_and_narrow_help() {
     ] {
         app.general_settings.desktop_locale = locale;
         let size = Size::new(width, 1320);
-        snapshot(
-            system_settings_runtime::view(&app),
-            &mut renderer,
-            &theme,
-            size,
-            &format!("runtime-{tag}"),
-        );
         snapshot(view(&app), &mut renderer, &theme, size, &format!("reliability-{tag}"));
         app.reliability_settings.show_help_modal = true;
         snapshot(
@@ -171,70 +155,6 @@ async fn ui_refresh_21_renders_pages_and_narrow_help() {
             &theme,
             Size::new(420, 560),
             &format!("help-{tag}"),
-        );
-        use crate::app::components::{system_settings::SystemTab, system_settings_help};
-        snapshot(
-            system_settings_help::with_help_modal(
-                &app,
-                system_settings_runtime::view(&app),
-                SystemTab::Runtime,
-                Some(SystemTab::Runtime),
-            ),
-            &mut renderer,
-            &theme,
-            Size::new(420, 560),
-            &format!("runtime-help-{tag}"),
-        );
-    }
-    use crate::app::components::system_settings;
-    app.navigation_panels.show_system_settings = true;
-    app.navigation_panels.system_settings_tab = system_settings::SystemTab::Runtime;
-    app.runtime_settings.save_error = Some("Docker CPU 限制 必须大于 0".into());
-    snapshot(
-        system_settings::view(&app),
-        &mut renderer,
-        &Theme::Dark,
-        Size::new(960, 720),
-        "runtime-error-window",
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn ui_refresh_21_runtime_select_is_reachable_from_keyboard() {
-    use crate::app::components::system_settings::{self, SELECT_FOCUS_SCOPE, SystemTab};
-    use crate::app::state::AgentConfigTab;
-    use iced::advanced::widget::{
-        Id,
-        operation::{Operation, Outcome, focusable, scope},
-    };
-    use iced::keyboard::key::Named;
-
-    if !isolated("ui_refresh_21_runtime_select_is_reachable_from_keyboard") {
-        return;
-    }
-    let mut renderer = renderer().await;
-    let mut app = fixture();
-    app.navigation_panels.show_system_settings = true;
-    app.runtime_settings.kind = "native".into();
-    app.agents_settings.active_config_tab = AgentConfigTab::Runtime;
-    for tab in [SystemTab::Runtime, SystemTab::Agents] {
-        app.navigation_panels.system_settings_tab = tab;
-        let mut ui = scene(system_settings::view(&app), &mut renderer, Size::new(960, 950));
-        let cursor = mouse::Cursor::Unavailable;
-        let mut focus = scope(Id::from(SELECT_FOCUS_SCOPE), focusable::focus_next::<()>());
-        ui.operate(&renderer, &mut focus);
-        let Outcome::Chain(mut next) = focus.finish() else {
-            panic!("expected focus traversal to run in two passes");
-        };
-        ui.operate(&renderer, next.as_mut());
-        assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).is_empty());
-        assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::ArrowDown)]).is_empty());
-        assert!(
-            matches!(
-                send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).as_slice(),
-                [Message::Settings(message::SettingsMessage::Runtime(message::settings::RuntimeMessage::KindChanged(value)))] if value == "docker"
-            ),
-            "Tab focus must reach the first runtime select in {tab:?}"
         );
     }
 }
@@ -450,7 +370,6 @@ async fn help_rollout_13_renders_contextual_help() {
         drop(ui);
         for (tab, label) in [
             (AgentConfigTab::DialogueFlow, "对话流"),
-            (AgentConfigTab::Runtime, "运行时"),
             (AgentConfigTab::Reliability, "可靠性"),
         ] {
             app.agents_settings.active_config_tab = tab;

@@ -45,51 +45,6 @@ impl Default for HooksSettingsState {
 }
 
 #[derive(Debug, Clone)]
-pub struct RuntimeSettingsState {
-    /// 运行时类型
-    pub kind: String,
-    /// Docker 镜像
-    pub docker_image: String,
-    /// Docker 网络模式
-    pub docker_network: String,
-    /// Docker 内存限制输入（MB）
-    pub docker_memory_limit_mb_input: String,
-    /// Docker CPU 限制输入
-    pub docker_cpu_limit_input: String,
-    /// Docker 只读根文件系统
-    pub docker_read_only_rootfs: bool,
-    /// Docker 挂载工作区
-    pub docker_mount_workspace: bool,
-    /// Docker 允许挂载的工作区根目录输入
-    pub docker_allowed_workspace_roots_input: String,
-    pub docker_allowed_workspace_roots_draft: String,
-    /// 推理覆盖开关输入（自动/启用/禁用，对应 auto/true/false）
-    pub reasoning_enabled_input: String,
-    /// 推理级别输入
-    pub reasoning_level_input: String,
-    /// 保存错误信息
-    pub save_error: Option<String>,
-}
-impl Default for RuntimeSettingsState {
-    fn default() -> Self {
-        Self {
-            kind: "native".to_string(),
-            docker_image: "alpine:3.20".to_string(),
-            docker_network: "none".to_string(),
-            docker_memory_limit_mb_input: "512".to_string(),
-            docker_cpu_limit_input: "1".to_string(),
-            docker_read_only_rootfs: true,
-            docker_mount_workspace: true,
-            docker_allowed_workspace_roots_input: String::new(),
-            docker_allowed_workspace_roots_draft: String::new(),
-            reasoning_enabled_input: "auto".to_string(),
-            reasoning_level_input: String::new(),
-            save_error: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 pub struct ReliabilitySettingsState {
     /// 提供者重试次数
     pub provider_retries: u32,

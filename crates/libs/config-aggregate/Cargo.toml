@@ -18,7 +18,6 @@ config-provider = { path = "../config-provider" }
 config-proxy = { path = "../config-proxy" }
 config-reliability = { path = "../config-reliability" }
 config-routing = { path = "../config-routing" }
-config-runtime = { path = "../config-runtime" }
 config-runtime-paths = { path = "../config-runtime-paths" }
 config-security = { path = "../config-security" }
 config-skills = { path = "../config-skills" }

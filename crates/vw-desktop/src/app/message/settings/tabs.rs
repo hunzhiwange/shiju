@@ -12,7 +12,7 @@ use iced::Task;
 use super::messages::{
     AcpMessage, AgentConfigTabMessage, AgentsMessage, BrowserMessage, ChannelsMessage,
     GatewayMessage, GeneralSettingsMessage, HooksMessage, HttpRequestMessage, McpMessage,
-    MemoryMessage, ModelConfigTabMessage, ModelRoutesMessage, RuntimeMessage, SettingsMessage,
+    MemoryMessage, ModelConfigTabMessage, ModelRoutesMessage, SettingsMessage,
     WebSearchMessage,
 };
 use super::models::models_refresh_task;
@@ -133,11 +133,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app.general_settings.general_settings_tab = crate::app::state::GeneralSettingsTab::Themes;
                     SystemTab::General
                 }
-                SystemTab::Runtime => {
-                    app.agents_settings.active_config_tab =
-                        crate::app::state::AgentConfigTab::Runtime;
-                    SystemTab::Agents
-                }
                 _ => tab,
             };
             app.navigation_panels.system_settings_help_tab = None;
@@ -176,9 +171,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 app.model_settings.active_tab = crate::app::state::ModelConfigTab::Models;
                 app.model_settings.save_error = None;
                 models_refresh_task(app)
-            } else if tab == SystemTab::Runtime {
-                app.runtime_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::Runtime(RuntimeMessage::Refresh)))
             } else if tab == SystemTab::Hooks {
                 Task::batch([
                     Task::done(Message::Settings(SettingsMessage::Hooks(
@@ -340,10 +332,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.agents_settings.active_config_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
             match tab {
-                crate::app::state::AgentConfigTab::Runtime => {
-                    app.runtime_settings.save_error = None;
-                    Task::done(Message::Settings(SettingsMessage::Runtime(RuntimeMessage::Refresh)))
-                }
                 crate::app::state::AgentConfigTab::Reliability => Task::none(),
                 crate::app::state::AgentConfigTab::DialogueFlow => {
                     Task::done(Message::Settings(SettingsMessage::DialogueFlowPermissionRefresh))

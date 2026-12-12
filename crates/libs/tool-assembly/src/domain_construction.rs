@@ -37,9 +37,7 @@ ToolConstruction::ShellToolWithSyscallDetector => {
         Some(context.syscall_detector.expect("syscall detector").clone()),
     );
     if let Some(config) = context.root_config.filter(|c| c.security.sandbox.enabled) {
-        let mut docker = config.runtime.docker.clone();
-        // The Shell sandbox denies network access.
-        docker.network = "none".into();
+        let docker = config.security.sandbox.docker.clone();
         shell = shell.with_docker_sandbox(agent_runtime::DockerRuntime::new(docker));
     }
     Arc::new(shell)

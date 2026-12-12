@@ -107,7 +107,6 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     Storage(StorageMessage),
     ModelRoutes(ModelRoutesMessage),
     QueryClassification(QueryClassificationMessage),
-    Runtime(RuntimeMessage),
     Browser(BrowserMessage),
     WebSearch(WebSearchMessage),
     HttpRequest(HttpRequestMessage),
@@ -429,6 +428,11 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SecurityListRemoveRequested(SecurityListKind, usize),
     SecurityListRemoveConfirmed(SecurityListKind, usize),
     SecurityListRemoveCanceled,
+    SecurityDockerImageChanged(String),
+    SecurityDockerReadOnlyChanged(bool),
+    SecurityDockerMountChanged(bool),
+    SecurityDockerMemoryLimitChanged(String),
+    SecurityDockerCpuLimitChanged(String),
     SecuritySandboxEnabledChanged(bool),
     SecurityResourcesMaxMemoryMbChanged(u32),
     SecurityResourcesMaxCpuTimeSecondsChanged(u64),
@@ -526,7 +530,7 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
 }
 
 pub use desktop_settings_runtime::messages::{
-    HooksMessage, MultimodalMessage, QueryClassificationMessage, RuntimeMessage,
+    HooksMessage, MultimodalMessage, QueryClassificationMessage,
 };
 
 mod routes;

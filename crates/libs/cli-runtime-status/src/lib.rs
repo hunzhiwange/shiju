@@ -27,7 +27,7 @@ pub fn show_status(config: &Config, version: &str) -> Result<()> {
         config.observability.runtime_trace_mode, config.observability.runtime_trace_path
     );
     println!("🛡️  Autonomy:      {:?}", config.autonomy.level);
-    println!("⚙️  Runtime:       {}", config.runtime.kind);
+    println!("Docker sandbox: {}", config.security.sandbox.enabled);
     // 获取有效的记忆后端名称
     let effective_memory_backend = memory::effective_memory_backend_name(
         &config.memory.backend,

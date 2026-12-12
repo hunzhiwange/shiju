@@ -15,7 +15,6 @@ pub(super) use desktop_settings_cron::app_init::settings::build_scheduler_settin
 
 pub(super) use desktop_settings_runtime::app_init::settings::build_hooks_settings;
 
-pub(super) use desktop_settings_runtime::app_init::settings::build_runtime_settings;
 
 
 
@@ -82,7 +81,6 @@ pub(super) fn apply_bootstrap_agent_config(
     apply_section!(cron_settings, build_cron_settings(full_agent_cfg));
     apply_section!(scheduler_settings, build_scheduler_settings(full_agent_cfg));
     apply_section!(hooks_settings, build_hooks_settings(full_agent_cfg));
-    apply_section!(runtime_settings, build_runtime_settings(full_agent_cfg));
     apply_section!(skills_settings, desktop_settings_skills::update::state::build_skills_settings(&full_agent_cfg.skills));
     apply_section!(web_search_settings, build_web_search_settings(full_agent_cfg));
     apply_section!(browser_settings, build_browser_settings(full_agent_cfg));

@@ -82,7 +82,6 @@ fn provider_runtime_options_preserve_config_fields() {
     config.api_url = Some("https://api.example.test/v1".to_string());
     config.config_path = PathBuf::from("/tmp/vw-start-test/config/vibewindow.json");
     config.secrets.encrypt = false;
-    config.runtime.reasoning_enabled = Some(true);
     config.provider_api = Some(config_provider::ProviderApiMode::OpenAiResponses);
     config.model_support_vision = Some(true);
 
@@ -93,7 +92,6 @@ fn provider_runtime_options_preserve_config_fields() {
     assert_eq!(options.configured_provider_ids, vec!["custom-openai-endpoint"]);
     assert_eq!(options.vibewindow_dir.as_deref(), Some(expected_vibewindow_dir.as_path()));
     assert!(!options.secrets_encrypt);
-    assert_eq!(options.reasoning_enabled, Some(true));
     assert_eq!(
         options.custom_provider_api_mode,
         Some(config_provider::CompatibleApiMode::OpenAiResponses)

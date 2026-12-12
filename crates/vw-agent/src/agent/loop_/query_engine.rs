@@ -9,7 +9,7 @@ pub type QueryEngine = agent_loop::query_engine::QueryEngine<super::core::skills
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl agent_loop::query_engine::QueryEngineHost for super::core::skills::NativeCoreSkillHost {
     fn assemble_tools(config: &Config, session_id: &str) -> Result<(Arc<dyn Memory>, Vec<Box<dyn Tool>>)> {
-        let runtime = Arc::from(crate::runtime::create_runtime(&config.runtime)?);
+        let runtime = crate::runtime::create_runtime(&config.security.sandbox);
         let security = Arc::new(crate::security::SecurityPolicy::from_configs(&config.autonomy, &config.security, &config.workspace_dir));
         let memory: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage(&config.memory, Some(&config.storage.provider.config), &config.workspace_dir, config.api_key.as_deref())?);
         let tools = crate::tools::all_tools_with_runtime(Arc::new(config.clone()), &security, runtime, memory.clone(), &config.browser, &config.http_request, &config.web_fetch, &config.workspace_dir, &config.agents, config.api_key.as_deref(), config, Some(session_id));

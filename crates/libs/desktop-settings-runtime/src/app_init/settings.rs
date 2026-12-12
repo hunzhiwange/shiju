@@ -47,48 +47,6 @@ pub fn build_hooks_settings(
     }
 }
 
-pub fn build_runtime_settings(
-    full_agent_cfg: &config_aggregate::Config,
-) -> crate::state::RuntimeSettingsState {
-    let runtime_cfg = &full_agent_cfg.runtime;
-
-    crate::state::RuntimeSettingsState {
-        kind: match runtime_cfg.kind.trim() {
-            "native" | "docker" => runtime_cfg.kind.clone(),
-            _ => "native".to_string(),
-        },
-        docker_image: {
-            let value = runtime_cfg.docker.image.trim().to_string();
-            if value.is_empty() { "alpine:3.20".to_string() } else { value }
-        },
-        docker_network: {
-            let value = runtime_cfg.docker.network.trim().to_string();
-            if value.is_empty() { "none".to_string() } else { value }
-        },
-        docker_memory_limit_mb_input: runtime_cfg
-            .docker
-            .memory_limit_mb
-            .map(|value| value.to_string())
-            .unwrap_or_default(),
-        docker_cpu_limit_input: runtime_cfg
-            .docker
-            .cpu_limit
-            .map(|value| value.to_string())
-            .unwrap_or_default(),
-        docker_read_only_rootfs: runtime_cfg.docker.read_only_rootfs,
-        docker_mount_workspace: runtime_cfg.docker.mount_workspace,
-        docker_allowed_workspace_roots_input: runtime_cfg.docker.allowed_workspace_roots.join(", "),
-        docker_allowed_workspace_roots_draft: String::new(),
-        reasoning_enabled_input: match runtime_cfg.reasoning_enabled {
-            None => "auto".to_string(),
-            Some(true) => "true".to_string(),
-            Some(false) => "false".to_string(),
-        },
-        reasoning_level_input: runtime_cfg.reasoning_level.clone().unwrap_or_default(),
-        save_error: None,
-    }
-}
-
 pub fn build_reliability_settings(
     full_agent_cfg: &config_aggregate::Config,
 ) -> crate::state::ReliabilitySettingsState {

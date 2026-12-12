@@ -19,7 +19,7 @@ mod cases {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn managed_shell_creates_a_named_container_with_runtime_isolation() {
-        let runtime = DockerRuntime::new(DockerRuntimeConfig::default());
+        let runtime = DockerRuntime::new(DockerSandboxConfig::default());
         let workspace = std::env::temp_dir();
         let script = "printf hello";
         let create = runtime.create_shell_container("owned-shell", script, &workspace).unwrap();
@@ -36,7 +36,7 @@ mod cases {
     /// 验证 `DockerRuntime::name()` 方法返回正确的运行时标识符 "docker"。
     #[test]
     fn docker_runtime_name() {
-        let runtime = DockerRuntime::new(DockerRuntimeConfig::default());
+        let runtime = DockerRuntime::new(DockerSandboxConfig::default());
         assert_eq!(runtime.name(), "docker");
     }
 
@@ -46,9 +46,9 @@ mod cases {
     /// 配置 256 MB 应返回 256 * 1024 * 1024 字节。
     #[test]
     fn docker_runtime_memory_budget() {
-        let cfg = DockerRuntimeConfig {
+        let cfg = DockerSandboxConfig {
             memory_limit_mb: Some(256),
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         };
         let runtime = DockerRuntime::new(cfg);
         // 内存限制从 MB 转换为字节
@@ -57,9 +57,9 @@ mod cases {
 
     #[test]
     fn docker_runtime_capabilities_follow_mount_workspace() {
-        let runtime = DockerRuntime::new(DockerRuntimeConfig {
+        let runtime = DockerRuntime::new(DockerSandboxConfig {
             mount_workspace: true,
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         });
         assert!(runtime.has_shell_access());
         assert!(runtime.has_filesystem_access());
@@ -69,9 +69,9 @@ mod cases {
             PathBuf::from("/workspace").join(config_runtime_paths::HOME_CONFIG_DIR_NAME)
         );
 
-        let runtime = DockerRuntime::new(DockerRuntimeConfig {
+        let runtime = DockerRuntime::new(DockerSandboxConfig {
             mount_workspace: false,
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         });
         assert!(!runtime.has_filesystem_access());
         assert_eq!(
@@ -82,9 +82,9 @@ mod cases {
 
     #[test]
     fn docker_runtime_memory_budget_saturates() {
-        let runtime = DockerRuntime::new(DockerRuntimeConfig {
+        let runtime = DockerRuntime::new(DockerSandboxConfig {
             memory_limit_mb: Some(u64::MAX),
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         });
         assert_eq!(runtime.memory_budget(), u64::MAX);
     }
@@ -101,9 +101,8 @@ mod cases {
     #[test]
     fn docker_build_shell_command_includes_runtime_flags() {
         // 构造具有完整资源配置的 Docker 运行时配置
-        let cfg = DockerRuntimeConfig {
+        let cfg = DockerSandboxConfig {
             image: "alpine:3.20".into(),
-            network: "none".into(),
             memory_limit_mb: Some(128),
             cpu_limit: Some(1.5),
             read_only_rootfs: true,
@@ -137,9 +136,9 @@ mod cases {
     #[test]
     fn docker_workspace_allowlist_blocks_outside_paths() {
         // 配置仅允许 /tmp/allowed 作为工作区根目录
-        let cfg = DockerRuntimeConfig {
+        let cfg = DockerSandboxConfig {
             allowed_workspace_roots: vec!["/tmp/allowed".into()],
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         };
         let runtime = DockerRuntime::new(cfg);
 
@@ -153,9 +152,9 @@ mod cases {
 
     #[test]
     fn docker_workspace_mount_rejects_relative_path() {
-        let runtime = DockerRuntime::new(DockerRuntimeConfig {
+        let runtime = DockerRuntime::new(DockerSandboxConfig {
             mount_workspace: true,
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         });
 
         let error = runtime
@@ -172,10 +171,10 @@ mod cases {
             std::env::temp_dir().join(format!("vw-agent-docker-runtime-{}", std::process::id()));
         std::fs::create_dir_all(workspace.join("child")).unwrap();
 
-        let cfg = DockerRuntimeConfig {
+        let cfg = DockerSandboxConfig {
             mount_workspace: true,
             allowed_workspace_roots: vec![workspace.display().to_string()],
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         };
         let runtime = DockerRuntime::new(cfg);
         let command = runtime.build_shell_command("pwd", &workspace.join("child")).unwrap();
@@ -198,7 +197,7 @@ mod cases {
     #[test]
     fn docker_build_shell_command_includes_network_flag() {
         // 配置网络隔离
-        let cfg = DockerRuntimeConfig { network: "none".into(), ..DockerRuntimeConfig::default() };
+        let cfg = DockerSandboxConfig::default();
         let runtime = DockerRuntime::new(cfg);
         let workspace = std::env::temp_dir();
         let cmd = runtime.build_shell_command("echo hello", &workspace).unwrap();
@@ -218,7 +217,7 @@ mod cases {
     #[test]
     fn docker_build_shell_command_includes_read_only_flag() {
         // 配置只读根文件系统
-        let cfg = DockerRuntimeConfig { read_only_rootfs: true, ..DockerRuntimeConfig::default() };
+        let cfg = DockerSandboxConfig { read_only_rootfs: true, ..DockerSandboxConfig::default() };
         let runtime = DockerRuntime::new(cfg);
         let workspace = std::env::temp_dir();
         let cmd = runtime.build_shell_command("echo hello", &workspace).unwrap();
@@ -241,7 +240,7 @@ mod cases {
     #[test]
     fn docker_refuses_root_mount() {
         // 启用工作区挂载功能
-        let cfg = DockerRuntimeConfig { mount_workspace: true, ..DockerRuntimeConfig::default() };
+        let cfg = DockerSandboxConfig { mount_workspace: true, ..DockerSandboxConfig::default() };
         let runtime = DockerRuntime::new(cfg);
         // 尝试使用根目录作为工作区
         let result = runtime.build_shell_command("echo test", Path::new("/"));
@@ -262,7 +261,7 @@ mod cases {
     #[test]
     fn docker_no_memory_flag_when_not_configured() {
         // 显式不配置内存限制
-        let cfg = DockerRuntimeConfig { memory_limit_mb: None, ..DockerRuntimeConfig::default() };
+        let cfg = DockerSandboxConfig { memory_limit_mb: None, ..DockerSandboxConfig::default() };
         let runtime = DockerRuntime::new(cfg);
         let workspace = std::env::temp_dir();
         let cmd = runtime.build_shell_command("echo hello", &workspace).unwrap();
@@ -272,18 +271,17 @@ mod cases {
 
     #[test]
     fn docker_omits_blank_or_zero_valued_optional_flags() {
-        let cfg = DockerRuntimeConfig {
-            network: "   ".into(),
+        let cfg = DockerSandboxConfig {
             memory_limit_mb: Some(0),
             cpu_limit: Some(0.0),
             mount_workspace: false,
-            ..DockerRuntimeConfig::default()
+            ..DockerSandboxConfig::default()
         };
         let runtime = DockerRuntime::new(cfg);
         let cmd = runtime.build_shell_command("true", Path::new("/tmp")).unwrap();
         let debug = format!("{cmd:?}");
 
-        assert!(!debug.contains("--network"));
+        assert!(debug.contains("--network") && debug.contains("none"));
         assert!(!debug.contains("--memory"));
         assert!(!debug.contains("--cpus"));
         assert!(!debug.contains("--workdir"));

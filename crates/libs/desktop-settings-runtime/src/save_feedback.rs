@@ -22,10 +22,6 @@ pub fn hooks_saved(state: &mut crate::state::HooksSettingsState, error: Option<S
     state.save_error = error;
 }
 
-pub fn runtime_saved(state: &mut crate::state::RuntimeSettingsState, error: Option<String>) {
-    state.save_error = error;
-}
-
 pub fn query_classification_saved(
     state: &mut crate::state::QueryClassificationSettingsState,
     error: Option<String>,

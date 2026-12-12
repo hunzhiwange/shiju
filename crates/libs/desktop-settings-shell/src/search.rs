@@ -128,7 +128,6 @@ use desktop_i18n::I18n;
 pub fn navigation_label(locale: DesktopLocale, tab: SystemTab) -> &'static str {
     match tab {
         SystemTab::Memory => desktop_i18n::settings_runtime::text(locale, "记忆系统配置"),
-        SystemTab::Runtime => desktop_i18n::settings_runtime::text(locale, "运行时配置"),
         SystemTab::Observability => desktop_i18n::settings_runtime::text(locale, "可观测性配置"),
         SystemTab::Security => desktop_i18n::settings_security::text(locale, "安全配置"),
         _ => connection_target_label(locale, SystemSettingsSearchTarget::TopLevel(tab))
@@ -160,10 +159,6 @@ pub fn localize_catalog(
             }
             SystemSettingsSearchTarget::TopLevel(tab) => {
                 entry.label = navigation_label(locale, tab);
-            }
-            SystemSettingsSearchTarget::Agents(AgentConfigTab::Runtime) => {
-                entry.label = runtime_text(locale, "运行时配置");
-                entry.parent_label = entry.original_parent_label.map(|label| i18n.__(label));
             }
             SystemSettingsSearchTarget::ThirdParty(ThirdPartyPage::AppsCatalog) => {
                 entry.label = desktop_i18n::apps::app_catalog_label(locale);

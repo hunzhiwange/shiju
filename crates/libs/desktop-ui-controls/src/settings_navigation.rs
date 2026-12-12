@@ -67,8 +67,6 @@ pub enum SystemTab {
     Channels,
     /// 记忆配置标签页
     Memory,
-    /// 运行时配置标签页
-    Runtime,
     /// 执行权限标签页
     Autonomy,
     /// 安全配置标签页
@@ -118,7 +116,6 @@ impl SystemTab {
             SystemTab::Agents => "对话流",
             SystemTab::Channels => "通道配置",
             SystemTab::Memory => "记忆配置",
-            SystemTab::Runtime => "运行时配置",
             SystemTab::Autonomy => "执行权限",
             SystemTab::Security => "安全配置",
             SystemTab::GatewayClient => "客服端网关",
@@ -201,7 +198,6 @@ pub fn system_tab_keywords(tab: SystemTab) -> &'static [&'static str] {
         SystemTab::Agents => &["conversation flow", "dialogue flow", "对话流"],
         SystemTab::Channels => &["channels", "message", "通道"],
         SystemTab::Memory => &["memory", "记忆"],
-        SystemTab::Runtime => &["runtime", "native", "docker", "wasm", "运行时"],
         SystemTab::Autonomy => &["autonomy", "agent run", "自治"],
         SystemTab::Security => &["security", "policy", "安全"],
         SystemTab::GatewayClient => &["gateway client", "connection", "客户端"],

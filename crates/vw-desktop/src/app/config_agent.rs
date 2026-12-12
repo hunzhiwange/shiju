@@ -4,7 +4,6 @@ use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
 use config_automation::{CronConfig, SchedulerConfig};
 use config_reliability::ReliabilityConfig;
-use config_runtime::RuntimeConfig;
 use iced::Task;
 use std::collections::HashMap;
 use config_skills::SkillsConfig;
@@ -99,8 +98,6 @@ pub fn load_full_agent_config_result() -> Result<Config, String> { access().load
 #[cfg(not(target_arch = "wasm32"))]
 pub fn update_gateway_config(update: impl FnOnce(&mut GatewayConfig)) { access().update_gateway_config(update) }
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_runtime_config() -> RuntimeConfig { access().load_runtime_config() }
-#[cfg(not(target_arch = "wasm32"))]
 pub fn load_model_routes_config() -> Vec<ModelRouteConfig> { access().load_model_routes_config() }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_query_classification_config() -> QueryClassificationConfig { access().load_query_classification_config() }
@@ -124,8 +121,6 @@ pub fn load_full_agent_config() -> Config { access().load_full_agent_config() }
 pub fn load_full_agent_config_result() -> Result<Config, String> { access().load_full_agent_config_result() }
 #[cfg(target_arch = "wasm32")]
 pub fn update_gateway_config(_update: impl FnOnce(&mut GatewayConfig)) { access().update_gateway_config(_update) }
-#[cfg(target_arch = "wasm32")]
-pub fn load_runtime_config() -> RuntimeConfig { access().load_runtime_config() }
 #[cfg(target_arch = "wasm32")]
 pub fn load_model_routes_config() -> Vec<ModelRouteConfig> { access().load_model_routes_config() }
 #[cfg(target_arch = "wasm32")]
@@ -269,14 +264,6 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             #[cfg(target_arch = "wasm32")]
             pub fn update_skills_config(_update: impl FnOnce(&mut SkillsConfig)) { access().update_skills_config(_update) }
             #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_runtime_config_result(update: impl FnOnce(&mut RuntimeConfig)) -> Result<(), String> { access().update_runtime_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_runtime_config(update: impl FnOnce(&mut RuntimeConfig)) { access().update_runtime_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_runtime_config_result(_update: impl FnOnce(&mut RuntimeConfig)) -> Result<(), String> { access().update_runtime_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_runtime_config(_update: impl FnOnce(&mut RuntimeConfig)) { access().update_runtime_config(_update) }
-            #[cfg(not(target_arch = "wasm32"))]
             pub fn update_model_routes_config_result(update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> { access().update_model_routes_config_result(update) }
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_model_routes_config(update: impl FnOnce(&mut Vec<ModelRouteConfig>)) { access().update_model_routes_config(update) }
@@ -324,7 +311,6 @@ pub async fn update_web_search_config_result_async(update: impl FnOnce(&mut WebS
 pub async fn update_tunnel_config_result_async(update: impl FnOnce(&mut TunnelConfig)) -> Result<(), String> { access().update_tunnel_config_result_async(update).await }
 pub async fn update_hooks_config_result_async(update: impl FnOnce(&mut HooksConfig)) -> Result<(), String> { access().update_hooks_config_result_async(update).await }
 pub async fn update_skills_config_result_async(update: impl FnOnce(&mut SkillsConfig)) -> Result<(), String> { access().update_skills_config_result_async(update).await }
-pub async fn update_runtime_config_result_async(update: impl FnOnce(&mut RuntimeConfig)) -> Result<(), String> { access().update_runtime_config_result_async(update).await }
 pub async fn update_model_routes_config_result_async(update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> { access().update_model_routes_config_result_async(update).await }
 pub async fn update_embedding_routes_config_result_async(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> { access().update_embedding_routes_config_result_async(update).await }
 pub async fn update_query_classification_config_result_async(update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> { access().update_query_classification_config_result_async(update).await }
@@ -345,7 +331,6 @@ pub fn update_web_search_config_async(update: impl FnOnce(&mut WebSearchConfig) 
 pub fn update_tunnel_config_async(update: impl FnOnce(&mut TunnelConfig) + Send + 'static) -> Task<Message> { access().update_tunnel_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_hooks_config_async(update: impl FnOnce(&mut HooksConfig) + Send + 'static) -> Task<Message> { access().update_hooks_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_skills_config_async(update: impl FnOnce(&mut SkillsConfig) + Send + 'static) -> Task<Message> { access().update_skills_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
-pub fn update_runtime_config_async(update: impl FnOnce(&mut RuntimeConfig) + Send + 'static) -> Task<Message> { access().update_runtime_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_model_routes_config_async(update: impl FnOnce(&mut Vec<ModelRouteConfig>) + Send + 'static) -> Task<Message> { access().update_model_routes_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_embedding_routes_config_async(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>) + Send + 'static) -> Task<Message> { access().update_embedding_routes_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_query_classification_config_async(update: impl FnOnce(&mut QueryClassificationConfig) + Send + 'static) -> Task<Message> { access().update_query_classification_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }

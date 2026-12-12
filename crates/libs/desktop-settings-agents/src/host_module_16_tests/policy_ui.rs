@@ -744,8 +744,8 @@ async fn help_rollout_14_security_renders_contextual_help() {
                     "已保存，当前不生效",
                 ][..],
                 &[
-                    ("策略检查", 0, "命令、路径、风险与重定向策略。", true),
-                    ("Shell 语法检测", 0, "按 validator 独立控制 Shell 语法检查。", true),
+                    ("策略检查", 0, "执行前检查命令权限、路径、风险和重定向。例如 git push 属于中风险，监督模式开启中风险审批时需要批准。关闭本组会停用下列策略。", true),
+                    ("Shell 语法检测", 0, "逐项检查命令文本。例如花括号扩展检查会阻止 echo {a,b}。阻断会停止执行，警告提示风险，同一命令可能触发多项检查。", true),
                 ][..],
             ),
             (
@@ -813,7 +813,7 @@ async fn settings_help_gap_12_bash_inactive_checks() {
             let size = Size::new(width, 2250);
             let mut ui = scene(security::view(&app), &mut renderer, size);
             let priority =
-                t("优先级为总开关 → 分组开关 → 单项开关；关闭父级不会改写已保存的子项。");
+                t("执行 Shell 工具前，只有总开关、分组和单项都开启的检查才生效。普通命令如 pwd 可通过检查。完全访问会绕过这些检查，关闭父级会保留子项设置。");
             assert_help_card(
                 &app,
                 &mut ui,
@@ -832,7 +832,7 @@ async fn settings_help_gap_12_bash_inactive_checks() {
                 .iter()
                 .filter(|(label, _)| label == t("已保存，当前不生效"))
                 .collect();
-            assert_eq!(disabled.len(), 30, "both groups and all child checks are inactive");
+            assert_eq!(disabled.len(), 29, "both groups and all child checks are inactive");
             for (_, bounds) in disabled {
                 assert!(click(&mut ui, &mut renderer, bounds.center()).is_empty());
             }

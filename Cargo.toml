@@ -308,7 +308,6 @@ members = [
   "crates/libs/config-memory",
   "crates/libs/config-skills",
   "crates/libs/config-proxy",
-  "crates/libs/config-runtime",
   "crates/libs/config-observability",
   "crates/libs/config-hooks",
   "crates/libs/config-automation",

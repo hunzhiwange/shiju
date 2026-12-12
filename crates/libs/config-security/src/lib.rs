@@ -23,7 +23,7 @@ pub use autonomy::{
 };
 pub use bash::{BashPolicyChecksConfig, BashSecurityConfig, BashValidatorChecksConfig};
 pub use monitoring::{AuditConfig, SyscallAnomalyConfig};
-pub use sandbox::{ResourceLimitsConfig, SandboxConfig};
+pub use sandbox::{DockerSandboxConfig, ResourceLimitsConfig, SandboxConfig};
 
 /// 顶层安全配置。
 ///

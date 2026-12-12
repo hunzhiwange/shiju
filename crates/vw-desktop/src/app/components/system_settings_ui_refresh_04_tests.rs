@@ -223,7 +223,6 @@ async fn ui_refresh_04_renders_each_page_and_preserves_help_close() {
         SystemTab::Themes,
         SystemTab::Editor,
         SystemTab::Channels,
-        SystemTab::Runtime,
         SystemTab::Proxy,
         SystemTab::Tunnel,
         SystemTab::HttpRequest,

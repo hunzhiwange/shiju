@@ -25,7 +25,6 @@ config-proxy = { path = "../libs/config-proxy" }
 config-skills = { path = "../libs/config-skills" }
 config-gateway = { path = "../libs/config-gateway" }
 config-memory = { path = "../libs/config-memory" }
-config-runtime = { path = "../libs/config-runtime" }
 config-observability = { path = "../libs/config-observability" }
 config-hooks = { path = "../libs/config-hooks" }
 config-automation = { path = "../libs/config-automation" }

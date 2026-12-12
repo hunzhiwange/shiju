@@ -29,6 +29,21 @@ fn docker_toggle_persists() {
 }
 
 #[test]
+fn sandbox_edits_save_under_security_and_keep_the_last_valid_quota() {
+    let mut state = app();
+    let mut config = SecurityConfig::default();
+    apply(&mut state, Message::DockerImageChanged("example/image:1".into()));
+    apply(&mut state, Message::DockerCpuLimitChanged("1.5".into()));
+    assert!(!update(&mut state, Message::DockerCpuLimitChanged("invalid".into())));
+    assert!(state.save_error.is_some());
+    apply(&mut state, Message::SecuritySandboxEnabledChanged(false));
+    apply_security_settings_to_config(&mut config, &state);
+    assert!(!config.sandbox.enabled);
+    assert_eq!(config.sandbox.docker.image, "example/image:1");
+    assert_eq!(config.sandbox.docker.cpu_limit, Some(1.5));
+}
+
+#[test]
 fn resource_messages_clamp_both_bounds_and_toggle_monitoring() {
     let mut app = app();
 
@@ -113,6 +128,7 @@ fn audit_messages_update_values_and_clamp_size() {
 fn security_lists_add_trimmed_values_remove_items_and_reject_duplicates() {
     let cases = [
         (SecurityListKind::SyscallAnomalyBaselineSyscalls, "  openat  "),
+        (SecurityListKind::DockerWorkspaceRoots, " /workspace "),
     ];
     assert_eq!(cases.map(|(kind, _)| kind), SecurityListKind::ALL);
 

@@ -89,11 +89,6 @@ pub struct ProviderRuntimeOptions {
     /// 默认为 `true` 以确保安全。
     pub secrets_encrypt: bool,
 
-    /// 是否启用推理（reasoning）功能
-    ///
-    /// 某些模型支持链式推理能力，此选项控制是否启用。
-    pub reasoning_enabled: Option<bool>,
-
     /// 推理级别
     ///
     /// 控制模型推理的深度或详细程度，具体含义取决于模型实现。
@@ -123,7 +118,6 @@ impl Default for ProviderRuntimeOptions {
     /// - `provider_api_url`: `None`（使用默认 URL）
     /// - `vibewindow_dir`: `None`
     /// - `secrets_encrypt`: `true`（默认启用加密）
-    /// - `reasoning_enabled`: `None`
     /// - `reasoning_level`: `None`
     /// - `custom_provider_api_mode`: `None`
     /// - `max_tokens_override`: `None`
@@ -135,7 +129,6 @@ impl Default for ProviderRuntimeOptions {
             provider_api_url: None,
             vibewindow_dir: None,
             secrets_encrypt: true,
-            reasoning_enabled: None,
             reasoning_level: None,
             custom_provider_api_mode: None,
             max_tokens_override: None,

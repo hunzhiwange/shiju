@@ -270,7 +270,7 @@ pub(crate) fn setup_cli(
 
     // 创建运行时适配器，支持不同的执行环境（native/docker/wasm）
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-        Arc::from(runtime::create_runtime(&config.runtime)?);
+        runtime::create_runtime(&config.security.sandbox);
 
     // 从配置构建安全策略，定义代理的行为边界
     let security = Arc::new(SecurityPolicy::from_configs(
@@ -341,7 +341,6 @@ pub(crate) fn setup_cli(
         provider_api_url: config.api_url.clone(), // Provider API URL
         vibewindow_dir: config.config_path.parent().map(std::path::PathBuf::from), // 配置目录
         secrets_encrypt: config.secrets.encrypt,  // 密钥加密设置
-        reasoning_enabled: config.runtime.reasoning_enabled, // 推理能力开关
         reasoning_level: config.effective_provider_reasoning_level(), // 推理级别
         custom_provider_api_mode: config.provider_api.map(|mode| mode.as_compatible_mode()), // 自定义 API 模式
         max_tokens_override: None, // 最大 token 数覆盖

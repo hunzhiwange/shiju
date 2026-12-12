@@ -38,36 +38,18 @@ pub enum NetworkAccessDto {
     Allow,
 }
 
-/// 沙箱后端。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SandboxBackendDto {
-    /// 使用宿主机原生执行后端。
-    Native,
-    /// 使用 Docker 承载命令执行。
-    Docker,
-}
-
 /// 安全设置。
 ///
 /// 控制代理在执行命令、访问网络和处理潜在风险操作时的默认边界。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SecuritySettingsDto {
+    pub sandbox_enabled: bool,
     /// 自主程度。
     pub autonomy_level: AutonomyLevelDto,
     /// Shell 重定向策略。
     pub shell_redirect_policy: ShellRedirectPolicyDto,
     /// 网络访问级别。
     pub network_access: NetworkAccessDto,
-}
-
-/// 运行时设置。
-///
-/// 描述命令执行后端。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RuntimeSettingsDto {
-    /// 沙箱后端。
-    pub sandbox_backend: SandboxBackendDto,
 }
 
 /// 代理设置。
@@ -124,8 +106,6 @@ pub struct DelegateAgentDto {
 pub struct SettingsDto {
     /// 安全设置。
     pub security: SecuritySettingsDto,
-    /// 运行时设置。
-    pub runtime: RuntimeSettingsDto,
     /// 代理设置。
     pub proxy: ProxySettingsDto,
     /// 记忆设置。
@@ -150,18 +130,13 @@ pub struct GetSettingsResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SecuritySettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autonomy_level: Option<AutonomyLevelDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell_redirect_policy: Option<ShellRedirectPolicyDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_access: Option<NetworkAccessDto>,
-}
-
-/// 运行时设置补丁。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct RuntimeSettingsPatchDto {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox_backend: Option<SandboxBackendDto>,
 }
 
 /// 代理设置补丁。
@@ -207,8 +182,6 @@ pub struct BrowserSettingsPatchDto {
 pub struct SettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security: Option<SecuritySettingsPatchDto>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime: Option<RuntimeSettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxySettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

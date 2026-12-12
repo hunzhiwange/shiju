@@ -28,7 +28,6 @@ pub use config_memory as memory;
 pub use config_observability as observability;
 pub use config_reliability as reliability;
 pub use config_routing as routing;
-pub use config_runtime as runtime;
 
 // Re-export types for backward compatibility and ease of use
 pub use agent::*;
@@ -42,7 +41,6 @@ pub use provider::*;
 pub use proxy::*;
 pub use reliability::*;
 pub use routing::*;
-pub use runtime::*;
 pub use security::*;
 pub use skills::*;
 pub use tools::*;

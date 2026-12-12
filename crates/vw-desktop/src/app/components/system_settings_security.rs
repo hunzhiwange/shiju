@@ -15,6 +15,11 @@ fn map(message: Local) -> Message {
         Local::SecurityListRemoveRequested(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveRequested(a, b)),
         Local::SecurityListRemoveConfirmed(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveConfirmed(a, b)),
         Local::SecurityListRemoveCanceled => Message::Settings(SettingsMessage::SecurityListRemoveCanceled),
+        Local::DockerImageChanged(v) => Message::Settings(SettingsMessage::SecurityDockerImageChanged(v)),
+        Local::DockerReadOnlyChanged(v) => Message::Settings(SettingsMessage::SecurityDockerReadOnlyChanged(v)),
+        Local::DockerMountChanged(v) => Message::Settings(SettingsMessage::SecurityDockerMountChanged(v)),
+        Local::DockerMemoryLimitChanged(v) => Message::Settings(SettingsMessage::SecurityDockerMemoryLimitChanged(v)),
+        Local::DockerCpuLimitChanged(v) => Message::Settings(SettingsMessage::SecurityDockerCpuLimitChanged(v)),
         Local::SecuritySandboxEnabledChanged(a) => Message::Settings(SettingsMessage::SecuritySandboxEnabledChanged(a)),
         Local::SecurityResourcesMaxMemoryMbChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxMemoryMbChanged(a)),
         Local::SecurityResourcesMaxCpuTimeSecondsChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(a)),
@@ -40,7 +45,8 @@ fn map(message: Local) -> Message {
     }
 }
 fn inputs(app: &App) -> SecurityView<'_> {
-    SecurityView { security_settings: &app.security_settings, desktop_locale: app.general_settings.desktop_locale,
+    SecurityView {
+        security_settings: &app.security_settings, desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme, last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
         help_text: |title, body, color, i18n| crate::app::components::chat_panel::message_view::selectable_titled_text(title, body, color, i18n).map(|message| match message { Message::CopyCode(value) => Local::CopyCode(value), Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)) => Local::OpenUrlExternal(value), Message::Chat(crate::app::message::ChatMessage::AppendText(value)) => Local::AppendText(value), _ => Local::None }),
     }

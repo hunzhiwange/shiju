@@ -3,24 +3,27 @@
 /// 管理系统安全性的配置，包括沙箱、审计和系统调用异常检测等。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityListKind {
+    DockerWorkspaceRoots,
     SyscallAnomalyBaselineSyscalls,
 }
 
 impl SecurityListKind {
-    pub const ALL: [Self; 1] = [
+    pub const ALL: [Self; 2] = [
         Self::SyscallAnomalyBaselineSyscalls,
+        Self::DockerWorkspaceRoots,
     ];
 
     pub const fn index(self) -> usize {
         match self {
             Self::SyscallAnomalyBaselineSyscalls => 0,
+            Self::DockerWorkspaceRoots => 1,
         }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct SecurityListEditorState {
-    drafts: [String; 1],
+    drafts: [String; 2],
     pending_remove: Option<(SecurityListKind, usize)>,
 }
 
@@ -66,6 +69,9 @@ pub struct SecuritySettingsState {
     /// Bash 命令执行前安全检查的完整分层配置
     pub bash: config_security::BashSecurityConfig,
     pub sandbox_enabled: bool,
+    pub docker: config_security::DockerSandboxConfig,
+    pub docker_memory_mb: String,
+    pub docker_cpu_limit: String,
     /// 最大内存限制（MB）
     pub resources_max_memory_mb: u32,
     /// 最大 CPU 时间（秒）
@@ -114,6 +120,9 @@ impl Default for SecuritySettingsState {
             active_tab: SecuritySettingsTab::Bash,
             bash: config_security::BashSecurityConfig::default(),
             sandbox_enabled: false,
+            docker: Default::default(),
+            docker_memory_mb: "512".into(),
+            docker_cpu_limit: "1".into(),
             resources_max_memory_mb: 512,
             resources_max_cpu_time_seconds: 60,
             resources_max_subprocesses: 10,
@@ -141,6 +150,7 @@ impl Default for SecuritySettingsState {
 impl SecuritySettingsState {
     pub fn list(&self, kind: SecurityListKind) -> &[String] {
         match kind {
+            SecurityListKind::DockerWorkspaceRoots => &self.docker.allowed_workspace_roots,
             SecurityListKind::SyscallAnomalyBaselineSyscalls => {
                 &self.syscall_anomaly_baseline_syscalls
             }
@@ -149,6 +159,7 @@ impl SecuritySettingsState {
 
     pub fn list_mut(&mut self, kind: SecurityListKind) -> &mut Vec<String> {
         match kind {
+            SecurityListKind::DockerWorkspaceRoots => &mut self.docker.allowed_workspace_roots,
             SecurityListKind::SyscallAnomalyBaselineSyscalls => {
                 &mut self.syscall_anomaly_baseline_syscalls
             }

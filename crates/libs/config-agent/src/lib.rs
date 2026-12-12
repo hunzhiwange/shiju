@@ -104,12 +104,6 @@ pub struct AgentDefinitionConfig {
     /// 可选的 system prompt。
     #[serde(default, alias = "prompt")]
     pub system_prompt: Option<String>,
-    /// 可选的 API Key 覆盖值。
-    #[serde(default)]
-    pub api_key: Option<String>,
-    /// 温度参数覆盖值。
-    #[serde(default)]
-    pub temperature: Option<f64>,
     /// top_p 参数覆盖值。
     #[serde(default)]
     pub top_p: Option<f64>,
@@ -210,8 +204,6 @@ impl Default for AgentDefinitionConfig {
             model: String::new(),
             force_model_selection: false,
             system_prompt: None,
-            api_key: None,
-            temperature: None,
             top_p: None,
             identity_format: None,
             hidden: false,
@@ -248,8 +240,6 @@ impl std::fmt::Debug for AgentDefinitionConfig {
             .field("model", &self.model)
             .field("force_model_selection", &self.force_model_selection)
             .field("system_prompt", &self.system_prompt)
-            .field("api_key_configured", &self.api_key.is_some())
-            .field("temperature", &self.temperature)
             .field("top_p", &self.top_p)
             .field("identity_format", &self.identity_format)
             .field("hidden", &self.hidden)
@@ -307,7 +297,6 @@ pub struct BuiltinAgentSpec {
     pub max_depth: u32,
     pub allowed_tools: &'static [&'static str],
     pub permission: &'static str,
-    pub default_temperature: Option<f64>,
     pub max_iterations: usize,
 }
 
@@ -446,7 +435,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: MAIN_TOOLS,
         permission: MAIN_PERMISSION,
-        default_temperature: Some(0.7),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -465,7 +453,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         // An empty selection uses the live catalog until the user saves a tool range.
         allowed_tools: &[],
         permission: r#"{"*":"allow"}"#,
-        default_temperature: Some(0.3),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -483,7 +470,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 1,
         allowed_tools: RESEARCHER_TOOLS,
         permission: RESEARCHER_PERMISSION,
-        default_temperature: Some(0.1),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -501,7 +487,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 1,
         allowed_tools: CODER_TOOLS,
         permission: CODER_PERMISSION,
-        default_temperature: Some(0.2),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -519,7 +504,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 1,
         allowed_tools: READONLY_CODE_TOOLS,
         permission: READONLY_PERMISSION,
-        default_temperature: Some(0.1),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -537,7 +521,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 1,
         allowed_tools: READONLY_CODE_TOOLS,
         permission: READONLY_PERMISSION,
-        default_temperature: Some(0.1),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -555,7 +538,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
-        default_temperature: Some(0.3),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -573,7 +555,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
-        default_temperature: Some(0.3),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -591,7 +572,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
-        default_temperature: Some(0.3),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -609,7 +589,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: DOCUMENT_TOOLS,
         permission: DOCUMENT_PERMISSION,
-        default_temperature: Some(0.3),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -627,7 +606,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: TASK_PLAN_TOOLS,
         permission: TASK_PLAN_PERMISSION,
-        default_temperature: Some(0.3),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
     BuiltinAgentSpec {
@@ -645,7 +623,6 @@ pub const BUILTIN_AGENT_SPECS: [BuiltinAgentSpec; 12] = [
         max_depth: 0,
         allowed_tools: MAIN_TOOLS,
         permission: MAIN_PERMISSION,
-        default_temperature: Some(0.7),
         max_iterations: DEFAULT_MAX_ITERATIONS,
     },
 ];
@@ -685,7 +662,6 @@ pub fn builtin_agent_config(key: &str) -> Option<AgentDefinitionConfig> {
         enabled: spec.default_enabled,
         allow_as_subagent: spec.allow_as_subagent,
         max_parallel_subagents: spec.max_parallel_subagents,
-        temperature: spec.default_temperature,
         identity_format: Some("openclaw".to_string()),
         hidden: spec.hidden,
         max_depth: spec.max_depth,
@@ -756,10 +732,6 @@ pub fn merged_agent_configs(
             builtin.model = value.model.clone();
             builtin.force_model_selection = value.force_model_selection;
             builtin.system_prompt = value.system_prompt.clone().or(builtin.system_prompt);
-            builtin.api_key = value.api_key.clone();
-            if value.temperature.is_some() {
-                builtin.temperature = value.temperature;
-            }
             builtin.top_p = value.top_p;
             // An older Butler profile can inherit skills without a saved selection.
             if spec.kind != BuiltinAgentKind::Butler

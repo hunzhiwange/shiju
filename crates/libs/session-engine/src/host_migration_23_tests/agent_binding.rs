@@ -1,6 +1,16 @@
 use crate::agent_binding::AgentBinding;
 use config_agent::AgentDefinitionConfig;
 use config_agent_profile::{AgentDefault,AgentDefaults};
+
+#[test]
+fn legacy_agent_binding_ignores_temperature_without_rewriting_it() {
+    let binding = AgentBinding::from_definition("main".into(), &AgentDefinitionConfig::default());
+    let mut legacy = serde_json::to_value(binding).unwrap();
+    legacy["temperature"] = serde_json::json!(0.2);
+    let restored: AgentBinding = serde_json::from_value(legacy).unwrap();
+    assert!(serde_json::to_value(restored).unwrap().get("temperature").is_none());
+}
+
 #[tokio::test]
 async fn agent_session_identity_storage_round_trip_is_scoped_and_secret_free() {
     let home = tempfile::tempdir().unwrap();
@@ -8,7 +18,6 @@ async fn agent_session_identity_storage_round_trip_is_scoped_and_secret_free() {
     session_store::ui_store::with_tenant_scope(tenant, async {
         let project = format!("project-{}", uuid::Uuid::new_v4());
         let definition = AgentDefinitionConfig {
-            api_key: Some("SECRET_SENTINEL".into()),
             options: std::collections::HashMap::from([(
                 "token".into(),
                 serde_json::json!("SECRET_SENTINEL"),

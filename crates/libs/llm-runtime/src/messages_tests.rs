@@ -87,7 +87,6 @@ pub(super) fn test_input(model: provider::Model) -> StreamInput {
             name: "build".to_string(),
             mode: "build".to_string(),
             prompt: Some("agent prompt".to_string()),
-            temperature: None,
             top_p: None,
             options: HashMap::new(),
             permission: Default::default(),

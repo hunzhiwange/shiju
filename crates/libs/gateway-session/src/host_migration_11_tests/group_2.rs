@@ -127,7 +127,6 @@ fn merge_gateway_request_options_fills_missing_agent_defaults() {
         Some("agent-a".to_string()),
         Some(vec!["shell".to_string(), "file_read".to_string()]),
         Some("agent system".to_string()),
-        Some(0.25),
         Some(0.75),
         None,
         None,
@@ -138,7 +137,7 @@ fn merge_gateway_request_options_fills_missing_agent_defaults() {
     assert_eq!(options.get("agent").and_then(Value::as_str), Some("agent-a"));
     assert_eq!(options.get("allowed_tools"), Some(&serde_json::json!(["shell", "file_read"])));
     assert_eq!(options.get("chat_system_prompt").and_then(Value::as_str), Some("agent system"));
-    assert_eq!(options.get("temperature").and_then(Value::as_f64), Some(0.25));
+    assert!(options.get("temperature").is_none());
     assert_eq!(options.get("top_p").and_then(Value::as_f64), Some(0.75));
 }
 
@@ -150,7 +149,6 @@ fn merge_gateway_request_options_bound_acp_agent_reuses_allowed_tools() {
         None,
         None,
         Some(vec!["shell".to_string()]),
-        None,
         None,
         None,
         Some("codex".into()),
@@ -178,7 +176,6 @@ fn merge_gateway_request_options_non_acp_removes_reasoning_aliases() {
         None,
         None,
         None,
-        None,
     );
 
     assert_eq!(options.get("custom").and_then(Value::as_bool), Some(true));
@@ -191,7 +188,6 @@ fn merge_gateway_request_options_non_acp_removes_reasoning_aliases() {
 #[test]
 fn merge_gateway_request_options_acp_tools_require_bound_backend() {
     let options = merge_gateway_request_options(
-        None,
         None,
         None,
         None,

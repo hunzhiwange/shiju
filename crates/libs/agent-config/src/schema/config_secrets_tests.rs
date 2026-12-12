@@ -5,7 +5,6 @@ use super::config_secrets::{
     encrypt_map_secrets, encrypt_vec_secrets,
 };
 use super::{Config};
-use config_agent::DelegateAgentConfig;
 use config_routing::EmbeddingRouteConfig;
 use secret_store::secrets::SecretStore;
 use std::collections::HashMap;
@@ -113,15 +112,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
         dimensions: Some(1536),
         api_key: Some("embedding-key".to_string()),
     }];
-    config.agents.insert(
-        "writer".to_string(),
-        DelegateAgentConfig {
-            provider: "openai".to_string(),
-            model: "gpt-4o-mini".to_string(),
-            api_key: Some("agent-key".to_string()),
-            ..DelegateAgentConfig::default()
-        },
-    );
 
     encrypt_config_secrets(&mut config).unwrap();
 
@@ -136,7 +126,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert!(SecretStore::is_encrypted(config.storage.provider.config.db_url.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(&config.gateway.paired_tokens[0]));
     assert!(SecretStore::is_encrypted(config.embedding_routes[0].api_key.as_deref().unwrap()));
-    assert!(SecretStore::is_encrypted(config.agents["writer"].api_key.as_deref().unwrap()));
 
     decrypt_config_secrets(&mut config, tmp.path()).unwrap();
 
@@ -152,7 +141,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     );
     assert_eq!(config.gateway.paired_tokens, vec!["paired-token".to_string()]);
     assert_eq!(config.embedding_routes[0].api_key.as_deref(), Some("embedding-key"));
-    assert_eq!(config.agents["writer"].api_key.as_deref(), Some("agent-key"));
 }
 
 #[test]

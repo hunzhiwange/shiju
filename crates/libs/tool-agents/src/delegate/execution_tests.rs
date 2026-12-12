@@ -33,8 +33,6 @@ fn delegate_config(provider: &str) -> DelegateAgentConfig {
         model: "test-model".to_string(),
         force_model_selection: false,
         system_prompt: None,
-        api_key: None,
-        temperature: None,
         top_p: None,
         identity_format: None,
         hidden: false,
@@ -161,7 +159,6 @@ async fn execute_skips_duplicate_security_check_for_agent_tool_forwarding() {
 #[tokio::test]
 async fn execute_with_provider_factory_formats_empty_non_agentic_response() {
     let mut config = delegate_config("mock-provider");
-    config.api_key = Some("agent-secret".to_string());
     config.system_prompt = Some("system rules".to_string());
 
     let mut agents = HashMap::new();
@@ -181,7 +178,7 @@ async fn execute_with_provider_factory_formats_empty_non_agentic_response() {
         }),
         &|provider, credential, _options: &ProviderRuntimeOptions| {
             assert_eq!(provider, "mock-provider");
-            assert_eq!(credential, Some("agent-secret"));
+            assert_eq!(credential, Some("fallback-secret"));
             Ok(Box::new(EmptyResponseProvider))
         },
     )

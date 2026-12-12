@@ -17,8 +17,6 @@ pub struct AgentInfo {
     pub mode: String,
     /// 自定义系统提示词，用于覆盖默认提示
     pub prompt: Option<String>,
-    /// 采样温度参数，控制输出的随机性（0.0-2.0）
-    pub temperature: Option<f64>,
     /// Top-p 采样参数，控制词汇选择的多样性（0.0-1.0）
     pub top_p: Option<f64>,
     /// 扩展选项映射，用于传递额外的模型特定参数

@@ -529,7 +529,6 @@ pub fn merge_gateway_request_options(
     agent: Option<String>,
     allowed_tools: Option<Vec<String>>,
     chat_system_prompt: Option<String>,
-    temperature: Option<f64>,
     top_p: Option<f64>,
     acp_agent: Option<String>,
     acp_allowed_tools: Option<Vec<String>>,
@@ -557,12 +556,6 @@ pub fn merge_gateway_request_options(
     {
         // 用户显式 options 优先；agent 默认值只填补缺失项，避免覆盖调用方意图。
         merged.insert("chat_system_prompt".to_string(), Value::String(chat_system_prompt));
-    }
-
-    if let Some(temperature) = temperature
-        && !merged.contains_key("temperature")
-    {
-        merged.insert("temperature".to_string(), Value::from(temperature));
     }
 
     if let Some(top_p) = top_p
@@ -605,7 +598,6 @@ pub struct DelegateRequestOverrides {
     pub model: Option<String>,
     pub allowed_tools: Option<Vec<String>>,
     pub chat_system_prompt: Option<String>,
-    pub temperature: Option<f64>,
     pub top_p: Option<f64>,
     pub default_allowed_skills: Option<Vec<String>>,
     pub skill_policy: Option<config_agent::DelegateCapabilityPolicy>,
@@ -1060,7 +1052,6 @@ pub fn resolve_delegate_policy(
             default_allowed_skills: normalize_tool_ids(config.allowed_skills),
             skill_policy: Some(config.skill_policy),
             chat_system_prompt,
-            temperature: config.temperature,
             top_p: config.top_p,
             ..DelegateRequestOverrides::default()
         });
@@ -1083,7 +1074,6 @@ pub fn resolve_delegate_policy(
         skill_policy: Some(config.skill_policy),
         trusted_user_selected_skills: None,
         chat_system_prompt,
-        temperature: config.temperature,
         top_p: config.top_p,
     })
 }
@@ -1771,7 +1761,6 @@ async fn start_chat_producer<H: StreamHost>(
         delegate_overrides.agent,
         delegate_overrides.allowed_tools,
         delegate_overrides.chat_system_prompt,
-        delegate_overrides.temperature,
         delegate_overrides.top_p,
         delegate_overrides.acp_backend,
         acp_allowed_tools,

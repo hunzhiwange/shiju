@@ -200,11 +200,6 @@ fn build_main_agent_overrides_patch(config: &Config) -> Result<Option<serde_json
             serde_json::Value::String(format!("{provider}/{model}")),
         );
     }
-    if let Some(temperature) = main.temperature
-        && let Some(number) = serde_json::Number::from_f64(temperature)
-    {
-        patch.insert("default_temperature".to_string(), serde_json::Value::Number(number));
-    }
     let identity_value = serde_json::to_value(identity).map_err(|err| err.to_string())?;
     patch.insert("identity".to_string(), identity_value);
 
@@ -1352,12 +1347,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {
             &["default_model"],
             serde_json::Value::String(format!("{provider}/{model}")),
         );
-    }
-
-    if let Some(temperature) = main.temperature
-        && let Some(number) = serde_json::Number::from_f64(temperature)
-    {
-        self.patch_agent_config(&["default_temperature"], serde_json::Value::Number(number));
     }
 
     let identity =

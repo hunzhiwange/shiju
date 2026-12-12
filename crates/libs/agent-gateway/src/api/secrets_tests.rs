@@ -8,7 +8,7 @@ use agent_config::runtime_schema::{
     CloudflareTunnelConfig, CustomTunnelConfig, DingTalkConfig, EmbeddingRouteConfig,
     FeishuConfig, LarkReceiveMode, NgrokTunnelConfig, QQConfig, QQReceiveMode, WebhookConfig,
 };
-use agent_config::runtime::{Config, DelegateAgentConfig};
+use agent_config::runtime::Config;
 
 fn secret(value: &str) -> Option<String> {
     Some(value.to_string())
@@ -109,15 +109,6 @@ fn hydrate_config_for_save_restores_masked_fields_and_preserves_user_changes() {
     incoming.workspace_dir = "/tmp/incoming/ignored".into();
     incoming.default_model = Some("new-model".into());
     incoming.web_fetch.api_key = secret("new-web-fetch");
-    incoming.agents.insert(
-        "new-agent".into(),
-        DelegateAgentConfig {
-            provider: "openrouter".into(),
-            model: "model".into(),
-            api_key: Some(MASKED_SECRET.into()),
-            ..DelegateAgentConfig::default()
-        },
-    );
     incoming.embedding_routes.push(EmbeddingRouteConfig {
         hint: "unknown".into(),
         provider: "openai".into(),
@@ -133,14 +124,6 @@ fn hydrate_config_for_save_restores_masked_fields_and_preserves_user_changes() {
     assert_eq!(restored.workspace_dir, current.workspace_dir);
     assert_eq!(restored.default_model.as_deref(), Some("new-model"));
     assert_eq!(restored.web_fetch.api_key.as_deref(), Some("new-web-fetch"));
-    assert_eq!(
-        restored.agents.get("coder").and_then(|value| value.api_key.as_deref()),
-        Some("agent-key")
-    );
-    assert_eq!(
-        restored.agents.get("new-agent").and_then(|value| value.api_key.as_deref()),
-        Some(MASKED_SECRET)
-    );
     assert_eq!(restored.embedding_routes[0].api_key.as_deref(), Some("embedding-key"));
     assert_eq!(restored.embedding_routes[2].api_key.as_deref(), Some(MASKED_SECRET));
     assert_eq!(
@@ -212,10 +195,6 @@ fn full_config() -> Config {
         health_url: None,
         url_pattern: None,
     });
-    config.agents.insert(
-        "coder".into(),
-        DelegateAgentConfig { api_key: secret("agent-key"), ..DelegateAgentConfig::default() },
-    );
     config.embedding_routes = vec![
         EmbeddingRouteConfig {
             hint: "semantic".into(),
@@ -292,10 +271,6 @@ fn assert_all_config_secrets_masked(config: &Config) {
     );
     assert_eq!(
         config.tunnel.custom.as_ref().and_then(|value| value.auth_token.as_deref()),
-        Some(MASKED_SECRET)
-    );
-    assert_eq!(
-        config.agents.get("coder").and_then(|value| value.api_key.as_deref()),
         Some(MASKED_SECRET)
     );
     assert_eq!(config.embedding_routes[0].api_key.as_deref(), Some(MASKED_SECRET));

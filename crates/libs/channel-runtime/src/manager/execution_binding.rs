@@ -129,9 +129,6 @@ pub async fn execution_options(
     if let Some(prompt) = binding.system_prompt {
         options["chat_system_prompt"] = serde_json::json!(prompt);
     }
-    if let Some(temperature) = binding.temperature {
-        options["temperature"] = serde_json::json!(temperature);
-    }
     if let Some(top_p) = binding.top_p {
         options["top_p"] = serde_json::json!(top_p);
     }

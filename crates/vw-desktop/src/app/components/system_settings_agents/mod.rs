@@ -46,7 +46,6 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
             "工具",
             "系统提示词",
             "提供商",
-            "API 密钥",
             "最大深度",
             "并行调用子智能体",
             "并行子智能体数量",

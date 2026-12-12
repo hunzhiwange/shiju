@@ -24,7 +24,6 @@ fn delegate_agent_entry_uses_builtin_worker_defaults() {
     assert_eq!(entry.kind, AgentSettingsEntryKind::BuiltinWorker);
     assert!(entry.enabled);
     assert!(entry.allow_as_subagent);
-    assert_eq!(entry.temperature, 0.2);
     assert_eq!(entry.max_depth, 1);
     assert_eq!(entry.max_iterations, 50_000);
 }
@@ -38,9 +37,7 @@ fn delegate_agent_entry_uses_custom_defaults_when_config_is_missing() {
     assert_eq!(entry.kind, AgentSettingsEntryKind::Custom);
     assert!(entry.enabled);
     assert!(entry.allow_as_subagent);
-    assert!((entry.temperature - 0.7).abs() < f32::EPSILON);
     assert_eq!(entry.system_prompt_editor.text(), "");
-    assert_eq!(entry.api_key_input, "");
     assert_eq!(entry.max_depth, 3);
     assert_eq!(entry.max_iterations, 50_000);
 }
@@ -48,7 +45,6 @@ fn delegate_agent_entry_uses_custom_defaults_when_config_is_missing() {
 #[test]
 fn delegate_agent_entry_clamps_and_copies_config_values() {
     let config = DelegateAgentConfig {
-        temperature: Some(5.0),
         max_depth: 0,
         max_iterations: 500,
         enabled: false,
@@ -57,7 +53,6 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
         provider: "openai".to_string(),
         model: "gpt-4.1".to_string(),
         system_prompt: Some("  prompt  ".to_string()),
-        api_key: Some("test-api-key".to_string()),
         agentic: true,
         allowed_tools: vec!["read".to_string()],
         allowed_skills: vec!["skill-a".to_string()],
@@ -73,11 +68,9 @@ fn delegate_agent_entry_clamps_and_copies_config_values() {
     assert_eq!(entry.provider, "openai");
     assert_eq!(entry.model, "gpt-4.1");
     assert!(!entry.force_model_selection);
-    assert_eq!(entry.temperature, 2.0);
     assert_eq!(entry.max_depth, 1);
     assert_eq!(entry.max_iterations, 500);
     assert_eq!(entry.system_prompt_editor.text(), "  prompt  ");
-    assert_eq!(entry.api_key_input, "test-api-key");
     assert!(entry.agentic);
     assert_eq!(entry.allowed_tools, vec!["read"]);
     assert_eq!(entry.allowed_skills, vec!["skill-a"]);
@@ -125,7 +118,6 @@ fn delegate_agent_entry_replaces_blank_text_and_clamps_numeric_lower_bounds() {
     let config = DelegateAgentConfig {
         label: Some("  ".to_string()),
         system_prompt: Some(" \n\t ".to_string()),
-        temperature: Some(-1.0),
         max_depth: 99,
         max_iterations: 0,
         ..Default::default()
@@ -135,7 +127,6 @@ fn delegate_agent_entry_replaces_blank_text_and_clamps_numeric_lower_bounds() {
 
     assert_eq!(entry.label, "custom-agent");
     assert_eq!(entry.system_prompt_editor.text(), "");
-    assert_eq!(entry.temperature, 0.0);
     assert_eq!(entry.max_depth, 32);
     assert_eq!(entry.max_iterations, 1);
 }

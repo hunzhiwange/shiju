@@ -45,6 +45,8 @@ fn agent_definition_defaults_include_subagent_controls() {
     let definition: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
         "provider": "openai",
         "model": "gpt-test",
+        "api_key": "legacy-secret",
+        "temperature": 0.3,
         "compact_context": true
     }))
     .expect("legacy-shaped agent config should deserialize");
@@ -56,6 +58,8 @@ fn agent_definition_defaults_include_subagent_controls() {
     let value = serde_json::to_value(&definition).expect("agent config should serialize");
     assert_eq!(value["allow_as_subagent"], true);
     assert_eq!(value["max_parallel_subagents"], 5);
+    assert!(value.get("api_key").is_none());
+    assert!(value.get("temperature").is_none());
     assert!(value.get("compact_context").is_none());
     assert_eq!(value["max_history_messages"], 1_000);
     assert_eq!(value["parallel_tools"], true);
@@ -329,14 +333,12 @@ fn merged_agent_configs_fill_builtin_metadata_and_preserve_custom_entries() {
 }
 
 #[test]
-fn agent_definition_debug_redacts_api_key_and_includes_runtime_fields() {
+fn agent_definition_debug_includes_runtime_fields() {
     let definition = super::AgentDefinitionConfig {
         label: Some("Sensitive".into()),
         provider: "anthropic".into(),
         model: "claude-test".into(),
         system_prompt: Some("be useful".into()),
-        api_key: Some("sk-secret".into()),
-        temperature: Some(0.2),
         top_p: Some(0.9),
         identity_format: Some("openclaw".into()),
         hidden: true,
@@ -352,11 +354,9 @@ fn agent_definition_debug_redacts_api_key_and_includes_runtime_fields() {
     let debug = format!("{definition:?}");
 
     assert!(debug.contains("AgentDefinitionConfig"));
-    assert!(debug.contains("api_key_configured: true"));
     assert!(debug.contains("allowed_tools"));
     assert!(debug.contains("allowed_skills"));
     assert!(debug.contains("max_iterations"));
-    assert!(!debug.contains("sk-secret"));
 }
 
 // 内置目录合并必须维持规范顺序和元数据，同时允许用户自定义条目共存。
@@ -448,11 +448,9 @@ fn builtin_agent_catalog_uses_chinese_metadata_and_safe_delegate_roles() {
 
     for key in ["researcher", "reviewer", "explore"] {
         let config = super::builtin_agent_config(key).expect("readonly delegate config");
-        assert_eq!(config.temperature, Some(0.1));
         assert_eq!(config.max_iterations, 50_000);
     }
     let coder = super::builtin_agent_config("coder").expect("coder config");
-    assert_eq!(coder.temperature, Some(0.2));
     assert_eq!(coder.max_iterations, 50_000);
     let planner = super::builtin_agent_config("task-plan-master").expect("task planner config");
     assert!(planner.builtin);

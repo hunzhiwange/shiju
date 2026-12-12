@@ -242,14 +242,9 @@ async fn stream_inner<H: Host>(
     }
 
 
-    // Temperature 参数：控制生成文本的随机性
-    // - 仅当模型支持 temperature 能力时才设置
-    // - 优先使用 agent.temperature，回退到合并配置中的 temperature
+    // 仅在模型支持且请求或提供商明确指定时发送温度。
     let temperature = if input.model.capabilities.temperature {
-        input
-            .agent
-            .temperature
-            .or_else(|| merged_options.get("temperature").and_then(Value::as_f64))
+        merged_options.get("temperature").and_then(Value::as_f64)
     } else {
         None
     };

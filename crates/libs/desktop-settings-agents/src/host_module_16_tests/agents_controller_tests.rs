@@ -333,7 +333,7 @@ async fn agent_config_cleanup_profile_http_roundtrips_multiline_and_runtime() {
     for message in [
         AgentsMessage::ProfileOpen("textarea".into()),
         AgentsMessage::ProfileNameChanged("多行智能体".into()),
-        AgentsMessage::TemperatureChanged("textarea".into(), 1.2),
+        AgentsMessage::MaxIterationsChanged("textarea".into(), 125),
         AgentsMessage::ProfileDescriptionAction(iced::widget::text_editor::Action::SelectAll),
         AgentsMessage::ProfileDescriptionAction(iced::widget::text_editor::Action::Edit(
             iced::widget::text_editor::Edit::Paste(Arc::new("中文描述\n第二行\n".into())),
@@ -367,7 +367,7 @@ async fn agent_config_cleanup_profile_http_roundtrips_multiline_and_runtime() {
     assert_eq!(restored.label, "多行智能体");
     assert_eq!(restored.description, "中文描述\n第二行\n");
     assert_eq!(restored.description_editor.text(), restored.description);
-    assert_eq!(restored.temperature, 1.2);
+    assert_eq!(restored.max_iterations, 125);
 }
 
 #[test]

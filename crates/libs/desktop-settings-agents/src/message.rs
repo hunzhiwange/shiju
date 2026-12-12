@@ -83,8 +83,6 @@ pub enum AgentsMessage {
     AllowAsSubagentToggled(String, bool),
     MaxParallelSubagentsChanged(String, u32),
     SystemPromptAction(String, text_editor::Action),
-    ApiKeyChanged(String, String),
-    TemperatureChanged(String, f32),
     MaxHistoryMessagesChanged(String, u32),
     ParallelToolsToggled(String, bool),
     MaxDepthChanged(String, u32),

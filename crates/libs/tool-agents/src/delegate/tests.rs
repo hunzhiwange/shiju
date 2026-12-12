@@ -45,7 +45,7 @@ fn test_security() -> Arc<SecurityPolicy> {
 fn sample_agents() -> HashMap<String, DelegateAgentConfig> {
     let mut agents = HashMap::new();
 
-    // 配置研究助手代理：使用 Ollama 本地模型，较低温度以保证输出稳定性
+    // 配置研究助手代理：使用 Ollama 本地模型
     agents.insert(
         "researcher".to_string(),
         DelegateAgentConfig {
@@ -64,8 +64,6 @@ fn sample_agents() -> HashMap<String, DelegateAgentConfig> {
             model: "llama3".to_string(),
             force_model_selection: false,
             system_prompt: Some("You are a research assistant.".to_string()),
-            api_key: None,
-            temperature: Some(0.3),
             top_p: None,
             identity_format: None,
             hidden: false,
@@ -103,8 +101,6 @@ fn sample_agents() -> HashMap<String, DelegateAgentConfig> {
             model: "anthropic/claude-sonnet-4-20250514".to_string(),
             force_model_selection: false,
             system_prompt: None,
-            api_key: Some("delegate-test-credential".to_string()),
-            temperature: None,
             top_p: None,
             identity_format: None,
             hidden: false,
@@ -345,8 +341,6 @@ fn agentic_config(allowed_tools: Vec<String>, max_iterations: usize) -> Delegate
         model: "model-test".to_string(),
         force_model_selection: false,
         system_prompt: Some("You are agentic.".to_string()),
-        api_key: Some("delegate-test-credential".to_string()),
-        temperature: Some(0.2),
         top_p: None,
         identity_format: None,
         hidden: false,
@@ -511,8 +505,6 @@ async fn invalid_provider_returns_error() {
             model: "model".to_string(),
             force_model_selection: false,
             system_prompt: None,
-            api_key: None,
-            temperature: None,
             top_p: None,
             identity_format: None,
             hidden: false,
@@ -613,8 +605,6 @@ async fn delegate_context_is_prepended_to_prompt() {
             model: "test-model".to_string(),
             force_model_selection: false,
             system_prompt: None,
-            api_key: None,
-            temperature: None,
             top_p: None,
             identity_format: None,
             hidden: false,
@@ -670,8 +660,6 @@ async fn delegate_empty_context_omits_prefix() {
             model: "test-model".to_string(),
             force_model_selection: false,
             system_prompt: None,
-            api_key: None,
-            temperature: None,
             top_p: None,
             identity_format: None,
             hidden: false,

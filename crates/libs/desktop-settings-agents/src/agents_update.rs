@@ -208,7 +208,6 @@ fn merge_catalog_definitions(config: &mut config_aggregate::Config, catalog: Vec
     for mut agent in catalog {
         // The server owns official identities and backend bindings, including disabled presets.
         if let Some(original) = config.agents.get(&agent.key) {
-            agent.definition.api_key = original.api_key.clone();
             agent.definition.options = original.options.clone();
         }
         config.agents.insert(agent.key, agent.definition);
@@ -375,7 +374,6 @@ pub fn build_agents_settings_patch(
         let provider = entry.provider.trim().to_string();
         let model = entry.model.trim().to_string();
         let system_prompt = entry.system_prompt_editor.text().trim().to_string();
-        let api_key = entry.api_key_input.trim().to_string();
         let mut allowed_tools = entry
             .allowed_tools
             .iter()
@@ -407,16 +405,6 @@ pub fn build_agents_settings_patch(
                     .then_some(system_prompt)
                     .map_or(serde_json::Value::Null, serde_json::Value::String),
             );
-            agent.insert(
-                "api_key".to_string(),
-                (!api_key.is_empty())
-                    .then_some(api_key)
-                    .map_or(serde_json::Value::Null, serde_json::Value::String),
-            );
-            agent.insert(
-                "temperature".to_string(),
-                serde_json::json!(entry.temperature.clamp(0.0, 2.0)),
-            );
             if entry.key == MAIN_AGENT_KEY {
                 agent.insert(
                     "max_parallel_subagents".to_string(),
@@ -437,8 +425,6 @@ pub fn build_agents_settings_patch(
                 "model": model,
                 "force_model_selection": entry.force_model_selection,
                 "system_prompt": (!system_prompt.is_empty()).then_some(system_prompt),
-                "api_key": (!api_key.is_empty()).then_some(api_key),
-                "temperature": entry.temperature.clamp(0.0, 2.0),
                 "max_depth": entry.max_depth.clamp(1, 32),
                 "agentic": entry.agentic,
                 "allowed_tools": allowed_tools,
@@ -482,11 +468,6 @@ pub fn build_agents_settings_patch(
             );
         } else {
             patch.insert("default_model".to_string(), serde_json::Value::Null);
-        }
-        if let Some(temperature) =
-            serde_json::Number::from_f64(main.temperature.clamp(0.0, 2.0) as f64)
-        {
-            patch.insert("default_temperature".to_string(), serde_json::Value::Number(temperature));
         }
     }
 
@@ -1097,20 +1078,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 return mark_agents_settings_dirty(app);
             }
             Task::none()
-        }
-        AgentsMessage::ApiKeyChanged(agent_key, api_key) => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.api_key_input = api_key;
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
-        }
-        AgentsMessage::TemperatureChanged(agent_key, temperature) => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.temperature = temperature.clamp(0.0, 2.0);
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
         }
         AgentsMessage::MaxHistoryMessagesChanged(agent_key, value) => {
             if let Some(entry) = find_entry_mut(app, &agent_key) {

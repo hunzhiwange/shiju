@@ -87,7 +87,6 @@ pub(super) fn test_input(provider_id: &str) -> StreamInput {
             name: "build".to_string(),
             mode: "build".to_string(),
             prompt: None,
-            temperature: None,
             top_p: None,
             options: HashMap::new(),
             permission: Default::default(),

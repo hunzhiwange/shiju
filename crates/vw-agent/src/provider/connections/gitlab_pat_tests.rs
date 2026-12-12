@@ -315,7 +315,6 @@ async fn ordinary_stream(
                         name: "build".into(),
                         mode: "build".into(),
                         prompt: None,
-                        temperature: None,
                         top_p: None,
                         options: Default::default(),
                         permission: Default::default(),

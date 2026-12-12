@@ -22,9 +22,6 @@ pub fn apply_main_agent_overrides(config: &mut Config) {
         config.default_model = Some(format!("{provider}/{model}"));
     }
 
-    if let Some(temperature) = main.temperature {
-        config.default_temperature = temperature;
-    }
 
     if main.identity_format.is_some() {
         config.identity = IdentityConfig {

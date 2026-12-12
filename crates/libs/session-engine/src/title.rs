@@ -116,7 +116,6 @@ fn internal_title_profile(acp_agent: Option<&str>) -> llm_runtime::types::AgentI
         name: "session-title".to_string(),
         mode: INTERNAL_TITLE_MODE.to_string(),
         prompt: None,
-        temperature: None,
         top_p: None,
         options,
         permission: Default::default(),

@@ -94,7 +94,6 @@ fn stream_input_keeps_all_request_fields() {
         name: "agent".to_string(),
         mode: "chat".to_string(),
         prompt: Some("system prompt".to_string()),
-        temperature: Some(0.7),
         top_p: Some(0.9),
         options: agent_options,
         permission: Vec::new(),
@@ -141,7 +140,6 @@ fn stream_input_clone_preserves_empty_options_and_observes_abort_updates() {
             name: "clone-agent".to_string(),
             mode: "chat".to_string(),
             prompt: None,
-            temperature: None,
             top_p: None,
             options: HashMap::new(),
             permission: Vec::new(),
@@ -160,7 +158,6 @@ fn stream_input_clone_preserves_empty_options_and_observes_abort_updates() {
     assert_eq!(cloned.session_id, "session-clone");
     assert_eq!(cloned.agent.name, "clone-agent");
     assert!(cloned.agent.prompt.is_none());
-    assert!(cloned.agent.temperature.is_none());
     assert!(cloned.agent.top_p.is_none());
     assert!(cloned.agent.options.is_empty());
     assert!(cloned.system.is_empty());

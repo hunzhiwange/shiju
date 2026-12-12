@@ -15,7 +15,7 @@ use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 use desktop_i18n::settings_extensions::text as tr;
 use desktop_settings_skills::types::SkillsCatalogKind;
 use iced::advanced::widget::{
-    Id, Operation, operation::Focusable, operation::Scrollable, operation::TextInput,
+    Id, Operation, operation::Focusable, operation::Scrollable,
 };
 use iced::advanced::{
     clipboard,
@@ -81,7 +81,6 @@ fn fixture() -> ProfileFixture {
     let mut app = ProfileFixture::default();
     let mut draft = DelegateAgentSettingsEntry::from_config(AGENT, None);
     draft.label = "示例智慧體 / Example agent".into();
-    draft.api_key_input = "fixture-secret".into();
     draft.system_prompt_editor =
         text_editor::Content::with_text("請先閱讀系統提示。\nTest prompt.");
     draft.defaults.permission = AgentDefault::Fixed(serde_json::json!({"*": "deny"}));
@@ -148,7 +147,6 @@ fn fixture() -> ProfileFixture {
 struct Geometry {
     labels: Vec<(String, Rectangle)>,
     focusable: Vec<Rectangle>,
-    inputs: Vec<(String, Rectangle)>,
     scrolls: Vec<(Rectangle, Rectangle, Vector)>,
 }
 
@@ -163,10 +161,6 @@ impl Operation for Geometry {
 
     fn focusable(&mut self, _: Option<&Id>, bounds: Rectangle, _: &mut dyn Focusable) {
         self.focusable.push(bounds);
-    }
-
-    fn text_input(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn TextInput) {
-        self.inputs.push((state.text().into(), bounds));
     }
 
     fn scrollable(
@@ -557,17 +551,10 @@ async fn ui_refresh_16_preserves_values_and_disabled_states() {
         let draft = app.agents_settings.profile_modal.as_ref().unwrap();
         let mut scene = Scene::new(inputs::basic(&app, draft, vec![]), &mut renderer, 640, 1850);
         let geometry = scene.geometry(&renderer);
-        let label = geometry.label("API 密钥");
-        let (masked, api_key) = geometry
-            .inputs
-            .iter()
-            .find(|(_, input)| (label.center().y - input.center().y).abs() < 0.5)
-            .expect("API key input aligned with its label");
-        assert_ne!(masked, &draft.api_key_input);
-        assert_eq!(masked.chars().count(), draft.api_key_input.len());
-        let right_edge = api_key.x + api_key.width;
+        assert!(!geometry.labels.iter().any(|(text, _)| text == "API 密钥"));
+        let control = geometry.label("启用智能体模式");
+        let right_edge = control.x + control.width;
         for label in [
-            "启用智能体模式",
             "允许并行调用子智能体",
             "启用该智能体",
             "允许作为子智能体",
@@ -579,14 +566,6 @@ async fn ui_refresh_16_preserves_values_and_disabled_states() {
             scene.click_label(&mut renderer, "启用智能体模式").as_slice(),
             [Message::Agents(A::AgenticToggled(id, next))]
                 if id == AGENT && *next != draft.agentic
-        ));
-        assert!(scene.click(&mut renderer, api_key.center()).is_empty());
-        assert!(scene.key(&mut renderer, Named::End).is_empty());
-        assert!(matches!(scene.events(&mut renderer, &[Event::InputMethod(
-            iced::advanced::input_method::Event::Commit("追加".into())
-        )], mouse::Cursor::Available(api_key.center())).as_slice(),
-            [Message::Agents(A::ApiKeyChanged(id, value))]
-            if id == AGENT && value == "fixture-secret追加"
         ));
     }
     app.agents_settings.active_tools_list_tab = AGENT_TOOLS_BUILTIN_TAB.into();
@@ -726,17 +705,16 @@ async fn help_rollout_08_basic_help_uses_static_text() {
             "完全访问权限",
             "权限始终受安全上限约束。",
             "关闭后不参与注册。",
-            "范围 0.0–2.0",
         ] {
             scene.geometry(&renderer).label(tr(locale, label));
         }
-        let description = "可选覆盖该代理的提供商凭证。";
+        let description = "启用后允许该代理进入多轮工具调用循环。";
         let icon = assert_contextual_help(
             &mut scene,
             &mut renderer,
             &theme,
             locale,
-            "API 密钥",
+            "智能体模式",
             description,
         );
         let card_text = Point::new(icon.x + icon.width + 22.0, icon.y + 16.0);
@@ -948,7 +926,6 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
         let mut scene = Scene::new(profile(&app), &mut renderer, width, 820);
         let geometry = scene.geometry(&renderer);
         for description in [
-            "控制生成发散度，范围 0.0 - 2.0。",
             "同一轮中相邻的子智能体调用可滚动并行，有空位即补位。",
             "启用后允许该代理进入多轮工具调用循环。",
             "控制该 Agent 是否可被平台委托；原生引擎还可配置发起委托的并发上限。",
@@ -964,7 +941,6 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
             ("启用", "关闭后保留配置。"),
             ("子智能体委托", "控制该 Agent 是否可被平台委托；原生引擎还可配置发起委托的并发上限。"),
             ("作为子智能体", "只有开启后，该 Agent 才会出现在 AgentTool 的可选列表中。"),
-            ("温度", "控制生成发散度。"),
             ("智能体模式", "启用后允许该代理进入多轮工具调用循环。"),
             ("并行调用子智能体", "同一轮中相邻的子智能体调用可滚动并行，有空位即补位。"),
         ] {
@@ -975,16 +951,9 @@ async fn settings_help_gap_05_native_modal_moves_explanations_into_help() {
             "关闭后不参与注册。",
             "关闭后不可被委托。",
             "权限始终受安全上限约束。",
-            "范围 0.0–2.0",
         ] {
             geometry.label(tr(locale, text));
         }
-
-        let value = scroll_to(&mut scene, &mut renderer, geometry.label("0.70"));
-        let slider = Point::new(value.x + 3.0, value.y - 16.0);
-        assert!(matches!(scene.click(&mut renderer, slider).as_slice(),
-            [Message::Agents(A::TemperatureChanged(id, value))]
-            if id == AGENT && (0.0..0.7).contains(value)));
 
         let delegation =
             scroll_to(&mut scene, &mut renderer, geometry.label(tr(locale, "允许作为子智能体")));

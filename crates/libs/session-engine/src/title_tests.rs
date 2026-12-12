@@ -65,7 +65,6 @@ fn internal_title_profile_is_fixed_and_has_no_configured_options() {
     assert_eq!(profile.name, "session-title");
     assert_eq!(profile.mode, INTERNAL_TITLE_MODE);
     assert!(profile.prompt.is_none());
-    assert!(profile.temperature.is_none());
     assert!(profile.top_p.is_none());
     assert!(profile.options.is_empty());
 }

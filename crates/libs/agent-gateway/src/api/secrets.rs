@@ -170,7 +170,6 @@ fn restore_vec_secrets(values: &mut [String], current: &[String]) {
 /// - 代理、浏览器、Web 获取/搜索相关密钥
 /// - 存储数据库 URL
 /// - 隧道服务（Cloudflare、Ngrok）的令牌
-/// - 各代理的 API 密钥
 /// - 所有通道配置中的令牌和密钥（Telegram、Discord、Slack、Mattermost、
 ///   Webhook、WhatsApp、Linq、WATI、Nextcloud、Email、IRC、
 ///   Lark/飞书、钉钉、QQ、Nostr、ClawdTalk）
@@ -213,11 +212,6 @@ pub fn mask_sensitive_fields(config: &Config) -> Config {
     }
     if let Some(custom) = masked.tunnel.custom.as_mut() {
         mask_optional_secret(&mut custom.auth_token);
-    }
-
-    // 掩码所有代理的 API 密钥
-    for agent in masked.agents.values_mut() {
-        mask_optional_secret(&mut agent.api_key);
     }
 
     // 掩码嵌入路由的 API 密钥
@@ -331,13 +325,6 @@ fn restore_masked_sensitive_fields(incoming: &mut Config, current: &Config) {
         (incoming.tunnel.custom.as_mut(), current.tunnel.custom.as_ref())
     {
         restore_optional_secret(&mut incoming_tunnel.auth_token, &current_tunnel.auth_token);
-    }
-
-    // 恢复所有代理的 API 密钥
-    for (name, agent) in &mut incoming.agents {
-        if let Some(current_agent) = current.agents.get(name) {
-            restore_optional_secret(&mut agent.api_key, &current_agent.api_key);
-        }
     }
 
     // 恢复嵌入路由 API 密钥

@@ -448,7 +448,6 @@ pub async fn resolve_delegate_request_overrides_without_agent_returns_explicit_v
     assert_eq!(overrides.model.as_deref(), Some("provider/model"));
     assert_eq!(overrides.allowed_tools, Some(vec!["shell".to_string()]));
     assert_eq!(overrides.chat_system_prompt, None);
-    assert_eq!(overrides.temperature, None);
     assert_eq!(overrides.top_p, None);
 }
 

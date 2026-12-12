@@ -1,6 +1,6 @@
 //! 配置敏感字段的加密与解密编排。
 //!
-//! 本模块集中处理顶层配置、agent 配置、可靠性 fallback 以及渠道配置中的密钥字段。所有操作都通过
+//! 本模块集中处理顶层配置、可靠性 fallback 以及渠道配置中的密钥字段。所有操作都通过
 //! `SecretStore` 完成，调用方无需知道字段是否已经加密，只需要在加载后解密、保存前加密。
 
 use anyhow::{Context, Result};
@@ -90,7 +90,7 @@ pub fn encrypt_map_secrets(
 /// 解密配置对象中的所有敏感字段。
 ///
 /// `vibewindow_dir` 用于定位或初始化密钥存储。函数会原地更新 `config` 中的 API key、代理凭据、
-/// 数据库 URL、gateway token、agent key 以及各渠道密钥。
+/// 数据库 URL、gateway token 以及各渠道密钥。
 ///
 /// 核心字段解密失败返回错误。记忆数据库地址和渠道凭据解密失败时保留原密文，供界面修复。
 pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Result<()> {
@@ -124,16 +124,13 @@ pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Res
     for route in &mut config.embedding_routes {
         decrypt_optional_secret(&store, &mut route.api_key, "config.embedding_routes.*.api_key")?;
     }
-    for agent in config.agents.values_mut() {
-        decrypt_optional_secret(&store, &mut agent.api_key, "config.agents.*.api_key")?;
-    }
     decrypt_channel_secrets_isolated(&store, &mut config.channels_config)?;
     Ok(())
 }
 
 /// 保存配置前加密所有敏感字段。
 ///
-/// 函数根据 `config_to_save.config_path` 的父目录构造 `SecretStore`，然后原地加密顶层、agent、
+/// 函数根据 `config_to_save.config_path` 的父目录构造 `SecretStore`，然后原地加密顶层、
 /// fallback、gateway 和渠道密钥。若配置路径没有父目录或任一字段加密失败，会返回错误。
 pub fn encrypt_config_secrets(config_to_save: &mut Config) -> Result<()> {
     let vibewindow_dir =
@@ -181,10 +178,6 @@ pub fn encrypt_config_secrets(config_to_save: &mut Config) -> Result<()> {
 
     for route in &mut config_to_save.embedding_routes {
         encrypt_optional_secret(&store, &mut route.api_key, "config.embedding_routes.*.api_key")?;
-    }
-
-    for agent in config_to_save.agents.values_mut() {
-        encrypt_optional_secret(&store, &mut agent.api_key, "config.agents.*.api_key")?;
     }
 
     encrypt_channel_secrets(&store, &mut config_to_save.channels_config)?;

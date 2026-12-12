@@ -862,7 +862,6 @@ pub(super) fn base_stream_input(model: model_types::Model) -> llm_runtime::types
             name: "build".into(),
             mode: "build".into(),
             prompt: None,
-            temperature: None,
             top_p: None,
             options: Default::default(),
             permission: Default::default(),

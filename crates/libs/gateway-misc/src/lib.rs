@@ -80,7 +80,6 @@ pub async fn agent_list<H: MiscHost>(
                 }
                 let mut agents = H::agents().await;
                 for agent in &mut agents {
-                    agent.definition.api_key = None;
                     agent.definition.options.clear();
                 }
                 Ok(agents)
@@ -97,7 +96,6 @@ fn agent_profile_catalog(config: &agent_config::runtime::Config) -> Vec<AgentInf
     let mut agents = agent_config::catalog::merged_agent_catalog(&config.agents)
         .into_iter()
         .map(|(key, mut definition)| {
-            definition.api_key = None;
             definition.options.clear();
             AgentInfo { key, definition }
         })
@@ -130,7 +128,6 @@ pub async fn agent_copy<H: MiscHost>(
     H::update_global(tenant, patch)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
-    definition.api_key = None;
     definition.options.clear();
     Ok(Json(AgentInfo { key, definition }))
 }

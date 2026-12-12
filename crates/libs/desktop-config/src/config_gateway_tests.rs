@@ -15,7 +15,6 @@ fn apply_main_agent_overrides_uses_non_empty_main_agent_fields() {
     let mut main = AgentDefinitionConfig {
         provider: " openai ".to_string(),
         model: " gpt-5 ".to_string(),
-        temperature: Some(0.2),
         identity_format: Some("custom".to_string()),
         ..AgentDefinitionConfig::default()
     };
@@ -25,12 +24,10 @@ fn apply_main_agent_overrides_uses_non_empty_main_agent_fields() {
 
     assert_eq!(cfg.default_provider.as_deref(), Some("openai"));
     assert_eq!(cfg.default_model.as_deref(), Some("openai/gpt-5"));
-    assert_eq!(cfg.default_temperature, 0.2);
     assert_eq!(cfg.identity.format, "openclaw");
 
     main.provider = " ".to_string();
     main.model = "ignored".to_string();
-    main.temperature = None;
     main.identity_format = None;
     cfg.default_provider = Some("previous".to_string());
     cfg.default_model = Some("previous/model".to_string());
@@ -95,7 +92,6 @@ fn apply_main_agent_overrides_applies_independent_fields_for_blank_provider() {
         AgentDefinitionConfig {
             provider: " ".to_string(),
             model: "ignored".to_string(),
-            temperature: Some(0.45),
             identity_format: Some("aieos".to_string()),
             ..AgentDefinitionConfig::default()
         },
@@ -105,7 +101,6 @@ fn apply_main_agent_overrides_applies_independent_fields_for_blank_provider() {
 
     assert_eq!(cfg.default_provider.as_deref(), Some("kept-provider"));
     assert_eq!(cfg.default_model.as_deref(), Some("kept-provider/kept-model"));
-    assert_eq!(cfg.default_temperature, 0.45);
     assert_eq!(cfg.identity.format, "openclaw");
     assert!(cfg.identity.aieos_path.is_none());
     assert!(cfg.identity.aieos_inline.is_none());

@@ -184,7 +184,6 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     let main = entry_mut(&mut app, "main");
     main.provider = " openrouter ".to_string();
     main.model = " glm-5 ".to_string();
-    main.temperature = 0.2;
     main.max_history_messages = 456;
     main.max_iterations = 50_002;
     main.parallel_tools = true;
@@ -213,7 +212,8 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     assert_eq!(patch["agents"]["main"]["parallel_tools"], true);
     assert_eq!(patch["default_provider"], "openrouter");
     assert_eq!(patch["default_model"], "openrouter/glm-5");
-    assert!((patch["default_temperature"].as_f64().unwrap() - 0.2).abs() < f32::EPSILON as f64);
+    assert!(patch.get("default_temperature").is_none());
+    assert!(patch["agents"]["main"].get("temperature").is_none());
     assert!(patch.get("identity").is_none());
     assert!(patch.get("agent").is_none());
     assert_eq!(patch["agents"][&worker_key]["max_history_messages"], 234);
@@ -563,10 +563,6 @@ fn agent_core_field_messages_update_entries_and_clamp_numeric_bounds() {
     );
     let _ = update(
         &mut app,
-        SettingsMessage::Agents(AgentsMessage::TemperatureChanged("main".to_string(), 9.0)),
-    );
-    let _ = update(
-        &mut app,
         SettingsMessage::Agents(AgentsMessage::MaxHistoryMessagesChanged(
             "main".to_string(),
             2_000,
@@ -588,24 +584,15 @@ fn agent_core_field_messages_update_entries_and_clamp_numeric_bounds() {
         &mut app,
         SettingsMessage::Agents(AgentsMessage::AgenticToggled("main".to_string(), true)),
     );
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::ApiKeyChanged(
-            "main".to_string(),
-            "sk-test".to_string(),
-        )),
-    );
 
     let main = entry(&app, "main");
     assert_eq!(main.model, "model-a");
     assert!(main.enabled);
-    assert_eq!(main.temperature, 2.0);
     assert_eq!(main.max_history_messages, 1_000);
     assert_eq!(main.max_depth, 32);
     assert_eq!(main.max_iterations, 50_001);
     assert!(main.parallel_tools);
     assert!(main.agentic);
-    assert_eq!(main.api_key_input, "sk-test");
 }
 
 #[test]

@@ -101,15 +101,9 @@ pub async fn execute_with_provider_factory<H: DelegateHost>(
         return Ok(ToolResult { success: false, output: String::new(), error: Some(error) });
     }
 
-    // 优先使用子代理显式凭据，缺省时才回退到工具级凭据，避免无意覆盖代理配置。
-    let provider_credential_owned =
-        agent_config.api_key.clone().or_else(|| tool.fallback_credential.clone());
-    #[allow(clippy::option_as_ref_deref)]
-    let provider_credential = provider_credential_owned.as_ref().map(String::as_str);
-
     let provider: Box<dyn Provider> = match create_provider(
         &agent_config.provider,
-        provider_credential,
+        tool.fallback_credential.as_deref(),
         &tool.provider_runtime_options,
     ) {
         Ok(provider) => provider,
@@ -131,7 +125,9 @@ pub async fn execute_with_provider_factory<H: DelegateHost>(
     } else {
         format!("[Context]\n{context}\n\n[Task]\n{prompt}")
     };
-    let temperature = agent_config.temperature.unwrap_or(0.7);
+    // The legacy Provider signature requires a number. SessionLlmProvider
+    // ignores this argument and leaves sampling to the gateway.
+    let temperature = 0.7;
     let merged_system_prompt =
         tool.merged_system_prompt(agent_name, agent_config.system_prompt.as_deref());
 

@@ -586,7 +586,6 @@ pub(super) async fn run_vision(
             name: "main".into(),
             mode: "main".into(),
             prompt: Some(String::new()),
-            temperature: None,
             top_p: None,
             options: Default::default(),
             permission: Default::default(),

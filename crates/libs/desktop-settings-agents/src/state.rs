@@ -36,8 +36,6 @@ pub struct DelegateAgentSettingsEntry {
     pub model: String,
     pub force_model_selection: bool,
     pub system_prompt_editor: text_editor::Content,
-    pub api_key_input: String,
-    pub temperature: f32,
     pub max_history_messages: u32,
     pub parallel_tools: bool,
     pub max_depth: u32,
@@ -129,12 +127,6 @@ impl DelegateAgentSettingsEntry {
                     .filter(|value| !value.trim().is_empty())
                     .unwrap_or_default(),
             ),
-            api_key_input: config.api_key.unwrap_or_default(),
-            temperature: config
-                .temperature
-                .or_else(|| builtin_agent_spec(key).and_then(|spec| spec.default_temperature))
-                .unwrap_or(0.7)
-                .clamp(0.0, 2.0) as f32,
             max_history_messages: config
                 .max_history_messages
                 .clamp(1, config_agent::MAX_HISTORY_MESSAGES) as u32,
@@ -309,7 +301,6 @@ pub fn agent_settings_entries_from_config(
     let delegate_agents_cfg = merged_agent_configs(&full_agent_cfg.agents);
     let default_provider_cfg = full_agent_cfg.default_provider.clone();
     let default_model_cfg = full_agent_cfg.default_model.clone();
-    let default_temperature_cfg = full_agent_cfg.default_temperature;
 
     ordered_agent_keys(&delegate_agents_cfg)
         .into_iter()
@@ -342,8 +333,6 @@ pub fn agent_settings_entries_from_config(
                 model,
                 force_model_selection: config.force_model_selection,
                 system_prompt: config.system_prompt,
-                api_key: config.api_key,
-                temperature: Some(config.temperature.unwrap_or(default_temperature_cfg)),
                 top_p: config.top_p,
                 identity_format: Some("openclaw".to_string()),
                 hidden: config.hidden,

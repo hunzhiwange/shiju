@@ -5,7 +5,7 @@
 //! ## 主要功能
 //!
 //! - 为所有模型提供统一的系统提示模板
-//! - 生成包含工作目录、平台信息、日期等的环境信息文本
+//! - 生成包含工作目录、平台信息等的环境信息文本
 //! - 检测 Git 仓库状态
 //!
 //! ## 模块结构
@@ -19,7 +19,7 @@
 //! ```ignore
 //! let prompt = system::instructions();
 //! let prompts = system::provider(&model);
-//! let env = system::environment_from_ref(Some("openai/gpt-4"), None, None).await;
+//! let env = system::environment_from_ref(Some("openai/gpt-4"), None).await;
 //! ```
 
 use agent_project::instance;
@@ -169,7 +169,7 @@ pub fn platform() -> &'static str {
 
 /// 生成环境信息文本
 ///
-/// 创建包含模型信息、工作目录、Git 状态、平台和日期的
+/// 创建包含模型信息、工作目录、Git 状态和平台的
 /// 结构化环境信息字符串，用于注入到系统提示中
 ///
 /// # 参数
@@ -179,7 +179,6 @@ pub fn platform() -> &'static str {
 /// - `cwd`: 当前工作目录路径
 /// - `is_git`: 是否为 Git 仓库
 /// - `dirs`: 目录信息字符串
-/// - `current_datetime`: 宿主按聊天时区格式化的当前日期和时间
 ///
 /// # 返回值
 ///
@@ -191,7 +190,6 @@ pub fn platform() -> &'static str {
 ///   Working directory: <cwd>
 ///   Is Git repository: <Yes/No>
 ///   Platform: <platform>
-///   Current date and time: <date, time, offset and IANA zone>
 /// </env>
 /// <directories>
 ///   <dirs>
@@ -203,7 +201,6 @@ pub fn environment_text(
     cwd: &str,
     is_git: bool,
     dirs: &str,
-    current_datetime: Option<&str>,
 ) -> String {
     [
         format!(
@@ -215,7 +212,6 @@ pub fn environment_text(
         format!("  Working directory: {}", cwd),
         format!("  Is Git repository: {}", yes_no_en(is_git)),
         format!("  Platform: {}", platform()),
-        format!("  Current date and time: {}", current_datetime.unwrap_or("unavailable")),
         "</env>".to_string(),
         "<directories>".to_string(),
         format!("  {}", dirs),
@@ -320,7 +316,6 @@ pub fn resolve_is_git(cwd: &str) -> bool {
 ///
 /// - `model`: 可选的模型标识符（格式: `provider_id/model_id`）
 /// - `root`: 可选的项目根目录路径
-/// - `current_datetime`: 宿主按聊天时区格式化的当前日期和时间
 ///
 /// # 返回值
 ///
@@ -337,12 +332,11 @@ pub fn resolve_is_git(cwd: &str) -> bool {
 /// # 示例
 ///
 /// ```ignore
-/// let env = environment_from_ref(Some("openai/gpt-4"), Some("/project"), None).await;
+/// let env = environment_from_ref(Some("openai/gpt-4"), Some("/project")).await;
 /// ```
 pub async fn environment_from_ref(
     model: Option<&str>,
     root: Option<&str>,
-    current_datetime: Option<&str>,
 ) -> String {
     // 解析工作目录
     let cwd = resolve_cwd(root);
@@ -355,7 +349,7 @@ pub async fn environment_from_ref(
 
     // 如果未提供模型标识符，返回基础环境信息
     let Some(model) = model else {
-        return environment_text("unknown", "unknown", &cwd, is_git, &dirs, current_datetime);
+        return environment_text("unknown", "unknown", &cwd, is_git, &dirs);
     };
 
     // 解析模型标识符（格式: provider_id/model_id）
@@ -363,7 +357,7 @@ pub async fn environment_from_ref(
 
     // 如果解析失败，使用原始字符串作为模型名
     if parsed.provider_id.is_empty() || parsed.model_id.is_empty() {
-        return environment_text(model, "unknown", &cwd, is_git, &dirs, current_datetime);
+        return environment_text(model, "unknown", &cwd, is_git, &dirs);
     }
 
     // 尝试获取模型详细信息
@@ -376,7 +370,6 @@ pub async fn environment_from_ref(
                 &cwd,
                 is_git,
                 &dirs,
-                current_datetime,
             )
         }
         Err(_) => {
@@ -387,7 +380,6 @@ pub async fn environment_from_ref(
                 &cwd,
                 is_git,
                 &dirs,
-                current_datetime,
             )
         }
     }

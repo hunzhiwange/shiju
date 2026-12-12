@@ -66,7 +66,7 @@ fn yes_no_en_is_stable() {
 
 #[test]
 fn environment_text_contains_core_fields() {
-    let text = environment_text("gpt-5", "openai", "/tmp/work", true, "no extra dirs", None);
+    let text = environment_text("gpt-5", "openai", "/tmp/work", true, "no extra dirs");
     assert!(text.contains("gpt-5"));
     assert!(text.contains("openai/gpt-5"));
     assert!(text.contains("/tmp/work"));
@@ -111,26 +111,18 @@ fn instructions_render_unified_prompt_defaults() {
 
 #[test]
 fn environment_text_preserves_structure_for_non_git_workspace() {
-    let text = environment_text(
-        "model",
-        "provider",
-        "/workspace",
-        false,
-        "",
-        Some("2026-01-15 08:30:00 +08:00 (Asia/Shanghai)"),
-    );
+    let text = environment_text("model", "provider", "/workspace", false, "");
     let lines = text.lines().collect::<Vec<_>>();
 
-    assert_eq!(lines.len(), 11);
+    assert_eq!(lines.len(), 10);
     assert_eq!(lines[0], "You are using the model model. Exact model ID: provider/model");
     assert_eq!(lines[1], "Here is some information about the runtime environment:");
     assert_eq!(lines[2], "<env>");
     assert_eq!(lines[3], "  Working directory: /workspace");
     assert_eq!(lines[4], "  Is Git repository: No");
     assert_eq!(lines[5], format!("  Platform: {}", platform()));
-    assert_eq!(lines[6], "  Current date and time: 2026-01-15 08:30:00 +08:00 (Asia/Shanghai)");
-    assert_eq!(lines[7], "</env>");
-    assert_eq!(lines[8], "<directories>");
-    assert_eq!(lines[9], "  ");
-    assert_eq!(lines[10], "</directories>");
+    assert_eq!(lines[6], "</env>");
+    assert_eq!(lines[7], "<directories>");
+    assert_eq!(lines[8], "  ");
+    assert_eq!(lines[9], "</directories>");
 }

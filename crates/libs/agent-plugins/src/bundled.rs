@@ -35,7 +35,7 @@ const PACKAGES: &[(&str, &[(&str, &[u8])])] = &[
         DEMO_ID,
         package_files!(
             "shiju-demo-plugin",
-            ".shiju-plugin/plugin.json",
+            ".codex-plugin/plugin.json",
             ".mcp.json",
             "README.md",
             "assets/icon.svg",

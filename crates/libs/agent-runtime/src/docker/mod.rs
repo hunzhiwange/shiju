@@ -259,9 +259,35 @@ impl RuntimeAdapter for DockerRuntime {
         command: &str,
         workspace_dir: &Path,
     ) -> anyhow::Result<tokio::process::Command> {
-        // 创建基础的 docker run 命令
         let mut process = tokio::process::Command::new("docker");
-        process.arg("run").arg("--rm").arg("--init").arg("--interactive");
+        process.arg("run");
+        self.configure_shell_command(&mut process, command, workspace_dir)?;
+        Ok(process)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DockerRuntime {
+    /// Create a stopped container so the process host can own it before execution.
+    pub fn create_shell_container(
+        &self,
+        name: &str,
+        command: &str,
+        workspace_dir: &Path,
+    ) -> anyhow::Result<tokio::process::Command> {
+        let mut process = tokio::process::Command::new("docker");
+        process.args(["create", "--name", name]);
+        self.configure_shell_command(&mut process, command, workspace_dir)?;
+        Ok(process)
+    }
+
+    fn configure_shell_command(
+        &self,
+        process: &mut tokio::process::Command,
+        command: &str,
+        workspace_dir: &Path,
+    ) -> anyhow::Result<()> {
+        process.args(["--rm", "--init", "--interactive"]);
 
         // 配置网络模式（如果指定）
         let network = self.config.network.trim();
@@ -302,7 +328,7 @@ impl RuntimeAdapter for DockerRuntime {
         // 设置容器镜像和要执行的命令
         process.arg(self.config.image.trim()).arg("sh").arg("-c").arg(command);
 
-        Ok(process)
+        Ok(())
     }
 }
 

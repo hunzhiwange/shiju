@@ -323,6 +323,32 @@ fn default_tools_with_runtime_omits_batch_when_runtime_has_no_capabilities() {
 }
 
 #[test]
+fn forced_docker_sandbox_reaches_shell_with_native_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    let mut config = test_config(workspace);
+    config.security.sandbox.enabled = true;
+    let tools = build_all_tools(
+        config.clone(),
+        Arc::new(NativeRuntime::new()),
+        test_memory(workspace),
+        &config.browser,
+        &config.http_request,
+        &config.web_fetch,
+        workspace,
+        &config.agents,
+        None,
+        &config,
+        Some("docker-sandbox"),
+    );
+    let shell = tools.iter().find(|tool| tool.name() == "shell").unwrap();
+    let schema = shell.parameters_schema();
+    assert!(schema["properties"]["command"]["description"].as_str().unwrap().contains("Docker"));
+    #[cfg(target_os = "windows")]
+    assert!(tools.iter().all(|tool| tool.name() != "PowerShell"));
+}
+
+#[test]
 fn all_tools_with_runtime_respects_optional_tool_configurations() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");

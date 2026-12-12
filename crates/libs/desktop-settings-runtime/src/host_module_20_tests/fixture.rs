@@ -44,6 +44,7 @@ pub mod runtime {
     pub fn view(app: &Fixture) -> Element<'_, Message> {
         crate::system_settings_runtime::view(crate::system_settings_runtime::View {
             runtime_settings: &app.runtime_settings,
+            docker_sandbox_enabled: false,
             desktop_locale: app.desktop_locale,
             app_theme: &app.app_theme,
             select_focus_scope: "settings-runtime-test",

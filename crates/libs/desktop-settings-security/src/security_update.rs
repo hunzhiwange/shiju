@@ -3,38 +3,6 @@ use crate::security_state::{SecurityListKind, SecuritySettingsState};
 use crate::security_message::Message;
 pub use crate::security_config::apply_security_settings_to_config;
 
-/// 规范化 `auto`、`true`、`false`；无效输入回退为 `false`（禁用沙箱）。
-pub(crate) fn normalize_security_sandbox_enabled(raw: &str) -> String {
-    let v = raw.trim().to_ascii_lowercase();
-    match v.as_str() {
-        "auto" | "true" | "false" => v,
-        _ => "false".to_string(),
-    }
-}
-
-/// 规范化已知沙箱后端；无效输入回退为 `none`。
-fn normalize_security_sandbox_backend(raw: &str) -> String {
-    let v = raw.trim().to_ascii_lowercase();
-    match v.as_str() {
-        "auto" | "landlock" | "firejail" | "bubblewrap" | "docker" | "none" => v,
-        _ => "none".to_string(),
-    }
-}
-
-/// 根据沙箱启用状态约束后端取值。
-///
-/// - 当启用状态为 `false` 时，只允许 `none`。
-/// - 当启用状态为 `true` 时，不允许 `none`，无效值回退到 `auto`。
-/// - 当启用状态为 `auto` 时，允许所有已知后端。
-pub(crate) fn normalize_security_sandbox_backend_for_enabled(raw: &str, sandbox_enabled: &str) -> String {
-    let normalized = normalize_security_sandbox_backend(raw);
-    match sandbox_enabled {
-        "false" => "none".to_string(),
-        "true" if normalized == "none" => "auto".to_string(),
-        _ => normalized,
-    }
-}
-
 fn save_security_settings(state: &mut SecuritySettingsState) -> bool {
     state.save_error = None;
     true
@@ -82,7 +50,6 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
             let policy = &mut state.bash.policy;
             match check {
                 BashPolicyCheck::Enabled => policy.enabled = v,
-                BashPolicyCheck::ReadOnly => policy.read_only = v,
                 BashPolicyCheck::UnsafeShellPatterns => policy.unsafe_shell_patterns = v,
                 BashPolicyCheck::CommandRules => policy.command_rules = v,
                 BashPolicyCheck::WorkspacePaths => policy.workspace_paths = v,
@@ -152,23 +119,8 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
         }
 
         // 沙箱启用状态变更
-        Message::SecuritySandboxEnabledChanged(v) => {
-            state.sandbox_enabled_input = normalize_security_sandbox_enabled(&v);
-            state.sandbox_backend_input =
-                normalize_security_sandbox_backend_for_enabled(
-                    &state.sandbox_backend_input,
-                    &state.sandbox_enabled_input,
-                );
-            save_security_settings(state)
-        }
-
-        // 沙箱后端类型变更
-        Message::SecuritySandboxBackendChanged(v) => {
-            state.sandbox_backend_input =
-                normalize_security_sandbox_backend_for_enabled(
-                    &v,
-                    &state.sandbox_enabled_input,
-                );
+        Message::SecuritySandboxEnabledChanged(enabled) => {
+            state.sandbox_enabled = enabled;
             save_security_settings(state)
         }
 
@@ -269,17 +221,7 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
         }
 
         // 手动保存所有安全设置
-        // 规范化所有输入并持久化配置
-        Message::SecuritySave => {
-            state.sandbox_enabled_input =
-                normalize_security_sandbox_enabled(&state.sandbox_enabled_input);
-            state.sandbox_backend_input =
-                normalize_security_sandbox_backend_for_enabled(
-                    &state.sandbox_backend_input,
-                    &state.sandbox_enabled_input,
-                );
-            save_security_settings(state)
-        }
+        Message::SecuritySave => save_security_settings(state),
 
         // 打开帮助模态框
         Message::SecurityHelpOpen => {

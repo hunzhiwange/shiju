@@ -34,7 +34,6 @@
 //! ```
 
 pub use agent_security::shell::{ast, compound, path, permissions, readonly, security, sed};
-pub mod sandbox;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod processes;
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,13 +45,10 @@ use std::marker::PhantomData;
 use tool_types::{Tool, ToolResult, ToolSpec};
 use runtime_types::RuntimeAdapter;
 use syscall_anomaly::SyscallAnomalyDetector;
-use agent_security::{AutonomyLevel, SecurityPolicy, ShellRedirectPolicy};
+use agent_security::{SecurityPolicy, ShellRedirectPolicy};
 use crate::shell::ast::parse_command;
 use crate::shell::compound::semantics::{ExitInterpretation, ExitSemantics};
 use crate::shell::permissions::{Permission, PermissionContext, PermissionMode};
-use crate::shell::sandbox::{
-    SandboxConfig, SandboxDecision, SandboxExecutor, should_use_sandbox,
-};
 use async_trait::async_trait;
 use serde_json::json;
 use std::collections::HashSet;
@@ -126,10 +122,10 @@ pub const PLATFORM_SAFE_ENV_VARS: &[&str] = &[];
 /// - `syscall_detector`: 可选的系统调用异常检测器，用于监控可疑行为
 pub struct ShellTool<H: ContextHost> {
     host: PhantomData<H>,
+    docker_sandbox: Option<Arc<agent_runtime::DockerRuntime>>,
     security: Arc<SecurityPolicy>,
     runtime: Arc<dyn RuntimeAdapter>,
     syscall_detector: Option<Arc<SyscallAnomalyDetector>>,
-    sandbox_config: SandboxConfig,
     #[cfg(not(target_arch = "wasm32"))]
     tenant: String,
 }
@@ -147,20 +143,23 @@ pub struct ShellArgs {
 
 struct ShellExecutionPlan {
     effective_command: String,
-    sandbox_config: SandboxConfig,
-    sandbox_decision: SandboxDecision,
 }
 
 impl<H: ContextHost> ShellTool<H> {
-    #[cfg(feature = "test-support")]
-    pub fn sandbox_config_for_test(&self) -> &SandboxConfig { &self.sandbox_config }
-
     #[cfg(feature = "test-support")]
     pub fn parse_args_for_test(&self, args: &serde_json::Value) -> anyhow::Result<ShellArgs> {
         self.parse_args(args)
     }
 
+    pub fn with_docker_sandbox(mut self, docker: agent_runtime::DockerRuntime) -> Self {
+        self.docker_sandbox = Some(Arc::new(docker));
+        self
+    }
+
     fn command_description(&self) -> String {
+        if self.docker_sandbox.is_some() {
+            return "Execute POSIX sh syntax in the configured Docker sandbox.".into();
+        }
         let shell = self
             .runtime
             .as_any()
@@ -175,14 +174,6 @@ impl<H: ContextHost> ShellTool<H> {
             Some("zsh") => "Execute Zsh syntax, including pwd && ls -a.",
             _ => "Shell command to execute using the configured runtime's shell syntax.",
         }.to_string()
-    }
-
-    fn sandbox_config_for_security(security: &SecurityPolicy) -> SandboxConfig {
-        let mut sandbox_config = SandboxConfig::for_workspace(security.workspace_dir.clone());
-        if security.autonomy == AutonomyLevel::Full && !security.workspace_only {
-            sandbox_config.enabled = false;
-        }
-        sandbox_config
     }
 
     /// 创建新的 Shell 工具实例
@@ -204,8 +195,7 @@ impl<H: ContextHost> ShellTool<H> {
     /// let shell_tool = ShellTool::new(security_policy, runtime_adapter);
     /// ```
     pub fn new(security: Arc<SecurityPolicy>, runtime: Arc<dyn RuntimeAdapter>) -> Self {
-        let sandbox_config = Self::sandbox_config_for_security(&security);
-        Self::new_with_options(security, runtime, None, sandbox_config)
+        Self::new_with_syscall_detector(security, runtime, None)
     }
 
     /// 创建带系统调用检测器的 Shell 工具实例
@@ -244,30 +234,12 @@ impl<H: ContextHost> ShellTool<H> {
         runtime: Arc<dyn RuntimeAdapter>,
         syscall_detector: Option<Arc<SyscallAnomalyDetector>>,
     ) -> Self {
-        let sandbox_config = Self::sandbox_config_for_security(&security);
-        Self::new_with_options(security, runtime, syscall_detector, sandbox_config)
-    }
-
-    pub fn new_with_sandbox_config(
-        security: Arc<SecurityPolicy>,
-        runtime: Arc<dyn RuntimeAdapter>,
-        sandbox_config: SandboxConfig,
-    ) -> Self {
-        Self::new_with_options(security, runtime, None, sandbox_config)
-    }
-
-    fn new_with_options(
-        security: Arc<SecurityPolicy>,
-        runtime: Arc<dyn RuntimeAdapter>,
-        syscall_detector: Option<Arc<SyscallAnomalyDetector>>,
-        sandbox_config: SandboxConfig,
-    ) -> Self {
         Self {
             host: PhantomData,
+            docker_sandbox: None,
             security,
             runtime,
             syscall_detector,
-            sandbox_config,
             #[cfg(not(target_arch = "wasm32"))]
             tenant: session_tools::trusted_tenant::<H>(),
         }
@@ -287,29 +259,14 @@ impl<H: ContextHost> ShellTool<H> {
         Ok(ShellArgs { command, description, timeout_ms, yield_time_ms, workdir, approved })
     }
 
-    fn sandbox_config_for_workdir(&self, workdir: &Path) -> SandboxConfig {
-        let mut config = self.sandbox_config.clone();
-        config.filesystem.workspace_dir = workdir.to_path_buf();
-
-        let mut read_paths = vec![workdir.to_path_buf()];
-        read_paths.extend(self.security.allowed_roots.iter().cloned());
-        config.filesystem.read_paths = dedupe_paths(read_paths);
-
-        let mut write_paths = vec![workdir.to_path_buf()];
-        write_paths.extend(self.security.allowed_roots.iter().cloned());
-        config.filesystem.write_paths = dedupe_paths(write_paths);
-
-        config
-    }
-
     fn permission_context(
         &self,
         shell_args: &ShellArgs,
-        sandbox_decision: &SandboxDecision,
+        in_sandbox: bool,
     ) -> PermissionContext {
         PermissionContext {
             autonomy: self.security.autonomy,
-            in_sandbox: sandbox_decision.use_sandbox,
+            in_sandbox,
             mode: PermissionMode::Normal,
             approved: shell_args.approved,
             workspace_dir: shell_args.workdir.clone(),
@@ -322,10 +279,7 @@ impl<H: ContextHost> ShellTool<H> {
         shell_args: &ShellArgs,
     ) -> anyhow::Result<ShellExecutionPlan> {
         let effective_command = self.security.apply_shell_redirect_policy(&shell_args.command);
-        let sandbox_config = self.sandbox_config_for_workdir(&shell_args.workdir);
-        let parsed = parse_command(&effective_command);
-        let sandbox_decision = should_use_sandbox(&parsed, &sandbox_config);
-        let permission_context = self.permission_context(shell_args, &sandbox_decision);
+        let permission_context = self.permission_context(shell_args, self.docker_sandbox.is_some());
 
         match self
             .security
@@ -350,7 +304,7 @@ impl<H: ContextHost> ShellTool<H> {
 
         if self.security.bash_redirects_enabled()
             && self.security.shell_redirect_policy == ShellRedirectPolicy::Strip
-            && parsed.info().is_some_and(|info| {
+            && parse_command(&effective_command).info().is_some_and(|info| {
                 info.redirects
                     .iter()
                     .any(|redirect| !redirect.is_fd_duplicate && redirect.target != "/dev/null")
@@ -359,7 +313,7 @@ impl<H: ContextHost> ShellTool<H> {
             anyhow::bail!("Command not allowed: unsupported redirection target");
         }
 
-        Ok(ShellExecutionPlan { effective_command, sandbox_config, sandbox_decision })
+        Ok(ShellExecutionPlan { effective_command })
     }
 }
 

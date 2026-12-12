@@ -72,24 +72,9 @@ mod cases {
     }
 
     #[test]
-    fn shell_full_access_disables_workspace_sandbox() {
-        let security = Arc::new(SecurityPolicy {
-            autonomy: AutonomyLevel::Full,
-            workspace_only: false,
-            workspace_dir: std::env::temp_dir(),
-            ..SecurityPolicy::default()
-        });
-
-        let tool = ShellTool::new(security, test_runtime());
-
-        assert!(!tool.sandbox_config.enabled);
-    }
-
-    #[test]
-    fn shell_workspace_scoped_full_autonomy_keeps_sandbox() {
+    fn workspace_scope_does_not_select_a_platform_sandbox() {
         let tool = ShellTool::new(test_security(AutonomyLevel::Full), test_runtime());
-
-        assert!(tool.sandbox_config.enabled);
+        assert!(tool.docker_sandbox.is_none());
     }
 
     /// 创建带有自定义重定向策略的测试安全策略

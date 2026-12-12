@@ -132,8 +132,7 @@ fn fixture() -> PolicyFixture {
         ];
     app.agents_settings.available_tools =
         (0..28).map(|index| format!("fixture_tool_{index:02}")).collect();
-    app.security_settings.sandbox_enabled_input = "true".into();
-    app.security_settings.sandbox_backend_input = "firejail".into();
+    app.security_settings.sandbox_enabled = true;
     app.security_settings.bash.enabled = false;
     app.security_settings.syscall_anomaly_baseline_syscalls = vec!["read".into()];
     app.security_settings.audit_log_path =
@@ -209,8 +208,7 @@ async fn ui_refresh_22_layout_and_interaction() {
     app.security_settings.active_tab = SecuritySettingsTab::SandboxAndResources;
     let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 1100));
     let positions = geometry(&mut ui, &renderer);
-    positions.assert_centered(positions.focusable[0], "沙箱启用");
-    positions.assert_centered(positions.focusable[1], "沙箱后端");
+    positions.label("Docker");
     drop(ui);
     app.security_settings.active_tab = SecuritySettingsTab::Audit;
     let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 620));
@@ -418,7 +416,7 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     drop(ui);
 
     app.security_settings.active_tab = SecuritySettingsTab::Bash;
-    app.security_settings.bash.policy.read_only = true;
+    app.security_settings.bash.policy.workspace_paths = true;
     let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 2400));
     let positions = geometry(&mut ui, &renderer);
     let disabled: Vec<_> =
@@ -428,7 +426,7 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
         assert!(click(&mut ui, &mut renderer, bounds.center()).is_empty());
     }
     drop(ui);
-    assert!(app.security_settings.bash.policy.read_only);
+    assert!(app.security_settings.bash.policy.workspace_paths);
 
     // An exact duplicate in a security list must not change the saved list or schedule a save.
     let baseline = SecurityListKind::SyscallAnomalyBaselineSyscalls;
@@ -624,7 +622,7 @@ fn assert_help_card(
     );
 
     let escape = key(iced::keyboard::key::Named::Escape);
-    if title == "Sandbox backend" {
+    if title == "Sandbox" {
         let open_menu = |ui: &mut Ui<'_>, renderer: &mut Renderer| {
             assert!(
                 send(
@@ -726,8 +724,7 @@ async fn help_rollout_14_security_renders_contextual_help() {
     let mut app = fixture();
     let error = "fixture security save failed";
     app.security_settings.save_error = Some(error.into());
-    app.security_settings.sandbox_enabled_input = "false".into();
-    app.security_settings.sandbox_backend_input = "none".into();
+    app.security_settings.sandbox_enabled = false;
 
     for (locale, theme) in [
         (DesktopLocale::SimplifiedChinese, Theme::Light),
@@ -754,12 +751,10 @@ async fn help_rollout_14_security_renders_contextual_help() {
             (
                 SecuritySettingsTab::SandboxAndResources,
                 &[
-                    "强制禁用时无法选择其他后端。",
-                    "不使用任何沙箱。仅在你明确接受更低隔离级别时使用。",
+                    "Docker",
                 ][..],
                 &[
-                    ("沙箱", 0, "控制是否启用沙箱以及选择具体后端。", true),
-                    ("资源限制", 0, "约束进程的内存、CPU 与子进程数量。", true),
+                    ("沙箱", 0, "在 Docker 容器中执行 Shell 命令。Docker 不可用时，命令会报错。", true),
                 ][..],
             ),
             (
@@ -796,128 +791,7 @@ async fn help_rollout_14_security_renders_contextual_help() {
     }
 }
 
-fn assert_sandbox_backend_menu(ui: &mut Ui<'_>, renderer: &mut Renderer, last: &str) {
-    use iced::keyboard::key::Named;
-
-    let backend = geometry(ui, renderer).focusable[1].center();
-    assert!(click(ui, renderer, backend).is_empty());
-    let cursor = mouse::Cursor::Unavailable;
-    assert!(send(ui, renderer, cursor, &[key(Named::End)]).is_empty());
-    assert!(matches!(
-        send(ui, renderer, cursor, &[key(Named::Enter)]).as_slice(),
-        [Message::Security(Secure::SecuritySandboxBackendChanged(value))] if value == last
-    ));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn settings_help_gap_12_sandbox_modes() {
-    use super::policy_inputs::security;
-    use desktop_settings_security::security_state::{SecurityListKind, SecuritySettingsTab};
-
-    if !isolated("settings_help_gap_12_sandbox_modes") {
-        return;
-    }
-    let mut app = fixture();
-    let s = &mut app.security_settings;
-    s.active_tab = SecuritySettingsTab::SandboxAndResources;
-    s.resources_max_memory_mb = 512;
-    s.resources_max_cpu_time_seconds = 60;
-    s.list_editor.set_draft(SecurityListKind::SandboxFirejailArgs, "--private".into());
-    s.save_error = Some("fixture sandbox validation error".into());
-    let mut renderer = renderer().await;
-    for (locale, theme) in HELP_LOCALE_THEMES {
-        app.desktop_locale = locale;
-        app.app_theme = theme;
-        let t = |key| I18n::new(locale).__(key);
-        for width in [420, 760] {
-            let size = Size::new(width, 1050);
-            for (mode, backend, description) in [
-                (
-                    "auto",
-                    "auto",
-                    "由运行时自动选择可用的最优沙箱实现；无法确定时会回退到安全允许的路径。",
-                ),
-                ("true", "firejail", "使用 Firejail 进行沙箱隔离，可额外传入命令行参数定制策略。"),
-            ] {
-                app.security_settings.sandbox_enabled_input = mode.into();
-                app.security_settings.sandbox_backend_input = backend.into();
-                let mut ui = scene(security::view(&app), &mut renderer, size);
-                assert_help_card(
-                    &app,
-                    &mut ui,
-                    &mut renderer,
-                    size,
-                    t("沙箱后端"),
-                    t(description),
-                    t(description),
-                );
-                let positions = geometry(&mut ui, &renderer);
-                positions.label("512 MB");
-                positions.label("60 s");
-                positions.label("fixture sandbox validation error");
-                if backend == "firejail" {
-                    positions.label(t("强制启用时必须使用沙箱。"));
-                    assert_help_card(
-                        &app,
-                        &mut ui,
-                        &mut renderer,
-                        size,
-                        t("Firejail 参数"),
-                        t("仅在使用 Firejail 后端时生效，每次添加一个参数。"),
-                        t("每次添加一个参数。"),
-                    );
-                    positions.label(t("仅在使用 Firejail 后端时生效。"));
-                    assert!(matches!(
-                        click(&mut ui, &mut renderer, positions.label(t("添加")).center())
-                            .as_slice(),
-                        [Message::Security(Secure::SecurityListAdd(
-                            SecurityListKind::SandboxFirejailArgs
-                        ))]
-                    ));
-                }
-                assert_help_card(
-                    &app,
-                    &mut ui,
-                    &mut renderer,
-                    size,
-                    t("最大内存"),
-                    t("限制执行进程可使用的最大内存。"),
-                    t("限制执行进程可使用的最大内存。"),
-                );
-                assert_sandbox_backend_menu(
-                    &mut ui,
-                    &mut renderer,
-                    if mode == "auto" { "none" } else { "docker" },
-                );
-            }
-
-            for mode in ["auto", "false"] {
-                app.security_settings.sandbox_enabled_input = mode.into();
-                app.security_settings.sandbox_backend_input = "none".into();
-                let mut ui = scene(security::view(&app), &mut renderer, size);
-                let positions = geometry(&mut ui, &renderer);
-                positions.label(t("不使用任何沙箱。仅在你明确接受更低隔离级别时使用。"));
-                assert!(positions.labels.iter().all(|(label, _)| label != t("Firejail 参数")));
-                let description = t("根据启用策略收窄可选值，避免互相矛盾的配置。");
-                assert_help_card(
-                    &app,
-                    &mut ui,
-                    &mut renderer,
-                    size,
-                    t("沙箱后端"),
-                    description,
-                    description,
-                );
-                if mode == "false" {
-                    positions.label(t("强制禁用时无法选择其他后端。"));
-                    assert_sandbox_backend_menu(&mut ui, &mut renderer, "none");
-                }
-            }
-        }
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(flavor = "multi_thread")]
 async fn settings_help_gap_12_bash_inactive_checks() {
     use super::policy_inputs::security;
     use desktop_settings_security::security_state::SecuritySettingsTab;

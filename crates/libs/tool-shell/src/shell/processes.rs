@@ -15,6 +15,9 @@ use tokio::sync::{Notify, mpsc, oneshot};
 mod output;
 #[path = "termination.rs"]
 pub mod termination;
+#[path = "docker_container.rs"]
+mod docker_container;
+pub(super) use docker_container::DockerContainer;
 use output::{OutputBuffer, OutputDecoder};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -78,7 +81,12 @@ struct Entry {
 }
 
 type Records = Arc<Mutex<HashMap<String, Entry>>>;
-type BuildCommand = Box<dyn FnOnce() -> anyhow::Result<tokio::process::Command> + Send>;
+pub(super) enum ManagedCommand {
+    Local(tokio::process::Command),
+    Docker { create: tokio::process::Command, container: DockerContainer },
+}
+
+type BuildCommand = Box<dyn FnOnce() -> anyhow::Result<ManagedCommand> + Send>;
 
 struct Start {
     use_lease: UseLease,
@@ -148,6 +156,15 @@ impl ShellProcesses {
         scope: ShellProcessScope,
         timeout: Option<Duration>,
         build: impl FnOnce() -> anyhow::Result<tokio::process::Command> + Send + 'static,
+    ) -> anyhow::Result<ShellProcessSnapshot> {
+        self.start_managed(scope, timeout, move || build().map(ManagedCommand::Local)).await
+    }
+
+    pub(super) async fn start_managed(
+        &self,
+        scope: ShellProcessScope,
+        timeout: Option<Duration>,
+        build: impl FnOnce() -> anyhow::Result<ManagedCommand> + Send + 'static,
     ) -> anyhow::Result<ShellProcessSnapshot> {
         let (reply, response) = oneshot::channel();
         self.sender
@@ -359,14 +376,20 @@ fn start_child(
         }
     }
     let worktree_use = use_lease(&scope.workspace)?;
-    let mut command = build().context("Failed to build shell process")?;
+    let (mut command, container) = match build().context("Failed to build shell process")? {
+        ManagedCommand::Local(command) => (command, None),
+        ManagedCommand::Docker { create, container } => (create, Some(container)),
+    };
     let command_use =
         command.as_std().get_current_dir().map(use_lease).transpose()?;
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    let (mut child, process_tree) = termination::spawn(&mut command)?;
+    let (child, process_tree) = if container.is_some() {
+        command.stdout(Stdio::null());
+        termination::spawn_local(&mut command).context("Failed to launch Docker sandbox")?
+    } else {
+        termination::spawn(&mut command)?
+    };
     let started_at = tokio::time::Instant::now();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
     let snapshot = ShellProcessSnapshot {
         process_id: uuid::Uuid::new_v4().to_string(),
         state: ShellProcessState::Running,
@@ -396,35 +419,42 @@ fn start_child(
     let id = snapshot.process_id.clone();
     tasks.spawn(async move {
         let _worktree_use = (worktree_use, command_use);
-        let drain_stdout = tokio::spawn(drain(stdout, output.clone(), changed.clone()));
-        let drain_stderr = tokio::spawn(drain(stderr, output, changed.clone()));
-        let deadline = async {
+        let deadline = || async {
             match timeout {
                 Some(limit) => tokio::time::sleep_until(started_at + limit).await,
                 None => std::future::pending::<()>().await,
             }
         };
-        let reason = tokio::select! {
-            biased;
-            status = child.wait() => Ok(status),
-            _ = stopping.cancelled() => Err(ShellProcessState::Cancelled),
-            _ = cancel.cancelled() => Err(ShellProcessState::Cancelled),
-            _ = deadline => Err(ShellProcessState::TimedOut),
-        };
-        let (state, status) = match reason {
-            Ok(status) => (ShellProcessState::Exited, status),
-            Err(reason) => {
-                // Preserve a natural exit that won the race with cancellation.
-                match child.try_wait() {
-                    Ok(Some(status)) => (ShellProcessState::Exited, Ok(status)),
-                    _ => (reason, process_tree.terminate(&mut child).await),
-                }
+        let interrupted = || async {
+            tokio::select! {
+                _ = stopping.cancelled() => ShellProcessState::Cancelled,
+                _ = cancel.cancelled() => ShellProcessState::Cancelled,
+                _ = deadline() => ShellProcessState::TimedOut,
             }
         };
-        // A shell may exit while descendants still hold output pipes open.
-        drop(process_tree);
-        let _ = drain_stdout.await;
-        let _ = drain_stderr.await;
+        let mut result = wait_child(child, process_tree, &output, &changed, interrupted()).await;
+        if let Some(container) = container {
+            // Only start after create succeeds. A cancelled create cannot run user code.
+            if result.0 == ShellProcessState::Exited && result.1.as_ref().is_ok_and(|s| s.success()) {
+                result = tokio::select! {
+                    biased;
+                    reason = interrupted() => (reason, result.1),
+                    next = async { container.start() } => match next {
+                        Ok((child, tree)) => wait_child(child, tree, &output, &changed, interrupted()).await,
+                        Err(error) => (ShellProcessState::Exited, Err(std::io::Error::other(error))),
+                    },
+                };
+            } else if result.0 == ShellProcessState::Exited {
+                result.1 = Err(std::io::Error::other("Failed to create Docker sandbox"));
+            }
+            if let Err(error) = container.remove().await {
+                result.1 = Err(std::io::Error::other(format!("Docker sandbox cleanup failed: {error:#}")));
+            }
+        }
+        let (state, status) = result;
+        if let Err(error) = &status {
+            output.lock().push(format!("\nShell process error: {error}").as_bytes());
+        }
         let mut entries = records.lock();
         if let Some(entry) = entries.get_mut(&id) {
             entry.snapshot.state = state;
@@ -435,6 +465,29 @@ fn start_child(
         changed.notify_waiters();
     });
     Ok(snapshot)
+}
+
+async fn wait_child(
+    mut child: tokio::process::Child,
+    tree: termination::ProcessTree,
+    output: &Arc<Mutex<OutputBuffer>>,
+    changed: &Arc<Notify>,
+    interrupted: impl std::future::Future<Output = ShellProcessState>,
+) -> (ShellProcessState, std::io::Result<std::process::ExitStatus>) {
+    let stdout = tokio::spawn(drain(child.stdout.take(), output.clone(), changed.clone()));
+    let stderr = tokio::spawn(drain(child.stderr.take(), output.clone(), changed.clone()));
+    let result = tokio::select! {
+        biased;
+        status = child.wait() => (ShellProcessState::Exited, status),
+        reason = interrupted => match child.try_wait() {
+            Ok(Some(status)) => (ShellProcessState::Exited, Ok(status)),
+            _ => (reason, tree.terminate(&mut child).await),
+        },
+    };
+    drop(tree);
+    let _ = stdout.await;
+    let _ = stderr.await;
+    result
 }
 
 fn snapshot_output(entry: &Entry, cursor: u64) -> anyhow::Result<ShellProcessSnapshot> {

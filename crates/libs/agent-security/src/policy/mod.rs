@@ -225,8 +225,7 @@ impl SecurityPolicy {
             return PermissionResult::deny("Command blocked: unsupported shell redirection");
         }
         let parsed = parse_command(command);
-        if self.policy_check_enabled(|policy| policy.read_only)
-            && self.autonomy == AutonomyLevel::ReadOnly
+        if self.autonomy == AutonomyLevel::ReadOnly
             && !check_readonly_constraints(&parsed).is_readonly()
         {
             return PermissionResult::deny(format!(
@@ -358,8 +357,7 @@ impl SecurityPolicy {
             "is_command_allowed: checking"
         );
 
-        if self.policy_check_enabled(|policy| policy.read_only)
-            && self.autonomy == AutonomyLevel::ReadOnly
+        if self.autonomy == AutonomyLevel::ReadOnly
             && !check_readonly_constraints(&parse_command(command)).is_readonly()
         {
             tracing::warn!(

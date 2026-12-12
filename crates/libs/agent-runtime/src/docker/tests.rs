@@ -16,6 +16,21 @@ use super::*;
 mod cases {
     use super::*;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn managed_shell_creates_a_named_container_with_runtime_isolation() {
+        let runtime = DockerRuntime::new(DockerRuntimeConfig::default());
+        let workspace = std::env::temp_dir();
+        let script = "printf hello";
+        let create = runtime.create_shell_container("owned-shell", script, &workspace).unwrap();
+        let args: Vec<_> = create.as_std().get_args().map(|arg| arg.to_str().unwrap()).collect();
+        assert_eq!(create.as_std().get_program(), "docker");
+        assert_eq!(&args[..3], &["create", "--name", "owned-shell"]);
+        assert!(args.windows(2).any(|pair| pair == ["--network", "none"]));
+        assert!(args.windows(2).any(|pair| pair == ["--workdir", "/workspace"]));
+        assert_eq!(&args[args.len() - 3..], &["sh", "-c", script]);
+    }
+
     /// 测试 Docker 运行时的名称返回
     ///
     /// 验证 `DockerRuntime::name()` 方法返回正确的运行时标识符 "docker"。

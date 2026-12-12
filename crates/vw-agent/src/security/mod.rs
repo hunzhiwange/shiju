@@ -9,29 +9,11 @@
 /// 安全审计模块：记录安全相关事件（如认证失败、策略违规等）
 pub use security_audit as audit;
 
-/// Bubblewrap 沙箱模块：使用 Flatpak 的 Bubblewrap 实现轻量级命名空间隔离
-/// 需启用 `sandbox-bubblewrap` 特性
-#[cfg(feature = "sandbox-bubblewrap")]
-pub use process_sandbox::bubblewrap as bubblewrap;
-
-/// 沙箱检测模块：提供沙箱创建和检测工具函数
-pub use agent_security::detect as detect;
-
 /// Docker 隔离模块：通过 Docker 容器提供进程和资源隔离
 pub use process_sandbox::docker as docker;
 
 /// Tenant-scoped gateway skey metadata store in the shared database.
 pub use secret_store::gateway_skey_store as gateway_skey_store;
-
-/// Firejail 沙箱模块：使用 Firejail 实现细粒度的进程隔离
-/// 仅在 Linux 系统上可用
-#[cfg(target_os = "linux")]
-pub use process_sandbox::firejail as firejail;
-
-/// Landlock 沙箱模块：使用 Linux Landlock LSM 实现文件系统访问控制
-/// 需启用 `sandbox-landlock` 特性
-#[cfg(feature = "sandbox-landlock")]
-pub use process_sandbox::landlock as landlock;
 
 /// 泄漏检测模块：检测日志、输出中是否包含敏感信息（如密钥、令牌）
 pub mod leak_detector;
@@ -56,10 +38,6 @@ pub use process_sandbox::traits as traits;
 
 #[allow(unused_imports)]
 pub use audit::{AuditEvent, AuditEventType, AuditLogger};
-
-/// 重导出沙箱创建函数（根据平台和特性自动选择合适的沙箱实现）
-#[allow(unused_imports)]
-pub use detect::create_sandbox;
 
 #[allow(unused_imports)]
 pub use pairing::PairingGuard;

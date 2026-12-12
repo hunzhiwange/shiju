@@ -16,7 +16,6 @@ fn map(message: Local) -> Message {
         Local::SecurityListRemoveConfirmed(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveConfirmed(a, b)),
         Local::SecurityListRemoveCanceled => Message::Settings(SettingsMessage::SecurityListRemoveCanceled),
         Local::SecuritySandboxEnabledChanged(a) => Message::Settings(SettingsMessage::SecuritySandboxEnabledChanged(a)),
-        Local::SecuritySandboxBackendChanged(a) => Message::Settings(SettingsMessage::SecuritySandboxBackendChanged(a)),
         Local::SecurityResourcesMaxMemoryMbChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxMemoryMbChanged(a)),
         Local::SecurityResourcesMaxCpuTimeSecondsChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(a)),
         Local::SecurityResourcesMaxSubprocessesChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxSubprocessesChanged(a)),

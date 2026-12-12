@@ -3,27 +3,24 @@
 /// 管理系统安全性的配置，包括沙箱、审计和系统调用异常检测等。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityListKind {
-    SandboxFirejailArgs,
     SyscallAnomalyBaselineSyscalls,
 }
 
 impl SecurityListKind {
-    pub const ALL: [Self; 2] = [
-        Self::SandboxFirejailArgs,
+    pub const ALL: [Self; 1] = [
         Self::SyscallAnomalyBaselineSyscalls,
     ];
 
     pub const fn index(self) -> usize {
         match self {
-            Self::SandboxFirejailArgs => 0,
-            Self::SyscallAnomalyBaselineSyscalls => 1,
+            Self::SyscallAnomalyBaselineSyscalls => 0,
         }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct SecurityListEditorState {
-    drafts: [String; 2],
+    drafts: [String; 1],
     pending_remove: Option<(SecurityListKind, usize)>,
 }
 
@@ -68,12 +65,7 @@ pub struct SecuritySettingsState {
     pub active_tab: SecuritySettingsTab,
     /// Bash 命令执行前安全检查的完整分层配置
     pub bash: config_security::BashSecurityConfig,
-    /// 沙箱启用状态输入
-    pub sandbox_enabled_input: String,
-    /// 沙箱后端输入
-    pub sandbox_backend_input: String,
-    /// Firejail 参数列表
-    pub sandbox_firejail_args: Vec<String>,
+    pub sandbox_enabled: bool,
     /// 最大内存限制（MB）
     pub resources_max_memory_mb: u32,
     /// 最大 CPU 时间（秒）
@@ -121,9 +113,7 @@ impl Default for SecuritySettingsState {
         Self {
             active_tab: SecuritySettingsTab::Bash,
             bash: config_security::BashSecurityConfig::default(),
-            sandbox_enabled_input: "false".to_string(),
-            sandbox_backend_input: "none".to_string(),
-            sandbox_firejail_args: Vec::new(),
+            sandbox_enabled: false,
             resources_max_memory_mb: 512,
             resources_max_cpu_time_seconds: 60,
             resources_max_subprocesses: 10,
@@ -151,7 +141,6 @@ impl Default for SecuritySettingsState {
 impl SecuritySettingsState {
     pub fn list(&self, kind: SecurityListKind) -> &[String] {
         match kind {
-            SecurityListKind::SandboxFirejailArgs => &self.sandbox_firejail_args,
             SecurityListKind::SyscallAnomalyBaselineSyscalls => {
                 &self.syscall_anomaly_baseline_syscalls
             }
@@ -160,7 +149,6 @@ impl SecuritySettingsState {
 
     pub fn list_mut(&mut self, kind: SecurityListKind) -> &mut Vec<String> {
         match kind {
-            SecurityListKind::SandboxFirejailArgs => &mut self.sandbox_firejail_args,
             SecurityListKind::SyscallAnomalyBaselineSyscalls => {
                 &mut self.syscall_anomaly_baseline_syscalls
             }

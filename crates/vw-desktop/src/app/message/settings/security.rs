@@ -18,7 +18,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::SecurityListRemoveConfirmed(value0, value1) => LocalMessage::SecurityListRemoveConfirmed(value0, value1),
         SettingsMessage::SecurityListRemoveCanceled => LocalMessage::SecurityListRemoveCanceled,
         SettingsMessage::SecuritySandboxEnabledChanged(value0) => LocalMessage::SecuritySandboxEnabledChanged(value0),
-        SettingsMessage::SecuritySandboxBackendChanged(value0) => LocalMessage::SecuritySandboxBackendChanged(value0),
         SettingsMessage::SecurityResourcesMaxMemoryMbChanged(value0) => LocalMessage::SecurityResourcesMaxMemoryMbChanged(value0),
         SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(value0) => LocalMessage::SecurityResourcesMaxCpuTimeSecondsChanged(value0),
         SettingsMessage::SecurityResourcesMaxSubprocessesChanged(value0) => LocalMessage::SecurityResourcesMaxSubprocessesChanged(value0),

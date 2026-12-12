@@ -280,7 +280,9 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         tool_arcs.push(H::construct(ToolConstruction::BashWaitTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::BashCancelTool, &construction));
         #[cfg(target_os = "windows")]
-        tool_arcs.push(H::construct(ToolConstruction::PowerShellTool, &construction));
+        if !root_config.security.sandbox.enabled {
+            tool_arcs.push(H::construct(ToolConstruction::PowerShellTool, &construction));
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

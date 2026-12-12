@@ -28,9 +28,7 @@ fn acp_security_and_autonomy_defaults_are_populated_1() {
     assert!(!security.bash.enabled);
     assert!(security.bash.policy.enabled);
     assert!(security.bash.validators.enabled);
-    assert_eq!(security.sandbox_enabled_input, "false");
-    assert_eq!(security.sandbox_backend_input, "none");
-    assert!(security.sandbox_firejail_args.is_empty());
+    assert!(!security.sandbox_enabled);
     assert_eq!(security.resources_max_memory_mb, 512);
     assert_eq!(security.resources_max_cpu_time_seconds, 60);
     assert_eq!(security.resources_max_subprocesses, 10);

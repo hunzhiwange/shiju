@@ -2,7 +2,6 @@ use crate::security_state::{SecurityListKind, SecuritySettingsTab};
 #[derive(Debug, Clone, Copy)]
 pub enum BashPolicyCheck {
     Enabled,
-    ReadOnly,
     UnsafeShellPatterns,
     CommandRules,
     WorkspacePaths,
@@ -46,8 +45,7 @@ pub enum Message {
     SecurityListRemoveRequested(SecurityListKind, usize),
     SecurityListRemoveConfirmed(SecurityListKind, usize),
     SecurityListRemoveCanceled,
-    SecuritySandboxEnabledChanged(String),
-    SecuritySandboxBackendChanged(String),
+    SecuritySandboxEnabledChanged(bool),
     SecurityResourcesMaxMemoryMbChanged(u32),
     SecurityResourcesMaxCpuTimeSecondsChanged(u64),
     SecurityResourcesMaxSubprocessesChanged(u32),

@@ -1,53 +1,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// 沙箱配置。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+/// Docker 沙箱配置。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct SandboxConfig {
-    /// 是否启用沙箱；`None` 表示由运行时自动决定。
-    #[serde(default = "default_sandbox_enabled")]
-    pub enabled: Option<bool>,
-
-    /// 沙箱后端类型。
     #[serde(default)]
-    pub backend: SandboxBackend,
-
-    /// 传递给 firejail 的额外参数。
-    #[serde(default)]
-    pub firejail_args: Vec<String>,
-}
-
-impl Default for SandboxConfig {
-    fn default() -> Self {
-        Self {
-            enabled: default_sandbox_enabled(),
-            backend: SandboxBackend::default(),
-            firejail_args: Vec::new(),
-        }
-    }
-}
-
-fn default_sandbox_enabled() -> Option<bool> {
-    Some(false)
-}
-
-/// 沙箱后端类型。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum SandboxBackend {
-    /// 自动选择最合适的后端。
-    Auto,
-    /// 使用 Landlock。
-    Landlock,
-    /// 使用 Firejail。
-    Firejail,
-    /// 使用 Bubblewrap。
-    Bubblewrap,
-    /// 使用 Docker。
-    Docker,
-    /// 不使用沙箱。
-    #[default]
-    None,
+    pub enabled: bool,
 }
 
 /// 资源限制配置。

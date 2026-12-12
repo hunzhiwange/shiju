@@ -30,14 +30,20 @@ ToolConstruction::BashWaitTool => { let security = context.security;
 ToolConstruction::BashCancelTool => { let security = context.security;
  Arc::new(BashCancelTool::<H>::new(security.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ShellToolWithSyscallDetector => { let security = context.security;
-let runtime = context.runtime;
-let syscall_detector = context.syscall_detector.expect("syscall detector");
- Arc::new(ShellTool::<H>::new_with_syscall_detector(
-            security.clone(),
-            runtime.clone(),
-            Some(syscall_detector.clone()),
-        )) },
+ToolConstruction::ShellToolWithSyscallDetector => {
+    let mut shell = ShellTool::<H>::new_with_syscall_detector(
+        context.security.clone(),
+        context.runtime.clone(),
+        Some(context.syscall_detector.expect("syscall detector").clone()),
+    );
+    if let Some(config) = context.root_config.filter(|c| c.security.sandbox.enabled) {
+        let mut docker = config.runtime.docker.clone();
+        // The Shell sandbox denies network access.
+        docker.network = "none".into();
+        shell = shell.with_docker_sandbox(agent_runtime::DockerRuntime::new(docker));
+    }
+    Arc::new(shell)
+},
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 ToolConstruction::PowerShellTool => { let security = context.security;
  Arc::new(PowerShellTool::<H>::new(security.clone())) },

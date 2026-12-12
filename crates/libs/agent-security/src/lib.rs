@@ -10,22 +10,13 @@ pub use prompt_guard::{GuardAction, GuardResult, PromptGuard};
 #[path = "tests.rs"]
 mod tests;
 
-pub mod detect;
-
 pub use process_sandbox::{docker, traits};
-#[cfg(feature = "sandbox-bubblewrap")]
-pub use process_sandbox::bubblewrap;
-#[cfg(target_os = "linux")]
-pub use process_sandbox::firejail;
-#[cfg(feature = "sandbox-landlock")]
-pub use process_sandbox::landlock;
 pub use content_guard::leak_detector;
 pub use gateway_pairing::pairing;
 pub use secret_store::secrets;
 #[cfg(not(target_arch = "wasm32"))]
 pub use secret_store::gateway_skey_store;
 
-pub use detect::create_sandbox;
 pub use secrets::SecretStore;
 
 pub mod policy;

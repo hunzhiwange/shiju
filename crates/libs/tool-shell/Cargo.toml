@@ -43,5 +43,3 @@ tempfile = "3"
 default = []
 test-support = []
 shell-ast = ["agent-security/shell-ast"]
-sandbox-bubblewrap = ["agent-security/sandbox-bubblewrap"]
-sandbox-landlock = ["agent-security/sandbox-landlock"]

@@ -1,6 +1,6 @@
 //! Model-facing shell process protocol. Scope always comes from trusted runtime context.
 use super::processes::{
-    ShellProcessScope, ShellProcessSnapshot, ShellProcessState, ShellProcesses,
+    DockerContainer, ManagedCommand, ShellProcessScope, ShellProcessSnapshot, ShellProcessState, ShellProcesses,
 };
 use super::*;
 use tool_context::context::current_tool_use_context;
@@ -64,23 +64,19 @@ impl<H: ContextHost> ShellTool<H> {
         let command = plan.effective_command.clone();
         let security = self.security.clone();
         let runtime = self.runtime.clone();
+        let docker = self.docker_sandbox.clone();
         let host = ShellProcesses::shared::<H>()?;
         let snapshot = host
-            .start_with_timeout(
+            .start_managed(
                 scope.clone(),
                 args.timeout_ms.map(Duration::from_millis),
                 move || {
-                    let mut cmd = if plan.sandbox_decision.use_sandbox {
-                        SandboxExecutor::new(plan.sandbox_config).build_command(
-                            runtime.as_ref(),
-                            &plan.effective_command,
-                            &args.workdir,
-                        )?
-                    } else {
-                        runtime.build_shell_command(&plan.effective_command, &args.workdir)?
-                    };
+                    if let Some(docker) = docker {
+                        return DockerContainer::create(&docker, &plan.effective_command, &args.workdir, security);
+                    }
+                    let mut cmd = runtime.build_shell_command(&plan.effective_command, &args.workdir)?;
                     apply_allowed_shell_environment(&mut cmd, &security);
-                    Ok(cmd)
+                    Ok(ManagedCommand::Local(cmd))
                 },
             )
             .await?;

@@ -131,6 +131,32 @@ fn view_with_heading(app: View<'_>, show_heading: bool) -> Element<'_, Message> 
         reasoning_level_pick,
     );
 
+    let docker_resource_rows = || column![
+        text_row(
+            runtime_text(locale, "内存限制 MB (memory_limit_mb)"),
+            runtime_text(locale, "留空表示不限制。"),
+            runtime_text(locale, "留空表示不限制"),
+            &s.docker_memory_limit_mb_input,
+            |value| {
+                Message::Settings(SettingsMessage::Runtime(
+                    RuntimeMessage::DockerMemoryLimitMbChanged(value),
+                ))
+            },
+        ),
+        settings_divider(),
+        text_row(
+            runtime_text(locale, "CPU 限制 (cpu_limit)"),
+            runtime_text(locale, "例如 1 / 1.5 / 2。"),
+            runtime_text(locale, "例如 1 / 1.5 / 2"),
+            &s.docker_cpu_limit_input,
+            |value| {
+                Message::Settings(SettingsMessage::Runtime(
+                    RuntimeMessage::DockerCpuLimitChanged(value),
+                ))
+            }
+        ),
+    ].spacing(0);
+
     let docker_section = column![
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
@@ -167,29 +193,7 @@ fn view_with_heading(app: View<'_>, show_heading: bool) -> Element<'_, Message> 
                         .width(Length::Fill),
                 ),
                 settings_divider(),
-                text_row(
-                    runtime_text(locale, "内存限制 MB (memory_limit_mb)"),
-                    runtime_text(locale, "留空表示不限制。"),
-                    runtime_text(locale, "留空表示不限制"),
-                    &s.docker_memory_limit_mb_input,
-                    |value| {
-                        Message::Settings(SettingsMessage::Runtime(
-                            RuntimeMessage::DockerMemoryLimitMbChanged(value),
-                        ))
-                    },
-                ),
-                settings_divider(),
-                text_row(
-                    runtime_text(locale, "CPU 限制 (cpu_limit)"),
-                    runtime_text(locale, "例如 1 / 1.5 / 2。"),
-                    runtime_text(locale, "例如 1 / 1.5 / 2"),
-                    &s.docker_cpu_limit_input,
-                    |value| {
-                        Message::Settings(SettingsMessage::Runtime(
-                            RuntimeMessage::DockerCpuLimitChanged(value),
-                        ))
-                    }
-                ),
+                docker_resource_rows(),
                 settings_divider(),
                 settings_flexible_row_with_help(app.render_help, i18n,
                     theme,
@@ -282,6 +286,12 @@ fn view_with_heading(app: View<'_>, show_heading: bool) -> Element<'_, Message> 
 
     if s.kind == "docker" {
         content = content.push(docker_section);
+    } else if app.docker_sandbox_enabled {
+        content = content.push(settings_group_heading_with_help(
+            app.render_help, i18n, theme,
+            runtime_text(locale, "Docker 配置"),
+            runtime_text(locale, "内存上限和 CPU 配额适用于每个 Shell 沙箱容器。"),
+        )).push(settings_group_card(docker_resource_rows()));
     }
     container(content).id(app.select_focus_scope).width(Length::Fill).into()
 }
@@ -289,6 +299,7 @@ fn view_with_heading(app: View<'_>, show_heading: bool) -> Element<'_, Message> 
 #[derive(Clone, Copy)]
 pub struct View<'a> {
 pub runtime_settings: &'a RuntimeSettingsState,
+pub docker_sandbox_enabled: bool,
 pub select_focus_scope: &'static str,
 pub desktop_locale: config_ui::DesktopLocale,
 pub app_theme: &'a iced::Theme,

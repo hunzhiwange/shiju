@@ -6,8 +6,7 @@ fn security_defaults_disable_sandbox_and_syscall_alerting() {
     let security = super::SecurityConfig::default();
 
     assert!(!security.bash.enabled);
-    assert_eq!(security.sandbox.enabled, Some(false));
-    assert_eq!(security.sandbox.backend, super::SandboxBackend::None);
+    assert!(!security.sandbox.enabled);
     assert!(!security.syscall_anomaly.enabled);
     assert!(!security.syscall_anomaly.alert_on_unknown_syscall);
 }
@@ -19,8 +18,7 @@ fn missing_security_fields_use_disabled_defaults() {
     let syscall_anomaly: super::SyscallAnomalyConfig = serde_json::from_str("{}").unwrap();
 
     assert!(!security.bash.enabled);
-    assert_eq!(sandbox.enabled, Some(false));
-    assert_eq!(sandbox.backend, super::SandboxBackend::None);
+    assert!(!sandbox.enabled);
     assert!(!syscall_anomaly.enabled);
     assert!(!syscall_anomaly.alert_on_unknown_syscall);
 }
@@ -32,7 +30,7 @@ fn bash_security_can_be_enabled_explicitly() {
 
     assert!(security.bash.enabled);
     assert!(security.bash.policy.enabled);
-    assert!(security.bash.policy.read_only);
+    assert!(security.bash.policy.workspace_paths);
     assert!(security.bash.policy.unsafe_shell_patterns);
     assert!(security.bash.policy.command_rules);
     assert!(security.bash.policy.workspace_paths);

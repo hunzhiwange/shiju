@@ -1,7 +1,6 @@
 //! 安全页面输入到持久配置的映射。
 use crate::security_state::SecuritySettingsState;
 use config_security::SecurityConfig;
-use super::security_update::{normalize_security_sandbox_enabled, normalize_security_sandbox_backend_for_enabled};
 
 /// 将安全页面输入规范化并应用到配置；不执行持久化。
 pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &SecuritySettingsState) {
@@ -25,12 +24,6 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     let syscall_anomaly_alert_cooldown_secs = s.syscall_anomaly_alert_cooldown_secs.clamp(1, 3600);
     let syscall_anomaly_baseline_syscalls = s.syscall_anomaly_baseline_syscalls.clone();
 
-    // 规范化和提取沙箱配置
-    let sandbox_enabled = normalize_security_sandbox_enabled(&s.sandbox_enabled_input);
-    let sandbox_backend =
-        normalize_security_sandbox_backend_for_enabled(&s.sandbox_backend_input, &sandbox_enabled);
-    let sandbox_firejail_args = s.sandbox_firejail_args.clone();
-
     // 提取并清理路径配置
     let audit_log_path = s.audit_log_path.trim().to_string();
     let syscall_anomaly_log_path = s.syscall_anomaly_log_path.trim().to_string();
@@ -38,26 +31,7 @@ pub fn apply_security_settings_to_config(security: &mut SecurityConfig, s: &Secu
     // 配置 Bash 命令执行前安全检查
     security.bash = bash;
 
-    // 配置沙箱启用状态
-    // 将字符串转换为 Option<bool>，"auto" 对应 None
-    security.sandbox.enabled = match sandbox_enabled.as_str() {
-        "true" => Some(true),
-        "false" => Some(false),
-        _ => None,
-    };
-
-    // 配置沙箱后端类型
-    security.sandbox.backend = match sandbox_backend.as_str() {
-        "landlock" => config_security::SandboxBackend::Landlock,
-        "firejail" => config_security::SandboxBackend::Firejail,
-        "bubblewrap" => config_security::SandboxBackend::Bubblewrap,
-        "docker" => config_security::SandboxBackend::Docker,
-        "none" => config_security::SandboxBackend::None,
-        _ => config_security::SandboxBackend::Auto,
-    };
-
-    // 配置 Firejail 自定义参数
-    security.sandbox.firejail_args = sandbox_firejail_args;
+    security.sandbox.enabled = s.sandbox_enabled;
 
     // 配置资源限制（带边界检查）
     // 内存限制：32 MB - 64 GB

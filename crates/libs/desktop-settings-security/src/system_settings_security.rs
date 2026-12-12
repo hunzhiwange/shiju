@@ -5,8 +5,8 @@
 //!
 //! # 主要功能
 //!
-//! - **沙箱配置**：启用/禁用沙箱、选择沙箱后端（landlock/firejail/bubblewrap/docker）
-//! - **资源限制**：设置进程的最大内存、CPU 时长和子进程数量
+//! - **沙箱配置**：启用或关闭 Docker 沙箱
+//! - **资源限制**：显示 Docker 沙箱的资源配置入口说明
 //! - **审计日志**：配置审计日志的开启、路径、大小限制和签名
 //! - **系统调用异常检测**：监控系统调用行为，检测异常活动
 //!
@@ -24,7 +24,7 @@ use crate::security_message::{Message};
 use desktop_i18n::settings_security::text as security_text;
 use crate::SecurityView;
 use crate::SettingsTabDescriptor;
-use iced::widget::{Checkbox, checkbox, column, container, row, slider, text};
+use iced::widget::{Checkbox, checkbox, column, row, slider};
 use iced::{Element, Length};
 use config_ui::DesktopLocale;
 
@@ -61,15 +61,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
     );
     let policy_rows = column![
         policy_group_row,
-        settings_divider(),
-        bash_bool_row(
-            app,
-            security_text(locale, "只读约束"),
-            security_text(locale, "阻止只读会话执行写操作。"),
-            s.bash.policy.read_only,
-            policy_items_active,
-            |v| Message::SecurityBashPolicyCheckToggled(P::ReadOnly, v)
-        ),
         settings_divider(),
         bash_bool_row(
             app,
@@ -290,101 +281,16 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         ),
     ]
     .spacing(0);
-    let enabled_options = sandbox_enabled_options(locale);
-    let enabled_selected =
-        enabled_options.iter().find(|option| option.value == s.sandbox_enabled_input).cloned();
-    let backend_options = sandbox_backend_options(locale, &s.sandbox_enabled_input);
-    let backend_selected =
-        backend_options.iter().find(|option| option.value == s.sandbox_backend_input).cloned();
-    let sandbox_enabled_row = field_row_with_help(
-        app,
-        security_text(locale, "沙箱启用"),
-        security_text(locale, "选择自动检测、强制启用或强制禁用沙箱。"),
-        settings_select(enabled_options, enabled_selected, |value| {
-            Message::SecuritySandboxEnabledChanged(
-                value.value.to_string(),
-            )
-        })
-        .width(Length::Fill),
-    );
-
-    let backend_description = sandbox_backend_description(locale, &s.sandbox_backend_input);
-    let sandbox_backend_row = field_row_with_help(
-        app,
-        security_text(locale, "沙箱后端"),
-        if s.sandbox_backend_input == "none" {
-            security_text(locale, "根据启用策略收窄可选值，避免互相矛盾的配置。")
+    let sandbox_enabled_row = bool_row(
+        "Docker",
+        if s.sandbox_enabled {
+            security_text(locale, "Docker 沙箱的内存和 CPU 配额可在「运行时 → Docker 配置」中调整。")
         } else {
-            backend_description
+            ""
         },
-        settings_select(backend_options, backend_selected, |value| {
-            Message::SecuritySandboxBackendChanged(
-                value.value.to_string(),
-            )
-        })
-        .width(Length::Fill),
-    );
-
-    let firejail_args_row = list_editor(
-        app,
-        SecurityListKind::SandboxFirejailArgs,
-        security_text(locale, "Firejail 参数"),
-        security_text(locale, "每次添加一个参数。"),
-        security_text(locale, "例如 --private"),
-        &s.sandbox_firejail_args,
-        s.list_editor.draft(SecurityListKind::SandboxFirejailArgs),
-        s.list_editor.pending_remove_index(SecurityListKind::SandboxFirejailArgs),
-    );
-
-    let max_memory_row = slider_row(
-        app,
-        security_text(locale, "最大内存"),
-        security_text(locale, "限制执行进程可使用的最大内存。"),
-        slider(32.0..=65_536.0, s.resources_max_memory_mb as f32, |v| {
-            Message::SecurityResourcesMaxMemoryMbChanged(
-                v.round() as u32,
-            )
-        })
-        .width(Length::Fill),
-        format!("{} MB", s.resources_max_memory_mb),
-    );
-
-    let max_cpu_row = slider_row(
-        app,
-        security_text(locale, "最大 CPU 时长"),
-        security_text(locale, "限制单次执行可消耗的 CPU 时间。"),
-        slider(1.0..=3600.0, s.resources_max_cpu_time_seconds as f32, |v| {
-            Message::SecurityResourcesMaxCpuTimeSecondsChanged(
-                v.round() as u64,
-            )
-        })
-        .width(Length::Fill),
-        format!("{} s", s.resources_max_cpu_time_seconds),
-    );
-
-    let max_subprocesses_row = slider_row(
-        app,
-        security_text(locale, "最大子进程数"),
-        security_text(locale, "限制执行过程中允许派生的子进程数量。"),
-        slider(1.0..=10_000.0, s.resources_max_subprocesses as f32, |v| {
-            Message::SecurityResourcesMaxSubprocessesChanged(
-                v.round() as u32,
-            )
-        })
-        .width(Length::Fill),
-        s.resources_max_subprocesses,
-    );
-
-    let memory_monitoring_row = field_row_with_help(
-        app,
-        security_text(locale, "内存监控"),
-        security_text(locale, "持续监控执行进程的内存占用。"),
-        checkbox(s.resources_memory_monitoring)
-            .label(security_text(locale, "开启"))
-            .on_toggle(|v| {
-                Message::SecurityResourcesMemoryMonitoringToggled(v)
-            })
-            .style(settings_checkbox_style),
+        s.sandbox_enabled,
+        security_text(locale, "开启"),
+        Message::SecuritySandboxEnabledChanged,
     );
 
     let audit_enabled_row = bool_row(
@@ -523,37 +429,6 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         s.list_editor.pending_remove_index(SecurityListKind::SyscallAnomalyBaselineSyscalls),
     );
 
-    let mut sandbox_rows = column![sandbox_enabled_row, settings_divider(), sandbox_backend_row]
-        .spacing(0)
-        .width(Length::Fill);
-    let backend_policy_notice = match s.sandbox_enabled_input.as_str() {
-        "true" => Some("强制启用时必须使用沙箱。"),
-        "false" => Some("强制禁用时无法选择其他后端。"),
-        _ => None,
-    };
-    if let Some(notice) = backend_policy_notice {
-        sandbox_rows = sandbox_rows.push(
-            container(
-                text(security_text(locale, notice)).size(13).style(settings_muted_text_style),
-            )
-            .padding(iced::padding::bottom(10)),
-        );
-    }
-    if s.sandbox_backend_input == "none" {
-        sandbox_rows = sandbox_rows
-            .push(container(text(backend_description).size(13)).padding(iced::padding::bottom(12)));
-    }
-    if s.sandbox_backend_input == "firejail" {
-        sandbox_rows = sandbox_rows.push(settings_divider()).push(firejail_args_row).push(
-            container(
-                text(security_text(locale, "仅在使用 Firejail 后端时生效。"))
-                    .size(13)
-                    .style(settings_muted_text_style),
-            )
-            .padding(iced::padding::bottom(12)),
-        );
-    }
-
     let tabs = settings_tab_row(SECURITY_TABS.iter().map(|descriptor| {
         let label = security_tab_label(locale, descriptor.tab);
         settings_tab_button_with_active_help(
@@ -605,26 +480,9 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
             settings_group_heading_with_help(
                 app,
                 security_text(locale, "沙箱"),
-                security_text(locale, "控制是否启用沙箱以及选择具体后端。")
+                security_text(locale, "在 Docker 容器中执行 Shell 命令。Docker 不可用时，命令会报错。")
             ),
-            settings_group_card(sandbox_rows),
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "资源限制"),
-                security_text(locale, "约束进程的内存、CPU 与子进程数量。")
-            ),
-            settings_group_card(
-                column![
-                    max_memory_row,
-                    settings_divider(),
-                    max_cpu_row,
-                    settings_divider(),
-                    max_subprocesses_row,
-                    settings_divider(),
-                    memory_monitoring_row,
-                ]
-                .spacing(0)
-            ),
+            settings_group_card(sandbox_enabled_row),
         ]
         .spacing(16)
         .into(),

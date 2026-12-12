@@ -9,7 +9,7 @@ pub const SECURITY_TABS: &[SettingsTabDescriptor<SecuritySettingsTab>] = &[
     SettingsTabDescriptor::new(
         SecuritySettingsTab::SandboxAndResources,
         "沙箱与资源",
-        &["sandbox", "沙箱后端", "资源限制", "内存", "CPU", "子进程"],
+        &["sandbox", "Docker", "资源限制", "内存", "CPU", "子进程"],
     ),
     SettingsTabDescriptor::new(SecuritySettingsTab::Audit, "审计", &["audit", "审计日志", "签名"]),
     SettingsTabDescriptor::new(
@@ -18,18 +18,6 @@ pub const SECURITY_TABS: &[SettingsTabDescriptor<SecuritySettingsTab>] = &[
         &["syscall", "异常检测", "基线系统调用"],
     ),
 ];
-
-#[derive(Clone, PartialEq)]
-pub(super) struct LabeledOption {
-    pub(super) value: &'static str,
-    pub(super) label: &'static str,
-}
-
-impl std::fmt::Display for LabeledOption {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.label)
-    }
-}
 
 pub(super) fn field_row<'a>(
     label: &'static str,
@@ -165,59 +153,4 @@ pub(super) fn slider_row<'a>(
         description,
         row![slider.into(), settings_value_badge(value)].spacing(12).align_y(Alignment::Center),
     )
-}
-
-pub(super) fn sandbox_enabled_options(locale: DesktopLocale) -> [LabeledOption; 3] {
-    [
-        LabeledOption { value: "auto", label: security_text(locale, "自动检测") },
-        LabeledOption { value: "true", label: security_text(locale, "强制启用") },
-        LabeledOption { value: "false", label: security_text(locale, "强制禁用") },
-    ]
-}
-
-pub(super) fn sandbox_backend_options(locale: DesktopLocale, enabled: &str) -> Vec<LabeledOption> {
-    match enabled {
-        "false" => {
-            vec![LabeledOption { value: "none", label: security_text(locale, "禁止沙箱") }]
-        }
-        "true" => vec![
-            LabeledOption { value: "auto", label: security_text(locale, "自动选择") },
-            LabeledOption { value: "landlock", label: "Landlock" },
-            LabeledOption { value: "firejail", label: "Firejail" },
-            LabeledOption { value: "bubblewrap", label: "Bubblewrap" },
-            LabeledOption { value: "docker", label: "Docker" },
-        ],
-        _ => vec![
-            LabeledOption { value: "auto", label: security_text(locale, "自动选择") },
-            LabeledOption { value: "landlock", label: "Landlock" },
-            LabeledOption { value: "firejail", label: "Firejail" },
-            LabeledOption { value: "bubblewrap", label: "Bubblewrap" },
-            LabeledOption { value: "docker", label: "Docker" },
-            LabeledOption { value: "none", label: security_text(locale, "禁止沙箱") },
-        ],
-    }
-}
-
-pub(super) fn sandbox_backend_description(locale: DesktopLocale, backend: &str) -> &'static str {
-    match backend {
-        "landlock" => security_text(
-            locale,
-            "使用 Linux Landlock 约束文件系统与进程权限，适合支持 Landlock 的 Linux 环境。",
-        ),
-        "firejail" => {
-            security_text(locale, "使用 Firejail 进行沙箱隔离，可额外传入命令行参数定制策略。")
-        }
-        "bubblewrap" => security_text(
-            locale,
-            "使用 Bubblewrap 构造轻量级容器隔离，适合更细粒度的命名空间控制。",
-        ),
-        "docker" => {
-            security_text(locale, "使用 Docker 容器作为执行边界，适合已有容器环境的部署方式。")
-        }
-        "none" => security_text(locale, "不使用任何沙箱。仅在你明确接受更低隔离级别时使用。"),
-        _ => security_text(
-            locale,
-            "由运行时自动选择可用的最优沙箱实现；无法确定时会回退到安全允许的路径。",
-        ),
-    }
 }

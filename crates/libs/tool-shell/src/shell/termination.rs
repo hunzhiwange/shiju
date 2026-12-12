@@ -35,6 +35,11 @@ pub fn spawn(command: &mut Command) -> anyhow::Result<(Child, ProcessTree)> {
     }) {
         anyhow::bail!("Shell process runtime cannot guarantee remote process-tree termination");
     }
+    spawn_local(command)
+}
+
+// The managed Docker path owns its container separately from the local CLI process.
+pub(super) fn spawn_local(command: &mut Command) -> anyhow::Result<(Child, ProcessTree)> {
     #[cfg(unix)]
     {
         command.process_group(0);

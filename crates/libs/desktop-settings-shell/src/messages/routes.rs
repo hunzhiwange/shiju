@@ -368,7 +368,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SecurityListRemoveConfirmed(_, _)
         | SettingsMessage::SecurityListRemoveCanceled
         | SettingsMessage::SecuritySandboxEnabledChanged(_)
-        | SettingsMessage::SecuritySandboxBackendChanged(_)
         | SettingsMessage::SecurityResourcesMaxMemoryMbChanged(_)
         | SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(_)
         | SettingsMessage::SecurityResourcesMaxSubprocessesChanged(_)

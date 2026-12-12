@@ -55,7 +55,8 @@ fn view_builds_docker_runtime_settings() {
 
 struct Fixture { pub runtime_settings: RuntimeSettingsState, app_theme: iced::Theme }
 fn inputs(app: &Fixture) -> View<'_> {
- View { runtime_settings: &app.runtime_settings,select_focus_scope: "system-settings-select-focus", desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
+ View { runtime_settings: &app.runtime_settings,
+            docker_sandbox_enabled: false,select_focus_scope: "system-settings-select-focus", desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
  app_theme: &app.app_theme,
  render_help: |_, description, _, _| iced::widget::text(description).into(), }
 }

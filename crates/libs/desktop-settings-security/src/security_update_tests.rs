@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::security_state::{SecurityListKind, SecuritySettingsTab};
-use config_security::{SandboxBackend, SecurityConfig};
+use config_security::SecurityConfig;
 
 fn app() -> SecuritySettingsState {
     SecuritySettingsState::default()
@@ -18,56 +18,14 @@ fn add_security_list_value(app: &mut SecuritySettingsState, kind: SecurityListKi
 }
 
 #[test]
-fn sandbox_enabled_normalization_accepts_known_values_and_defaults_unknown_values() {
-    for (input, expected) in [
-        (" AUTO ", "auto"),
-        ("True", "true"),
-        (" FALSE ", "false"),
-        ("enabled", "false"),
-        ("", "false"),
-    ] {
-        assert_eq!(normalize_security_sandbox_enabled(input), expected);
+fn docker_toggle_persists() {
+    let mut state = app();
+    let mut config = SecurityConfig::default();
+    for enabled in [true, false] {
+        apply(&mut state, Message::SecuritySandboxEnabledChanged(enabled));
+        apply_security_settings_to_config(&mut config, &state);
+        assert_eq!(config.sandbox.enabled, enabled);
     }
-}
-
-#[test]
-fn sandbox_backend_normalization_accepts_known_values_and_defaults_unknown_values() {
-    for (input, expected) in [
-        (" AUTO ", "auto"),
-        ("LANDLOCK", "landlock"),
-        ("Firejail", "firejail"),
-        (" BUBBLEWRAP ", "bubblewrap"),
-        ("Docker", "docker"),
-        (" NONE ", "none"),
-        ("podman", "none"),
-    ] {
-        assert_eq!(normalize_security_sandbox_backend(input), expected);
-    }
-}
-
-#[test]
-fn sandbox_backend_normalization_enforces_enabled_state() {
-    assert_eq!(normalize_security_sandbox_backend_for_enabled("docker", "false"), "none");
-    assert_eq!(normalize_security_sandbox_backend_for_enabled("none", "true"), "auto");
-    assert_eq!(normalize_security_sandbox_backend_for_enabled("docker", "true"), "docker");
-    assert_eq!(normalize_security_sandbox_backend_for_enabled("none", "auto"), "none");
-    assert_eq!(normalize_security_sandbox_backend_for_enabled("unknown", "auto"), "none");
-}
-
-#[test]
-fn sandbox_messages_normalize_state() {
-    let mut app = app();
-    app.save_error = Some("old error".to_string());
-    app.sandbox_backend_input = "docker".to_string();
-
-    apply(&mut app, Message::SecuritySandboxEnabledChanged(" FALSE ".to_string()));
-    assert_eq!(app.sandbox_enabled_input, "false");
-    assert_eq!(app.sandbox_backend_input, "none");
-    assert!(app.save_error.is_none());
-
-    apply(&mut app, Message::SecuritySandboxEnabledChanged("true".to_string()));
-    apply(&mut app, Message::SecuritySandboxBackendChanged("none".to_string()));
-    assert_eq!(app.sandbox_backend_input, "auto");
 }
 
 #[test]
@@ -113,14 +71,14 @@ fn bash_nested_messages_only_update_target_fields_and_persistence_preserves_sibl
 
     apply(
         &mut app,
-        Message::SecurityBashPolicyCheckToggled(BashPolicyCheck::ReadOnly, false),
+        Message::SecurityBashPolicyCheckToggled(BashPolicyCheck::WorkspacePaths, false),
     );
     apply(
         &mut app,
         Message::SecurityBashValidatorCheckToggled(BashValidatorCheck::QuotedNewline, true),
     );
 
-    assert!(!app.bash.policy.read_only);
+    assert!(!app.bash.policy.workspace_paths);
     assert_eq!(app.bash.policy.command_rules, original_command_rules);
     assert!(app.bash.validators.quoted_newline);
     assert_eq!(app.bash.validators.heredoc, original_heredoc);
@@ -128,7 +86,7 @@ fn bash_nested_messages_only_update_target_fields_and_persistence_preserves_sibl
     let mut config = SecurityConfig::default();
     config.bash.policy.redirects = false;
     apply_security_settings_to_config(&mut config, &app);
-    assert!(!config.bash.policy.read_only);
+    assert!(!config.bash.policy.workspace_paths);
     assert!(config.bash.policy.command_rules);
     assert!(config.bash.validators.quoted_newline);
     assert!(config.bash.validators.heredoc);
@@ -154,7 +112,6 @@ fn audit_messages_update_values_and_clamp_size() {
 #[test]
 fn security_lists_add_trimmed_values_remove_items_and_reject_duplicates() {
     let cases = [
-        (SecurityListKind::SandboxFirejailArgs, "  --private  "),
         (SecurityListKind::SyscallAnomalyBaselineSyscalls, "  openat  "),
     ];
     assert_eq!(cases.map(|(kind, _)| kind), SecurityListKind::ALL);
@@ -242,13 +199,11 @@ fn syscall_anomaly_messages_update_flags_paths_and_clamp_both_bounds() {
 fn security_save_normalizes_dependent_inputs_and_clears_previous_error() {
     let mut app = app();
     app.save_error = Some("old error".to_string());
-    app.sandbox_enabled_input = " TRUE ".to_string();
-    app.sandbox_backend_input = "none".to_string();
+    app.sandbox_enabled = true;
 
     apply(&mut app, Message::SecuritySave);
 
-    assert_eq!(app.sandbox_enabled_input, "true");
-    assert_eq!(app.sandbox_backend_input, "auto");
+    assert!(app.sandbox_enabled);
     assert!(app.save_error.is_none());
 }
 
@@ -256,10 +211,7 @@ fn security_save_normalizes_dependent_inputs_and_clears_previous_error() {
 fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
     let mut app = app();
     app.bash.enabled = true;
-    app.sandbox_enabled_input = "false".to_string();
-    app.sandbox_backend_input = "docker".to_string();
-    app.sandbox_firejail_args =
-        vec!["--private".to_string(), "--net=none".to_string()];
+    app.sandbox_enabled = false;
     app.resources_max_memory_mb = 1;
     app.resources_max_cpu_time_seconds = 0;
     app.resources_max_subprocesses = 0;
@@ -283,9 +235,7 @@ fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
     apply_security_settings_to_config(&mut config, &app);
 
     assert!(config.bash.enabled);
-    assert_eq!(config.sandbox.enabled, Some(false));
-    assert_eq!(config.sandbox.backend, SandboxBackend::None);
-    assert_eq!(config.sandbox.firejail_args, vec!["--private", "--net=none"]);
+    assert!(!config.sandbox.enabled);
     assert_eq!(config.resources.max_memory_mb, 32);
     assert_eq!(config.resources.max_cpu_time_seconds, 1);
     assert_eq!(config.resources.max_subprocesses, 1);
@@ -308,16 +258,14 @@ fn apply_security_settings_to_config_maps_defaults_lists_and_clamped_values() {
 #[test]
 fn apply_security_settings_to_config_maps_explicit_backend_and_paths() {
     let mut app = app();
-    app.sandbox_enabled_input = "true".to_string();
-    app.sandbox_backend_input = "firejail".to_string();
+    app.sandbox_enabled = true;
     app.audit_log_path = "logs/audit.log".to_string();
     app.syscall_anomaly_log_path = "logs/syscall.log".to_string();
     let mut config = SecurityConfig::default();
 
     apply_security_settings_to_config(&mut config, &app);
 
-    assert_eq!(config.sandbox.enabled, Some(true));
-    assert_eq!(config.sandbox.backend, SandboxBackend::Firejail);
+    assert!(config.sandbox.enabled);
     assert_eq!(config.audit.log_path, "logs/audit.log");
     assert_eq!(config.syscall_anomaly.log_path, "logs/syscall.log");
 }

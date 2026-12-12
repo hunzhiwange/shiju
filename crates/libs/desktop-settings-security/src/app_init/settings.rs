@@ -8,20 +8,7 @@ pub fn build_security_settings(
     crate::security_state::SecuritySettingsState {
         active_tab: crate::security_state::SecuritySettingsTab::Bash,
         bash: security_cfg.bash.clone(),
-        sandbox_enabled_input: match security_cfg.sandbox.enabled {
-            None => "auto".to_string(),
-            Some(true) => "true".to_string(),
-            Some(false) => "false".to_string(),
-        },
-        sandbox_backend_input: match security_cfg.sandbox.backend {
-            config_security::SandboxBackend::Auto => "auto".to_string(),
-            config_security::SandboxBackend::Landlock => "landlock".to_string(),
-            config_security::SandboxBackend::Firejail => "firejail".to_string(),
-            config_security::SandboxBackend::Bubblewrap => "bubblewrap".to_string(),
-            config_security::SandboxBackend::Docker => "docker".to_string(),
-            config_security::SandboxBackend::None => "none".to_string(),
-        },
-        sandbox_firejail_args: security_cfg.sandbox.firejail_args.clone(),
+        sandbox_enabled: security_cfg.sandbox.enabled,
         resources_max_memory_mb: security_cfg.resources.max_memory_mb.clamp(32, 65_536),
         resources_max_cpu_time_seconds: security_cfg
             .resources

@@ -29,5 +29,3 @@ tracing = "0.1"
 [features]
 default = []
 shell-ast = ["dep:tree-sitter", "dep:tree-sitter-bash"]
-sandbox-bubblewrap = ["process-sandbox/sandbox-bubblewrap"]
-sandbox-landlock = ["process-sandbox/sandbox-landlock"]

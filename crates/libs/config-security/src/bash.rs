@@ -8,9 +8,6 @@ pub struct BashPolicyChecksConfig {
     /// 是否启用策略检查。
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// 是否检查只读约束。
-    #[serde(default = "default_true")]
-    pub read_only: bool,
     /// 是否检查危险 Shell 结构。
     #[serde(default = "default_true")]
     pub unsafe_shell_patterns: bool,
@@ -35,7 +32,6 @@ impl Default for BashPolicyChecksConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            read_only: true,
             unsafe_shell_patterns: true,
             command_rules: true,
             workspace_paths: true,

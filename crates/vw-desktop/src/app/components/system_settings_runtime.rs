@@ -4,6 +4,7 @@ use iced::Element;
 use desktop_settings_runtime::system_settings_runtime as domain;
 fn inputs(app: &App) -> domain::View<'_> {
  domain::View { runtime_settings: &app.runtime_settings,
+            docker_sandbox_enabled: app.security_settings.sandbox_enabled,
 select_focus_scope: super::system_settings::SELECT_FOCUS_SCOPE,
  desktop_locale: app.general_settings.desktop_locale, app_theme: &app.appearance.app_theme,
 

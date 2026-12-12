@@ -219,6 +219,8 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
         if has_hidden || more_open {
             let more = icon_button(Icon::ChevronDown, Event::More, TAB_HEIGHT);
             let more = if more_open {
+                let show_checks =
+                    selected_index.is_some_and(|i| !has_hidden || visible[i].is_none());
                 let items = tabs
                     .iter()
                     .zip(&visible)
@@ -230,7 +232,7 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                         let option = tab_overflow::menu_item(
                             title.clone(),
                             file_icon,
-                            selected == Some(id),
+                            show_checks.then_some(selected == Some(id)),
                             message(Event::Select(id)),
                             Some(message(Event::Close(id))),
                         );

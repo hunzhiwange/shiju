@@ -457,7 +457,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
 }
 
 fn overflow_button<'a>(
-    hidden: impl Iterator<Item = &'a Tab>,
+    hidden: impl Iterator<Item = &'a Tab> + Clone,
     open: bool,
     label: &'static str,
 ) -> Element<'static, Message> {
@@ -470,7 +470,8 @@ fn overflow_button<'a>(
     if !open {
         return resource_tooltip(trigger, label, None);
     }
-    let menu = tab_overflow::menu(hidden.map(overflow_item));
+    let show_checks = hidden.clone().any(|tab| tab.active);
+    let menu = tab_overflow::menu(hidden.map(|tab| overflow_item(tab, show_checks)));
     BelowOverlay::new(trigger, menu)
         .show(true)
         .gap(4.0)
@@ -480,14 +481,14 @@ fn overflow_button<'a>(
         .into()
 }
 
-fn overflow_item(tab: &Tab) -> Element<'static, Message> {
+fn overflow_item(tab: &Tab, show_checks: bool) -> Element<'static, Message> {
     let select = Message::MenuAction(Box::new(Message::TabSelected(tab.id.clone())));
     let close = is_closable_main_tab(&tab.id)
         .then(|| Message::MenuAction(Box::new(Message::TabClosed(tab.id.clone()))));
     let item = tab_overflow::menu_item(
         tab.title.clone(),
         tab.icon.map(tab_icon_svg),
-        tab.active,
+        show_checks.then_some(tab.active),
         select,
         close,
     );

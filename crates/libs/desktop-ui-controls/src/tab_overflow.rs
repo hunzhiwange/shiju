@@ -63,28 +63,32 @@ impl<'a, Message: Clone + 'a> Tab<'a, Message> {
             .into()
     }
 
-    fn menu_item(&self) -> Element<'a, Message> {
+    fn menu_item(&self, show_checks: bool) -> Element<'a, Message> {
         self.with_context_menu(menu_item(
             self.title.clone(),
             None,
-            self.active,
+            show_checks.then_some(self.active),
             self.select.clone(),
             self.close.clone(),
         ))
     }
 }
 
+/// Pass `None` for every row when the active tab is outside this menu.
 pub fn menu_item<'a, Message: Clone + 'a>(
     title: String,
     icon: Option<svg::Svg<'a>>,
-    active: bool,
+    check: Option<bool>,
     select: Message,
     close: Option<Message>,
 ) -> Element<'a, Message> {
-    let mark: Element<'_, Message> =
-        if active { glyph(Icon::Check).into() } else { Space::new().width(14).into() };
+    let mark: Option<Element<'_, Message>> = match check {
+        Some(true) => Some(glyph(Icon::Check).into()),
+        Some(false) => Some(Space::new().width(14).into()),
+        None => None,
+    };
     let label = container(
-        row![mark]
+        row(mark)
             .extend(icon.map(Element::from))
             .push(SingleLineLabel::new(title, 13.0))
             .spacing(6)
@@ -182,7 +186,8 @@ fn dropdown<'a, Message: Clone + 'a>(
     .gap(6)
     .padding(7)
     .style(tooltip_dark_style);
-    let menu = menu(hidden.iter().map(Tab::menu_item));
+    let show_checks = hidden.iter().any(|tab| tab.active);
+    let menu = menu(hidden.iter().map(|tab| tab.menu_item(show_checks)));
     BelowOverlay::new(trigger, menu)
         .toggle_on_click()
         .gap(4.0)

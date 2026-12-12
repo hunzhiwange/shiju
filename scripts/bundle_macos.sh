@@ -394,9 +394,25 @@ if [ -x /usr/libexec/PlistBuddy ]; then
   APP_INFO_PLIST="$APP_BUNDLE/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $DESKTOP_BIN_NAME" \
     "$APP_INFO_PLIST"
-  DOCUMENT_TYPES_PLIST="$(dirname "$0")/../release/macos/DocumentTypes.plist"
-  /usr/libexec/PlistBuddy -c "Merge \"$DOCUMENT_TYPES_PLIST\"" \
-    "$APP_INFO_PLIST"
+  python3 - "$APP_INFO_PLIST" "$(dirname "$0")/../release" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+info_path, release = map(Path, sys.argv[1:])
+info = plistlib.loads(info_path.read_bytes())
+types = plistlib.loads((release / "macos/DocumentTypes.plist").read_bytes())["CFBundleDocumentTypes"]
+# Finder may omit wildcard handlers from Open With for dynamically assigned types.
+# Register the same text formats as Windows without restricting the generic editor.
+types.append({
+    "CFBundleTypeName": "Text",
+    "CFBundleTypeRole": "Editor",
+    "LSHandlerRank": "Alternate",
+    "CFBundleTypeExtensions": (release / "text-extensions.txt").read_text(encoding="ascii").split(),
+})
+info["CFBundleDocumentTypes"] = types
+info_path.write_bytes(plistlib.dumps(info, sort_keys=False))
+PY
   # macOS attributes access by the embedded browser helper to the launching app.
   /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription ShiJu lets websites you allow use your camera." "$APP_INFO_PLIST" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string ShiJu lets websites you allow use your camera." "$APP_INFO_PLIST"

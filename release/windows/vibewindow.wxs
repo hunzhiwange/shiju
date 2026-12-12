@@ -75,7 +75,7 @@
             <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#DesktopExecutableFile]&quot; &quot;%1&quot;" />
           </RegistryKey>
           <!-- Common extensions appear in Open with. The shell verb also handles unregistered extensions and extensionless files. -->
-          <?foreach TextExtension in adoc;asm;bash;c;cc;cfg;cjs;clj;cmake;conf;cpp;cs;css;csv;cxx;dart;ex;exs;fs;go;h;hpp;hs;htm;html;ini;java;js;json;jsonc;jsonl;jsx;kt;kts;log;lua;markdown;md;mdx;mjs;php;pl;ps1;py;r;rb;rs;rst;scala;scss;sh;sql;svelte;swift;toml;ts;tsv;tsx;txt;vue;xml;yaml;yml;zig;zsh ?>
+          <?foreach TextExtension in {{ .TextExtensions }} ?>
           <RegistryValue Root="HKLM" Key="Software\Classes\.$(TextExtension)\OpenWithProgids" Name="ShiJu.Text" Type="string" Value="" />
           <?endforeach?>
           <RegistryKey Root="HKLM" Key="Software\Classes\*\shell\ShiJu.Open">

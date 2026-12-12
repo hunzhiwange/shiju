@@ -163,7 +163,7 @@ for index, argument in enumerate(args):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 (root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.2.3"\n')
-                for name in ("release/windows/vibewindow.wxs", "LICENSE"):
+                for name in ("release/windows/vibewindow.wxs", "release/text-extensions.txt", "LICENSE"):
                     destination = root / name
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(REPO / name, destination)

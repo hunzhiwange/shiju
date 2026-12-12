@@ -15,9 +15,20 @@
       <array>
         <string>public.text</string>
         <string>public.source-code</string>
-        <string>net.daringfireball.markdown</string>
-        <!-- Let the preview inspect unregistered text types and files without an extension. -->
         <string>public.data</string>
+      </array>
+    </dict>
+    <!-- Keep the wildcard separate: LSItemContentTypes overrides extension matching. -->
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>File</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>*</string>
       </array>
     </dict>
     <dict>

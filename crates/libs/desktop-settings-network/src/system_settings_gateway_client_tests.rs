@@ -36,7 +36,7 @@ fn system_settings_gateway_client_tests_are_wired() {
 #[test]
 fn field_helpers_fill_width_for_text_secure_and_number_controls() {
     let app = test_app();
-    let field = field_row(app.inputs(), "Label", "Description", iced::widget::text("control"));
+    let field = field_row(app.inputs(), "Label", "Description", || iced::widget::text("control").into());
     let text = text_row(app.inputs(), "Text", "Description", "placeholder", "value", |_| {
         Message::GatewayHealthTick
     });
@@ -53,41 +53,32 @@ fn field_helpers_fill_width_for_text_secure_and_number_controls() {
 }
 
 #[test]
-fn server_health_defaults_false_and_uses_only_the_matching_key() {
+fn server_health_distinguishes_unknown_from_failed_checks() {
     let mut app = test_app();
     let local = server("local", "127.0.0.1", 42617);
     let remote = server("remote", "gateway.example.test", 8080);
 
-    assert!(!server_healthy(app.inputs(), &local));
+    assert_eq!(server_health(app.inputs(), &local), None);
 
     let local_key = server_health_key(&local).expect("local server should produce a health key");
     let remote_key = server_health_key(&remote).expect("remote server should produce a health key");
     app.gateway_client_settings.health.insert(local_key, false);
     app.gateway_client_settings.health.insert(remote_key, true);
 
-    assert!(!server_healthy(app.inputs(), &local));
-    assert!(server_healthy(app.inputs(), &remote));
+    assert_eq!(server_health(app.inputs(), &local), Some(false));
+    assert_eq!(server_health(app.inputs(), &remote), Some(true));
 
     let malformed = server("malformed", "http://[", 8080);
-    assert!(!server_healthy(app.inputs(), &malformed));
+    assert_eq!(server_health(app.inputs(), &malformed), None);
 }
 
 #[test]
 fn server_buttons_fill_width_across_states() {
-    let selected = server_button(
-        "Local".to_string(),
-        "127.0.0.1:42617".to_string(),
-        true,
-        true,
-        Message::GatewayHealthTick,
-    );
-    let unselected = server_button(
-        "Remote".to_string(),
-        "gateway.example.test:8080".to_string(),
-        false,
-        false,
-        Message::GatewayHealthTick,
-    );
+    let app = test_app();
+    let local = server(&app.gateway_client_settings.selected_server_id, "127.0.0.1", 42617);
+    let remote = server("remote", "gateway.example.test", 8080);
+    let selected = server_button(app.inputs(), &local);
+    let unselected = server_button(app.inputs(), &remote);
     assert_size(&selected, Length::Fill, Length::Shrink);
     assert_size(&unselected, Length::Fill, Length::Shrink);
 }

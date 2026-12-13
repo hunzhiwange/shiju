@@ -24,7 +24,7 @@ fn gateway_update_generates_skeys_and_handles_help() {
     app.save_error = Some(("old".to_string()).into());
     app.new_skey_calendar_open = true;
 
-    assert_eq!(app.active_tab, crate::state::GatewaySettingsTab::Config);
+    assert_eq!(app.active_tab, crate::state::GatewaySettingsTab::Service);
     let _ = update(
         &mut app,
         SettingsMessage::Gateway(GatewayMessage::TabSelected(

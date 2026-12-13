@@ -1,6 +1,5 @@
 use super::gateway_client as gateway;
 use super::{Message, NetworkFixture as App};
-use super::{SystemTab, settings_content};
 use crate::state::GatewayClientServerDraft;
 use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 use iced::advanced::{
@@ -269,7 +268,7 @@ async fn ui_refresh_24_layout_and_interaction() {
     ] {
         app.desktop_locale = locale;
         let size = Size::new(width, 1140);
-        let mut ui = scene(settings_content(&app, SystemTab::GatewayClient), &mut renderer, size);
+        let mut ui = scene(gateway::view(&app), &mut renderer, size);
         let page = geometry(&mut ui, &renderer);
         page.label(tr(locale, "客户端网关"));
         assert!(!page.labels.iter().any(|(label, _)| label == "我的图标"));
@@ -284,6 +283,15 @@ async fn ui_refresh_24_layout_and_interaction() {
         assert!((host.center_y() - label.center_y()).abs() < 0.5, "{host:?} {label:?}");
         let target = positions.label(&remote.name);
         assert_fits(target, size);
+        let active = positions.label(tr(locale, "使用中"));
+        assert_fits(active, size);
+        assert_fits(positions.label(tr(locale, "可用")), size);
+        assert_fits(positions.label(tr(locale, "未检测")), size);
+        if width >= 800 {
+            assert!(active.x + active.width < label.x, "{active:?} {label:?}");
+        } else {
+            assert!(target.y + target.height < label.y, "{target:?} {label:?}");
+        }
         let save = positions.label(tr(locale, "保存"));
         assert_fits(save, size);
         assert!(click(&mut ui, &mut renderer, save.center()).is_empty());

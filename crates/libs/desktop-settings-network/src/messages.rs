@@ -73,6 +73,8 @@ pub enum GatewayMessage {
 
 #[derive(Debug, Clone)]
 pub enum GatewayClientMessage {
+    OpenManager,
+    CloseManager,
     SelectServer(String),
     AddServer,
     RemoveServerRequested(String),

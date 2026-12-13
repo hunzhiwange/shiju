@@ -169,7 +169,6 @@ mod network {
 fn settings_content(app: &NetworkFixture, tab: SystemTab) -> Element<'_, Message> {
     match tab {
         SystemTab::Gateway => gateway::view(app),
-        SystemTab::GatewayClient => gateway_client::view(app),
         _ => network::view(app),
     }
 }

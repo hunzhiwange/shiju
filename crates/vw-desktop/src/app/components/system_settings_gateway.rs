@@ -28,6 +28,11 @@ pub(super) const GATEWAY_TABS: &[SettingsTabDescriptor<GatewaySettingsTab>] = &[
     SettingsTabDescriptor::new(
         GATEWAY_TAB_LABELS[0].1,
         GATEWAY_TAB_LABELS[0].0,
+        &["service management", "服務管理", "安装服务", "启动服务", "停止服务", "重启服务", "查询状态", "卸载服务", "shiju server"],
+    ),
+    SettingsTabDescriptor::new(
+        GATEWAY_TAB_LABELS[1].1,
+        GATEWAY_TAB_LABELS[1].0,
         &[
             "configuration",
             "監聽地址",
@@ -41,8 +46,8 @@ pub(super) const GATEWAY_TABS: &[SettingsTabDescriptor<GatewaySettingsTab>] = &[
         ],
     ),
     SettingsTabDescriptor::new(
-        GATEWAY_TAB_LABELS[1].1,
-        GATEWAY_TAB_LABELS[1].0,
+        GATEWAY_TAB_LABELS[2].1,
+        GATEWAY_TAB_LABELS[2].0,
         &["skey management", "skey 管理", "密鑰", "skey", "密钥", "过期时间", "鉴权"],
     ),
 ];

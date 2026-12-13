@@ -11,7 +11,6 @@ use iced::widget::{column, container, scrollable, text};
 use iced::{Element, Length};
 
 const CATEGORIES: &[(&str, SystemTab)] = &[
-    ("网关连接与认证", SystemTab::GatewayClient),
     ("外观与主题", SystemTab::Themes),
     ("常规", SystemTab::General),
     ("归档会话", SystemTab::ArchivedChats),

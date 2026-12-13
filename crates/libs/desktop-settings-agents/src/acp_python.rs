@@ -135,7 +135,7 @@ pub(crate) fn view(input: Input<'_>) -> Element<'_, Event> {
     let mut actions = row![].spacing(8).align_y(Alignment::Center);
     if needs_restart {
         actions = actions.push(
-            button(text(tr("前往服务端网关")).size(13))
+            button(text(tr("前往网关配置")).size(13))
                 .padding(SETTINGS_CONTROL_PADDING)
                 .style(primary_action_btn_style)
                 .on_press(Event::OpenGatewaySettings),
@@ -246,7 +246,7 @@ pub(crate) fn view(input: Input<'_>) -> Element<'_, Event> {
                     tr("请在运行识矩网关的主机上安装 Python 3.12，让网关服务账户能找到它。请验证 Python 版本和解释器路径，安装完成后告诉我如何重启这个网关。").into(),
                     Event::CopyText,
                 ))
-                .push(button(text(tr("前往服务端网关")).size(13))
+                .push(button(text(tr("前往网关配置")).size(13))
                     .padding(SETTINGS_CONTROL_PADDING)
                     .style(rounded_action_btn_style)
                     .on_press(Event::OpenGatewaySettings));

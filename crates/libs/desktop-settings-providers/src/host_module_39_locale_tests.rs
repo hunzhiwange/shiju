@@ -30,24 +30,24 @@ fn desktop_i18n_settings_models_cached_details_translate_without_mutating_servic
     for (locale, title, tools_label, supported) in [
         (
             DesktopLocale::SimplifiedChinese,
-            "服务端网关配置",
+            "网关配置",
             "支持工具调用 (capabilities.toolcall)",
             "支持",
         ),
         (
             DesktopLocale::TraditionalChinese,
-            "服務端網關配置",
+            "網關配置",
             "支持工具調用 (capabilities.toolcall)",
             "支持",
         ),
         (
             DesktopLocale::English,
-            "Server Gateway settings",
+            "Gateway settings",
             "Tool calling (capabilities.toolcall)",
             "Supported",
         ),
     ] {
-        assert_eq!(connection_text(locale, "服务端网关配置"), title);
+        assert_eq!(connection_text(locale, "网关配置"), title);
         let tool_row = modal
             .rows
             .iter()

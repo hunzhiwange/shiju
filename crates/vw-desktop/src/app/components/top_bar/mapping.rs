@@ -4,7 +4,6 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
  use desktop_navigation::components::top_bar::Message as Local;
  use crate::app::message::ViewMessage as View;
  use crate::app::message::settings::{SettingsMessage, McpMessage, GatewayClientMessage};
- use crate::app::components::system_settings::SystemTab;
  use crate::app::state::AgentConfigTab;
  use desktop_settings_shell::search::SystemSettingsSearchTarget;
  match message {
@@ -42,8 +41,8 @@ pub(in crate::app::components) fn map_message(message: desktop_navigation::compo
      SystemSettingsSearchTarget::Agents(AgentConfigTab::Plugins),
  )),
  Local::SelectServer(id) => Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::SelectServer(id))),
- Local::ManageGateway => Message::View(View::OpenSystemSettingsTab(SystemTab::GatewayClient)),
- Local::AddGateway => Message::Batch(vec![Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::AddServer)),Message::View(View::OpenSystemSettingsTab(SystemTab::GatewayClient))]),
+ Local::ManageGateway => Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::OpenManager)),
+ Local::AddGateway => Message::Settings(SettingsMessage::GatewayClient(GatewayClientMessage::AddServer)),
  }
 }
 pub(super) fn map_menu(menu: desktop_navigation::components::top_bar::Menu) -> crate::app::message::view::MenuType {

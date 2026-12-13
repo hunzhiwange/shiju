@@ -96,7 +96,6 @@ pub(super) fn active_tab_help_modal_open(app: &App, active_tab: SystemTab) -> bo
         },
         SystemTab::Autonomy => app.autonomy_settings.show_help_modal,
         SystemTab::Security => app.security_settings.show_help_modal,
-        SystemTab::GatewayClient => app.gateway_client_settings.show_help_modal,
         SystemTab::Gateway => app.gateway_settings.show_help_modal,
         SystemTab::Observability => app.observability_settings.show_help_modal,
         SystemTab::Proxy => app.proxy_settings.show_help_modal,
@@ -125,7 +124,6 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         },
         SystemTab::Autonomy => app.autonomy_settings.save_error.as_deref(),
         SystemTab::Security => app.security_settings.save_error.as_deref(),
-        SystemTab::GatewayClient => app.gateway_client_settings.save_error.as_deref(),
         SystemTab::Gateway => app.gateway_settings.save_error.as_deref(),
         SystemTab::Observability => app.observability_settings.save_error.as_deref(),
         SystemTab::Proxy => app.proxy_settings.save_error.as_deref(),
@@ -186,9 +184,6 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         SystemTab::Memory => crate::app::components::system_settings_memory::view(app),
         SystemTab::Autonomy => crate::app::components::system_settings_autonomy::view(app),
         SystemTab::Security => crate::app::components::system_settings_security::view(app),
-        SystemTab::GatewayClient => {
-            crate::app::components::system_settings_gateway_client::view(app)
-        }
         SystemTab::Gateway => crate::app::components::system_settings_gateway::view(app),
         SystemTab::Observability => {
             crate::app::components::system_settings_observability::view(app)
@@ -207,7 +202,6 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
     {
         let localized = match active_tab {
             SystemTab::Providers => app.provider_settings.save_error.as_ref(),
-            SystemTab::GatewayClient => app.gateway_client_settings.save_error.as_ref(),
             SystemTab::Gateway => app.gateway_settings.save_error.as_ref(),
             _ => None,
         }
@@ -255,7 +249,7 @@ fn settings_shell(
             settings_content(app, active_tab),
             help,
             Message::View(message::ViewMessage::MobileBack),
-            (active_tab == SystemTab::GatewayClient).then_some(Message::GatewayHealthTick),
+            None,
         );
     }
     let close_message = Message::View(message::ViewMessage::ToggleSystemSettings);
@@ -393,10 +387,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
             dialog = super::apps_usage_settings::overlay(app, dialog);
         }
     }
-    if app.navigation_panels.system_settings_tab == SystemTab::GatewayClient {
-        dialog = crate::app::components::system_settings_gateway_client::view_overlays(app, dialog);
-    }
-
     if app.navigation_panels.system_settings_tab == SystemTab::Gateway {
         dialog = crate::app::components::system_settings_gateway::view_overlays(app, dialog);
     }

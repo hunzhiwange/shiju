@@ -11,12 +11,10 @@ fn inputs(app: &App) -> domain::View<'_> {
         render_help: super::system_settings_browser::render_help,
     }
 }
+#[cfg(test)]
 pub fn view(app: &App) -> Element<'_, Message> {
     domain::view(inputs(app)).map(super::system_settings_browser::map_message)
 }
-pub fn view_overlays<'a>(app: &'a App, dialog: Element<'a, Message>) -> Element<'a, Message> {
-    match domain::overlay(inputs(app)) {
-        Some(overlay) => iced::widget::stack![dialog, overlay.map(super::system_settings_browser::map_message)].into(),
-        None => dialog,
-    }
+pub fn with_manager<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+    domain::with_manager(inputs(app), base, super::system_settings_browser::map_message)
 }

@@ -344,6 +344,7 @@ impl App {
         let root_content = views::task_board::with_new_project_dialog(self, root_content);
         let root_content =
             components::system_settings_skills::with_plugin_install(self, root_content);
+        let root_content = components::system_settings_gateway_client::with_manager(self, root_content);
         let root_content = app_view_modals::with_question_modal(self, root_content);
         let root_content = app_view_modals::with_permission_modal(self, root_content);
         let root_content = components::search_panel::with_overlay(self, root_content);

@@ -178,7 +178,7 @@ pub fn localize_catalog(
                 SystemSettingsSearchTarget::Models(_) => {
                     Some(settings_models::text(locale, "模型"))
                 }
-                SystemSettingsSearchTarget::Gateway(_) => Some(text(locale, "服务端网关配置")),
+                SystemSettingsSearchTarget::Gateway(_) => Some(text(locale, "网关配置")),
                 SystemSettingsSearchTarget::Network(_) => Some(text(locale, "网络配置")),
                 _ => entry.parent_label,
             };
@@ -211,6 +211,7 @@ fn connection_target_label(
     use SystemSettingsSearchTarget::{Gateway, Models, Network, TopLevel};
     use desktop_i18n::settings_models::{self};
     use settings_models::connection_text::text;
+        Gateway(GatewaySettingsTab::Service) => "服务管理",
     let key = match target {
         Models(tab) => {
             return Some(settings_models::text(
@@ -229,8 +230,7 @@ fn connection_target_label(
         TopLevel(SystemTab::Models) => {
             return Some(settings_models::text(locale, "模型"));
         }
-        TopLevel(SystemTab::Gateway) => "服务端网关配置",
-        TopLevel(SystemTab::GatewayClient) => "客户端网关",
+        TopLevel(SystemTab::Gateway) => "网关配置",
         Network(SystemTab::WebSearch) => "网页搜索",
         TopLevel(SystemTab::WebSearch) => "网络配置",
         Network(SystemTab::HttpRequest) | TopLevel(SystemTab::HttpRequest) => "网络请求",

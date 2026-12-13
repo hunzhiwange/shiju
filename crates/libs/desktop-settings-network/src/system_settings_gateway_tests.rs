@@ -117,11 +117,12 @@ fn field_rows_build_bool_hint_and_number_controls() {
 }
 
 #[test]
-fn gateway_tab_labels_returns_config_and_skeys_labels() {
+fn gateway_tabs_start_with_service_management() {
     let labels = gateway_tab_labels();
-    assert_eq!(labels.len(), 2);
-    assert_eq!(labels[0], ("配置", GatewaySettingsTab::Config));
-    assert_eq!(labels[1], ("skey 管理", GatewaySettingsTab::Skeys));
+    assert_eq!(labels.len(), 3);
+    assert_eq!(labels[0], ("服务管理", GatewaySettingsTab::Service));
+    assert_eq!(labels[1], ("配置", GatewaySettingsTab::Config));
+    assert_eq!(labels[2], ("skey 管理", GatewaySettingsTab::Skeys));
 }
 
 #[test]
@@ -249,8 +250,10 @@ fn skey_calendar_month_falls_back_to_expires_at_month() {
 
 #[test]
 fn view_builds_empty_and_populated_gateway_states() {
-    let app = test_app();
-    assert_eq!(app.gateway_settings.active_tab, GatewaySettingsTab::Config);
+    let mut app = test_app();
+    assert_eq!(app.gateway_settings.active_tab, GatewaySettingsTab::Service);
+    let _ = view(app.inputs());
+    app.gateway_settings.active_tab = GatewaySettingsTab::Config;
     let _ = view(app.inputs());
 
     let mut populated = test_app();

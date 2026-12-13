@@ -129,8 +129,15 @@ pub fn skey_calendar_popover<'a>(app: View<'a>) -> Element<'a, Message> {
         calendar = calendar.push(days_row);
     }
 
-    settings_group_card(calendar.align_x(Alignment::Center))
-        .padding([14, 0])
+    settings_modal_card(calendar.align_x(Alignment::Center))
+        .style(|theme| {
+            let mut style = settings_modal_card_style(theme);
+            if let Some(iced::Background::Color(color)) = &mut style.background {
+                color.a = 1.0;
+            }
+            style
+        })
+        .padding(14)
         .width(Length::Fixed(340.0))
         .into()
 }

@@ -81,3 +81,34 @@ fn next_server_id_uses_fallback_after_all_numbered_ids_are_taken() {
 
     assert_eq!(next_server_id(&config), "gateway-new");
 }
+
+#[test]
+fn manager_visibility_does_not_change_the_connection_or_save_edits() {
+    let mut state = app();
+    let selected = state.selected_server_id.clone();
+    let dispatch = |state: &mut App, message| update(state, SettingsMessage::GatewayClient(message));
+
+    assert!(!state.manager_open);
+    assert!(matches!(dispatch(&mut state, GatewayClientMessage::OpenManager), Effect::None));
+    assert!(state.manager_open);
+    state.host_input = "draft.example".into();
+    state.show_help_modal = true;
+    state.pending_remove_server_id = Some(selected.clone());
+    assert!(matches!(dispatch(&mut state, GatewayClientMessage::CloseManager), Effect::None));
+    assert!(!state.manager_open);
+    assert!(!state.show_help_modal);
+    assert!(state.pending_remove_server_id.is_none());
+    assert_eq!(state.selected_server_id, selected);
+    assert_eq!(state.host_input, "draft.example");
+    assert!(state.has_unsaved_changes());
+}
+
+#[test]
+fn adding_a_gateway_opens_the_manager_on_the_new_server() {
+    let mut state = app();
+    let selected = state.selected_server_id.clone();
+    let effect = update(&mut state, SettingsMessage::GatewayClient(GatewayClientMessage::AddServer));
+    assert!(matches!(effect, Effect::Save { .. }));
+    assert!(state.manager_open);
+    assert_ne!(state.selected_server_id, selected);
+}

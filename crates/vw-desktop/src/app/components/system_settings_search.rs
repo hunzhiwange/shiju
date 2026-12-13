@@ -64,7 +64,7 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     extend_tabs!(system_settings_memory::MEMORY_TABS, "记忆配置", Memory);
     extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "执行权限", Autonomy);
     extend_tabs!(system_settings_security::SECURITY_TABS, "安全配置", Security);
-    extend_tabs!(system_settings_gateway::GATEWAY_TABS, "服务端网关", Gateway);
+    extend_tabs!(system_settings_gateway::GATEWAY_TABS, "网关配置", Gateway);
     extend_tabs!(system_settings_network::NETWORK_TABS, "网络配置", Network);
     extend_tabs!(system_settings_mcp::MCP_TABS, "智能体 / MCP", AgentMcp);
     for &(page, label) in desktop_ui_controls::settings_navigation::ThirdPartyPage::ALL {

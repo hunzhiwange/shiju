@@ -91,6 +91,16 @@ pub fn update(app: &mut GatewayClientSettingsState, message: SettingsMessage) ->
         return Effect::None;
     };
     let previous = match message {
+        GatewayClientMessage::OpenManager => {
+            app.manager_open = true;
+            return Effect::None;
+        }
+        GatewayClientMessage::CloseManager => {
+            app.manager_open = false;
+            app.show_help_modal = false;
+            app.pending_remove_server_id = None;
+            return Effect::None;
+        }
         GatewayClientMessage::SelectServer(server_id) => {
             if app.selected_server_id == server_id
                 || !app.servers.iter().any(|server| server.id == server_id)
@@ -102,6 +112,7 @@ pub fn update(app: &mut GatewayClientSettingsState, message: SettingsMessage) ->
             previous
         }
         GatewayClientMessage::AddServer => {
+            app.manager_open = true;
             let previous = app.clone();
             let id = {
                 let mut cfg = GatewayClientSystemSettingsConfig::default();

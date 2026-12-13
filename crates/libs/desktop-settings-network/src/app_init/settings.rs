@@ -70,7 +70,7 @@ pub fn build_gateway_settings(
     let gateway_cfg = gateway_cfg_result.clone().unwrap_or_default();
 
     crate::state::GatewaySettingsState {
-        active_tab: crate::state::GatewaySettingsTab::Config,
+        active_tab: crate::state::GatewaySettingsTab::Service,
         port: gateway_cfg.port.clamp(1, u16::MAX),
         host_input: {
             let value = gateway_cfg.host.trim().to_string();
@@ -232,6 +232,7 @@ pub fn build_gateway_client_settings(
             let active = gateway_client_cfg.active_server();
             if active.skey.trim().is_empty() { active.bearer_token } else { active.skey }
         },
+        manager_open: false,
         pending_remove_server_id: None,
         show_help_modal: false,
         save_error: None,

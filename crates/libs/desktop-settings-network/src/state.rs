@@ -58,6 +58,7 @@ impl Default for BrowserSettingsState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GatewaySettingsTab {
+    Service,
     Config,
     Skeys,
 }
@@ -94,7 +95,7 @@ pub struct GatewaySettingsState {
 impl Default for GatewaySettingsState {
     fn default() -> Self {
         Self {
-            active_tab: GatewaySettingsTab::Config,
+            active_tab: GatewaySettingsTab::Service,
             port: config_gateway::DEFAULT_GATEWAY_PORT,
             host_input: "127.0.0.1".to_string(),
             auth_enabled: false,
@@ -182,6 +183,7 @@ pub struct GatewayClientSettingsState {
     pub company_id_input: String,
     pub user_id_input: String,
     pub skey_input: String,
+    pub manager_open: bool,
     pub pending_remove_server_id: Option<String>,
     pub show_help_modal: bool,
     pub save_error: Option<desktop_i18n::settings_models::messages::Feedback>,
@@ -226,6 +228,7 @@ impl Default for GatewayClientSettingsState {
             servers: vec![server],
             health: HashMap::new(),
             skey_input: String::new(),
+            manager_open: false,
             pending_remove_server_id: None,
             show_help_modal: false,
             save_error: None,

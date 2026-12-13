@@ -192,6 +192,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 
         ViewMessage::OpenChatPath(_)
         | ViewMessage::ChatPathKindResolved { .. }
+        | ViewMessage::OpenGatewayDirectory(_)
         | ViewMessage::OpenPathInFinder(_)
         | ViewMessage::PathRevealFinished { .. }
         | ViewMessage::OpenProjectInExternalPreferred

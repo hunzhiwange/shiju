@@ -333,6 +333,7 @@ pub enum ViewMessage {
         path: String,
         result: Result<vw_api_file::file::FileNodeKind, String>,
     },
+    OpenGatewayDirectory(String),
     OpenPathInFinder(String),
     PathRevealFinished {
         path: String,
@@ -945,6 +946,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::UsageCenter(_)
         | ViewMessage::OpenChatPath(_)
         | ViewMessage::ChatPathKindResolved { .. }
+        | ViewMessage::OpenGatewayDirectory(_)
         | ViewMessage::OpenPathInFinder(_)
         | ViewMessage::PathRevealFinished { .. }
         | ViewMessage::OpenProjectInExternalPreferred

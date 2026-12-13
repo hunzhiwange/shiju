@@ -5,6 +5,7 @@ pub mod sync;
 #[derive(Clone, Debug)]
 pub enum Event {
     PluginsSetEnabledRequested { plugin_id: String, enabled: bool },
+    PluginsOpenFolder(String),
     PluginsDeleteRequested(String), PluginsSelected(String), PluginsUpdateOpen(String), PluginsRefresh, PluginsInstallOpen,
     None,
     CopyText(String),

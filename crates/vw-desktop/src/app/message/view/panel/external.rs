@@ -41,6 +41,19 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 vec![path.into(), error.into()],
             ),
         },
+        ViewMessage::OpenGatewayDirectory(path) => {
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            Task::perform(
+                async move {
+                    let result = desktop_config::config_file_manager::open_gateway_directory_locally(
+                        &endpoint, &path,
+                    )
+                    .await;
+                    ViewMessage::PathRevealFinished { path, result }
+                },
+                Message::View,
+            )
+        }
         ViewMessage::OpenPathInFinder(path) => Task::perform(
             async move {
                 let result = match crate::app::gateway_client() {

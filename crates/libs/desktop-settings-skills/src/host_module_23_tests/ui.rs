@@ -581,6 +581,11 @@ async fn ui_refresh_19_preserves_values_and_disabled_states() {
         [Message::Browser(crate::Event::PluginsSelected(id))] if id == "fixture-plugin"
     ));
     assert!(matches!(
+        press_label(&mut ui, &mut renderer, "打开文件夹").as_slice(),
+        [Message::Browser(crate::Event::PluginsOpenFolder(path))]
+            if Some(path) == app.skills_settings.plugin_catalog[0].source_path.as_ref()
+    ));
+    assert!(matches!(
         press_label(&mut ui, &mut renderer, "禁用").as_slice(),
         [Message::Browser(crate::Event::PluginsSetEnabledRequested { plugin_id, enabled: false })] if plugin_id == "fixture-plugin"
     ));
@@ -595,6 +600,7 @@ async fn ui_refresh_19_preserves_values_and_disabled_states() {
     let mut ui = scene(plugins::view(&app), &mut renderer, size);
     assert!(press_label(&mut ui, &mut renderer, "刷新中").is_empty());
     assert!(press_label(&mut ui, &mut renderer, "安装插件").is_empty());
+    assert!(press_label(&mut ui, &mut renderer, "打开文件夹").is_empty());
     assert!(press_label(&mut ui, &mut renderer, "启用").is_empty());
     assert!(press_label(&mut ui, &mut renderer, "删除").is_empty());
     drop(ui);

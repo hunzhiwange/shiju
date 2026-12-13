@@ -16,7 +16,6 @@ pub enum AgentConfigTab {
 pub struct AgentsSettingsState {
     pub catalog_official: bool,
     pub catalog_query: String,
-    pub catalog_expanded: std::collections::BTreeSet<String>,
     pub catalog_busy: bool,
     pub profile_entering_key: bool,
     pub profile_modal: Option<DelegateAgentSettingsEntry>,
@@ -75,7 +74,6 @@ impl Default for AgentsSettingsState {
         Self {
             catalog_official: false,
             catalog_query: String::new(),
-            catalog_expanded: Default::default(),
             catalog_busy: false,
             profile_entering_key: false,
             profile_modal: None,

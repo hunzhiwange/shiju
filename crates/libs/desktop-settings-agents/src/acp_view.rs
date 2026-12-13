@@ -835,16 +835,6 @@ fn catalog_filters(input: Input<'_>) -> Element<'_, Event> {
     .into()
 }
 
-fn catalog_scroll<'a>(content: impl Into<Element<'a, Event>>) -> Element<'a, Event> {
-    scrollable(container(content).padding([0, 7]).width(Length::Fill))
-        .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
-        ))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
-}
-
 fn catalog_sidebar<'a>(
     input: Input<'a>,
     agents: &[String],
@@ -877,17 +867,7 @@ fn catalog_sidebar<'a>(
             acp_message(AcpMessage::SelectAgent(agent.clone())),
         ));
     }
-    container(column![
-        container(column![header, catalog_filters(input)].spacing(10)).padding([0, 7]),
-        catalog_scroll(tabs),
-    ].spacing(8))
-    .padding([10, 8])
-    .height(Length::Fill)
-    .width(width)
-    .style(|theme: &iced::Theme| {
-        container::Style::default().background(theme.palette().text.scale_alpha(0.035))
-    })
-    .into()
+    crate::catalog::sidebar(column![header, catalog_filters(input)].spacing(10), tabs, width)
 }
 
 pub fn view(input: Input<'_>) -> Element<'_, Event> {
@@ -900,7 +880,7 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
             .into();
     }
 
-    let content = responsive(move |size| catalog_view(input, (size.width / 3.0).min(214.0))).into();
+    let content = responsive(move |size| catalog_view(input, size.width)).into();
     if input.state.new_agent_expanded {
         settings_modal_overlay(
             Some(content),
@@ -912,7 +892,7 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
     }
 }
 
-fn catalog_view(input: Input<'_>, sidebar_width: f32) -> Element<'_, Event> {
+fn catalog_view(input: Input<'_>, width: f32) -> Element<'_, Event> {
     let i18n = I18n::new(input.locale);
     let python_chevron = if input.state.python.visible {
         Icon::ChevronDown
@@ -983,7 +963,7 @@ fn catalog_view(input: Input<'_>, sidebar_width: f32) -> Element<'_, Event> {
 
     let agents = filtered_agents(input.state, input.locale);
     let selected = input.state.visible_agent(&agents);
-    let sidebar = catalog_sidebar(input, &agents, selected, sidebar_width);
+    let sidebar = catalog_sidebar(input, &agents, selected, width);
     if let Some(agent) = selected {
         content = content.push(acp_card(input, agent.clone(), &input.state.catalog[agent]));
     } else {
@@ -1000,16 +980,7 @@ fn catalog_view(input: Input<'_>, sidebar_width: f32) -> Element<'_, Event> {
     }
 
     let key = selected.and_then(|agent| input.state.catalog.keys().position(|key| key == agent));
-    row![
-        sidebar,
-        iced::widget::rule::vertical(1),
-        iced::widget::keyed::Column::with_children([(key, catalog_scroll(content))])
-            .width(Length::Fill)
-            .height(Length::Fill),
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    crate::catalog::panes(sidebar, key, content)
 }
 
 #[derive(Clone, Copy)]

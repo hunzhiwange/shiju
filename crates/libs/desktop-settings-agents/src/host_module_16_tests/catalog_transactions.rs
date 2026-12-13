@@ -136,7 +136,7 @@ async fn agent_catalog_view_renders_long_chinese_cards_in_both_themes() {
         app.agents_settings.catalog_official = true;
         app.agents_settings.entries[0].label = "中文智能体长名称 English".repeat(8);
         app.agents_settings.entries[0].description = "中文长描述，默认配置与运行引擎。".repeat(16);
-        app.agents_settings.catalog_expanded.insert(app.agents_settings.entries[0].key.clone());
+        app.agents_settings.selected_agent = app.agents_settings.entries[0].key.clone();
         let mut element = inputs::agents(&app);
         let mut renderer =
             <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
@@ -172,7 +172,7 @@ async fn agent_catalog_view_renders_long_chinese_cards_in_both_themes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn agent_catalog_keeps_two_columns_and_scrollbar_gutter() {
+async fn agent_catalog_keeps_sidebar_and_detail_scrollbar_gutters() {
     use iced::advanced::{layout, renderer::Headless, widget::Tree};
     use iced::{Font, Pixels, Size};
     let mut app = ProfileFixture::default();
@@ -189,28 +189,23 @@ async fn agent_catalog_keeps_two_columns_and_scrollbar_gutter() {
             .await
             .unwrap();
     for width in [1100.0, 760.0, 640.0] {
-        let mut element = inputs::agents(&app);
+        let mut element = crate::catalog::view(inputs::catalog_input(&app), width);
         let mut tree = Tree::new(element.as_widget());
         let node = element.as_widget_mut().layout(
             &mut tree,
             &renderer,
-            &layout::Limits::new(Size::ZERO, Size::new(width, 5000.0)),
+            &layout::Limits::new(Size::ZERO, Size::new(width, 640.0)),
         );
-        let scrollable = &node.children()[2];
-        let content = &scrollable.children()[0];
-        let grid = &content.children()[0];
-        assert_eq!(grid.bounds().x, 7.0);
-        assert_eq!(grid.bounds().width, width - 14.0);
-        let cards = grid.children();
-        assert_eq!(cards.len(), 3);
-        let column_width = (grid.bounds().width - 12.0) / 2.0;
-        for card in cards {
-            assert_eq!(card.bounds().width, column_width);
+        let [sidebar, divider, detail] = node.children() else { panic!("expected two panes") };
+        assert_eq!(sidebar.bounds().width, (width / 3.0).min(214.0));
+        assert!(detail.bounds().x >= sidebar.bounds().width + divider.bounds().width);
+        let tabs_scroll = &sidebar.children()[0].children()[1];
+        let detail_scroll = &detail.children()[0];
+        for scroll in [tabs_scroll, detail_scroll] {
+            let content = &scroll.children()[0].children()[0];
+            assert_eq!(content.bounds().x, 7.0);
+            assert!((content.bounds().width - (scroll.bounds().width - 14.0)).abs() < 0.01);
         }
-        assert_eq!(cards[0].bounds().x, 0.0);
-        assert_eq!(cards[1].bounds().x, column_width + 12.0);
-        assert_eq!(cards[0].bounds().y, cards[1].bounds().y);
-        assert_eq!(cards[2].bounds().x, 0.0);
-        assert!(cards[2].bounds().y > cards[1].bounds().y);
+        assert_eq!(tabs_scroll.children()[0].children()[0].children().len(), 3);
     }
 }

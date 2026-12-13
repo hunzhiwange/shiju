@@ -4,7 +4,6 @@ use iced::widget::text_editor;
 pub enum AgentsMessage {
     CatalogTabSelected(bool),
     CatalogQueryChanged(String),
-    CatalogCardToggled(String),
     CatalogToggle(String, bool),
     CatalogToggled {
         key: String,

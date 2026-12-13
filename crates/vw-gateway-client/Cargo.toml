@@ -63,7 +63,6 @@ vw-api-agent-scheduler = { path = "../libs/api-agent-scheduler" }
 gateway-app-provider = { path = "../libs/gateway-app-provider" }
 vw-api-task = { path = "../libs/api-task" }
 vw-api-task-lifecycle = { path = "../libs/api-task-lifecycle" }
-gateway-app-settings = { path = "../libs/gateway-app-settings" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 vw-api-project = { path = "../libs/api-project" }
 vw-api-worktree = { path = "../libs/api-worktree" }

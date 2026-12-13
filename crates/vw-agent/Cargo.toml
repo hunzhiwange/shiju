@@ -132,7 +132,6 @@ acp-agent-registry = { path = "../libs/acp-agent-registry" }
 acp-access-policy = { path = "../libs/acp-access-policy" }
 config-agent = { path = "../libs/config-agent" }
 model-reasoning = { path = "../libs/model-reasoning" }
-gateway-app-settings = { path = "../libs/gateway-app-settings" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 config-agent-profile = { path = "../libs/config-agent-profile" }
 model-protocols = { path = "../libs/model-protocols" }

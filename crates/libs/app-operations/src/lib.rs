@@ -5,6 +5,4 @@ pub mod lifecycle;
 pub mod uninstall;
 pub mod versions;
 
-pub use app_catalog::preferences;
-
 pub mod launch;

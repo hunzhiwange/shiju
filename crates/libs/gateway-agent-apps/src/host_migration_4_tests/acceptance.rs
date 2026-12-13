@@ -21,7 +21,7 @@ use vw_api_app_diagnostics::*;
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::ProviderProtocol;
 use vw_api_transport::id::TenantScope;
-use {gateway_endpoint::{GatewayEndpoint}, {gateway_app_settings::AgentAppsSettingsError, vw_gateway_client::GatewayClient}};
+use {gateway_endpoint::{GatewayEndpoint}, {gateway_app_diagnostics::AgentAppsSettingsError, vw_gateway_client::GatewayClient}};
 
 const TOKEN: &str = "fixture-macos-diagnostic-member-00001";
 

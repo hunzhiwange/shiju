@@ -1,9 +1,8 @@
 use super::acp_projection::*;
 use crate::catalog::{Operation, SupportState, catalog};
-use crate::preferences::{HostPlatform, default_user_preferences, normalize_preferences};
 use acp_agent_registry::agent_registry::{built_in_agent_key, built_in_agent_labels};
 use std::collections::{BTreeMap, HashSet};
-use vw_api_app_identity::{AppHostPreferences, AppId, AppRuntimeKind, AppWslPreference};
+use vw_api_app_identity::{AppId, AppRuntimeKind};
 
 #[test]
 fn cc_apps_acp_projection_native_cli_identity_matches_all_builtins() {
@@ -115,23 +114,6 @@ fn cc_apps_acp_projection_native_cli_identity_matches_all_builtins() {
     ] {
         assert_eq!(native_cli_app_id(key), None, "{key}");
     }
-}
-
-#[test]
-fn cc_apps_acp_projection_keeps_ordinary_preferences_scoped() {
-    let mut user = default_user_preferences();
-    let empty = AppHostPreferences::default();
-    user.visible_apps.push(AppId::Amp);
-    assert!(normalize_preferences(user, empty.clone(), &empty, HostPlatform::Windows).is_err());
-
-    let host = AppHostPreferences {
-        wsl_shells: vec![AppWslPreference { app_id: AppId::Amp, shell: None, flag: None }],
-        ..Default::default()
-    };
-    assert!(
-        normalize_preferences(default_user_preferences(), host, &empty, HostPlatform::Windows)
-            .is_err()
-    );
 }
 
 #[test]

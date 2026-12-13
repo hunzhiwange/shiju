@@ -7,8 +7,6 @@ pub(crate) fn router() -> Router {
         .merge(gateway_mcp::server::global_sync::router())
         .merge(gateway_mcp::server::project_mcp::router())
         .merge(lifecycle::router())
-        .merge(preferences::router())
-        .merge(launch::router())
         .merge(usage_read::router_with_policy(
             std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from),
         ))
@@ -26,10 +24,6 @@ pub(crate) fn router() -> Router {
 mod access;
 
 pub(super) mod lifecycle;
-
-mod preferences;
-
-mod launch;
 
 #[cfg(all(test, unix))]
 mod local_access_tests;

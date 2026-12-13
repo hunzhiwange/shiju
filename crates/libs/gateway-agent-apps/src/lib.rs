@@ -9,10 +9,7 @@ mod agent_apps_error_tests;
 
 pub mod icons;
 pub mod host_context;
-pub mod preferences;
 pub mod launch;
-mod launch_identities;
-mod launch_sessions;
 
 pub mod lifecycle;
 pub mod usage_read;

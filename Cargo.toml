@@ -255,7 +255,6 @@ members = [
   "crates/libs/gateway-app-provider",
   "crates/libs/gateway-app-providers",
   "crates/libs/gateway-app-lifecycle",
-  "crates/libs/gateway-app-settings",
   "crates/libs/gateway-app-diagnostics",
   "crates/libs/todo-types",
   "crates/libs/project-types",

@@ -38,12 +38,6 @@ fn secret(id: &str) -> Value {
 }
 fn register(f: &Fixture, k: &Keychain) -> PathBuf {
     let tenant = TenantScope::new("p", "a").unwrap();
-    let mut policy: Value = serde_json::from_slice(&std::fs::read(&f.policy).unwrap()).unwrap();
-    policy["principals"][0]["grants"][0]["identities"] = json!([
-        {"appId":"claude","kind":"official_account","id":"existing"},
-        {"appId":"claude","kind":"official_account","id":"absent"}
-    ]);
-    std::fs::write(&f.policy, policy.to_string()).unwrap();
     let root = f.root.path().join("private");
     let accounts =
         agent_app_services::auth_accounts::AuthAccountStore::new(f.db.clone(), &root).unwrap();
@@ -105,15 +99,15 @@ async fn cc04_claude_login_sdk_api_denial_missing_account_and_write_failure_pres
     assert!(f.record("denied").is_none());
     let granted = std::fs::read(&f.policy).unwrap();
     let mut policy: Value = serde_json::from_slice(&granted).unwrap();
-    policy["principals"][0]["grants"][0]["identities"] = json!([]);
+    policy["principals"][0]["grants"][0]["provider_config_write"] = json!(false);
     std::fs::write(&f.policy, policy.to_string()).unwrap();
     assert!(
         gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
-            .claude_provider_create("no-identity", &bound(&f, "existing"), TOKEN)
+            .claude_provider_create("read-only", &bound(&f, "existing"), TOKEN)
             .await
             .is_err()
     );
-    assert!(f.record("no-identity").is_none());
+    assert!(f.record("read-only").is_none());
     assert_eq!(std::fs::read(f.file()).unwrap(), before);
     assert_eq!(k.read(None).unwrap().unwrap(), secret("original"));
     std::fs::write(&f.policy, granted).unwrap();

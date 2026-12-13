@@ -65,7 +65,6 @@ config-runtime-paths = { path = "../config-runtime-paths" }
 gateway-app-read = { path = "../gateway-app-read" }
 gateway-http = { path = "../gateway-http" }
 gateway-app-lifecycle = { path = "../gateway-app-lifecycle" }
-gateway-app-settings = { path = "../gateway-app-settings" }
 gateway-endpoint = { path = "../gateway-endpoint" }
 gateway-app-providers = { path = "../gateway-app-providers" }
 agent-database = { path = "../agent-database", features = ["test-support"] }

@@ -242,10 +242,7 @@ mod app_providers_api;
 #[cfg(test)]
 mod app_providers_api_tests;
 
-mod agent_apps_settings_api;
-pub use gateway_app_settings::AgentAppsSettingsError;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod agent_apps_settings_api_tests;
+pub use gateway_app_diagnostics::AgentAppsSettingsError;
 
 mod model_catalog_api;
 #[cfg(all(test, not(target_arch = "wasm32")))]

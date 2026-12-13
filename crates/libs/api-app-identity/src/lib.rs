@@ -56,10 +56,6 @@ pub mod launch;
 pub use launch::*;
 #[cfg(test)]
 mod launch_tests;
-pub mod preferences;
-pub use preferences::*;
-#[cfg(test)]
-mod preferences_tests;
 pub mod read;
 pub use read::*;
 #[cfg(test)]

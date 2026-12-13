@@ -8101,7 +8101,6 @@ dependencies = [
  "gateway-app-provider",
  "gateway-app-providers",
  "gateway-app-read",
- "gateway-app-settings",
  "gateway-app-usage",
  "gateway-endpoint",
  "gateway-http",
@@ -8235,7 +8234,6 @@ dependencies = [
 name = "gateway-app-diagnostics"
 version = "0.7.10"
 dependencies = [
- "gateway-app-settings",
  "gateway-endpoint",
  "gateway-http",
  "reqwest 0.13.4",
@@ -8338,20 +8336,6 @@ dependencies = [
 
 [[package]]
 name = "gateway-app-read"
-version = "0.7.10"
-dependencies = [
- "gateway-endpoint",
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "tokio",
- "vw-api-app-identity",
- "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-app-settings"
 version = "0.7.10"
 dependencies = [
  "gateway-endpoint",
@@ -19633,7 +19617,6 @@ dependencies = [
  "gateway-app-provider",
  "gateway-app-providers",
  "gateway-app-read",
- "gateway-app-settings",
  "gateway-app-usage",
  "gateway-auth",
  "gateway-channel",
@@ -20684,7 +20667,6 @@ dependencies = [
  "gateway-app-lifecycle",
  "gateway-app-provider",
  "gateway-app-read",
- "gateway-app-settings",
  "gateway-app-usage",
  "gateway-channel-qr",
  "gateway-chat-stream",

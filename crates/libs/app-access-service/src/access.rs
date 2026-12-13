@@ -72,8 +72,6 @@ struct Grant {
     #[serde(default)]
     actions: Vec<vw_api_app_operations::AppLifecycleAction>,
     #[serde(default)]
-    preferences_write: bool,
-    #[serde(default)]
     provider_config_read: bool,
     #[serde(default, rename = "claude_config_read_projects")]
     _legacy_claude_config_read_projects: Option<serde::de::IgnoredAny>,
@@ -133,8 +131,6 @@ struct Grant {
     auth_flow_start: Vec<AuthService>,
     #[serde(default)]
     launch: bool,
-    #[serde(default)]
-    identities: Vec<IdentityPermit>,
     #[cfg(target_os = "macos")]
     #[serde(default, rename = "mcp_probe")]
     _legacy_mcp_probe: Option<serde::de::IgnoredAny>,
@@ -352,20 +348,12 @@ pub fn usage_targets(path: &Path) -> Result<Vec<UsageRefreshTarget>, StatusCode>
     }
     Ok(targets)
 }
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct IdentityPermit {
-    pub app_id: vw_api_app_identity::AppId,
-    pub kind: vw_api_app_identity::LaunchIdentityKind,
-    pub id: String,
-}
 pub struct Authorization {
     external_history: Vec<ExternalHistoryPermit>,
     pub host: Host,
     pub principal: String,
     #[cfg(target_os = "macos")]
     pub usage_script_origins: Vec<reqwest::Url>,
-    pub identities: Vec<IdentityPermit>,
     native_slots: Vec<(AuthService, bool)>,
 }
 impl Authorization {
@@ -458,7 +446,7 @@ pub fn authorize_action(
     target: &str,
     action: Option<vw_api_app_operations::AppLifecycleAction>,
 ) -> Result<Host, StatusCode> {
-    authorize_preferences(path, headers, tenant, target, action, false).map(|(host, _)| host)
+    authorize_scoped(path, headers, tenant, target, action, Capability::Read).map(|a| a.host)
 }
 
 pub struct LifecycleAccess {
@@ -544,34 +532,6 @@ pub fn authorize_lifecycle(
     Ok(LifecycleAccess { host, actions })
 }
 
-pub fn authorize_preferences(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    action: Option<vw_api_app_operations::AppLifecycleAction>,
-    write_host: bool,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(
-        path,
-        headers,
-        tenant,
-        target,
-        action,
-        if write_host { Capability::PreferencesWrite } else { Capability::Read },
-    )
-    .map(|a| (a.host, a.principal))
-}
-
-pub fn authorize_launch_session(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(path, headers, tenant, target, None, Capability::Launch)
-        .map(|a| (a.host, a.principal))
-}
 pub fn authorize_identity_launch(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -596,7 +556,6 @@ enum Capability<'a> {
     #[cfg(target_os = "macos")]
     UsageCancel(&'a vw_api_apps_usage::apps_usage::UsageSnapshotQuery),
     Read,
-    PreferencesWrite,
     Launch,
     ProviderConfigRead,
     #[cfg(target_os = "macos")]
@@ -807,7 +766,7 @@ fn execution_context(
         provider: i.provider, instance_id: i.instance_id.clone(),
     }).collect();
     Ok(Authorization {
-        host, external_history, principal: "desktop-local-user".into(), identities: Vec::new(),
+        host, external_history, principal: "desktop-local-user".into(),
         #[cfg(target_os = "macos")]
         usage_script_origins: Vec::new(),
         native_slots: vec![(AuthService::ClaudeOfficial, true), (AuthService::AgyOauth, true),
@@ -960,9 +919,6 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyError> {
                 g.platform_id.trim().is_empty()
                     || g.company_id.trim().is_empty()
                     || !ids.contains(&g.host_id)
-                    || g.identities
-                        .iter()
-                        .any(|p| vw_agent_apps::providers::validate_identity(&p.id).is_err())
             })
         {
             return Err(PolicyError);
@@ -1292,7 +1248,6 @@ pub fn authorize_pi_directory(
         principal: authorization.principal,
     })
 }
-
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

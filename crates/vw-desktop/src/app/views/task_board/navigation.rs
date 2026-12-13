@@ -53,6 +53,15 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             true,
             false,
         ),
+        entry(
+            Icon::Gear,
+            i18n.__("配置"),
+            Some(Message::View(ViewMessage::OpenSystemSettingsTab(
+                desktop_settings_shell::SystemTab::TaskWorkflow,
+            ))),
+            false,
+            false,
+        ),
         entry(Icon::ChatTextFill, i18n.__("聊天"), Some(open_chat(app)), false, false,),
         entry(
             Icon::Clock,

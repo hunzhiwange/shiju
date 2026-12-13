@@ -61,15 +61,7 @@ pub(in crate::app) fn active_tab(app: &App) -> Option<SystemTab> {
 }
 
 pub(super) fn contains_tab(tab: SystemTab) -> bool {
-    matches!(
-        tab,
-        SystemTab::TaskWorkflow
-            | SystemTab::TaskLabels
-            | SystemTab::TaskReleases
-            | SystemTab::TaskModules
-            | SystemTab::TaskProperties
-            | SystemTab::TaskQuickActions
-    )
+    SystemTab::TASK_TABS.contains(&tab)
 }
 
 pub(in crate::app) fn project_path(app: &App) -> Option<&str> {
@@ -200,6 +192,54 @@ pub(in crate::app) fn load(app: &mut App, tab: SystemTab) -> Task<Message> {
     return Task::batch([projects, content]);
     #[cfg(target_arch = "wasm32")]
     content
+}
+
+pub(super) fn shell<'a>(
+    app: &'a App,
+    active_tab: SystemTab,
+    width: f32,
+    mobile: bool,
+    mut help: Option<Element<'static, Message>>,
+) -> Element<'a, Message> {
+    use crate::app::components::system_settings_common::{
+        settings_close_button, settings_tab_button, settings_tab_row,
+    };
+    use crate::app::message;
+    use desktop_ui_controls::system_settings_common::tabs::settings_tab_button_with_trailing;
+    use iced::Alignment;
+    use iced::widget::row;
+
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let tabs = settings_tab_row(SystemTab::TASK_TABS.map(|tab| {
+        let label = i18n.__(tab.label());
+        let select = Message::Settings(message::SettingsMessage::SystemTabSelected(tab));
+        if tab == active_tab && let Some(help) = help.take() {
+            return settings_tab_button_with_trailing(label, help, true, select).into();
+        }
+        settings_tab_button(label, tab == active_tab, Some(select)).into()
+    }));
+    let close = if mobile {
+        message::ViewMessage::MobileBack
+    } else {
+        message::ViewMessage::ToggleSystemSettings
+    };
+    let actions = row![].spacing(6).align_y(Alignment::Center);
+    #[cfg(not(target_arch = "wasm32"))]
+    let actions = actions.push(sidebar::toggle_button(app));
+    let actions = actions.push(settings_close_button(Message::View(close)));
+    let tabs = container(tabs.wrap().vertical_spacing(4)).width(Length::Fill);
+    let header: Element<'_, Message> = if width < 550.0 {
+        column![container(actions).align_right(Length::Fill), tabs].spacing(4).into()
+    } else {
+        row![tabs, actions].spacing(8).align_y(Alignment::Center).into()
+    };
+    column![
+        container(header).padding([8, 12]),
+        view(app, active_tab),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
 
 pub(super) fn view(app: &App, tab: SystemTab) -> Element<'_, Message> {

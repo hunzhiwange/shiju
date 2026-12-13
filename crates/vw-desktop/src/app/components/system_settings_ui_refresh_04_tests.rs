@@ -204,7 +204,7 @@ async fn ui_refresh_04_renders_each_page_and_preserves_help_close() {
     }
     drop(scene);
 
-    let tabs = SystemTab::all().chain([
+    let tabs = SystemTab::all().chain(SystemTab::TASK_TABS).chain([
         SystemTab::Themes,
         SystemTab::Editor,
         SystemTab::Channels,

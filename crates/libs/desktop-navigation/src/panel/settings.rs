@@ -117,6 +117,9 @@ pub fn update(
         Message::ProjectFileSaveAll => return Some(Effect::SaveAllFiles),
         Message::ToggleSystemSettings => {
             state.tab_context_menu = None;
+            if !state.show_system_settings && SystemTab::TASK_TABS.contains(&state.system_settings_tab) {
+                state.system_settings_tab = SystemTab::General;
+            }
             state.show_system_settings = !state.show_system_settings;
             state.system_settings_help_tab = None;
             return Some(Effect::SystemSettingsVisibilityChanged(state.show_system_settings));

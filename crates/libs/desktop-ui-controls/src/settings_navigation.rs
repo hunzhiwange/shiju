@@ -31,6 +31,16 @@ pub enum SystemTab {
 }
 
 impl SystemTab {
+    pub const TASK_TABS: [Self; 6] = [
+        Self::TaskWorkflow,
+        Self::TaskLabels,
+        Self::TaskReleases,
+        Self::TaskModules,
+        Self::TaskProperties,
+        Self::TaskQuickActions,
+    ];
+
+
     pub fn label(self) -> &'static str {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
@@ -145,10 +155,6 @@ pub const GROUPS: &[(&str, &[SystemTab])] = {
                 Voice,
                 ArchivedChats,
             ],
-        ),
-        (
-            "任务与工作流",
-            &[TaskWorkflow, TaskLabels, TaskReleases, TaskModules, TaskProperties, TaskQuickActions],
         ),
         ("模型与对话流", &[Models, Providers, Agents]),
         ("网络与集成", &[Gateway, WebSearch]),

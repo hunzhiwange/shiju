@@ -203,16 +203,11 @@ fn settings_shell(
     } else {
         system_settings_help::help_button(app.general_settings.desktop_locale, active_tab)
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    let projects_toggle = task_settings::contains_tab(active_tab)
-        .then(|| task_settings::sidebar::toggle_button(app));
-    if app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile {
-        #[cfg(not(target_arch = "wasm32"))]
-        let help = if let Some(toggle) = projects_toggle {
-            Some(row![toggle].extend(help).spacing(6).align_y(Alignment::Center).into())
-        } else {
-            help
-        };
+    let mobile = app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
+    if task_settings::contains_tab(active_tab) {
+        return task_settings::shell(app, active_tab, width, mobile, help);
+    }
+    if mobile {
         return desktop_settings_shell::mobile_shell(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
             settings_content(app, active_tab),
@@ -223,10 +218,6 @@ fn settings_shell(
     }
     let close_message = Message::View(message::ViewMessage::ToggleSystemSettings);
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(toggle) = projects_toggle {
-        actions = actions.push(toggle);
-    }
     if let Some(help) = help {
         actions = actions.push(help);
     }

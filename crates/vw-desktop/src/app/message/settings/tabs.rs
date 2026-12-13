@@ -132,9 +132,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     return super::computer_control::update(app, super::computer_control::Event::Refresh);
                 }
             }
-            if matches!(tab, SystemTab::TaskWorkflow | SystemTab::TaskLabels | SystemTab::TaskReleases | SystemTab::TaskModules
-                | SystemTab::TaskProperties | SystemTab::TaskQuickActions)
-            {
+            if SystemTab::TASK_TABS.contains(&tab) {
                 crate::app::components::system_settings::task_settings::load(app, tab)
             } else if tab == SystemTab::ArchivedChats {
                 super::archived_chats::update(

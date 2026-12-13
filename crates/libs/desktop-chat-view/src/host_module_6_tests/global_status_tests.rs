@@ -38,7 +38,7 @@ async fn thinking_glyph_keeps_fixed_layout_across_frames() {
         assert_eq!(indicator.bounds().x, row.bounds().x, "frame {frame}");
         assert_eq!(glyph.bounds().size(), Size::new(14.0, 14.0));
         assert_eq!(glyph.bounds().x + 1.0, row.bounds().x);
-        assert_eq!(glyph.bounds().center().y, indicator.bounds().center().y);
+        assert_eq!(glyph.bounds().center().y, indicator.bounds().center().y - 1.0);
         let geometry = (indicator.bounds().size(), row.bounds().height);
 
         if let Some(expected) = expected {

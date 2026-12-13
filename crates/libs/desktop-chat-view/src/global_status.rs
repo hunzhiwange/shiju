@@ -244,7 +244,8 @@ fn activity_indicator<'a, Message: Clone + 'static>(
         .width(slot_size)
         .height(slot_size)
         .x(x)
-        .y(inset)
+        // The visible text sits 1 px above the line box center.
+        .y(if is_thinking { inset - 1.0 } else { inset })
         .into()
 }
 

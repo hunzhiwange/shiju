@@ -49,7 +49,6 @@ fn map_message(event: desktop_usage::view_types::Message) -> Message {
     match event {
         E::SessionRightClicked(id, x, y) => Message::Project(P::SessionRightClicked(id, x, y)),
         E::SessionRenamePressed(id) => Message::Project(P::SessionRenamePressed(id)),
-        E::SessionCopyPressed(id) => Message::Project(P::SessionCopyPressed(id)),
         E::SessionArchivePressed(id) => Message::Project(P::SessionArchivePressed(id)),
         E::SessionDeletePressed(id) => Message::Project(P::SessionDeletePressed(id)),
         E::SessionMenuClose => Message::Project(P::SessionMenuClose),

@@ -76,7 +76,7 @@ use navigation::*;
 pub struct TaskPresentation {
     pub row: super::super::components::session_row::Input,
     pub project_icon: Option<Element<'static, sessions_panel::Message>>,
-    pub menu: Option<(String, bool, Point)>,
+    pub menu_anchor: Option<Point>,
 }
 
 fn muted_project_icon(
@@ -104,8 +104,8 @@ fn task_button(task: &WorkTaskItem, render: &dyn Fn(&WorkTaskItem) -> TaskPresen
     });
     if task.details.pending { return content; }
     let id = task.id.clone();
-    let menu = presentation.menu.map(|(path, disabled, anchor)| (
-        build_session_menu(desktop_i18n::I18n::new(presentation.row.desktop_locale), task.id.clone(), path, disabled).map(Message::Session), anchor,
+    let menu = presentation.menu_anchor.map(|anchor| (
+        build_session_menu(desktop_i18n::I18n::new(presentation.row.desktop_locale), task.id.clone()).map(Message::Session), anchor,
     ));
     session_context_menu(content, move |position| Message::Project(ProjectMessage::SessionRightClicked(id.clone(), position.x, position.y)), menu, Message::Project(ProjectMessage::SessionMenuClose))
 }

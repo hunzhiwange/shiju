@@ -13,7 +13,6 @@ domain::events::ProjectMessage::RecentRemovePressed(value) => message::ProjectMe
 domain::events::ProjectMessage::ProjectLoadSessions(value) => message::ProjectMessage::ProjectLoadSessions(value),
 domain::events::ProjectMessage::ProjectLoadMoreSessions(value) => message::ProjectMessage::ProjectLoadMoreSessions(value),
 domain::events::ProjectMessage::SessionRenamePressed(value) => message::ProjectMessage::SessionRenamePressed(value),
-domain::events::ProjectMessage::SessionCopyPressed(value) => message::ProjectMessage::SessionCopyPressed(value),
 domain::events::ProjectMessage::SessionArchivePressed(value) => message::ProjectMessage::SessionArchivePressed(value),
 domain::events::ProjectMessage::SessionDeletePressed(value) => message::ProjectMessage::SessionDeletePressed(value),
 domain::events::ProjectMessage::ProjectToolsMenuClosed => message::ProjectMessage::ProjectToolsMenuClosed,
@@ -23,7 +22,6 @@ domain::events::ProjectMessage::SessionRightClicked(id, x, y) => message::Projec
 domain::events::ProjectMessage::SessionPinPressed(project, id, pinned) => message::ProjectMessage::SessionPinPressed(project, id, pinned),
 domain::events::ProjectMessage::ProjectSessionListScrollChanged { project_path, has_vertical_scrollbar } => message::ProjectMessage::ProjectSessionListScrollChanged { project_path, has_vertical_scrollbar },
 }),
- domain::Message::CompactSessionRequested { session_id, project_path } => Message::Chat(message::ChatMessage::CompactSessionRequested { session_id, project_path }),
  domain::Message::ToggleBoard => Message::TaskBoard(message::TaskBoardMessage::ToggleBoard),
  domain::Message::NewSession(event) => super::new_session::map(event),
  domain::Message::SessionDetailsHovered { session_id, project_id, directory } => Message::SessionDetailsHovered { session_id, project_id, directory },
@@ -95,7 +93,7 @@ pub(in crate::app::views::project) fn workspace_project_header<'a>(
     )
 }
 #[cfg(test)]
-pub fn build_session_menu<'a>(i18n: crate::app::i18n::I18n, id: String, path: String, disabled: bool) -> iced::Element<'a, Message> { domain::build_session_menu(i18n, id, path, disabled).map(map) }
+pub fn build_session_menu<'a>(i18n: crate::app::i18n::I18n, id: String) -> iced::Element<'a, Message> { domain::build_session_menu(i18n, id).map(map) }
 #[cfg(test)]
 pub fn project_sessions_header_with_tools<'a>(i18n: crate::app::i18n::I18n, title: String, path: String, clickable: bool, toggle: message::ProjectMessage, show: bool, refreshing: bool) -> iced::Element<'a, Message> { domain::project_sessions_header_with_tools(i18n, title, path, clickable, domain::Message::HeaderToolsToggle, show, refreshing).map(move |event| match event { domain::Message::HeaderToolsToggle => Message::Project(toggle.clone()), other => map(other) }) }
 

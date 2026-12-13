@@ -24,7 +24,7 @@ pub struct UsageModelInfo {
 #[derive(Clone, Debug)]
 pub enum Message {
     SessionRightClicked(String, f32, f32), SessionRenamePressed(String),
-    SessionCopyPressed(String), SessionArchivePressed(String), SessionDeletePressed(String),
+    SessionArchivePressed(String), SessionDeletePressed(String),
     SessionMenuClose, UsageStepRawClose, CopyCode(String),
     UsageTurnStepRawOpen(String, u32), UsageTurnStepToggled(String, u32),
     ReplaySessionFromSnapshot(String), OpenPathInFinder(String),

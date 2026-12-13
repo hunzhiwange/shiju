@@ -103,10 +103,6 @@ fn build_session_menu<'a>(i18n: desktop_i18n::I18n, id: String) -> Element<'a, M
             i18n.__("重命名"),
             Message::SessionRenamePressed(id.clone())
         ),
-        session_menu_button(
-            i18n.__("复制对话"),
-            Message::SessionCopyPressed(id.clone())
-        ),
         separator(),
         session_menu_button(
             i18n.__("归档"),

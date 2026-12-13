@@ -703,6 +703,7 @@ fn render<'a>(
         document,
         source,
         markdown::Settings::with_text_size(14, theme),
+        if state.is_some() { text::LineHeight::Relative(1.6) } else { text::LineHeight::default() },
         i18n,
         move |url| {
             let id = url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX)?;

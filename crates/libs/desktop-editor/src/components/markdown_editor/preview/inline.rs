@@ -174,6 +174,7 @@ impl PreviewText {
     pub(super) fn view<'a>(
         mut self,
         size: Pixels,
+        line_height: LineHeight,
         selection: Option<(Selection, FragmentId)>,
     ) -> Element<'a, markdown::Uri> {
         let has_super = self.scripts.contains(&Some(Script::Super));
@@ -183,13 +184,13 @@ impl PreviewText {
                 self.spans,
                 size,
                 Font::DEFAULT,
-                LineHeight::default(),
+                line_height,
                 Wrapping::WordOrGlyph,
                 selection,
             );
         }
 
-        let line_height = size * 1.5;
+        let line_height = Pixels(line_height.to_absolute(size).0.max(size.0 * 1.5));
         for (span, script) in Arc::make_mut(&mut self.spans).iter_mut().zip(&self.scripts) {
             if script.is_some() {
                 span.size = Some(size * 0.74);

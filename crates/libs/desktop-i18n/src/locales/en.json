@@ -1084,6 +1084,8 @@
   "混淆参数": "Obfuscated flags",
   "用引号拼接来隐藏选项时会被阻止。例如 echo ''-n 会把空引号与选项连在一起。": "Blocks patterns that disguise an option with quoting. For example, echo ''-n joins an empty quoted string to an option.",
   "反斜杠": "Backslash",
+  "打开工作目录": "Open working directory",
+  "无法打开工作目录：%s": "Could not open the working directory: %s",
   "反斜杠转义空格、制表符、换行或某些操作符时会被阻止。例如 echo a\\ b 中的空格被转义。": "Blocks backslash-escaped whitespace and operators such as the semicolon. For example, the space in echo a\\ b is escaped.",
   "花括号扩展": "Brace expansion",
   "echo {a,b} 或 echo {1..3} 会展开成多个参数。开启后，检测到这类列表或数字范围就会阻止执行。": "Blocks brace lists and numeric ranges such as echo {a,b} and echo {1..3}, which expand into multiple arguments.",

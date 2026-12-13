@@ -8,6 +8,8 @@ pub enum HooksMessage {
     AuditRefresh,
     AuditLoaded(HookAuditLoaded),
     OpenLogDirectory,
+    OpenWorkingDirectory(String),
+    WorkingDirectoryOpenFinished(Result<(), String>),
     LogDirectoryOpenFinished(Result<(), String>),
     TrustRequested { plugin_id: String, hook_hash: String },
     RevokeRequested { plugin_id: String, hook_hash: String },

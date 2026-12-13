@@ -62,6 +62,18 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
  match hooks::update(&mut app.hooks_settings, message) {
  Effect::None => Task::none(), Effect::CatalogRefresh => catalog_refresh_task(), Effect::AuditRefresh => audit_refresh_task(),
  Effect::OpenLogDirectory => open_log_directory_task(),
+ Effect::OpenWorkingDirectory(path) => {
+     let endpoint = crate::app::config::gateway_client_endpoint();
+     Task::perform(
+         async move {
+             desktop_config::config_file_manager::open_gateway_directory_locally(&endpoint, &path)
+                 .await
+         },
+         |result| Message::Settings(SettingsMessage::Hooks(
+             HooksMessage::WorkingDirectoryOpenFinished(result),
+         )),
+     )
+ }
  Effect::Trust { plugin_id, hook_hash } => trust_task(plugin_id, hook_hash),
  Effect::Revoke { plugin_id, hook_hash } => revoke_task(plugin_id, hook_hash),
  Effect::Save { enabled, command_logger, plugins_enabled } => crate::app::update_hooks_config_async(move |hooks| {

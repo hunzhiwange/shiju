@@ -77,6 +77,7 @@ fn hook_catalog_card<'a>(
     locale: DesktopLocale,
     entry: &'a gateway_desktop_settings::HookCatalogEntryDto,
     mutation_loading: bool,
+    can_open_directory: bool,
 ) -> Element<'a, Message> {
     let status = if entry.trusted { tr(locale, "已信任") } else { tr(locale, "待审核") };
     let args = if entry.args.is_empty() {
@@ -97,15 +98,25 @@ fn hook_catalog_card<'a>(
         action = action.on_press(action_message);
     }
 
+    let mut header = row![
+        text(&entry.plugin_id).size(14).width(Length::Fill).wrapping(Wrapping::Glyph),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+    if can_open_directory && !entry.working_dir.trim().is_empty() {
+        header = header.push(
+            button(text(tr(locale, "打开工作目录")).size(12))
+                .padding([7, 12])
+                .style(rounded_action_btn_style)
+                .on_press(Message::Settings(message::SettingsMessage::Hooks(
+                    HooksMessage::OpenWorkingDirectory(entry.working_dir.clone()),
+                ))),
+        );
+    }
+
     settings_panel(
         column![
-            row![
-                text(&entry.plugin_id).size(14).width(Length::Fill).wrapping(Wrapping::Glyph),
-                settings_value_badge(status),
-                action,
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+            header.push(settings_value_badge(status)).push(action),
             row![
                 text(tr(locale, "事件")).size(11).style(settings_muted_text_style),
                 text(&entry.event).size(12),
@@ -153,7 +164,9 @@ fn hook_catalog_panel<'a>(app: View<'a>) -> Element<'a, Message> {
         );
     } else {
         for entry in &s.catalog {
-            rows = rows.push(hook_catalog_card(locale, entry, s.mutation_loading));
+            rows = rows.push(hook_catalog_card(
+                locale, entry, s.mutation_loading, app.can_open_log_directory,
+            ));
         }
     }
 

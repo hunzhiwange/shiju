@@ -1,7 +1,7 @@
 use desktop_ui_controls::selectable_text::markdown_selection::{SelectionMessage, selectable_titled_text};
 use desktop_ui_controls::settings_navigation::SystemTab;
 use desktop_ui_controls::system_settings_common::help::{
-    selectable_settings_help_modal, settings_help_button,
+    selectable_settings_help_modal, settings_click_help, settings_help_button,
 };
 use desktop_ui_controls::system_settings_common::panels::with_settings_modal_escape;
 use iced::Element;
@@ -272,6 +272,9 @@ pub fn help_button<Message: SelectionMessage + 'static>(
     let (title, body) = help_content(tab)?;
     let i18n = desktop_i18n::I18n::new(locale);
     let preview = selectable_titled_text(i18n.__(title), i18n.__(body), None, i18n);
+    if SystemTab::TASK_TABS.contains(&tab) {
+        return Some(settings_click_help(preview));
+    }
     Some(settings_help_button(preview, open))
 }
 

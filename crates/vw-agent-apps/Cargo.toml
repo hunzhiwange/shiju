@@ -34,16 +34,12 @@ app-launch = { path = "../libs/app-launch" }
 app-providers = { path = "../libs/app-providers" }
 app-models = { path = "../libs/app-models" }
 app-auth = { path = "../libs/app-auth" }
-app-openclaw-config-rules = { path = "../libs/app-openclaw-config-rules" }
 app-model-catalog = { path = "../libs/app-model-catalog" }
 app-icons = { path = "../libs/app-icons" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 app-model-discovery = { path = "../libs/app-model-discovery" }
 app-usage-subscriptions = { path = "../libs/app-usage-subscriptions" }
-app-openclaw = { path = "../libs/app-openclaw" }
-app-workspace-memory = { path = "../libs/app-workspace-memory" }
-app-workspace-paths = { path = "../libs/app-workspace-paths" }
 
 [dev-dependencies]
 serde_json = "1"

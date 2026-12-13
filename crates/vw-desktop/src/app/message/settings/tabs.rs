@@ -95,8 +95,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::TabSelected(tab) => {
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.external_sessions.cancel_reader();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
             app.navigation_panels.settings_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
@@ -111,8 +109,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::SystemTabSelected(tab) => {
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.external_sessions.cancel_reader();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
             app.navigation_panels.system_settings_tab = match tab {
                 SystemTab::Editor => {

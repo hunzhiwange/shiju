@@ -272,21 +272,6 @@ mod agent_apps_diagnostics_api;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod agent_apps_diagnostics_api_tests;
 
-pub mod hermes_dashboard_api;
-
-mod hermes_memory_api;
-pub use gateway_hermes_memory::{HermesMemoryError, HermesMemoryScope};
-
-mod openclaw_settings_api;
-pub use gateway_openclaw_settings::{OpenClawSettingsError, OpenClawSettingsScope};
-
-mod workspace_memory_api;
-pub use gateway_workspace_memory::{WorkspaceMemoryScope, WorkspaceMemoryError, WorkspaceSearch, WorkspaceSearchResponse};
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod workspace_memory_api_tests;
-
-mod workspace_directory_api;
-
 mod computer_control_api;
 pub use gateway_computer_control::ComputerControlApiError;
 #[cfg(test)]

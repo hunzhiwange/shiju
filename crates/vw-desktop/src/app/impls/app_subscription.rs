@@ -342,7 +342,6 @@ impl App {
         let events = Subscription::batch([
             #[cfg(target_arch = "wasm32")]
             Subscription::run(browser_layout_stream),
-            crate::app::components::daily_memory::subscription(&self.apps_catalog.daily_memory),
             #[cfg(not(target_arch = "wasm32"))]
             workbench_subs,
             {

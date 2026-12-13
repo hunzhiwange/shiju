@@ -9,11 +9,7 @@ license = "MIT"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-vw-api-hermes-dashboard = { path = "../libs/api-hermes-dashboard" }
 vw-api-project-profiles = { path = "../libs/api-project-profiles" }
-vw-api-openclaw-settings = { path = "../libs/api-openclaw-settings" }
-vw-api-hermes-memory = { path = "../libs/api-hermes-memory" }
-vw-api-workspace-memory = { path = "../libs/api-workspace-memory" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }

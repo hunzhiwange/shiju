@@ -146,10 +146,6 @@ pub use client::AggregationOmoError;
 
 pub use client::AggregationApiError;
 
-pub use client::{HermesMemoryError, HermesMemoryScope};
-
-pub use client::{OpenClawSettingsError, OpenClawSettingsScope};
-
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::ExternalSessionStream;
 

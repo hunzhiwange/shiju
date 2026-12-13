@@ -198,39 +198,6 @@ mod editor_settings_fields_tests;
 
 mod editor_settings_fields;
 
-#[path = "agent_apps/hermes_dashboard.rs"]
-pub(crate) mod hermes_dashboard;
-
-#[path = "agent_apps/hermes_memory.rs"]
-pub(crate) mod hermes_memory;
-
-#[path = "agent_apps/openclaw_model.rs"]
-pub(crate) mod openclaw_model;
-
-#[path = "agent_apps/openclaw_catalog.rs"]
-pub(crate) mod openclaw_catalog;
-
-
-#[path = "agent_apps/openclaw_defaults.rs"]
-pub(crate) mod openclaw_defaults;
-
-#[path = "agent_apps/openclaw_tools.rs"]
-pub(crate) mod openclaw_tools;
-
-#[path = "agent_apps/openclaw_env.rs"]
-pub(crate) mod openclaw_env;
-
-#[path = "agent_apps/hermes_memory_limits.rs"]
-pub(crate) mod hermes_memory_limits;
-
-#[path = "agent_apps/daily_memory.rs"]
-pub(crate) mod daily_memory;
-
-
-#[path = "agent_apps/workspace_files.rs"]
-pub(crate) mod workspace_files;
-
-
 #[path = "project_profiles/selection.rs"]
 pub(crate) mod project_profile_selection;
 

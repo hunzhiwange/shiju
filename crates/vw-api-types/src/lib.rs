@@ -13,13 +13,11 @@ pub mod error;
 pub mod external_session;
 pub mod file;
 pub mod git;
-pub mod hermes_memory;
 pub mod id;
 pub mod knowledge;
 pub mod mcp;
 pub mod mcp_app_network;
 pub mod mcp_management;
-pub mod openclaw_settings;
 pub mod project;
 pub mod project_profiles;
 pub mod provider;
@@ -49,12 +47,3 @@ mod acp_model_source_tests;
 pub mod app_providers;
 
 pub mod model_catalog;
-
-
-
-
-
-
-pub mod workspace_memory;
-
-pub mod hermes_dashboard;

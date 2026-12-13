@@ -17,10 +17,6 @@ desktop-provider-apps = { path = "../desktop-provider-apps" }
 iced = { version = "0.14", features = ["image", "svg", "advanced", "tokio"] }
 chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "time"] }
-gateway-openclaw-settings = { path = "../gateway-openclaw-settings" }
-gateway-workspace-memory = { path = "../gateway-workspace-memory" }
-vw-api-openclaw-settings = { path = "../api-openclaw-settings" }
-vw-api-workspace-memory = { path = "../api-workspace-memory" }
 vw-api-task = { path = "../api-task" }
 vw-api-transport = { path = "../api-transport" }
 vw-gateway-client = { path = "../../vw-gateway-client" }
@@ -43,9 +39,6 @@ url = "2"
 local-app-auth = { path = "../local-app-auth" }
 desktop-config = { path = "../desktop-config" }
 image = "0.25.9"
-gateway-hermes-memory = { path = "../gateway-hermes-memory" }
-vw-api-hermes-memory = { path = "../api-hermes-memory" }
-vw-api-hermes-dashboard = { path = "../api-hermes-dashboard" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
 gateway-aggregation = { path = "../gateway-aggregation" }
 vw-api-app-provider-base = { path = "../api-app-provider-base" }

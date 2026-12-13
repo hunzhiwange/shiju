@@ -134,27 +134,11 @@ struct Grant {
     #[serde(default)]
     launch: bool,
     #[serde(default)]
-    hermes_dashboard: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    hermes_memory_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    openclaw_settings_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    openclaw_env_sensitive_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    openclaw_settings_write: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    hermes_memory_write: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    workspace_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
     project_profiles_read: Vec<vw_api_transport::ProjectId>,
     #[serde(default)]
     project_profiles_create: Vec<vw_api_transport::ProjectId>,
     #[serde(default)]
     project_profiles_maintain: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    workspace_write: Vec<vw_api_transport::ProjectId>,
     #[serde(default)]
     identities: Vec<IdentityPermit>,
     #[cfg(target_os = "macos")]
@@ -614,11 +598,6 @@ enum Capability<'a> {
     ExternalTerminalSettings,
     ProjectProfiles(&'a vw_api_transport::ProjectId, bool),
     ProjectProfilesMaintain(&'a vw_api_transport::ProjectId),
-    OpenClawEnvRead(&'a vw_api_transport::ProjectId),
-    OpenClawSettings(&'a vw_api_transport::ProjectId, bool),
-    Workspace(&'a vw_api_transport::ProjectId, bool),
-    HermesDashboard(&'a vw_api_transport::ProjectId),
-    HermesMemory(&'a vw_api_transport::ProjectId, bool),
     UsageRead(&'a vw_api_apps_usage::apps_usage::UsageSnapshotQuery),
     #[cfg(target_os = "macos")]
     UsageScript(&'a UsageSnapshotQuery, UsageScriptAction),
@@ -1322,48 +1301,6 @@ pub fn authorize_pi_directory(
     })
 }
 
-
-pub fn authorize_hermes_dashboard(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::HermesDashboard(project.project_id()))
-        .map(|a| (a.host, a.principal))
-}
-
-pub fn authorize_hermes_memory(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, write: bool,
-) -> Result<Host, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::HermesMemory(project.project_id(), write)).map(|a| a.host)
-}
-
-
-pub fn authorize_workspace(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, write: bool,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::Workspace(project.project_id(), write)).map(|a| (a.host, a.principal))
-}
-
-pub fn authorize_openclaw_settings(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, write: bool,
-) -> Result<Host, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::OpenClawSettings(project.project_id(), write)).map(|a| a.host)
-}
-
-pub fn authorize_openclaw_env_read(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str,
-) -> Result<Host, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::OpenClawEnvRead(project.project_id())).map(|a| a.host)
-}
 
 pub fn authorize_project_profiles(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,

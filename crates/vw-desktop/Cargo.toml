@@ -94,17 +94,10 @@ gateway-aggregation-omo = { path = "../libs/gateway-aggregation-omo" }
 gateway-usage-read = { path = "../libs/gateway-usage-read" }
 gateway-usage-scan = { path = "../libs/gateway-usage-scan" }
 gateway-usage-price = { path = "../libs/gateway-usage-price" }
-vw-api-hermes-dashboard = { path = "../libs/api-hermes-dashboard" }
 vw-api-project-profiles = { path = "../libs/api-project-profiles" }
 gateway-app-usage = { path = "../libs/gateway-app-usage" }
-vw-api-openclaw-settings = { path = "../libs/api-openclaw-settings" }
-gateway-openclaw-settings = { path = "../libs/gateway-openclaw-settings" }
-vw-api-hermes-memory = { path = "../libs/api-hermes-memory" }
-vw-api-workspace-memory = { path = "../libs/api-workspace-memory" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 gateway-external-session = { path = "../libs/gateway-external-session" }
-gateway-workspace-memory = { path = "../libs/gateway-workspace-memory" }
-gateway-hermes-memory = { path = "../libs/gateway-hermes-memory" }
 vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }
 vw-api-usage = { path = "../libs/api-usage" }

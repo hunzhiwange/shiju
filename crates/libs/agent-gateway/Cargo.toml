@@ -100,9 +100,6 @@ chrono = "0.4"
 uuid = { version = "1.11", features = ["v4", "serde"] }
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
 
-[dependencies.vw-agent-apps]
-path = "../../vw-agent-apps"
-
 [dependencies.vw-api-app-diagnostics]
 path = "../api-app-diagnostics"
 
@@ -179,8 +176,6 @@ version = "0.11"
 [dependencies.vw-api-app-provider-profiles]
 path = "../api-app-provider-profiles"
 
-[dependencies.app-access-service]
-path = "../app-access-service"
 [dependencies.agent-security]
 path = "../agent-security"
 [dependencies.vw-api-tools]
@@ -211,9 +206,6 @@ path = "../config-runtime-paths"
 
 [dev-dependencies.config-gateway]
 path = "../config-gateway"
-
-[dev-dependencies.vw-api-hermes-memory]
-path = "../api-hermes-memory"
 
 [dev-dependencies.gateway-misc]
 path = "../gateway-misc"

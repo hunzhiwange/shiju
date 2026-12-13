@@ -11,15 +11,6 @@ pub enum AppsCatalogMessage {
     Navigate(desktop_ui_controls::settings_navigation::ThirdPartyPage),
     ExternalSessions(crate::app::components::external_sessions::Event),
     ProjectProfiles(crate::app::message::project_profiles::Event),
-    WorkspaceFiles(crate::app::components::workspace_files::Event),
-    DailyMemory(crate::app::components::daily_memory::Event),
-    HermesMemory(crate::app::components::hermes_memory::Event),
-    OpenClawCatalog(crate::app::components::openclaw_catalog::Event),
-    OpenClawTools(crate::app::components::openclaw_tools::Event),
-    OpenClawEnv(crate::app::components::openclaw_env::Event),
-    OpenClawModel(crate::app::components::openclaw_model::Event),
-    OpenClawDefaults(crate::app::components::openclaw_defaults::Event),
-    HermesDashboard(crate::app::components::hermes_dashboard::Event),
     Launch(crate::app::components::system_settings_apps::launch::LaunchMessage),
     Preferences(crate::app::components::system_settings_apps::preferences::PreferencesMessage),
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
@@ -57,15 +48,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::RefreshAcp => return crate::app::components::third_party_settings::refresh(app),
         AppsCatalogMessage::Navigate(page) => return crate::app::components::third_party_settings::navigate(app, page),
         AppsCatalogMessage::ExternalSessions(event) => return crate::app::components::external_sessions::update(app, event),
-        AppsCatalogMessage::OpenClawCatalog(event) => return crate::app::components::openclaw_catalog::update(app, event),
-        AppsCatalogMessage::OpenClawTools(event) => return crate::app::components::openclaw_tools::update(app, event),
-        AppsCatalogMessage::OpenClawEnv(event) => return crate::app::components::openclaw_env::update(app, event),
-        AppsCatalogMessage::OpenClawModel(event) => return crate::app::components::openclaw_model::update(app, event),
-        AppsCatalogMessage::OpenClawDefaults(event) => return crate::app::components::openclaw_defaults::update(app, event),
-        AppsCatalogMessage::WorkspaceFiles(event) => return crate::app::components::workspace_files::update(app, event),
-        AppsCatalogMessage::DailyMemory(event) => return crate::app::components::daily_memory::update(app, event),
-        AppsCatalogMessage::HermesMemory(event) => return crate::app::components::hermes_memory::update(app, event),
-        AppsCatalogMessage::HermesDashboard(event) => return crate::app::components::hermes_dashboard::update(app, event),
         AppsCatalogMessage::ProjectProfiles(event) => return crate::app::message::project_profiles::update(app, event),
         AppsCatalogMessage::RefreshObservation(id) => {
             if app.apps_catalog.loading { return Task::none(); }
@@ -121,15 +103,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.external_sessions.invalidate();
             app.app_providers.model_catalog = None;
-            app.apps_catalog.hermes_dashboard.invalidate();
-            app.apps_catalog.openclaw_catalog.invalidate();
-            app.apps_catalog.openclaw_model.invalidate();
-            app.apps_catalog.openclaw_tools.invalidate();
-            app.apps_catalog.openclaw_env.invalidate();
-            app.apps_catalog.openclaw_defaults.invalidate();
-            app.apps_catalog.workspace_files.invalidate();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
             catalog_input(&mut app.apps_catalog).credentials(Some(host), None);
@@ -144,15 +117,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                     tenant: client.endpoint().tenant_scope().clone(),
                     project: app.navigation_tabs.project_path.clone(),
                 });
-            app.apps_catalog.hermes_dashboard.invalidate();
-            app.apps_catalog.openclaw_catalog.invalidate();
-            app.apps_catalog.openclaw_model.invalidate();
-            app.apps_catalog.openclaw_tools.invalidate();
-            app.apps_catalog.openclaw_env.invalidate();
-            app.apps_catalog.openclaw_defaults.invalidate();
-            app.apps_catalog.workspace_files.invalidate();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
             catalog_input(&mut app.apps_catalog).credentials(None, Some(token));

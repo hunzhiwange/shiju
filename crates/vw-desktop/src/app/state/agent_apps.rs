@@ -4,15 +4,6 @@ use crate::app::components::system_settings_apps::catalog::CatalogRow;
 pub(crate) type AppsCatalogState = desktop_apps_ui::catalog_state::AppsCatalogState<
     crate::app::components::external_sessions::State,
     super::project_profiles::State,
-    crate::app::components::workspace_files::State,
-    crate::app::components::daily_memory::State,
-    crate::app::components::hermes_memory::State,
-    crate::app::components::openclaw_catalog::State,
-    crate::app::components::openclaw_tools::State,
-    crate::app::components::openclaw_env::State,
-    crate::app::components::openclaw_model::State,
-    crate::app::components::openclaw_defaults::State,
-    crate::app::components::hermes_dashboard::State,
     crate::app::components::system_settings_apps::launch::LaunchState,
     crate::app::components::system_settings_apps::preferences::PreferencesState,
     crate::app::components::system_settings_apps::lifecycle::LifecycleState,
@@ -22,30 +13,12 @@ pub fn reset_if_context_changed(state: &mut AppsCatalogState, context: &AgentApp
     if !crate::app::message::settings::apps_catalog::catalog_input(state).reset_if_context_changed(context) { return false; }
     state.model_diagnostics.invalidate_access();
     state.external_sessions.invalidate();
-    state.hermes_dashboard.invalidate();
-    state.openclaw_catalog.invalidate();
-    state.openclaw_model.invalidate();
-    state.openclaw_tools.invalidate();
-    state.openclaw_env.invalidate();
-    state.openclaw_defaults.invalidate();
-    state.workspace_files.invalidate();
-    state.daily_memory.invalidate();
-    state.hermes_memory.invalidate();
     state.project_profiles.invalidate();
     true
 }
 
 pub fn begin(state: &mut AppsCatalogState, context: AgentAppsContext) -> u64 {
     state.external_sessions.invalidate();
-    state.hermes_dashboard.invalidate();
-    state.openclaw_catalog.invalidate();
-    state.openclaw_model.invalidate();
-    state.openclaw_tools.invalidate();
-    state.openclaw_env.invalidate();
-    state.openclaw_defaults.invalidate();
-    state.workspace_files.invalidate();
-    state.daily_memory.invalidate();
-    state.hermes_memory.invalidate();
     state.project_profiles.invalidate();
     crate::app::message::settings::apps_catalog::catalog_input(state).begin(context)
 }

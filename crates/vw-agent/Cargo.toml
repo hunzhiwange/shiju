@@ -74,15 +74,9 @@ app-self-update = { path = "../libs/app-self-update" }
 desktop-release = { path = "../libs/desktop-release" }
 update-types = { path = "../libs/update-types" }
 shell-command = { path = "../libs/shell-command", features = ["shell-tokio"] }
-app-openclaw-config-rules = { path = "../libs/app-openclaw-config-rules" }
 local-app-auth = { path = "../libs/local-app-auth" }
-vw-api-hermes-dashboard = { path = "../libs/api-hermes-dashboard" }
 vw-api-project-profiles = { path = "../libs/api-project-profiles" }
 gateway-app-usage = { path = "../libs/gateway-app-usage" }
-vw-api-openclaw-settings = { path = "../libs/api-openclaw-settings" }
-vw-api-hermes-memory = { path = "../libs/api-hermes-memory" }
-vw-api-workspace-memory = { path = "../libs/api-workspace-memory" }
-gateway-workspace = { path = "../libs/gateway-workspace" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }
@@ -398,10 +392,6 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 rusqlite.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gateway-openclaw-settings = { path = "../libs/gateway-openclaw-settings" }
-gateway-hermes-memory = { path = "../libs/gateway-hermes-memory" }
-gateway-hermes-dashboard = { path = "../libs/gateway-hermes-dashboard" }
-app-workspace-paths = { path = "../libs/app-workspace-paths" }
 system-configuration = "0.7"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

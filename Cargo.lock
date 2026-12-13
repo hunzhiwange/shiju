@@ -801,7 +801,6 @@ dependencies = [
  "agent-security",
  "agent-util",
  "anyhow",
- "app-access-service",
  "app-diagnostics-runtime",
  "app-operations",
  "async-trait",
@@ -866,7 +865,6 @@ dependencies = [
  "tower-http",
  "tracing",
  "uuid",
- "vw-agent-apps",
  "vw-api-app-auth",
  "vw-api-app-diagnostics",
  "vw-api-app-identity",
@@ -874,7 +872,6 @@ dependencies = [
  "vw-api-app-provider-environment",
  "vw-api-app-provider-profiles",
  "vw-api-file",
- "vw-api-hermes-memory",
  "vw-api-media",
  "vw-api-model-catalog",
  "vw-api-project-profiles",
@@ -1934,7 +1931,6 @@ dependencies = [
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "toml_edit 0.22.27",
- "vw-api-hermes-memory",
  "yaml_serde",
 ]
 
@@ -2171,28 +2167,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-openclaw"
-version = "0.7.10"
-dependencies = [
- "app-openclaw-config-rules",
- "app-provider-native",
- "serde",
- "serde_json",
- "tempfile",
- "vw-api-transport",
-]
-
-[[package]]
-name = "app-openclaw-config-rules"
-version = "0.7.10"
-dependencies = [
- "app-config-patch",
- "app-config-write",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "app-operations"
 version = "0.7.10"
 dependencies = [
@@ -2271,7 +2245,6 @@ dependencies = [
  "vw-api-app-provider-edit",
  "vw-api-app-provider-extended",
  "vw-api-app-provider-terminal",
- "vw-api-hermes-memory",
  "vw-api-transport",
  "yaml_serde",
 ]
@@ -2796,36 +2769,6 @@ dependencies = [
  "semver",
  "serde_json",
  "tokio",
- "vw-api-app-identity",
-]
-
-[[package]]
-name = "app-workspace-memory"
-version = "0.7.10"
-dependencies = [
- "app-auth",
- "app-config-patch",
- "app-config-write",
- "app-lifecycle",
- "app-provider-native",
- "app-workspace-paths",
- "reqwest 0.13.4",
- "tempfile",
- "tokio",
- "vw-api-hermes-memory",
- "vw-api-transport",
- "vw-api-workspace-memory",
- "yaml_serde",
-]
-
-[[package]]
-name = "app-workspace-paths"
-version = "0.7.10"
-dependencies = [
- "app-config-paths",
- "app-config-write",
- "libc",
- "tempfile",
  "vw-api-app-identity",
 ]
 
@@ -5776,12 +5719,9 @@ dependencies = [
  "gateway-app-settings",
  "gateway-endpoint",
  "gateway-external-session",
- "gateway-hermes-memory",
  "gateway-http",
- "gateway-openclaw-settings",
  "gateway-shiju-account",
  "gateway-shiju-app",
- "gateway-workspace-memory",
  "iced",
  "iced_runtime",
  "image",
@@ -5810,14 +5750,10 @@ dependencies = [
  "vw-api-app-provider-terminal",
  "vw-api-chat-identity",
  "vw-api-external-session",
- "vw-api-hermes-dashboard",
- "vw-api-hermes-memory",
  "vw-api-mcp-management",
  "vw-api-model-catalog",
- "vw-api-openclaw-settings",
  "vw-api-task",
  "vw-api-transport",
- "vw-api-workspace-memory",
  "vw-gateway-client",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -8826,47 +8762,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gateway-hermes-dashboard"
-version = "0.7.10"
-dependencies = [
- "app-access-service",
- "app-discovery",
- "app-launch",
- "app-lifecycle",
- "app-workspace-memory",
- "axum",
- "libc",
- "tokio",
- "uuid",
- "vw-api-app-identity",
- "vw-api-app-operations",
- "vw-api-hermes-dashboard",
- "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-hermes-memory"
-version = "0.7.10"
-dependencies = [
- "app-auth",
- "app-config-write",
- "app-provider-native",
- "app-workspace-memory",
- "app-workspace-paths",
- "axum",
- "gateway-endpoint",
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "tokio",
- "vw-api-app-identity",
- "vw-api-hermes-dashboard",
- "vw-api-hermes-memory",
- "vw-api-transport",
-]
-
-[[package]]
 name = "gateway-hooks"
 version = "0.7.10"
 dependencies = [
@@ -9112,29 +9007,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-openclaw-settings"
-version = "0.7.10"
-dependencies = [
- "app-access-service",
- "app-openclaw-config-rules",
- "axum",
- "gateway-endpoint",
- "gateway-http",
- "hex",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "tokio",
- "tower",
- "vw-agent-apps",
- "vw-api-app-identity",
- "vw-api-openclaw-settings",
  "vw-api-transport",
 ]
 
@@ -9754,43 +9626,6 @@ dependencies = [
  "vw-api-workflow",
  "workflow-core",
  "workflow-engine",
-]
-
-[[package]]
-name = "gateway-workspace"
-version = "0.7.10"
-dependencies = [
- "app-access-service",
- "app-lifecycle",
- "app-workspace-memory",
- "app-workspace-paths",
- "axum",
- "hex",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "tokio",
- "uuid",
- "vw-agent-apps",
- "vw-api-app-operations",
- "vw-api-transport",
- "vw-api-workspace-memory",
-]
-
-[[package]]
-name = "gateway-workspace-memory"
-version = "0.7.10"
-dependencies = [
- "gateway-endpoint",
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "tokio",
- "vw-api-app-operations",
- "vw-api-transport",
- "vw-api-workspace-memory",
 ]
 
 [[package]]
@@ -19773,11 +19608,9 @@ dependencies = [
  "anyhow",
  "app-auth-core",
  "app-models",
- "app-openclaw-config-rules",
  "app-provider-services",
  "app-self-update",
  "app-settings-store",
- "app-workspace-paths",
  "async-compression",
  "async-imap",
  "async-trait",
@@ -19861,8 +19694,6 @@ dependencies = [
  "gateway-files",
  "gateway-git",
  "gateway-global",
- "gateway-hermes-dashboard",
- "gateway-hermes-memory",
  "gateway-hooks",
  "gateway-host-tools",
  "gateway-http",
@@ -19875,7 +19706,6 @@ dependencies = [
  "gateway-model",
  "gateway-model-catalog",
  "gateway-model-provider",
- "gateway-openclaw-settings",
  "gateway-pairing",
  "gateway-permission",
  "gateway-plugins",
@@ -19900,7 +19730,6 @@ dependencies = [
  "gateway-usage",
  "gateway-voice",
  "gateway-workflow",
- "gateway-workspace",
  "gateway-worktree",
  "getrandom 0.4.3",
  "git-discovery",
@@ -20072,13 +19901,10 @@ dependencies = [
  "vw-api-external-session",
  "vw-api-file",
  "vw-api-git",
- "vw-api-hermes-dashboard",
- "vw-api-hermes-memory",
  "vw-api-knowledge",
  "vw-api-mcp-inspect",
  "vw-api-mcp-management",
  "vw-api-model-catalog",
- "vw-api-openclaw-settings",
  "vw-api-project",
  "vw-api-project-profiles",
  "vw-api-session",
@@ -20091,7 +19917,6 @@ dependencies = [
  "vw-api-usage",
  "vw-api-voice",
  "vw-api-workflow",
- "vw-api-workspace-memory",
  "vw-api-worktree",
  "vw-gateway-client",
  "walkdir",
@@ -20121,8 +19946,6 @@ dependencies = [
  "app-model-catalog",
  "app-model-discovery",
  "app-models",
- "app-openclaw",
- "app-openclaw-config-rules",
  "app-operations",
  "app-project-profiles",
  "app-providers",
@@ -20145,8 +19968,6 @@ dependencies = [
  "app-usage-scripts",
  "app-usage-store",
  "app-usage-subscriptions",
- "app-workspace-memory",
- "app-workspace-paths",
  "serde_json",
  "vw-api-usage",
 ]
@@ -20352,23 +20173,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vw-api-hermes-dashboard"
-version = "0.7.10"
-dependencies = [
- "serde",
- "vw-api-app-operations",
- "vw-api-transport",
-]
-
-[[package]]
-name = "vw-api-hermes-memory"
-version = "0.7.10"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "vw-api-knowledge"
 version = "0.7.10"
 dependencies = [
@@ -20424,14 +20228,6 @@ dependencies = [
  "vw-api-app-identity",
  "vw-api-chat-identity",
  "vw-api-transport",
-]
-
-[[package]]
-name = "vw-api-openclaw-settings"
-version = "0.7.10"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -20564,14 +20360,11 @@ dependencies = [
  "vw-api-external-session",
  "vw-api-file",
  "vw-api-git",
- "vw-api-hermes-dashboard",
- "vw-api-hermes-memory",
  "vw-api-knowledge",
  "vw-api-mcp-inspect",
  "vw-api-mcp-management",
  "vw-api-mcp-network",
  "vw-api-model-catalog",
- "vw-api-openclaw-settings",
  "vw-api-project",
  "vw-api-project-profiles",
  "vw-api-provider",
@@ -20586,7 +20379,6 @@ dependencies = [
  "vw-api-usage",
  "vw-api-voice",
  "vw-api-workflow",
- "vw-api-workspace-memory",
  "vw-api-worktree",
 ]
 
@@ -20611,15 +20403,6 @@ dependencies = [
 name = "vw-api-workflow"
 version = "0.7.10"
 dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "vw-api-workspace-memory"
-version = "0.7.10"
-dependencies = [
- "chrono",
  "serde",
  "serde_json",
 ]
@@ -20802,14 +20585,12 @@ dependencies = [
  "gateway-endpoint",
  "gateway-external-session",
  "gateway-files",
- "gateway-hermes-memory",
  "gateway-http",
  "gateway-interaction",
  "gateway-knowledge",
  "gateway-mcp",
  "gateway-model-catalog",
  "gateway-model-provider",
- "gateway-openclaw-settings",
  "gateway-project",
  "gateway-project-profile",
  "gateway-scheduler",
@@ -20828,7 +20609,6 @@ dependencies = [
  "gateway-usage-scan",
  "gateway-voice",
  "gateway-workflow",
- "gateway-workspace-memory",
  "getrandom 0.4.3",
  "git2",
  "hex",
@@ -20923,14 +20703,11 @@ dependencies = [
  "vw-api-external-session",
  "vw-api-file",
  "vw-api-git",
- "vw-api-hermes-dashboard",
- "vw-api-hermes-memory",
  "vw-api-knowledge",
  "vw-api-mcp-inspect",
  "vw-api-mcp-management",
  "vw-api-mcp-network",
  "vw-api-model-catalog",
- "vw-api-openclaw-settings",
  "vw-api-project",
  "vw-api-project-profiles",
  "vw-api-session",
@@ -20942,7 +20719,6 @@ dependencies = [
  "vw-api-usage",
  "vw-api-voice",
  "vw-api-workflow",
- "vw-api-workspace-memory",
  "vw-api-worktree",
  "vw-config-types",
  "vw-gateway-client",
@@ -20979,7 +20755,6 @@ dependencies = [
  "gateway-endpoint",
  "gateway-external-session",
  "gateway-files",
- "gateway-hermes-memory",
  "gateway-host-tools",
  "gateway-http",
  "gateway-inference",
@@ -20988,7 +20763,6 @@ dependencies = [
  "gateway-mcp",
  "gateway-model-catalog",
  "gateway-model-provider",
- "gateway-openclaw-settings",
  "gateway-project",
  "gateway-project-profile",
  "gateway-pty",
@@ -21008,7 +20782,6 @@ dependencies = [
  "gateway-usage-scan",
  "gateway-voice",
  "gateway-workflow",
- "gateway-workspace-memory",
  "question-types",
  "reqwest 0.13.4",
  "serde",
@@ -21036,14 +20809,11 @@ dependencies = [
  "vw-api-external-session",
  "vw-api-file",
  "vw-api-git",
- "vw-api-hermes-dashboard",
- "vw-api-hermes-memory",
  "vw-api-knowledge",
  "vw-api-mcp-inspect",
  "vw-api-mcp-management",
  "vw-api-media",
  "vw-api-model-catalog",
- "vw-api-openclaw-settings",
  "vw-api-project",
  "vw-api-project-profiles",
  "vw-api-session",
@@ -21056,7 +20826,6 @@ dependencies = [
  "vw-api-usage",
  "vw-api-voice",
  "vw-api-workflow",
- "vw-api-workspace-memory",
  "vw-api-worktree",
 ]
 

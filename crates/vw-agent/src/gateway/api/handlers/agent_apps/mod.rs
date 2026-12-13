@@ -19,11 +19,6 @@ pub(crate) fn router() -> Router {
     let router = {
         let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from);
         router
-            .merge(hermes_dashboard::router())
-            .merge(hermes_memory::router())
-            .merge(openclaw_settings::router())
-            .merge(workspace_memory::router())
-            .merge(workspace_directory::router())
             .merge(apps_usage_refresh::router_with_policy(policy.clone()))
             .merge(apps_usage_script::router_with_policy(policy))
     };
@@ -77,27 +72,6 @@ mod apps_usage_script;
 #[cfg(target_os = "macos")]
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_aggregation_read, authorize_aggregation_write, authorize_pi_directory};
-
-
-#[cfg(target_os = "macos")]
-#[path = "../hermes_dashboard.rs"]
-mod hermes_dashboard;
-
-#[cfg(target_os = "macos")]
-#[path = "../hermes_memory.rs"]
-mod hermes_memory;
-
-#[cfg(target_os = "macos")]
-#[path = "../workspace_memory.rs"]
-mod workspace_memory;
-
-#[cfg(target_os = "macos")]
-#[path = "../openclaw_settings.rs"]
-mod openclaw_settings;
-
-#[cfg(target_os = "macos")]
-#[path = "../workspace_directory.rs"]
-mod workspace_directory;
 
 pub(super) use access::{authorize_project_profiles, authorize_project_profiles_maintenance};
 

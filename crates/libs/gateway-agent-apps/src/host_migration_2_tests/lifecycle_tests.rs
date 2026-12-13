@@ -92,7 +92,6 @@ ln -sf '{prefix}/lib/node_modules/@openai/codex/cli' '{prefix}/bin/codex'
         std::fs::write(&policy, serde_json::to_vec(&p).unwrap()).unwrap();
         std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
         let app = super::lifecycle::router_with_policy(Some(policy.clone()))
-            .merge(super::read::router_with_policy(Some(policy.clone())))
             .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware));
         Self { root, app, policy }
     }
@@ -206,10 +205,6 @@ async fn cc_apps_lifecycle_api_scope_native_cli_read_grants_and_projection() {
     let (status, projected) = f.call("GET", "native-cli/aionrs", "a", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{projected}");
     assert_eq!(projected["entry"]["id"], "aionrs");
-    assert_eq!(
-        f.call("GET", "installations?appId=aionrs", "a", Value::Null).await.0,
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
     let (status, opencode) = f.call("GET", "native-cli/opencode", "a", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{opencode}");
     assert_eq!(opencode["entry"]["id"], "opencode");
@@ -397,7 +392,7 @@ async fn cc_apps_lifecycle_api_scope_install_update_uninstall_and_tenant_isolati
             .0,
         StatusCode::NOT_FOUND
     );
-    let (code, list) = f.call("GET", "installations?appId=codex", "a", Value::Null).await;
+    let (code, list) = f.call("GET", "native-cli/codex", "a", Value::Null).await;
     assert_eq!(code, StatusCode::OK);
     let inst = list["installations"][0]["id"].clone();
     assert!(inst.is_string());
@@ -497,7 +492,7 @@ async fn cc_apps_lifecycle_api_scope_read_grants_do_not_grant_writes_or_accept_p
     policy["principals"][0]["grants"][0].as_object_mut().unwrap().remove("actions");
     std::fs::write(&f.policy, serde_json::to_vec(&policy).unwrap()).unwrap();
     assert_eq!(
-        f.call("GET", "installations?appId=codex", "a", Value::Null).await.0,
+        f.call("GET", "native-cli/codex", "a", Value::Null).await.0,
         StatusCode::OK
     );
     for action in ["install", "update", "uninstall"] {

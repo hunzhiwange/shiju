@@ -1,10 +1,9 @@
 use vw_api_app_operations::{AppActionPreviewRequest, AppActionTarget, AppLifecycleAction};
-use vw_api_app_identity::{ AppId, AppInstallationEnvironment, AppInstallationRuntimeStatus, AppInstallationSource, AppRuntimeKind};
-use super::{catalog, catalog::CatalogRow, list::action, presentation::{self, Presence}, Action, ViewState};
-use desktop_assets::assets::Icon;
+use vw_api_app_identity::{AppInstallationEnvironment, AppInstallationSource, AppRuntimeKind};
+use super::{catalog, Action, ViewState};
 use desktop_ui_controls::system_settings_common::*;
 use iced::{
-    Alignment, Element, Length,
+    Element, Length,
     widget::{button, column, row, text, text::Wrapping},
 };
 
@@ -15,19 +14,7 @@ pub fn view<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     manual_guidance: &'a str,
     message: impl Fn(Action) -> M + Copy + 'static,
 ) -> Element<'a, M> {
-    let refresh = button(text(i18n.__("重新探测")).size(SETTINGS_CONTROL_TEXT_SIZE))
-        .padding([8, 12])
-        .style(rounded_action_btn_style)
-        .on_press_maybe(
-            (!state.loading)
-                .then(move || message(Action::RefreshObservation(app.entry.id))),
-        );
-    let mut details = column![
-        row![text(i18n.__("运行状态")).size(16).width(Length::Fill), refresh]
-            .spacing(12)
-            .align_y(Alignment::Center),
-    ]
-    .spacing(10);
+    let mut details = column![text(i18n.__("运行状态")).size(16).width(Length::Fill)].spacing(10);
     for kind in &app.entry.runtime_kinds {
         details = details.push(
             text(format!(
@@ -170,84 +157,4 @@ fn path_field<'a, M: 'a>(label: &'a str, path: &'a str) -> Element<'a, M> {
     ]
     .spacing(4)
     .into()
-}
-
-pub fn actions<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
-    state: &ViewState<'a>,
-    app: &'a CatalogRow,
-    local_available: bool,
-    message: impl Fn(Action) -> M + Copy + 'static,
-) -> Element<'a, M> {
-    let installed = presentation::presence(app) == Presence::Installed;
-    let ready = presentation::preferred(app).is_some_and(|installation|
-        matches!(installation.runtime_status, AppInstallationRuntimeStatus::Runnable));
-    let busy = state.loading || state.lifecycle.active()
-        || state.lifecycle.preview.is_some();
-    let primary: Element<'_, M> = if ready {
-        let installation = presentation::preferred(app).unwrap();
-        button(
-            text(i18n.__("启动"))
-                .size(SETTINGS_CONTROL_TEXT_SIZE)
-                .width(Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center),
-        )
-        .width(68.)
-        .padding([8, 12])
-        .style(|theme, status| {
-            if status == iced::widget::button::Status::Disabled {
-                rounded_action_btn_style(theme, status)
-            } else {
-                primary_action_btn_style(theme, status)
-            }
-        })
-        .on_press_maybe((!busy).then(move || {
-            message(Action::LaunchOpen(app.entry.id, installation.id.clone()))
-        }))
-        .into()
-    } else if let Some(install) = install_action(i18n, state, app, local_available, message) {
-        install
-    } else {
-        action(
-            if installed { i18n.__("检查") } else { i18n.__("详情") },
-            Icon::Sliders,
-            Action::RefreshObservation(app.entry.id),
-            !busy, message,
-        )
-    };
-    let actions = row![].spacing(8).align_y(Alignment::Center);
-    actions.push(primary).wrap().into()
-}
-
-
-pub(super) fn install_action<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
-    state: &ViewState<'a>,
-    app: &CatalogRow,
-    local_available: bool,
-    message: impl Fn(Action) -> M + Copy + 'static,
-) -> Option<Element<'a, M>> {
-    if presentation::presence(app) != Presence::Missing
-        || !app.entry.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
-        || state.host != local_app_auth::HOST_ID
-        || !local_available
-    {
-        return None;
-    }
-    let environment = if cfg!(target_os = "macos") {
-        AppInstallationEnvironment::Macos
-    } else {
-        AppInstallationEnvironment::Linux
-    };
-    let enabled = !state.loading && !state.lifecycle.active()
-        && state.lifecycle.preview.is_none();
-    Some(action(
-        i18n.__("安装"),
-        Icon::CloudDownload,
-        Action::Preview(AppActionPreviewRequest {
-            app_id: app.entry.id,
-            action: AppLifecycleAction::Install,
-            target: AppActionTarget::Environment { environment },
-        }),
-        enabled,
-        message,
-    ))
 }

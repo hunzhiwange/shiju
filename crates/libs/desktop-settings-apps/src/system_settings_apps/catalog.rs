@@ -5,34 +5,12 @@ use vw_api_app_identity::{
     AppReadResponse,
     AppRuntimeKind,
 };
-use iced::futures::{StreamExt, stream};
-use {gateway_http::AgentAppsReadError, vw_gateway_client::GatewayClient};
+use gateway_http::AgentAppsReadError;
 
 #[derive(Debug, Clone)]
 pub struct CatalogRow {
     pub entry: AppCatalogEntry,
     pub observation: Result<AppReadResponse, AgentAppsReadError>,
-}
-
-pub async fn load(
-    client: GatewayClient,
-    host: String,
-    token: String,
-) -> Result<Vec<CatalogRow>, AgentAppsReadError> {
-    let client = gateway_app_read::GatewayAppReadClient::new(client.transport().clone());
-    let catalog = client.agent_apps_catalog_authorized(&host, &token).await?;
-    Ok(stream::iter(catalog.apps)
-        .map(|entry| {
-            let (client, host, token) = (&client, &host, &token);
-            async move {
-                let observation =
-                    client.agent_apps_installations_authorized(host, entry.id, token).await;
-                CatalogRow { entry, observation }
-            }
-        })
-        .buffered(6)
-        .collect()
-        .await)
 }
 
 pub fn error_label(error: &AgentAppsReadError) -> &'static str {

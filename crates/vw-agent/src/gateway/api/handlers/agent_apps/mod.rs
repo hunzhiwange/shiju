@@ -2,7 +2,6 @@ use axum::Router;
 
 pub(crate) fn router() -> Router {
     let router = Router::new()
-        .merge(read::router())
         .merge(super::external_sessions::router())
         .merge(super::aggregation_omo::router())
         .merge(gateway_mcp::server::global_sync::router())
@@ -23,10 +22,6 @@ pub(crate) fn router() -> Router {
     };
     router
 }
-
-mod read;
-#[cfg(all(test, unix))]
-mod read_tests;
 
 mod access;
 

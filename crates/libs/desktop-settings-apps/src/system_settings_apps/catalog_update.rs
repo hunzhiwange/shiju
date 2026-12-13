@@ -1,44 +1,6 @@
-use super::catalog::{self, CatalogRow};
+use super::catalog::CatalogRow;
 use desktop_apps_ui::AgentAppsContext;
-use vw_api_app_identity::{AppId, AppReadResponse};
-
-pub struct ObservationInput<'a> {
-    pub context: &'a Option<AgentAppsContext>,
-    pub host: &'a str,
-    pub generation: u64,
-    pub loading: &'a mut bool,
-    pub rows: &'a mut [CatalogRow],
-}
-
-pub fn finish_observation(
-    state: ObservationInput<'_>,
-    current: Option<&AgentAppsContext>,
-    context: AgentAppsContext,
-    host: String,
-    generation: u64,
-    id: AppId,
-    result: Result<AppReadResponse, gateway_http::AgentAppsReadError>,
-) -> (bool, Option<String>) {
-    if current != Some(&context)
-        || state.context.as_ref() != Some(&context)
-        || state.host != host
-        || state.generation != generation
-        || !*state.loading
-    {
-        return (false, None);
-    }
-    *state.loading = false;
-    let error = result.as_ref().err().map(|error| catalog::error_label(error).to_owned());
-    if let Some(row) = state.rows.iter_mut().find(|row| row.entry.id == id) {
-        row.observation = result;
-    } else {
-        return (true, None);
-    }
-    if let Some(error) = error {
-        return (true, Some(error));
-    }
-    (true, None)
-}
+use vw_api_app_identity::AppId;
 
 pub fn accepts_local_credentials(
     current: Option<&AgentAppsContext>,
@@ -240,46 +202,5 @@ impl CatalogInput<'_> {
                 Err(error)
             }
         }
-    }
-}
-
-pub struct ObservationRequest {
-    pub generation: u64,
-    pub host: String,
-    pub token: String,
-}
-impl CatalogInput<'_> {
-    pub fn begin_observation(
-        &mut self,
-        context: &AgentAppsContext,
-        id: AppId,
-    ) -> Result<Option<ObservationRequest>, &'static str> {
-        if *self.loading {
-            return Ok(None);
-        }
-        if self.context.as_ref() != Some(context) || self.host.is_empty() {
-            return Err("请先连接应用服务");
-        }
-        if !self.rows.iter().any(|row| row.entry.id == id) {
-            return Ok(None);
-        }
-        *self.generation = self.generation.wrapping_add(1);
-        *self.loading = true;
-        Ok(Some(ObservationRequest {
-            generation: *self.generation,
-            host: self.host.clone(),
-            token: self.token.clone(),
-        }))
-    }
-    pub fn toggle_details(&mut self, id: AppId) {
-        *self.expanded = (*self.expanded != Some(id)).then_some(id);
-    }
-    pub fn unavailable(&mut self) -> &'static str {
-        *self.loading = false;
-        *self.generation = self.generation.wrapping_add(1);
-        self.rows.clear();
-        let label = "网关不可用，请配置连接后重试";
-        *self.error = Some(label.into());
-        label
     }
 }

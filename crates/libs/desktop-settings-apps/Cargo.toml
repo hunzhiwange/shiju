@@ -28,7 +28,6 @@ vw-api-app-identity = { path = "../api-app-identity" }
 vw-api-app-operations = { path = "../api-app-operations" }
 vw-api-task = { path = "../api-task" }
 gateway-http = { path = "../gateway-http" }
-gateway-app-read = { path = "../gateway-app-read" }
 gateway-app-settings = { path = "../gateway-app-settings" }
 local-app-auth = { path = "../local-app-auth" }
 vw-gateway-client = { path = "../../vw-gateway-client" }

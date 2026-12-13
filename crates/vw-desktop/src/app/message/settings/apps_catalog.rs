@@ -1,4 +1,3 @@
-use super::SettingsMessage;
 use crate::app::{App, Message, state::AgentAppsContext};
 use iced::Task;
 
@@ -15,14 +14,6 @@ pub enum AppsCatalogMessage {
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
     HostInput(String),
     TokenInput(String),
-    RefreshObservation(vw_api_app_identity::AppId),
-    ObservationLoaded {
-        context: AgentAppsContext,
-        host: String,
-        generation: u64,
-        id: vw_api_app_identity::AppId,
-        result: Result<vw_api_app_identity::AppReadResponse, gateway_http::AgentAppsReadError>,
-    },
 }
 impl std::fmt::Debug for AppsCatalogMessage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -47,47 +38,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::RefreshAcp => return crate::app::components::third_party_settings::refresh(app),
         AppsCatalogMessage::Navigate(page) => return crate::app::components::third_party_settings::navigate(app, page),
         AppsCatalogMessage::ExternalSessions(event) => return crate::app::components::external_sessions::update(app, event),
-        AppsCatalogMessage::RefreshObservation(id) => {
-            if app.apps_catalog.loading { return Task::none(); }
-            let client = match crate::app::config::gateway_client() {
-                Ok(client) => client,
-                Err(_) => return app.show_localized_toast(crate::app::state::ToastKind::Error, "网关不可用，请重新连接", vec![]),
-            };
-            let context = AgentAppsContext {
-                gateway: client.endpoint().base_url(),
-                tenant: client.endpoint().tenant_scope().clone(),
-                project: app.navigation_tabs.project_path.clone(),
-            };
-            let request = match catalog_input(&mut app.apps_catalog).begin_observation(&context, id) {
-                Ok(Some(request)) => request,
-                Ok(None) => return Task::none(),
-                Err(error) => return app.show_error_toast(error),
-            };
-            let desktop_settings_apps::system_settings_apps::catalog_update::ObservationRequest { generation, host, token } = request;
-            return Task::perform(async move {
-                let client = gateway_app_read::GatewayAppReadClient::new(client.transport().clone());
-                let result = client.agent_apps_installations_authorized(&host, id, &token).await;
-                Message::Settings(SettingsMessage::AppsCatalog(AppsCatalogMessage::ObservationLoaded {
-                    context, host, generation, id, result,
-                }))
-            }, |message| message);
-        }
-        AppsCatalogMessage::ObservationLoaded { context, host, generation, id, result } => {
-            let current = crate::app::config::gateway_client().ok().map(|client| AgentAppsContext {
-                gateway: client.endpoint().base_url(),
-                tenant: client.endpoint().tenant_scope().clone(),
-                project: app.navigation_tabs.project_path.clone(),
-            });
-            let state = &mut app.apps_catalog;
-            let (accepted, error) = desktop_settings_apps::system_settings_apps::catalog_update::finish_observation(
-                desktop_settings_apps::system_settings_apps::catalog_update::ObservationInput {
-                    context: &state.context, host: &state.host, generation: state.generation,
-                    loading: &mut state.loading, rows: &mut state.rows,
-                }, current.as_ref(), context, host, generation, id, result,
-            );
-            if accepted { state.loaded_at = None; }
-            return error.map(|error| app.show_error_toast(error)).unwrap_or_else(Task::none);
-        }
         AppsCatalogMessage::Launch(message) => {
             return crate::app::components::system_settings_apps::launch::update(app, message);
         }

@@ -12,7 +12,6 @@ use vw_api_app_identity::{AppId, AppInstallationId};
 use vw_api_app_operations::AppActionPreviewRequest;
 #[derive(Clone, Debug)]
 pub enum Action {
-    RefreshObservation(AppId),
     PreferencesOpen, LaunchOpen(AppId, AppInstallationId),
     Preview(AppActionPreviewRequest), LifecycleClose, LifecycleConfirm, LifecycleRefresh, LifecycleCancel,
     Download,
@@ -37,7 +36,6 @@ mod presentation_tests;
 pub mod uninstall;
 
 pub mod lifecycle_update;
-pub mod catalog_requests;
 
 #[cfg(test)]
 mod desktop_integration_20_tests;

@@ -65,7 +65,6 @@ ln -sf '{prefix}/lib/node_modules/@openai/codex/cli' '{prefix}/bin/codex'
         std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
         let db = agent_database::GlobalDatabase::for_home(root.path()).unwrap();
         let app = super::lifecycle::router_with_policy(Some(policy.clone()))
-            .merge(super::read::router_with_policy(Some(policy.clone())))
             .merge(super::launch::router_with_terminal(Some(policy.clone()), terminal))
             .layer(axum::Extension(db))
             .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware));
@@ -160,8 +159,8 @@ async fn cc_apps_remote_host_isolation_sdk_install_launch_uninstall_and_cancel()
         assert_eq!(selected.wait(&id).await, TaskStatus::Completed);
         assert!(selected.fixture.root.path().join("prefix/bin/codex").exists());
         assert!(!untouched.fixture.root.path().join("prefix/bin/codex").exists());
-        let installations =
-            gateway_app_read::GatewayAppReadClient::new(gateway_http::GatewayTransport::new(GatewayEndpoint::new("127.0.0.1", selected.port).with_tenant_scope(TenantScope::new("p", "a").unwrap())).unwrap()).agent_apps_installations_authorized("host", AppId::Codex, TOKEN).await.unwrap();
+        let installations = selected.client("a")
+            .native_cli_status_authorized("host", AppId::Codex, TOKEN).await.unwrap();
         let installation_id = installations.installations[0].id.clone();
         let request = LaunchRequest {
             app_id: AppId::Codex,

@@ -98,9 +98,3 @@ pub struct AppCatalogEntry {
     pub cli_command: Option<String>,
     pub runtime_kinds: Vec<AppRuntimeKind>,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppCatalogResponse {
-    pub apps: Vec<AppCatalogEntry>,
-}

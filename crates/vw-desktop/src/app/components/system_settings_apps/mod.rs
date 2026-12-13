@@ -30,7 +30,6 @@ pub(super) fn domain_event(action: desktop_settings_apps::system_settings_apps::
     use desktop_settings_apps::system_settings_apps::Action;
     use crate::app::message::settings::apps_lifecycle::LifecycleMessage;
     let value = match action {
-        Action::RefreshObservation(id) => AppsCatalogMessage::RefreshObservation(id),
         Action::PreferencesOpen => AppsCatalogMessage::Preferences(preferences::PreferencesMessage::Open),
         Action::LaunchOpen(id, installation) => AppsCatalogMessage::Launch(launch::LaunchMessage::Open(id, installation)),
         Action::Preview(request) => AppsCatalogMessage::Lifecycle(LifecycleMessage::Preview(request)),

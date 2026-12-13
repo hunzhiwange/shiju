@@ -316,8 +316,8 @@ pub(crate) fn dynamic_tools_acceptance_router() -> Router {
 async fn cc_apps_production_gateway_routes_preserve_authorization() {
     let initial = state();
     let app = client_router(initial.clone(), Router::new(), Router::new()).with_state(initial);
-    for resource in ["catalog", "installations", "launch-identities"] {
-        let uri = format!("/v1/agent-apps/{resource}?targetHostId=task46&appId=claude");
+    for resource in ["native-cli/claude", "native-cli/codex"] {
+        let uri = format!("/v1/agent-apps/{resource}?targetHostId=task46");
         let request = Request::builder()
             .uri(&uri)
             .header("X-Platform-ID", "task46")
@@ -340,7 +340,7 @@ async fn cc_apps_production_gateway_routes_preserve_authorization() {
     protected.pairing = Arc::new(PairingGuard::new(true, &["task46-test-key".into()]));
     let app = client_router(protected.clone(), Router::new(), Router::new()).with_state(protected);
     let request = Request::builder()
-        .uri("/v1/agent-apps/catalog?targetHostId=task46")
+        .uri("/v1/agent-apps/native-cli/claude?targetHostId=task46")
         .header("X-Platform-ID", "task46")
         .header("X-Company-ID", "task46")
         .body(Body::empty())

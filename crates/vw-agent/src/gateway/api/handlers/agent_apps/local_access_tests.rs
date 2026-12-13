@@ -10,7 +10,7 @@ async fn local_apps_default_router_loads_new_private_grant_without_restart_or_en
             .layer(middleware::from_fn(crate::gateway::middleware::tenant_scope_middleware));
         let request = |_token: &str| {
             Request::builder()
-                .uri("/agent-apps/catalog?targetHostId=desktop-local")
+                .uri("/agent-apps/native-cli/codex?targetHostId=desktop-local")
                 .header("x-platform-id", "p")
                 .header("x-company-id", "c")
                 .body(Body::empty())

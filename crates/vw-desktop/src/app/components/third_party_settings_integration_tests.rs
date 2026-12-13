@@ -158,31 +158,3 @@ fn third_party_task_08_previous_context_response_cannot_replace_current_catalog(
     assert_eq!(app.apps_catalog.generation, generation);
     assert!(app.apps_catalog.loading);
 }
-
-#[test]
-fn third_party_task_08_previous_host_observation_is_ignored() {
-    if !isolated("third_party_task_08_previous_host_observation_is_ignored") { return; }
-    let mut app = fixture();
-    let context = crate::app::state::AgentAppsContext {
-        gateway: "http://isolated.invalid".into(),
-        tenant: vw_api_transport::TenantScope::new("p", "c").unwrap(),
-        project: None,
-    };
-    let state = &mut app.apps_catalog;
-    state.context = Some(context.clone());
-    state.loading = true;
-    let generation = state.generation;
-    let (accepted, error) = desktop_settings_apps::system_settings_apps::catalog_update::finish_observation(
-        desktop_settings_apps::system_settings_apps::catalog_update::ObservationInput {
-            context: &state.context, host: &state.host, generation,
-            loading: &mut state.loading, rows: &mut state.rows,
-        },
-        Some(&context), context.clone(), "旧主机".into(), generation, AppId::Codex,
-        Ok(AppReadResponse { installations: vec![], desktop: None }),
-    );
-    assert!(!accepted);
-    assert!(error.is_none());
-    assert!(state.loading);
-    assert_eq!(state.host, "隔离主机");
-    assert_eq!(state.rows.len(), 3);
-}

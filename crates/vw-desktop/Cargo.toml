@@ -156,7 +156,6 @@ gateway-app-lifecycle = { path = "../libs/gateway-app-lifecycle" }
 build-identity = { path = "../libs/build-identity" }
 vw-api-git = { path = "../libs/api-git" }
 runtime-time = { path = "../libs/runtime-time", features = ["named-time-zones"] }
-gateway-app-read = { path = "../libs/gateway-app-read" }
 config-voice = { path = "../libs/config-voice" }
 vw-api-file = { path = "../libs/api-file" }
 display-format = { path = "../libs/display-format" }

@@ -69,7 +69,7 @@ pub async fn execute_stage_all_via_gateway(
         .git_command(&vw_api_git::GitCommandRequest {
             directory,
             args: vec!["add".to_string(), "--all".to_string()],
-            timeout_secs: Some(30),
+            timeout_secs: None,
         })
         .await?;
     if response.success {

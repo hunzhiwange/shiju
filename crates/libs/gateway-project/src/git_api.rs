@@ -22,16 +22,7 @@ impl GatewayProjectClient {
         &self,
         request: &vw_api_git::GitRemoteRequest,
     ) -> Result<vw_api_git::GitRemoteResponse, String> {
-        let path = "/v1/git/remote";
-        let builder =
-            self.transport.client().post(format!("{}{}", self.transport.endpoint().base_url(), path)).json(request);
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder.timeout(std::time::Duration::from_secs(150));
-        let response = gateway_http::apply_request_context(builder, self.transport.endpoint())
-            .send()
-            .await
-            .map_err(|error| gateway_http::transport_error("POST", self.transport.endpoint(), path, error))?;
-        gateway_http::parse_json_response("POST", self.transport.endpoint(), path, response).await
+        self.transport.post_json("/v1/git/remote", &[], request).await
     }
 
     pub async fn git_commit(

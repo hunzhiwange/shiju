@@ -6,7 +6,8 @@ use axum::routing::post;
 use vw_api_git::{GitCommandRequest, GitCommandResponse};
 
 use gateway_types::ApiError;
-use shell_command::git_std_command;
+use shell_command::git_tokio_command;
+use vw_api_transport::GIT_TIMEOUT_SECS;
 
 pub(crate) fn router<S>() -> Router<S>
 where
@@ -20,12 +21,7 @@ async fn git_command_v1(
 ) -> Result<Json<GitCommandResponse>, ApiError> {
     validate_git_command_request(&body)?;
 
-    let response = tokio::task::spawn_blocking(move || run_git_command_blocking(&body))
-        .await
-        .map_err(|err| ApiError::internal(format!("git command task failed: {err}")))?
-        .map_err(ApiError::bad_request)?;
-
-    Ok(Json(response))
+    run_git_command(&body).await.map(Json)
 }
 
 fn validate_git_command_request(request: &GitCommandRequest) -> Result<(), ApiError> {
@@ -50,12 +46,21 @@ fn validate_git_command_request(request: &GitCommandRequest) -> Result<(), ApiEr
     Ok(())
 }
 
-fn run_git_command_blocking(request: &GitCommandRequest) -> Result<GitCommandResponse, String> {
-    let output = git_std_command()
+async fn run_git_command(request: &GitCommandRequest) -> Result<GitCommandResponse, ApiError> {
+    let seconds = request.timeout_secs.unwrap_or(GIT_TIMEOUT_SECS).min(GIT_TIMEOUT_SECS);
+    let mut command = git_tokio_command();
+    command
         .current_dir(&request.directory)
         .args(&request.args)
-        .output()
-        .map_err(|err| err.to_string())?;
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(seconds), command.output())
+        .await
+        .map_err(|_| ApiError {
+            status: axum::http::StatusCode::REQUEST_TIMEOUT,
+            message: format!("Git command timed out after {seconds} seconds"),
+        })?
+        .map_err(|err| ApiError::bad_request(err.to_string()))?;
 
     Ok(GitCommandResponse {
         success: output.status.success(),

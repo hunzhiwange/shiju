@@ -5,7 +5,7 @@ use vw_api_git::GitRemoteAction;
 #[path = "remote_ssh.rs"]
 mod ssh;
 
-const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
+const NETWORK_TIMEOUT: Duration = Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS);
 
 fn callbacks(
     deadline: Instant,

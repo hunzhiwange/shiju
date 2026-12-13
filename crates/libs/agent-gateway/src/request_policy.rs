@@ -31,6 +31,8 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
         Duration::from_secs(610)
     } else if req.method() == Method::POST && is_task_draft_path(path) {
         Duration::from_secs(TASK_DRAFT_TIMEOUT_SECS)
+    } else if vw_api_transport::is_git_request(req.method().as_str(), path) {
+        Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS)
     } else {
         request_timeout_for_path(path)
     };

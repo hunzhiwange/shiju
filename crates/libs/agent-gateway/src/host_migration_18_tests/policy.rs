@@ -128,6 +128,44 @@ async fn request_timeout_middleware_returns_timeout_after_deadline() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn git_and_worktree_requests_have_a_five_minute_deadline() {
+    let app = Router::new()
+        .fallback(|request: Request<Body>| async move {
+            let wait = request.uri().query().unwrap().parse::<u64>().unwrap();
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            StatusCode::OK
+        })
+        .layer(from_fn(request_timeout_middleware));
+    for (method, path, wait, expected) in [
+        ("POST", "/v1/git/resolve", 299, StatusCode::OK),
+        ("POST", "/v1/git/remote", 299, StatusCode::OK),
+        ("POST", "/v1/git/remote", 301, StatusCode::REQUEST_TIMEOUT),
+        ("POST", "/v1/git/command", 299, StatusCode::OK),
+        ("POST", "/v1/git/commit", 299, StatusCode::OK),
+        ("POST", "/v1/git/merge", 299, StatusCode::OK),
+        ("POST", "/v1/git/repository", 299, StatusCode::OK),
+        ("POST", "/v1/git/history/detail", 299, StatusCode::OK),
+        ("GET", "/v1/projects/p/worktrees", 299, StatusCode::OK),
+        ("POST", "/v1/projects/p/worktrees", 299, StatusCode::OK),
+        ("POST", "/v1/projects/p/worktrees/w/reset", 299, StatusCode::OK),
+        ("DELETE", "/v1/projects/p/git-worktrees/w", 299, StatusCode::OK),
+        ("POST", "/v1/projects/p/managed-worktrees/w/retry-initialization", 299, StatusCode::OK),
+        ("GET", "/v1/git/remote", 31, StatusCode::REQUEST_TIMEOUT),
+        ("POST", "/v1/git/remote/extra", 31, StatusCode::REQUEST_TIMEOUT),
+        ("POST", "/v1/projects/resolve", 31, StatusCode::REQUEST_TIMEOUT),
+        ("GET", "/v1/projects/p/worktrees/w/extra", 31, StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{path}?{wait}"))
+            .body(Body::empty())
+            .unwrap();
+        let status = app.clone().oneshot(request).await.unwrap().status();
+        assert_eq!(status, expected, "{method} {path} after {wait}s");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn task_draft_post_uses_its_own_bounded_deadline() {
     let path = "/v1/agent-scheduler/projects/demo/tasks/draft";
     let sibling = "/v1/agent-scheduler/projects/demo/tasks/tree";

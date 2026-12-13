@@ -10,13 +10,23 @@ use crate::http::{
 };
 
 impl GatewayTransport {
+    fn json_request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let git = vw_api_transport::is_git_request(method.as_str(), path);
+        let request = self.client.request(method, format!("{}{}", self.endpoint.base_url(), path));
+        if git {
+            request.timeout(std::time::Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS))
+        } else {
+            request
+        }
+    }
+
     pub async fn get_json<T: DeserializeOwned>(
         &self,
         path: &str,
         query: &[(String, String)],
     ) -> Result<T, String> {
         log_request::<()>("GET", &self.endpoint, path, query, None);
-        let request = self.client.get(format!("{}{}", self.endpoint.base_url(), path)).query(query);
+        let request = self.json_request(reqwest::Method::GET, path).query(query);
         let response = apply_request_context(request, &self.endpoint)
             .send()
             .await
@@ -31,11 +41,7 @@ impl GatewayTransport {
         body: &B,
     ) -> Result<T, String> {
         log_request("POST", &self.endpoint, path, query, Some(body));
-        let request = self
-            .client
-            .post(format!("{}{}", self.endpoint.base_url(), path))
-            .query(query)
-            .json(body);
+        let request = self.json_request(reqwest::Method::POST, path).query(query).json(body);
         let response = apply_request_context(request, &self.endpoint)
             .send()
             .await
@@ -107,11 +113,7 @@ impl GatewayTransport {
         body: &B,
     ) -> Result<T, String> {
         log_request("DELETE", &self.endpoint, path, query, Some(body));
-        let request = self
-            .client
-            .delete(format!("{}{}", self.endpoint.base_url(), path))
-            .query(query)
-            .json(body);
+        let request = self.json_request(reqwest::Method::DELETE, path).query(query).json(body);
         let response = apply_request_context(request, &self.endpoint)
             .send()
             .await

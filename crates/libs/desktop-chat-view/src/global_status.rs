@@ -231,11 +231,20 @@ fn activity_indicator<'a, Message: Clone + 'static>(
             .into()
     };
 
-    container(indicator)
-        .width(Length::Fixed(slot_size))
-        .height(Length::Fixed(slot_size))
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
+    // Align the visible animation with the composer, excluding SVG whitespace.
+    let inset = (slot_size - icon_size) / 2.0;
+    let x = if is_thinking {
+        -1.0
+    } else if visual.is_animated {
+        -icon_size / 10.0 // One unit of left padding in the spinner's 7 × 10 viewBox.
+    } else {
+        inset
+    };
+    iced::widget::pin(indicator)
+        .width(slot_size)
+        .height(slot_size)
+        .x(x)
+        .y(inset)
         .into()
 }
 

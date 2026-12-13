@@ -37,7 +37,8 @@ async fn thinking_glyph_keeps_fixed_layout_across_frames() {
         let glyph = indicator.children().next().expect("thinking glyph");
         assert_eq!(indicator.bounds().x, row.bounds().x, "frame {frame}");
         assert_eq!(glyph.bounds().size(), Size::new(14.0, 14.0));
-        assert_eq!(glyph.bounds().center(), indicator.bounds().center());
+        assert_eq!(glyph.bounds().x + 1.0, row.bounds().x);
+        assert_eq!(glyph.bounds().center().y, indicator.bounds().center().y);
         let geometry = (indicator.bounds().size(), row.bounds().height);
 
         if let Some(expected) = expected {
@@ -81,6 +82,8 @@ async fn global_status_spinner_rotates_at_text_height() {
             let row = layout.children().next().expect("status row");
             let mut children = row.children();
             let indicator = children.next().expect("spinner slot");
+            let spinner = indicator.children().next().expect("spinner").bounds();
+            assert!((spinner.x + spinner.height / 10.0 - row.bounds().x).abs() < 0.001);
             let detail = children.next().expect("status text").bounds();
             let slot_size = COMPACT_ACTIVITY_SLOT_SIZE;
             assert_eq!(indicator.bounds().size(), Size::new(slot_size, slot_size));

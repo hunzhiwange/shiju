@@ -4,6 +4,43 @@ use iced::advanced::Renderer as _;
 use iced::advanced::renderer::Headless;
 
 #[tokio::test]
+async fn two_line_label_reserves_two_lines_and_ellipsizes_only_overflow() {
+    let renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let limits = layout::Limits::new(Size::ZERO, Size::new(232.0, 100.0));
+    let mut tree = widget::Tree::empty();
+    for (value, truncated) in [
+        ("简短说明".to_owned(), false),
+        ("第一行\nSecond line".to_owned(), false),
+        ("第一行\nSecond line\n第三行".to_owned(), true),
+        ("技能描述 Mixed text ".repeat(12), true),
+        ("long_identifier".repeat(12), true),
+    ] {
+        let mut label = TwoLineLabel::new(value.clone(), 12.0);
+        tree.diff(&label as &dyn Widget<(), Theme, Renderer>);
+        let node = <TwoLineLabel as Widget<(), Theme, Renderer>>::layout(
+            &mut label, &mut tree, &renderer, &limits,
+        );
+        let paragraph = &tree.state.downcast_ref::<State>().paragraph;
+        let buffer = paragraph.buffer();
+        assert_eq!(
+            node.size().height,
+            2.0 * f32::from(text::LineHeight::default().to_absolute(label.size))
+        );
+        assert!(paragraph.min_width() <= node.size().width);
+        assert!(buffer.layout_runs().count() <= 2);
+        let visible = buffer.lines.iter().map(|line| line.text()).collect::<Vec<_>>().join("\n");
+        if truncated {
+            assert_eq!(buffer.layout_runs().count(), 2);
+            assert!(visible.ends_with('…'));
+            assert!(value.starts_with(visible.trim_end_matches('…')));
+        } else {
+            assert_eq!(visible, value);
+        }
+    }
+}
+
+#[tokio::test]
 async fn sidebar_label_renders_multiline_titles_on_one_line_and_ellipsizes_to_fit() {
     let mut renderer =
         <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();

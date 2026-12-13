@@ -1,8 +1,38 @@
 pub use desktop_ui_controls::system_settings_common::{
     settings_text_editor_style as editor_style,
 };
-use iced::widget::Button;
+use desktop_ui_controls::single_line_label::TwoLineLabel;
+use desktop_ui_controls::tooltip::tooltip_dark_style;
+use iced::widget::{Button, container, text, tooltip};
 use crate::message::Event;
+
+pub(crate) fn card_description(description: &str, checked: bool) -> iced::Element<'static, Event> {
+    let alpha = if checked { 0.72 } else { 0.66 };
+    container(TwoLineLabel::new(description.to_owned(), 12.0))
+        .style(move |theme: &Theme| container::Style {
+            text_color: Some(theme.palette().text.scale_alpha(alpha)),
+            ..Default::default()
+        })
+        .into()
+}
+
+pub(crate) fn with_card_tooltip<'a>(
+    card: Button<'a, Event>,
+    description: &'a str,
+) -> iced::Element<'a, Event> {
+    if description.trim().is_empty() {
+        return card.into();
+    }
+    let details = text(description)
+        .size(12)
+        .shaping(text::Shaping::Advanced)
+        .wrapping(text::Wrapping::WordOrGlyph);
+    tooltip(card, container(details).max_width(360), tooltip::Position::Bottom)
+        .gap(6)
+        .padding(10)
+        .style(tooltip_dark_style)
+        .into()
+}
 
 pub(crate) fn configuration_loading(
     i18n: desktop_i18n::I18n,

@@ -157,7 +157,9 @@ fn builtin_tool_cards_are_locked_and_badged() {
     assert_eq!(first_group.children.len(), 2);
     let first_group_cards = &first_group.children[1];
     assert_eq!(first_group_cards.children.len(), 1);
-    let card_content = &first_group_cards.children[0].children[0];
+    let tooltip = &first_group_cards.children[0];
+    assert_eq!(tooltip.children.len(), 2, "locked cards should still show the description");
+    let card_content = &tooltip.children[0].children[0];
     let title_row = &card_content.children[0];
     assert_eq!(title_row.children.len(), 2, "builtin card title should include name + 内置 badge");
 }

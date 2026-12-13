@@ -1,6 +1,6 @@
 use crate::help::{settings_hover_help_label, settings_group_heading_with_help};
 
-use super::shared::is_dark_theme;
+use super::shared::{card_description, is_dark_theme, with_card_tooltip};
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style,
     settings_muted_text_style, settings_panel_style, settings_segment_button_style,
@@ -151,23 +151,23 @@ pub fn tool_group_order() -> [ToolGroup; 7] {
 pub fn tool_preset_meta() -> [ToolPresetMeta; 5] {
     [
         ToolPresetMeta {
-            key: "minimal", label: "最小", description: "只保留只读分析能力。"
+            key: "minimal", label: "最小", description: "只读分析"
         },
         ToolPresetMeta {
             key: "coding",
             label: "编码",
-            description: "启用文件读写、编辑和命令执行。",
+            description: "文件读写与命令执行",
         },
         ToolPresetMeta {
             key: "research",
             label: "研究",
-            description: "补齐浏览器、联网和页面取证。",
+            description: "网页浏览与搜索",
         },
         ToolPresetMeta {
-            key: "collab", label: "协作", description: "补齐委托和调度。"
+            key: "collab", label: "协作", description: "委托与调度"
         },
         ToolPresetMeta {
-            key: "full", label: "全部", description: "启用当前可见的全部工具。"
+            key: "full", label: "全部", description: "全部可见工具"
         },
     ]
 }
@@ -722,19 +722,12 @@ pub fn view<'a>(
                                 .into()
                         };
 
+                        let description = tr(input.locale, meta.description);
                         let mut card =
                             button(
                                 column![
                                     title,
-                                    text(tr(input.locale, meta.description)).size(12).style(
-                                        move |theme: &Theme| {
-                                            iced::widget::text::Style {
-                                                color: Some(theme.palette().text.scale_alpha(
-                                                    if checked { 0.72 } else { 0.66 },
-                                                )),
-                                            }
-                                        }
-                                    ),
+                                    card_description(description, checked),
                                     text(tool_id.clone()).size(11).style(move |theme: &Theme| {
                                         iced::widget::text::Style {
                                             color: Some(
@@ -762,7 +755,7 @@ pub fn view<'a>(
                             card = card.on_press(message);
                         }
 
-                        card.into()
+                        with_card_tooltip(card, description)
                     })
                     .collect::<Vec<Element<'_, Message>>>();
 
@@ -826,7 +819,8 @@ pub fn view<'a>(
                         ]
                         .spacing(4),
                     )
-                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .padding([8, 10])
                     .style(rounded_action_btn_style);
 
                     let button = if is_useful {
@@ -843,8 +837,8 @@ pub fn view<'a>(
                     button.into()
                 })
                 .collect::<Vec<Element<'_, Message>>>())
-            .spacing(10)
-            .wrap();
+            .width(Length::Fill)
+            .spacing(8);
 
             column![
                 tabs_row,

@@ -55,7 +55,11 @@ fn desktop_gettext_area_6_remaining_sections_have_catalog_entries() {
     for source in [
         "智能体配置",
         "技能访问策略",
-        "只保留只读分析能力。",
+        "只读分析",
+        "文件读写与命令执行",
+        "网页浏览与搜索",
+        "委托与调度",
+        "全部可见工具",
         "群聊回复模式",
         "全部消息",
         "飞书实例 %s",

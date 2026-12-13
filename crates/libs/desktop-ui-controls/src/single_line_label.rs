@@ -5,8 +5,11 @@ use iced::{Color, Element, Font, Length, Pixels, Rectangle, Renderer, Size, Them
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
+pub type SingleLineLabel = EllipsizedLabel<1>;
+pub type TwoLineLabel = EllipsizedLabel<2>;
+
 #[derive(Clone)]
-pub struct SingleLineLabel {
+pub struct EllipsizedLabel<const LINES: usize> {
     value: String,
     size: Pixels,
     font: Option<Font>,
@@ -16,11 +19,11 @@ pub struct SingleLineLabel {
     selection: Option<(Selection, FragmentId)>,
 }
 
-impl SingleLineLabel {
+impl<const LINES: usize> EllipsizedLabel<LINES> {
     pub fn new(value: String, size: f32) -> Self {
         const LINE_BREAKS: [char; 7] =
             ['\n', '\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'];
-        let value = if value.contains(LINE_BREAKS) {
+        let value = if LINES == 1 && value.contains(LINE_BREAKS) {
             value.replace("\r\n", " ").replace(LINE_BREAKS, " ")
         } else {
             value
@@ -71,9 +74,9 @@ struct State {
     geometry: Option<Geometry>,
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
+impl<Message, const LINES: usize> Widget<Message, Theme, Renderer> for EllipsizedLabel<LINES> {
     fn tag(&self) -> widget::tree::Tag {
-        widget::tree::Tag::of::<State>()
+        widget::tree::Tag::of::<Self>()
     }
 
     fn state(&self) -> widget::tree::State {
@@ -100,7 +103,7 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
         let width = limits.max().width;
         let size = self.size;
         let line_height = text::LineHeight::default();
-        let height = f32::from(line_height.to_absolute(size));
+        let height = f32::from(line_height.to_absolute(size)) * LINES as f32;
         let state = tree.state.downcast_mut::<State>();
         let font = self.font.unwrap_or_else(|| renderer.default_font());
         if state.width != width
@@ -109,25 +112,34 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
             || state.label != self.value
             || state.geometry.is_some() != self.selection.is_some()
         {
+            // Measure past the last visible line so overflow is detectable.
+            let (bounds, wrapping) = if LINES == 1 {
+                (Size::new(f32::INFINITY, height), text::Wrapping::None)
+            } else {
+                (Size::new(width, f32::INFINITY), text::Wrapping::WordOrGlyph)
+            };
             let format = text::Text {
                 content: self.value.as_str(),
-                bounds: Size::new(f32::INFINITY, height),
+                bounds,
                 size,
                 line_height,
                 font,
                 align_x: text::Alignment::Left,
                 align_y: alignment::Vertical::Top,
                 shaping: text::Shaping::Advanced,
-                wrapping: text::Wrapping::None,
+                wrapping,
+            };
+            let fits = |paragraph: &Paragraph| {
+                paragraph.min_width() <= width && (LINES == 1 || paragraph.min_height() <= height)
             };
             let full = Paragraph::with_text(format);
             let mut visible = std::borrow::Cow::Borrowed(self.value.as_str());
-            state.paragraph = if full.min_width() <= width {
+            state.paragraph = if fits(&full) {
                 full
             } else {
                 let cuts: Vec<_> = self.value.char_indices().map(|(index, _)| index).collect();
                 let mut shortest = Paragraph::with_text(format.with_content("…"));
-                if shortest.min_width() > width {
+                if !fits(&shortest) {
                     visible = "".into();
                     shortest = Paragraph::default();
                 } else {
@@ -139,7 +151,7 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
                         let candidate = format!("{}…", &self.value[..cuts[mid]]);
                         let paragraph =
                             Paragraph::with_text(format.with_content(candidate.as_str()));
-                        if paragraph.min_width() <= width {
+                        if fits(&paragraph) {
                             shortest = paragraph;
                             visible = candidate.into();
                             low = mid + 1;
@@ -245,8 +257,8 @@ impl<Message> Widget<Message, Theme, Renderer> for SingleLineLabel {
     }
 }
 
-impl<Message> From<SingleLineLabel> for Element<'_, Message> {
-    fn from(label: SingleLineLabel) -> Self {
+impl<Message, const LINES: usize> From<EllipsizedLabel<LINES>> for Element<'_, Message> {
+    fn from(label: EllipsizedLabel<LINES>) -> Self {
         Self::new(label)
     }
 }

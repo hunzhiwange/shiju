@@ -108,6 +108,25 @@ fn project_context_directory_prefers_worktree_then_sandbox() {
     assert_eq!(error.message, "project directory missing");
 }
 
+#[tokio::test]
+async fn git_checkout_context_checks_the_root_without_loading_project_details() {
+    let host = crate::ProjectHost {
+        session_count: |_| panic!("git resolution must not count sessions"),
+        ..project_host()
+    };
+    let mut info = project_info("p", "/repo/main".into(), vec![]);
+    info.vcs = Some(project::Vcs::Git);
+    let context = git_checkout_context(host, &info, "/repo/main/").await.unwrap();
+    assert_eq!(context.project_id.0, "p");
+    assert!(context.worktree_id.is_none());
+
+    info.vcs = None;
+    for path in ["repo/main", "/repo/main/subdir", "/other"] {
+        let error = git_checkout_context(host, &info, path).await.unwrap_err();
+        assert_eq!(error.status, axum::http::StatusCode::NOT_FOUND);
+    }
+}
+
 #[test]
 fn project_scope_rejects_blank_project_id() {
     let error = project_scope(project::default_tenant_scope(), " \t ".to_string())

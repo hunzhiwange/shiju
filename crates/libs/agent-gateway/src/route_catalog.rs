@@ -177,6 +177,7 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("POST", "/v1/files/copy", "copy file"),
         client_route("POST", "/v1/files/duplicate", "duplicate file"),
         client_route("POST", "/v1/files/delete", "delete files"),
+        client_route("POST", "/v1/git/resolve", "resolve git checkout"),
         client_route("POST", "/v1/git/commit", "git commit"),
         client_route("POST", "/v1/git/command", "git command"),
         client_route("POST", "/v1/git/merge", "git merge"),

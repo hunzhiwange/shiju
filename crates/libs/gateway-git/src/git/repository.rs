@@ -55,11 +55,11 @@ async fn sync_remote(
 ) -> Result<Json<GitRemoteResponse>, ApiError> {
     let directory =
         super::resolve_git_directory(&host, &body.project_id.0, body.worktree_id.as_ref()).await?;
-    tokio::task::spawn_blocking(move || remote::sync(&directory, body.action))
+    let tracking = tokio::task::spawn_blocking(move || remote::sync(&directory, body.action))
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?
         .map_err(ApiError::bad_request)?;
-    Ok(Json(GitRemoteResponse { ok: true }))
+    Ok(Json(GitRemoteResponse { ok: true, tracking }))
 }
 
 #[cfg(test)]

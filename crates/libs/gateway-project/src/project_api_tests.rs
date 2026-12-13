@@ -108,6 +108,26 @@ async fn project_list_omits_absent_query_fields() {
 }
 
 #[tokio::test]
+async fn git_resolve_returns_checkout_ids_without_loading_project_details() {
+    let server = test_support::server(vec![
+        (200, json!({"project_id":"proj_1"})),
+        (200, json!({"project_id":"proj_1","worktree_id":"wt_1"})),
+    ]);
+    let client = server.client();
+    let main = client.git_resolve(&tenant_scope(), "/repo").await.unwrap();
+    assert_eq!(main.project_id.0, "proj_1");
+    assert!(main.worktree_id.is_none());
+    let request = server.take_request();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/git/resolve");
+    assert_eq!(request.body, json!({"directory":"/repo","create_if_missing":true}));
+    let linked = client.git_resolve(&tenant_scope(), "/linked").await.unwrap();
+    assert_eq!(linked.worktree_id.unwrap().0, "wt_1");
+    assert_eq!(server.take_request().path, "/v1/git/resolve");
+    server.join();
+}
+
+#[tokio::test]
 async fn project_resolve_posts_request_body() {
     let server = test_support::server(vec![(200, json!({"project": project_json()}))]);
 

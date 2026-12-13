@@ -146,11 +146,15 @@ impl Workbench {
     }
 
     pub(crate) fn client(&self) -> Result<GatewayClient, String> {
-        let endpoint = self.endpoint.clone().ok_or_else(|| "网关连接不可用".to_owned())?;
-        if !same_endpoint(&endpoint, &crate::app::config::gateway_client_endpoint()) {
+        GatewayClient::new(self.checked_endpoint()?.clone())
+    }
+
+    fn checked_endpoint(&self) -> Result<&GatewayEndpoint, String> {
+        let endpoint = self.endpoint.as_ref().ok_or_else(|| "网关连接不可用".to_owned())?;
+        if !same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint()) {
             return Err("网关已切换，请刷新项目列表".into());
         }
-        GatewayClient::new(endpoint)
+        Ok(endpoint)
     }
 
     fn local(&self) -> bool {
@@ -718,7 +722,7 @@ fn update_git(app: &mut App, event: GitMessage) -> Task<Message> {
             if state.busy() {
                 return Task::none();
             }
-            if let Err(error) = state.client() {
+            if let Err(error) = state.checked_endpoint() {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
                     "Git 操作失败：%s",

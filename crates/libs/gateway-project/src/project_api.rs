@@ -64,6 +64,17 @@ impl GatewayProjectClient {
         self.transport.post_json("/v1/projects/resolve", &[], request).await
     }
 
+    pub async fn git_resolve(
+        &self,
+        scope: &TenantScopeDto,
+        directory: &str,
+    ) -> Result<vw_api_git::GitRepositoryContext, String> {
+        self.ensure_tenant_scope(scope)?;
+        let request =
+            ResolveProjectRequest { directory: directory.to_owned(), create_if_missing: true };
+        self.transport.post_json("/v1/git/resolve", &[], &request).await
+    }
+
     pub async fn project_resolve_workspace(
         &self,
         scope: &TenantScopeDto,

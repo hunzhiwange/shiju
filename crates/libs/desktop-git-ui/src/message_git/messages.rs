@@ -37,7 +37,7 @@ pub enum GitMessage {
     RemoteFinished {
         path: String,
         action: crate::git_panel::repository_ops::RemoteAction,
-        result: Result<(), desktop_i18n::workflow::Feedback>,
+        result: Result<Option<vw_api_git::GitTrackingStatus>, desktop_i18n::workflow::Feedback>,
     },
     RefreshGitPanelData,
 

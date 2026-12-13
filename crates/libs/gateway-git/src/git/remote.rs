@@ -1,17 +1,17 @@
 use git2::{Cred, CredentialType, FetchOptions, PushOptions, RemoteCallbacks, Repository};
 use std::time::{Duration, Instant};
-use vw_api_git::GitRemoteAction;
+use vw_api_git::{GitRemoteAction, GitTrackingStatus};
 
 #[path = "remote_ssh.rs"]
 mod ssh;
 
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS);
 
-fn callbacks(
+fn callbacks<'a>(
     deadline: Instant,
     config: git2::Config,
     mut ssh: ssh::Credentials,
-) -> RemoteCallbacks<'static> {
+) -> RemoteCallbacks<'a> {
     let mut callbacks = RemoteCallbacks::new();
     let mut attempts = 0;
     callbacks.credentials(move |url, username, allowed| {
@@ -40,12 +40,6 @@ fn callbacks(
     });
     callbacks.transfer_progress(move |_| Instant::now() <= deadline);
     callbacks.sideband_progress(move |_| Instant::now() <= deadline);
-    callbacks.push_negotiation(move |_| {
-        if Instant::now() > deadline {
-            return Err(git2::Error::from_str("Git transfer timed out"));
-        }
-        Ok(())
-    });
     callbacks.push_update_reference(|_, rejection| match rejection {
         Some(reason) => Err(git2::Error::from_str(reason)),
         None => Ok(()),
@@ -53,14 +47,19 @@ fn callbacks(
     callbacks
 }
 
-pub(super) fn sync(path: &str, action: GitRemoteAction) -> Result<(), String> {
+pub(super) fn sync(
+    path: &str,
+    action: GitRemoteAction,
+) -> Result<Option<GitTrackingStatus>, String> {
     sync_inner(path, action).map_err(|error| error.to_string())
 }
 
-fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
+fn sync_inner(
+    path: &str,
+    action: GitRemoteAction,
+) -> Result<Option<GitTrackingStatus>, git2::Error> {
     let repo = Repository::open(path)?;
-    let snapshot =
-        super::history::snapshot(path, 0).map_err(|error| git2::Error::from_str(&error))?;
+    let snapshot = super::history::read_snapshot(&repo, 0)?;
     let name = snapshot
         .remote
         .as_deref()
@@ -107,10 +106,38 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
                 .remote_branch
                 .as_deref()
                 .ok_or_else(|| git2::Error::from_str("未配置远端分支"))?;
-            let mut options = PushOptions::new();
-            options.remote_callbacks(callbacks(deadline, repo.config()?, credentials));
-            remote
-                .push(&[format!("refs/heads/{branch}:refs/heads/{target}")], Some(&mut options))?;
+            let refspec = format!("refs/heads/{branch}:refs/heads/{target}");
+            let started = Instant::now();
+            let mut negotiated_ms = None;
+            let mut first_progress_ms = None;
+            let mut bytes_sent = 0;
+            let result = {
+                let mut callbacks = callbacks(deadline, repo.config()?, credentials);
+                callbacks.push_negotiation(|_| {
+                    negotiated_ms = Some(started.elapsed().as_millis() as u64);
+                    if Instant::now() > deadline {
+                        return Err(git2::Error::from_str("Git transfer timed out"));
+                    }
+                    Ok(())
+                });
+                callbacks.push_transfer_progress(|_, _, bytes| {
+                    first_progress_ms.get_or_insert_with(|| started.elapsed().as_millis() as u64);
+                    bytes_sent = bytes;
+                });
+                let mut options = PushOptions::new();
+                // Zero lets libgit2 choose the pack worker count from available CPUs.
+                options.packbuilder_parallelism(0).remote_callbacks(callbacks);
+                remote.push(&[refspec], Some(&mut options))
+            };
+            tracing::info!(
+                negotiated_ms,
+                first_progress_ms,
+                bytes_sent,
+                total_ms = started.elapsed().as_millis() as u64,
+                success = result.is_ok(),
+                "Git push finished"
+            );
+            result?;
             if !snapshot.upstream {
                 let mut config = Repository::open(path)?.config()?;
                 config.set_str(&format!("branch.{branch}.remote"), name)?;
@@ -140,7 +167,7 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
             )?;
             let new = repo.find_reference(&tracking)?.peel_to_commit()?.id();
             if new == old || repo.graph_descendant_of(old, new)? {
-                return Ok(());
+                return Ok(tracking_status(&repo));
             }
             if !repo.graph_descendant_of(new, old)? {
                 return Err(git2::Error::from_str(
@@ -160,9 +187,22 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
             checkout.safe();
             repo.checkout_tree(tree.as_object(), Some(&mut checkout))?;
             transaction.commit()?;
+            return Ok(None);
         }
     }
-    Ok(())
+    Ok(tracking_status(&repo))
+}
+
+// A failed status read must not turn a completed push into a failed operation.
+fn tracking_status(repo: &Repository) -> Option<GitTrackingStatus> {
+    let head = repo.head().ok()?;
+    if !head.is_branch() {
+        return None;
+    }
+    let branch = head.shorthand().ok()?;
+    let local = head.target()?;
+    let ahead_behind = super::history::ahead_behind(repo, branch, local).ok()??;
+    Some(GitTrackingStatus { branch: branch.to_owned(), head_sha: local.to_string(), ahead_behind })
 }
 
 fn ensure_clean(repo: &Repository) -> Result<(), git2::Error> {

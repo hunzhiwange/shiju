@@ -4,11 +4,15 @@ use vw_api_git::{
 };
 
 pub(super) fn snapshot(path: &str, limit: usize) -> Result<RepositorySnapshot, String> {
-    snapshot_inner(path, limit).map_err(|error| error.to_string())
+    git2::Repository::open(path)
+        .and_then(|repo| read_snapshot(&repo, limit))
+        .map_err(|error| error.to_string())
 }
 
-fn snapshot_inner(path: &str, limit: usize) -> Result<RepositorySnapshot, git2::Error> {
-    let repo = git2::Repository::open(path)?;
+pub(super) fn read_snapshot(
+    repo: &git2::Repository,
+    limit: usize,
+) -> Result<RepositorySnapshot, git2::Error> {
     let remotes = repo.remotes()?;
     let names = remotes.iter().collect::<Result<Vec<_>, _>>()?;
     let remote = if names.contains(&Some("origin")) {
@@ -45,11 +49,10 @@ fn snapshot_inner(path: &str, limit: usize) -> Result<RepositorySnapshot, git2::
                 result.remote = Some(remote.clone());
                 result.remote_branch = Some(target.to_owned());
                 result.upstream = true;
-                let local = repo.find_branch(branch, git2::BranchType::Local)?;
-                if let Ok(upstream) = local.upstream()
-                    && let (Some(local), Some(upstream)) = (head.target(), upstream.get().target())
+                if limit > 0
+                    && let Some(local) = head.target()
                 {
-                    result.ahead_behind = Some(repo.graph_ahead_behind(local, upstream)?);
+                    result.ahead_behind = ahead_behind(repo, branch, local)?;
                 }
             } else if remote.is_none() && merge.is_none() {
                 result.remote_branch = result.branch.clone();
@@ -61,23 +64,48 @@ fn snapshot_inner(path: &str, limit: usize) -> Result<RepositorySnapshot, git2::
     if limit == 0 {
         return Ok(result);
     }
+    if limit == 1 {
+        let commit = head.peel_to_commit()?;
+        result.has_more = commit.parent_count() > 0;
+        result.commits.push(history_commit(&commit)?);
+        return Ok(result);
+    }
     let mut walk = repo.revwalk()?;
     walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)?;
     walk.push_head()?;
     for oid in walk.take(limit + 1) {
-        let commit = repo.find_commit(oid?)?;
+        let oid = oid?;
         if result.commits.len() == limit {
             result.has_more = true;
             break;
         }
-        result.commits.push(HistoryCommit {
-            sha: commit.id().to_string(),
-            summary: commit.summary()?.unwrap_or("（无标题）").into(),
-            author: commit.author().name().unwrap_or("?").into(),
-            time: commit.time().seconds(),
-        });
+        result.commits.push(history_commit(&repo.find_commit(oid)?)?);
     }
     Ok(result)
+}
+
+fn history_commit(commit: &git2::Commit<'_>) -> Result<HistoryCommit, git2::Error> {
+    Ok(HistoryCommit {
+        sha: commit.id().to_string(),
+        summary: commit.summary()?.unwrap_or("（无标题）").into(),
+        author: commit.author().name().unwrap_or("?").into(),
+        time: commit.time().seconds(),
+    })
+}
+
+pub(super) fn ahead_behind(
+    repo: &git2::Repository,
+    branch: &str,
+    local: git2::Oid,
+) -> Result<Option<(usize, usize)>, git2::Error> {
+    let branch = repo.find_branch(branch, git2::BranchType::Local)?;
+    let Some(upstream) = branch.upstream().ok().and_then(|b| b.get().target()) else {
+        return Ok(None);
+    };
+    if local == upstream {
+        return Ok(Some((0, 0)));
+    }
+    repo.graph_ahead_behind(local, upstream).map(Some)
 }
 
 pub(super) fn detail(path: &str, sha: &str) -> Result<HistoryDetail, String> {

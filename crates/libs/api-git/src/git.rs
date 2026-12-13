@@ -180,6 +180,13 @@ pub struct GitMergeResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GitRepositoryContext {
+    pub project_id: ProjectId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<WorktreeId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitRepositoryRequest {
     pub project_id: ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -250,6 +257,15 @@ pub enum GitRemoteAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GitTrackingStatus {
+    pub branch: String,
+    pub head_sha: String,
+    pub ahead_behind: (usize, usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitRemoteResponse {
     pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<GitTrackingStatus>,
 }

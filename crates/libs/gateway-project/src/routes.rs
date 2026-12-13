@@ -37,6 +37,7 @@ where
     Router::new()
         .route("/projects", get(project_list_v1))
         .route("/projects/resolve", post(project_resolve_v1))
+        .route("/git/resolve", post(git_resolve_v1))
         .route("/projects/register-work-project", post(project_register_work_project_v1))
         .route("/projects/resolve-workspace", post(project_resolve_workspace_v1))
         .route("/projects/{project_id}", get(project_get_v1).patch(project_update_v1))
@@ -355,6 +356,36 @@ pub async fn project_resolve_v1(
 ) -> Result<Json<ResolveProjectResponse>, ApiError> {
     let info = resolve_project(&tenant, body, None).await?;
     resolved_project(info, host).await
+}
+
+async fn git_resolve_v1(
+    Extension(host): Extension<ProjectHost>,
+    Extension(tenant): Extension<TenantScope>,
+    Json(body): Json<ResolveProjectRequest>,
+) -> Result<Json<vw_api_git::GitRepositoryContext>, ApiError> {
+    let directory = body.directory.clone();
+    let info = resolve_project(&tenant, body, None).await?;
+    git_checkout_context(host, &info, &directory).await.map(Json)
+}
+
+pub(crate) async fn git_checkout_context(
+    host: ProjectHost,
+    info: &project::Info,
+    directory: &str,
+) -> Result<vw_api_git::GitRepositoryContext, ApiError> {
+    let normalize = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_owned();
+    let requested = normalize(directory);
+    let worktree_id = if requested == normalize(&project_context_directory(info)?) {
+        None
+    } else {
+        let matched = worktree_list_for_project(info, host)
+            .await?
+            .into_iter()
+            .find(|path| normalize(path) == requested)
+            .ok_or_else(|| ApiError::not_found("worktree not found"))?;
+        Some(vw_api_transport::WorktreeId(worktree_id_from_directory(&matched)))
+    };
+    Ok(vw_api_git::GitRepositoryContext { project_id: info.id.as_str().into(), worktree_id })
 }
 
 async fn project_register_work_project_v1(

@@ -57,7 +57,6 @@ pub(crate) use agent_apps::AppsCatalogState;
 
 pub(crate) mod app_providers;
 
-pub(crate) mod project_profiles;
 
 #[cfg(test)]
 pub(crate) use account::AccountOperation;

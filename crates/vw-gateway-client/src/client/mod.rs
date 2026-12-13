@@ -48,7 +48,6 @@ mod mcp_api;
 mod operations_api;
 mod permission_api;
 mod project_api;
-pub mod project_profile_api;
 mod provider_api;
 mod pty_api;
 mod question_api;

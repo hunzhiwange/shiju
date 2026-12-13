@@ -3,14 +3,12 @@ use crate::AgentAppsContext;
 #[derive(Clone)]
 pub struct AppsCatalogState<
     ExternalSessions,
-    ProjectProfiles,
     Launch,
     Preferences,
     Lifecycle,
     Row
 > {
     pub external_sessions: ExternalSessions,
-    pub project_profiles: ProjectProfiles,
     pub launch: Launch,
     pub preferences: Preferences,
     pub lifecycle: Lifecycle,
@@ -30,14 +28,12 @@ pub struct AppsCatalogState<
 }
 impl<
     ExternalSessions,
-    ProjectProfiles,
     Launch,
     Preferences,
     Lifecycle,
     Row
 > std::fmt::Debug for AppsCatalogState<
     ExternalSessions,
-    ProjectProfiles,
     Launch,
     Preferences,
     Lifecycle,
@@ -49,14 +45,12 @@ impl<
 }
 impl<
     ExternalSessions: Default,
-    ProjectProfiles: Default,
     Launch: Default,
     Preferences: Default,
     Lifecycle: Default,
     Row
 > Default for AppsCatalogState<
     ExternalSessions,
-    ProjectProfiles,
     Launch,
     Preferences,
     Lifecycle,
@@ -64,7 +58,6 @@ impl<
 > {
     fn default() -> Self { Self {
         external_sessions: Default::default(),
-        project_profiles: Default::default(),
         launch: Default::default(),
         preferences: Default::default(),
         lifecycle: Default::default(),

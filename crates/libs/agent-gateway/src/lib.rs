@@ -46,7 +46,6 @@ pub mod channel_runtime;
 pub mod api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod approval_state;
-pub mod agent_apps;
 pub mod agent_apps_diagnostic_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;

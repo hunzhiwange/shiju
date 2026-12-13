@@ -487,7 +487,6 @@ dependencies = [
  "vw-api-app-identity",
  "vw-api-apps-usage",
  "vw-api-mcp-management",
- "vw-api-project-profiles",
  "vw-api-transport",
 ]
 
@@ -824,7 +823,6 @@ dependencies = [
  "gateway-misc",
  "gateway-pairing",
  "gateway-permission",
- "gateway-project",
  "gateway-status",
  "gateway-task",
  "gateway-tools",
@@ -874,7 +872,6 @@ dependencies = [
  "vw-api-file",
  "vw-api-media",
  "vw-api-model-catalog",
- "vw-api-project-profiles",
  "vw-api-tools",
  "vw-api-transport",
 ]
@@ -2176,19 +2173,6 @@ dependencies = [
  "app-lifecycle",
  "app-uninstall",
  "app-versions",
-]
-
-[[package]]
-name = "app-project-profiles"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "app-provider-validation",
- "uuid",
- "vw-api-app-provider-environment",
- "vw-api-mcp-management",
- "vw-api-project-profiles",
- "vw-api-transport",
 ]
 
 [[package]]
@@ -7198,7 +7182,6 @@ dependencies = [
  "file-index",
  "gateway-files",
  "gateway-project",
- "gateway-project-profile",
  "gateway-session",
  "hex",
  "iced",
@@ -7218,10 +7201,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "unicode-width",
- "vw-api-app-identity",
  "vw-api-file",
  "vw-api-project",
- "vw-api-project-profiles",
  "vw-api-transport",
  "vw-api-worktree",
  "vw-gateway-client",
@@ -9074,9 +9055,6 @@ dependencies = [
  "agent-files",
  "agent-project",
  "anyhow",
- "app-operations",
- "app-project-profiles",
- "app-settings-store",
  "axum",
  "base64 0.23.1",
  "gateway-endpoint",
@@ -9084,33 +9062,15 @@ dependencies = [
  "gateway-types",
  "git-discovery",
  "git2",
- "runtime-time",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "uuid",
- "vw-agent-apps",
- "vw-api-app-provider-environment",
  "vw-api-git",
  "vw-api-project",
- "vw-api-project-profiles",
  "vw-api-transport",
  "vw-api-worktree",
  "worktree-core",
-]
-
-[[package]]
-name = "gateway-project-profile"
-version = "0.7.10"
-dependencies = [
- "gateway-http",
- "gateway-project",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "vw-api-project-profiles",
- "vw-api-transport",
 ]
 
 [[package]]
@@ -19906,7 +19866,6 @@ dependencies = [
  "vw-api-mcp-management",
  "vw-api-model-catalog",
  "vw-api-project",
- "vw-api-project-profiles",
  "vw-api-session",
  "vw-api-task",
  "vw-api-task-lifecycle",
@@ -19947,7 +19906,6 @@ dependencies = [
  "app-model-discovery",
  "app-models",
  "app-operations",
- "app-project-profiles",
  "app-providers",
  "app-session-claude",
  "app-session-codex",
@@ -20243,15 +20201,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vw-api-project-profiles"
-version = "0.7.10"
-dependencies = [
- "serde",
- "serde_json",
- "vw-api-app-identity",
-]
-
-[[package]]
 name = "vw-api-provider"
 version = "0.7.10"
 dependencies = [
@@ -20366,7 +20315,6 @@ dependencies = [
  "vw-api-mcp-network",
  "vw-api-model-catalog",
  "vw-api-project",
- "vw-api-project-profiles",
  "vw-api-provider",
  "vw-api-question",
  "vw-api-session",
@@ -20592,7 +20540,6 @@ dependencies = [
  "gateway-model-catalog",
  "gateway-model-provider",
  "gateway-project",
- "gateway-project-profile",
  "gateway-scheduler",
  "gateway-session",
  "gateway-shiju-account",
@@ -20709,7 +20656,6 @@ dependencies = [
  "vw-api-mcp-network",
  "vw-api-model-catalog",
  "vw-api-project",
- "vw-api-project-profiles",
  "vw-api-session",
  "vw-api-task",
  "vw-api-task-lifecycle",
@@ -20764,7 +20710,6 @@ dependencies = [
  "gateway-model-catalog",
  "gateway-model-provider",
  "gateway-project",
- "gateway-project-profile",
  "gateway-pty",
  "gateway-scheduler",
  "gateway-session",
@@ -20815,7 +20760,6 @@ dependencies = [
  "vw-api-media",
  "vw-api-model-catalog",
  "vw-api-project",
- "vw-api-project-profiles",
  "vw-api-session",
  "vw-api-task",
  "vw-api-task-lifecycle",

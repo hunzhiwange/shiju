@@ -1,5 +1,4 @@
 mod agent;
-pub(crate) mod agent_apps;
 pub mod agent_apps_diagnostic_executors;
 pub use agent_gateway::agent_apps_diagnostic_jobs as agent_apps_diagnostic_jobs;
 pub mod api;

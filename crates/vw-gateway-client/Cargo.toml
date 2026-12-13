@@ -36,7 +36,6 @@ gateway-aggregation-omo = { path = "../libs/gateway-aggregation-omo" }
 gateway-usage-read = { path = "../libs/gateway-usage-read" }
 gateway-usage-scan = { path = "../libs/gateway-usage-scan" }
 gateway-usage-price = { path = "../libs/gateway-usage-price" }
-vw-api-project-profiles = { path = "../libs/api-project-profiles" }
 gateway-app-usage = { path = "../libs/gateway-app-usage" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 gateway-external-session = { path = "../libs/gateway-external-session" }
@@ -78,7 +77,6 @@ todo-types = { path = "../libs/todo-types" }
 gateway-session = { path = "../libs/gateway-session" }
 question-types = { path = "../libs/question-types" }
 vw-api-session = { path = "../libs/api-session" }
-gateway-project-profile = { path = "../libs/gateway-project-profile" }
 vw-api-todo = { path = "../libs/api-todo" }
 gateway-files = { path = "../libs/gateway-files" }
 vw-api-acp-model = { path = "../libs/api-acp-model" }

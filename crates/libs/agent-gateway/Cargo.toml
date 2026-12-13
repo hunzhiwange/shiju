@@ -85,13 +85,11 @@ base64 = "0.22"
 channel-types = { path = "../channel-types" }
 gateway-task = { path = "../gateway-task" }
 app-diagnostics-runtime = { path = "../app-diagnostics-runtime" }
-gateway-project = { path = "../gateway-project" }
 agent-database = { path = "../agent-database" }
 app-operations = { path = "../app-operations" }
 vw-api-media = { path = "../api-media" }
 rusqlite = { workspace = true, features = ["bundled"] }
 vw-api-transport = { path = "../api-transport" }
-vw-api-project-profiles = { path = "../api-project-profiles" }
 vw-api-app-provider-environment = { path = "../api-app-provider-environment" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

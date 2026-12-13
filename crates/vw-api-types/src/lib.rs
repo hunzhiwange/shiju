@@ -19,7 +19,6 @@ pub mod mcp;
 pub mod mcp_app_network;
 pub mod mcp_management;
 pub mod project;
-pub mod project_profiles;
 pub mod provider;
 pub mod question;
 pub mod session;

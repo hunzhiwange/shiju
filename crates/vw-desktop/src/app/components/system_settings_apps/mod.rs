@@ -1,5 +1,4 @@
 pub(crate) mod catalog;
-pub(super) mod details;
 pub(crate) mod lifecycle;
 pub(crate) mod local;
 mod presentation;

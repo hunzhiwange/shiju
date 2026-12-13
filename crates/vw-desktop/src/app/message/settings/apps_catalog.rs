@@ -10,7 +10,6 @@ pub enum AppsCatalogMessage {
     RefreshAcp,
     Navigate(desktop_ui_controls::settings_navigation::ThirdPartyPage),
     ExternalSessions(crate::app::components::external_sessions::Event),
-    ProjectProfiles(crate::app::message::project_profiles::Event),
     Launch(crate::app::components::system_settings_apps::launch::LaunchMessage),
     Preferences(crate::app::components::system_settings_apps::preferences::PreferencesMessage),
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
@@ -48,7 +47,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::RefreshAcp => return crate::app::components::third_party_settings::refresh(app),
         AppsCatalogMessage::Navigate(page) => return crate::app::components::third_party_settings::navigate(app, page),
         AppsCatalogMessage::ExternalSessions(event) => return crate::app::components::external_sessions::update(app, event),
-        AppsCatalogMessage::ProjectProfiles(event) => return crate::app::message::project_profiles::update(app, event),
         AppsCatalogMessage::RefreshObservation(id) => {
             if app.apps_catalog.loading { return Task::none(); }
             let client = match crate::app::config::gateway_client() {
@@ -103,7 +101,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.external_sessions.invalidate();
             app.app_providers.model_catalog = None;
-            app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
             catalog_input(&mut app.apps_catalog).credentials(Some(host), None);
         }
@@ -117,7 +114,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                     tenant: client.endpoint().tenant_scope().clone(),
                     project: app.navigation_tabs.project_path.clone(),
                 });
-            app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
             catalog_input(&mut app.apps_catalog).credentials(None, Some(token));
         }

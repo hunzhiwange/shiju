@@ -19,5 +19,3 @@ pub mod mcp;
 pub use app_diagnostics as diagnostics;
 
 pub mod sessions;
-
-pub use app_project_profiles as project_profiles;

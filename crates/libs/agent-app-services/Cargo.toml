@@ -24,7 +24,6 @@ acp-types = { path = "../acp-types" }
 acp-server = { path = "../acp-server" }
 session-port = { path = "../session-port" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
-vw-api-project-profiles = { path = "../api-project-profiles" }
 reqwest_012 = { package = "reqwest", version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 agent-database = { path = "../agent-database" }
 app-settings-store = { path = "../app-settings-store" }

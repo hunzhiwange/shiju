@@ -15,8 +15,6 @@ pub mod views {
         }
     }
 }
-pub mod components { pub mod project_profiles; }
-pub mod project_profiles;
 pub mod file_tree;
 pub mod basic;
 pub mod interaction;
@@ -25,7 +23,6 @@ pub mod file_manager;
 
 pub mod project_message;
 
-pub mod profile_update;
 pub mod projects;
 pub mod project_order;
 

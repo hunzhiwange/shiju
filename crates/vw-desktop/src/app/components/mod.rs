@@ -198,9 +198,6 @@ mod editor_settings_fields_tests;
 
 mod editor_settings_fields;
 
-#[path = "project_profiles/selection.rs"]
-pub(crate) mod project_profile_selection;
-
 #[path = "agent_apps/external_sessions.rs"]
 pub(crate) mod external_sessions;
 

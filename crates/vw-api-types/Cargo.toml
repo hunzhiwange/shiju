@@ -9,7 +9,6 @@ license = "MIT"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-vw-api-project-profiles = { path = "../libs/api-project-profiles" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }

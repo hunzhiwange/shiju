@@ -3,7 +3,7 @@ pub use agent_app_services::mcp::{credentials, McpCatalogStore, McpRevocation, S
 pub use agent_app_services::mcp::McpExecutionConnection;
 #[cfg(target_os = "macos")]
 pub use agent_app_services::mcp::{
-    binding, profile_slot, McpBindingTarget,
+    binding, McpBindingTarget,
 };
 
 #[cfg(not(target_arch = "wasm32"))]

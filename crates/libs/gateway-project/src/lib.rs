@@ -3,12 +3,6 @@ mod host;
 #[cfg(not(target_arch = "wasm32"))]
 mod routes;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod project_profiles;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod profile_store;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod profile_operations;
-#[cfg(not(target_arch = "wasm32"))]
 pub use host::ProjectHost;
 #[cfg(not(target_arch = "wasm32"))]
 pub use routes::{router, list_project_catalog, load_project, project_scope, project_context_directory, project_display_name, project_owns_directory};

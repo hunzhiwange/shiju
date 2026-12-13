@@ -30,7 +30,7 @@ pub fn domain_for_source(source: &str) -> Option<SyncDomain> {
         "mcp_servers" | "agent_apps.mcp.catalog.v1" => McpServers,
         s if s.starts_with("agent_apps.mcp.catalog.v1.project.") => McpServers,
         "skills" => Skills,
-        "profiles" | "project_profiles" => Profiles,
+        "profiles" => Profiles,
         "settings" | "agent_apps_user" => Settings,
         "proxy_config" => ProxyConfig,
         _ => return None,

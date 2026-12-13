@@ -17,18 +17,10 @@ agent-database = { path = "../agent-database" }
 gateway-types = { path = "../gateway-types" }
 worktree-core = { path = "../worktree-core" }
 git-discovery = { path = "../git-discovery" }
-app-settings-store = { path = "../app-settings-store" }
-app-project-profiles = { path = "../app-project-profiles" }
-app-operations = { path = "../app-operations" }
-vw-api-project-profiles = { path = "../api-project-profiles" }
-vw-api-app-provider-environment = { path = "../api-app-provider-environment" }
-vw-agent-apps = { path = "../../vw-agent-apps" }
 axum = "0.8.8"
 base64 = "0.23"
 anyhow = "1"
-runtime-time = { path = "../runtime-time" }
 uuid = { version = "1.11", features = ["v4", "serde"] }
-serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
 git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
 

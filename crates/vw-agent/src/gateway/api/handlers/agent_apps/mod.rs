@@ -4,7 +4,6 @@ pub(crate) fn router() -> Router {
     let router = Router::new()
         .merge(read::router())
         .merge(super::external_sessions::router())
-        .merge(super::project_profiles::router())
         .merge(super::aggregation_omo::router())
         .merge(gateway_mcp::server::global_sync::router())
         .merge(gateway_mcp::server::project_mcp::router())
@@ -72,8 +71,6 @@ mod apps_usage_script;
 #[cfg(target_os = "macos")]
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_aggregation_read, authorize_aggregation_write, authorize_pi_directory};
-
-pub(super) use access::{authorize_project_profiles, authorize_project_profiles_maintenance};
 
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_external_history, authorize_external_history_delete};

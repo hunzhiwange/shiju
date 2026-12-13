@@ -14,8 +14,6 @@ pub use credentials::McpExecutionConnection;
 #[cfg(target_os = "macos")]
 pub mod binding;
 #[cfg(target_os = "macos")]
-pub mod profile_slot;
-#[cfg(target_os = "macos")]
 pub use binding::McpBindingTarget;
 #[cfg(all(test, target_os = "macos"))]
 mod binding_tests;

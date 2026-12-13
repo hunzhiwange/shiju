@@ -169,8 +169,6 @@ mod voice_settings;
 #[cfg(unix)]
 pub(crate) mod computer_control;
 
-pub(crate) mod project_profiles;
-
 pub(crate) mod external_sessions;
 
 pub(crate) mod usage;

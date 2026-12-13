@@ -134,12 +134,6 @@ struct Grant {
     #[serde(default)]
     launch: bool,
     #[serde(default)]
-    project_profiles_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    project_profiles_create: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    project_profiles_maintain: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
     identities: Vec<IdentityPermit>,
     #[cfg(target_os = "macos")]
     #[serde(default, rename = "mcp_probe")]
@@ -596,8 +590,6 @@ enum Capability<'a> {
     ExternalHistoryDelete(&'a vw_api_transport::ProjectId),
     ExternalHistoryResume(&'a vw_api_transport::ProjectId),
     ExternalTerminalSettings,
-    ProjectProfiles(&'a vw_api_transport::ProjectId, bool),
-    ProjectProfilesMaintain(&'a vw_api_transport::ProjectId),
     UsageRead(&'a vw_api_apps_usage::apps_usage::UsageSnapshotQuery),
     #[cfg(target_os = "macos")]
     UsageScript(&'a UsageSnapshotQuery, UsageScriptAction),
@@ -1301,22 +1293,6 @@ pub fn authorize_pi_directory(
     })
 }
 
-
-pub fn authorize_project_profiles(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, create: bool,
-) -> Result<String, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::ProjectProfiles(project.project_id(), create)).map(|a| a.host.id)
-}
-
-pub fn authorize_project_profiles_maintenance(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str,
-) -> Result<String, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::ProjectProfilesMaintain(project.project_id())).map(|a| a.host.id)
-}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

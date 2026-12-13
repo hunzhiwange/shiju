@@ -1,7 +1,7 @@
 use super::styles::rounded_action_btn_style;
 use desktop_assets::assets::Icon;
 use iced::alignment::Vertical;
-use iced::widget::{Button, Row, Space, button, container, row, text};
+use iced::widget::{Button, Row, button, container, row, text};
 use iced::{Alignment, Border, Element, Length, Padding, Pixels, Theme};
 
 const TAB_TEXT_SIZE: Pixels = Pixels(15.0);
@@ -110,14 +110,16 @@ pub fn sidebar_action<'a, Message: Clone + 'a>(
     let label: String = label.into();
     let mut content = row![
         container(icon).center_x(20),
-        text(label).size(13).wrapping(text::Wrapping::None),
+        container(text(label).size(13).wrapping(text::Wrapping::None))
+            .width(Length::Fill)
+            .clip(true),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
     if let Some(trailing) = trailing {
-        content = content
-            .push(Space::new().width(Length::Fill))
-            .push(text(trailing).size(12).style(text::secondary));
+        content = content.push(
+            text(trailing).size(12).wrapping(text::Wrapping::None).style(text::secondary),
+        );
     }
     sidebar_button(container(content).center_y(Length::Fill), active, event).padding([0, 8]).into()
 }

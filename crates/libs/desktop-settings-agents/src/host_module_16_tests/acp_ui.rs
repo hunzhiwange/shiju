@@ -1177,6 +1177,33 @@ async fn settings_help_gap_13_acp_diagnostic_draft_and_install_help() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_sidebar_only_marks_installed_agents() {
+    if !isolated("acp_sidebar_only_marks_installed_agents") {
+        return;
+    }
+    let mut renderer = renderer().await;
+    let mut app = fixture();
+    let installed = "custom-agent-with-a-long-name";
+    for agent in [installed, "missing"] {
+        app.acp_settings.catalog.insert(agent.into(), AcpAgentConfig::default());
+    }
+    app.acp_settings.installed.insert(installed.into(), true);
+    app.acp_settings.installed.insert("missing".into(), false);
+    let i18n = I18n::new(app.desktop_locale);
+    let mut ui = scene(view(&app), &mut renderer, Size::new(960, 660));
+    let positions = geometry(&mut ui, &renderer);
+    let name = positions.label(installed);
+    let mut badges = positions.labels.iter().filter(|(label, bounds)| {
+        bounds.x < 214.0 && (label == i18n.__("已安装") || label == i18n.__("未安装"))
+    });
+    let (label, badge) = badges.next().expect("installed agent status");
+    assert_eq!(label, i18n.__("已安装"));
+    assert!((badge.center_y() - name.center_y()).abs() < 1.0);
+    assert!(badge.x >= name.x + name.width && badge.width > 0.0);
+    assert!(badges.next().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_codex_can_upgrade_to_the_gateway_pin() {
     if !isolated("installed_codex_can_upgrade_to_the_gateway_pin") {
         return;

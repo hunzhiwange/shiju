@@ -872,7 +872,7 @@ fn catalog_sidebar<'a>(
         tabs = tabs.push(sidebar_action(
             desktop_ui_controls::agent_icons::acp(icon, agent, 18.0),
             label,
-            None,
+            (input.state.installation(agent) == Some(true)).then(|| i18n.__("已安装").to_owned()),
             Some(agent) == selected,
             acp_message(AcpMessage::SelectAgent(agent.clone())),
         ));

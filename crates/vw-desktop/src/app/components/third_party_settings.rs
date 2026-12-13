@@ -137,7 +137,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         agents = agents.push(sidebar_action(
             icon,
             built_in_agent_display_name(key).map(|name| i18n.__(name)).unwrap_or(key),
-            None,
+            (app.acp_settings.installation(key) == Some(true)).then(|| i18n.__("已安装").to_owned()),
             active,
             message(AppsCatalogMessage::SelectAcp(key.to_owned())),
         ));

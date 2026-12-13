@@ -60,6 +60,11 @@ pub(in crate::app) fn active_tab(app: &App) -> Option<SystemTab> {
     (app.navigation_panels.show_system_settings && contains_tab(tab)).then_some(tab)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) fn on_board(app: &App) -> bool {
+    app.navigation_tabs.screen == crate::app::Screen::TaskBoard && active_tab(app).is_some()
+}
+
 pub(super) fn contains_tab(tab: SystemTab) -> bool {
     SystemTab::TASK_TABS.contains(&tab)
 }
@@ -225,7 +230,7 @@ pub(super) fn shell<'a>(
     };
     let actions = row![].spacing(6).align_y(Alignment::Center);
     #[cfg(not(target_arch = "wasm32"))]
-    let actions = actions.push(sidebar::toggle_button(app));
+    let actions = actions.extend(sidebar::header_control(app));
     let actions = actions.push(settings_close_button(Message::View(close)));
     let tabs = container(tabs.wrap().vertical_spacing(4)).width(Length::Fill);
     let header: Element<'_, Message> = if width < 550.0 {

@@ -241,6 +241,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let active_tab = app.navigation_panels.system_settings_tab;
     let shell = responsive(move |size| settings_shell(app, size.width, active_tab));
+    let shell: Element<'_, Message> = shell.into();
+    #[cfg(not(target_arch = "wasm32"))]
+    let shell = if task_settings::on_board(app) {
+        let rail = crate::app::views::task_board::navigation::view(
+            app,
+            !app.task_settings_sidebar.collapsed,
+        );
+        row![rail, shell].height(Length::Fill).width(Length::Fill).into()
+    } else {
+        shell
+    };
     let modal_content =
         container(shell).width(Length::Fill).height(Length::Fill).style(|theme: &Theme| {
             container::Style {

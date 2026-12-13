@@ -180,7 +180,14 @@ impl App {
                 self,
                 iced::widget::container(settings_content).height(iced::Length::Fill).into(),
             );
-            let settings = iced::widget::column![top, settings_content];
+            let settings = iced::widget::column![top];
+            #[cfg(not(target_arch = "wasm32"))]
+            let settings = if components::system_settings::task_settings::on_board(self) {
+                settings.push(tab_bar)
+            } else {
+                settings
+            };
+            let settings = settings.push(settings_content);
             #[cfg(not(target_arch = "wasm32"))]
             let settings = settings.push(status_bar);
             settings

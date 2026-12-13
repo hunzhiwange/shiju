@@ -122,6 +122,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     }
     let selects_tab =
         selects_tab || (closing_tabs && app.navigation_tabs.active_tab_id != previous_tab);
+    if was_task_board
+        && (selects_tab || app.navigation_tabs.screen != previous_screen)
+        && crate::app::components::system_settings::task_settings::active_tab(app).is_some()
+    {
+        close_tasks.push(super::settings::update(app, ViewMessage::ToggleSystemSettings));
+    }
     let closes_task_board = closes_task_board_directly
         || (had_task_board_tab
             && !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == task_board::TAB_ID));

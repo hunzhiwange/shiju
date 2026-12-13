@@ -12,7 +12,7 @@ mod detail;
 mod drag;
 mod employees;
 pub(in crate::app) mod modals;
-mod navigation;
+pub(in crate::app) mod navigation;
 mod panel;
 mod phases;
 mod project;

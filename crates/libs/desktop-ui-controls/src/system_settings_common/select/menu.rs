@@ -4,7 +4,9 @@ use crate::tooltip::tooltip_dark_style;
 use desktop_assets::assets::Icon;
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer, widget};
 use iced::widget::{Space, button, column, container, hover, row, scrollable, text, tooltip};
-use iced::{Alignment, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{
+    Alignment, Element, Event, Length, Padding, Point, Rectangle, Renderer, Size, Theme, Vector,
+};
 
 const ROW_SPACING: f32 = 2.0;
 const CLOSE_SIZE: f32 = 24.0;
@@ -39,6 +41,7 @@ pub(super) fn content<'a, Message: Clone + 'a>(
     on_close: Option<&'a dyn Fn(usize) -> Message>,
 ) -> Element<'a, Message> {
     let close_row_padding = ((menu_layout.row_height - CLOSE_SIZE) / 2.0).min(6.0);
+    let close_option_padding = Padding::from([close_row_padding, 10.0]).right(5.0);
     let items = labels.iter().enumerate().map(|(index, label)| {
         let mut line = row![Label::new(label.clone())]
             .spacing(12)
@@ -58,9 +61,9 @@ pub(super) fn content<'a, Message: Clone + 'a>(
                     .width(CLOSE_SIZE)
                     .height(CLOSE_SIZE);
             let label = container(line.push(Space::new().width(CLOSE_SIZE)))
-                .padding([close_row_padding, 10.0]);
+                .padding(close_option_padding);
             let close = container(close)
-                .padding([close_row_padding, 10.0])
+                .padding(close_option_padding)
                 .align_right(Length::Fill)
                 .center_y(Length::Fill);
             button(hover(label, close)).padding(0)

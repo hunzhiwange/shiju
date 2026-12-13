@@ -86,6 +86,7 @@ pub enum WorkflowManagerMessage {
         from_project_preview: bool,
     },
     ShowAllDraftStatuses,
+    SelectDraftStep(usize),
     StartNew,
     StartEditSelected,
     DeleteSelected,
@@ -413,12 +414,30 @@ struct WorkflowDraft {
     label: String,
     statuses: Vec<WorkflowDraftStatus>,
     focused_status: Option<usize>,
+    selected_step: usize,
     show_advanced: bool,
     initial_status_key: String,
     identities: Vec<HandoffIdentity>,
 }
 
 impl WorkflowDraft {
+    fn active_status(&self) -> usize {
+        self.focused_status.unwrap_or(self.selected_step)
+    }
+
+    fn add_step(&mut self, status: WorkflowDraftStatus) {
+        // Keep workflow steps before the catalog-only statuses, as in from_workflow.
+        let index = self.statuses.iter().position(|s| !s.in_workflow).unwrap_or(self.statuses.len());
+        self.statuses.insert(index, status);
+        self.selected_step = index;
+        self.focused_status = None;
+    }
+
+    fn can_move_step(&self, index: usize, target: usize) -> bool {
+        self.statuses.get(index).is_some_and(|s| s.in_workflow)
+            && self.statuses.get(target).is_some_and(|s| s.in_workflow)
+    }
+
     fn empty() -> Self {
         Self {
             original_id: None,
@@ -427,6 +446,7 @@ impl WorkflowDraft {
             label: String::new(),
             statuses: Vec::new(),
             focused_status: None,
+            selected_step: 0,
             show_advanced: false,
             initial_status_key: String::new(),
             identities: Vec::new(),
@@ -458,6 +478,7 @@ impl WorkflowDraft {
             label: workflow.label,
             statuses,
             focused_status: None,
+            selected_step: 0,
             show_advanced: false,
             initial_status_key: workflow.initial_status_key,
             identities: Vec::new(),
@@ -693,10 +714,12 @@ pub fn update(
             if state.draft.is_none()
                 && let Some(item) =
                     state.workflows.iter().find(|item| item.definition.id == workflow_id)
-                && let Some(index) =
-                    item.definition.statuses.iter().position(|status| status.key == status_key)
             {
                 let mut draft = WorkflowDraft::from_workflow(item.definition.clone());
+                let Some(index) = draft.statuses.iter().position(|status| status.key == status_key)
+                else {
+                    return false;
+                };
                 draft.focused_status = Some(index);
                 draft.from_project_preview = from_project_preview;
                 if !from_project_preview {
@@ -712,7 +735,20 @@ pub fn update(
         }
         WorkflowManagerMessage::ShowAllDraftStatuses => {
             if let Some(draft) = &mut state.draft {
-                draft.focused_status = None;
+                if let Some(index) = draft.focused_status.take()
+                    && draft.statuses[index].in_workflow
+                {
+                    draft.selected_step = index;
+                }
+            }
+            false
+        }
+        WorkflowManagerMessage::SelectDraftStep(index) => {
+            if let Some(draft) = &mut state.draft
+                && draft.focused_status.is_none()
+                && draft.statuses.get(index).is_some_and(|status| status.in_workflow)
+            {
+                draft.selected_step = index;
             }
             false
         }
@@ -774,16 +810,14 @@ pub fn update(
         }
         WorkflowManagerMessage::AddBlankStatus => {
             if let Some(draft) = &mut state.draft {
-                draft.statuses.push(WorkflowDraftStatus::blank());
-                draft.focused_status = None;
+                draft.add_step(WorkflowDraftStatus::blank());
                 draft.show_advanced = true;
             }
             false
         }
         WorkflowManagerMessage::AddDraftStatus(status) => {
             if let Some(draft) = &mut state.draft {
-                draft.statuses.push(status);
-                draft.focused_status = None;
+                draft.add_step(status);
             }
             false
         }
@@ -793,18 +827,20 @@ pub fn update(
         WorkflowManagerMessage::MoveDraftStatusUp(index) => {
             if let Some(draft) = &mut state.draft
                 && index > 0
-                && index < draft.statuses.len()
+                && draft.can_move_step(index, index - 1)
             {
                 draft.statuses.swap(index - 1, index);
+                draft.selected_step = index - 1;
                 draft.focused_status = None;
             }
             false
         }
         WorkflowManagerMessage::MoveDraftStatusDown(index) => {
             if let Some(draft) = &mut state.draft
-                && index + 1 < draft.statuses.len()
+                && draft.can_move_step(index, index + 1)
             {
                 draft.statuses.swap(index, index + 1);
+                draft.selected_step = index + 1;
                 draft.focused_status = None;
             }
             false
@@ -1023,6 +1059,8 @@ fn confirm_pending_action(state: &mut WorkflowManagerState) -> bool {
                 return false;
             };
             draft.statuses.remove(remove_index);
+            let last_step = draft.statuses.iter().rposition(|s| s.in_workflow).unwrap_or(0);
+            draft.selected_step = remove_index.min(last_step);
             draft.focused_status = None;
             state.feedback = None;
         }

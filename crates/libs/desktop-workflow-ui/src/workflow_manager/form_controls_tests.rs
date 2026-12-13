@@ -187,6 +187,37 @@ impl<'a> EditorScene<'a> {
 }
 
 #[test]
+fn draft_step_tabs_follow_add_move_and_confirmed_removal() {
+    use super::WorkflowManagerMessage::*;
+
+    let mut registry = TaskWorkflowRegistry::new();
+    let mut state = WorkflowManagerState::from_registry(&registry);
+    update(&mut state, &mut registry, StartNew);
+    let mut unused = WorkflowDraftStatus::new("unused", "Unused", StatusRole::Custom);
+    unused.in_workflow = false;
+    state.draft.as_mut().unwrap().statuses.push(unused);
+    for key in ["a", "b"] {
+        let step = WorkflowDraftStatus::new(key, key, StatusRole::Custom);
+        update(&mut state, &mut registry, AddDraftStatus(step));
+    }
+    let active = |state: &WorkflowManagerState| state.draft.as_ref().unwrap().active_status();
+    assert_eq!(active(&state), 1);
+    update(&mut state, &mut registry, SelectDraftStep(0));
+    assert_eq!(active(&state), 0);
+    update(&mut state, &mut registry, MoveDraftStatusDown(0));
+    assert_eq!(active(&state), 1);
+    assert_eq!(state.draft.as_ref().unwrap().statuses[1].key, "a");
+    update(&mut state, &mut registry, RemoveDraftStatus(1));
+    assert_eq!(active(&state), 1);
+    update(&mut state, &mut registry, ConfirmPendingAction);
+    assert_eq!(active(&state), 0);
+    assert_eq!(state.draft.as_ref().unwrap().statuses[0].key, "b");
+    update(&mut state, &mut registry, AddBlankStatus);
+    assert_eq!(active(&state), 1);
+    assert!(!state.draft.as_ref().unwrap().statuses[2].in_workflow);
+}
+
+#[test]
 fn step_handoffs_survive_save_and_reopen() {
     let mut draft = WorkflowDraft::empty();
     draft.id = "handoff".into();
@@ -780,6 +811,7 @@ async fn handoff_composer_inserts_removes_and_reopens_saved_draft() {
         &mut registry,
         AddDraftStatus(WorkflowDraftStatus::new("done", "Done", StatusRole::Done)),
     );
+    update(&mut state, &mut registry, SelectDraftStep(0));
     update(
         &mut state,
         &mut registry,

@@ -820,12 +820,52 @@ fn build_draft_editor<'a>(
     draft: &'a WorkflowDraft,
     appearance: &ComposerAppearance<'a>,
 ) -> Element<'a, Message> {
-    let mut status_rows = column![].spacing(10);
-    for (index, status) in draft.statuses.iter().enumerate() {
-        if draft.focused_status.map_or(status.in_workflow, |focused| focused == index) {
-            status_rows =
-                status_rows.push(build_status_row(i18n, index, status, draft, appearance));
+    let active = draft.active_status();
+    let mut tabs = column![].spacing(6);
+    if draft.focused_status.is_none() {
+        for (index, status) in draft.statuses.iter().enumerate().filter(|(_, s)| s.in_workflow) {
+            let style: fn(&Theme, button::Status) -> button::Style =
+                if index == active { primary_action_btn_style } else { rounded_action_btn_style };
+            let label = if status.label.trim().is_empty() {
+                i18n.__("步骤")
+            } else {
+                status.label.as_str()
+            };
+            tabs = tabs.push(
+                button(text(format!("{}. {label}", index + 1)).size(13))
+                    .width(Length::Fill)
+                    .padding([9, 12])
+                    .style(style)
+                    .on_press(Message::WorkflowManager(WorkflowManagerMessage::SelectDraftStep(index))),
+            );
         }
+    }
+    let mut panes = row![].spacing(14).height(Length::Fill);
+    if draft.focused_status.is_none() {
+        panes = panes.push(
+            scrollable(container(tabs).width(Length::Fill).padding(
+                iced::Padding::default().right(WORKFLOW_SCROLL_RIGHT_GUTTER),
+            ))
+            .width(180)
+            .height(Length::Fill)
+            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))),
+        );
+    }
+    if let Some(status) = draft.statuses.get(active)
+        && (status.in_workflow || draft.focused_status.is_some())
+    {
+        let panel = scrollable(
+            container(build_status_row(i18n, active, status, draft, appearance))
+                .width(Length::Fill)
+                .padding(iced::Padding::default().right(WORKFLOW_SCROLL_RIGHT_GUTTER)),
+        )
+        .height(Length::Fill)
+        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)));
+        panes = panes.push(
+            iced::widget::keyed::Column::with_children([((active, draft.statuses.len()), panel.into())])
+                .width(Length::Fill)
+                .height(Length::Fill),
+        );
     }
     let status_action = if draft.focused_status.is_some() {
         button(text(i18n.__("显示全部状态")).size(13))
@@ -910,15 +950,7 @@ fn build_draft_editor<'a>(
             row![text(i18n.__("步骤")).size(15), Space::new().width(Length::Fill), status_action,]
                 .align_y(Alignment::Center),
         )
-        .push(
-            scrollable(
-                container(status_rows)
-                    .width(Length::Fill)
-                    .padding(iced::Padding::default().right(WORKFLOW_SCROLL_RIGHT_GUTTER)),
-            )
-            .height(Length::Fill)
-            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))),
-        );
+        .push(panes);
 
     settings_section_content(form).height(Length::Fill).into()
 }
@@ -1053,18 +1085,19 @@ fn build_status_row<'a>(
     }
     fields = fields.push(
         row![
+            Space::new().width(Length::Fill),
             workflow_action(
                 i18n.__(if status.enabled { "停用" } else { "启用" }),
                 WorkflowManagerMessage::ToggleDraftStatusEnabled(index),
                 rounded_action_btn_style
             ),
             workflow_action_button(i18n.__("上移"), rounded_action_btn_style).on_press_maybe(
-                (index > 0).then_some(Message::WorkflowManager(
+                (index > 0 && draft.can_move_step(index, index - 1)).then_some(Message::WorkflowManager(
                     WorkflowManagerMessage::MoveDraftStatusUp(index)
                 ))
             ),
             workflow_action_button(i18n.__("下移"), rounded_action_btn_style).on_press_maybe(
-                (index + 1 < draft.statuses.len()).then_some(Message::WorkflowManager(
+                draft.can_move_step(index, index + 1).then_some(Message::WorkflowManager(
                     WorkflowManagerMessage::MoveDraftStatusDown(index)
                 ))
             ),

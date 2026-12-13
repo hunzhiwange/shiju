@@ -65,7 +65,6 @@ vw-api-app-provider-profiles = { path = "../libs/api-app-provider-profiles" }
 vw-api-app-provider-base = { path = "../libs/api-app-provider-base" }
 session-ui-types = { path = "../libs/session-ui-types" }
 vw-api-model-catalog = { path = "../libs/api-model-catalog" }
-vw-api-app-auth = { path = "../libs/api-app-auth" }
 vw-api-knowledge = { path = "../libs/api-knowledge" }
 vw-api-workflow = { path = "../libs/api-workflow" }
 vw-api-agent-scheduler = { path = "../libs/api-agent-scheduler" }
@@ -77,7 +76,6 @@ gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 vw-api-project = { path = "../libs/api-project" }
 vw-api-worktree = { path = "../libs/api-worktree" }
 gateway-app-lifecycle = { path = "../libs/gateway-app-lifecycle" }
-gateway-app-auth = { path = "../libs/gateway-app-auth" }
 vw-api-git = { path = "../libs/api-git" }
 gateway-app-read = { path = "../libs/gateway-app-read" }
 vw-api-file = { path = "../libs/api-file" }

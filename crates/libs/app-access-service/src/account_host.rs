@@ -15,7 +15,5 @@ pub fn account_host(
             .ok_or(StatusCode::SERVICE_UNAVAILABLE)?,
         principal: authorized.principal.clone(),
         owns_native_slot,
-        can_set_default: authorized.can_set_default,
-        can_revoke: authorized.can_revoke,
     })
 }

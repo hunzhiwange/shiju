@@ -108,14 +108,6 @@ mod agent_apps_read_tests;
 
 pub(crate) mod agent_apps;
 
-pub(crate) mod agent_apps_auth_read;
-#[cfg(all(test, target_os = "macos"))]
-mod agent_apps_auth_read_tests;
-
-mod agent_apps_auth_start;
-#[cfg(all(test, target_os = "macos"))]
-mod agent_apps_auth_start_tests;
-
 #[cfg(all(test, target_os = "macos"))]
 mod agent_apps_acceptance_tests;
 

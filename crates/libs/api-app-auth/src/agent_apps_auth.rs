@@ -56,23 +56,6 @@ pub struct AuthAccount {
     pub region: Option<AuthRegion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthStatus {
-    pub service: AuthService,
-    pub default_account_id: Option<String>,
-    pub capabilities: AuthCapabilities,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthCapabilities {
-    pub login_methods: Vec<AuthLoginMethod>,
-    pub can_set_default: bool,
-    pub can_bind: bool,
-    pub can_revoke: bool,
-}
-
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthStartRequest {
@@ -165,18 +148,6 @@ pub enum AuthFlow {
     Failed { flow_id: AuthFlowId, expires_at: TimestampMs, error: AuthError },
     Expired { flow_id: AuthFlowId, expires_at: TimestampMs },
     Cancelled { flow_id: AuthFlowId, expires_at: TimestampMs },
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthPasteRequest {
-    pub pasted: String,
-}
-
-impl fmt::Debug for AuthPasteRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("AuthPasteRequest { pasted: [redacted] }")
-    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

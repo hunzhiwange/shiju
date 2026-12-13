@@ -1,17 +1,3 @@
-#[cfg(not(target_arch = "wasm32"))]
-mod agent_apps_auth_accounts;
-#[cfg(not(target_arch = "wasm32"))]
-pub use agent_apps_auth_accounts::AgentAppsAuthLogout;
-#[cfg(not(target_arch = "wasm32"))]
-mod agent_apps_auth_flow;
-#[cfg(not(target_arch = "wasm32"))]
-pub use agent_apps_auth_flow::{AgentAppsAuthError, AgentAppsAuthError as AgentAppsAuthFlowError};
-#[cfg(not(target_arch = "wasm32"))]
-mod agent_apps_auth_read;
-#[cfg(not(target_arch = "wasm32"))]
-pub use agent_apps_auth_read::{
-    AgentAppsAuthBinding, AgentAppsAuthCredentials, AgentAppsAuthReadError,
-};
 mod agent_apps_lifecycle_api;
 pub use agent_apps_lifecycle_api::AgentAppsLifecycleError;
 #[cfg(test)]

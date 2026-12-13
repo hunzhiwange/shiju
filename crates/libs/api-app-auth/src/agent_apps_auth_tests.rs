@@ -86,29 +86,6 @@ fn auth6_dto_commits_expected_scoped_result() {
     });
     assert_eq!(to_value(&approved).unwrap(), approved_json);
     assert_eq!(from_value::<AuthFlow>(approved_json).unwrap(), approved);
-    let status = AuthStatus {
-        service: AuthService::GithubCopilot,
-        default_account_id: None,
-        capabilities: AuthCapabilities {
-            login_methods: vec![AuthLoginMethod::DeviceCode],
-            can_set_default: true,
-            can_bind: true,
-            can_revoke: false,
-        },
-    };
-    assert_eq!(
-        to_value(&status).unwrap(),
-        json!({
-            "service": "github_copilot",
-            "default_account_id": null,
-            "capabilities": {
-                "login_methods": ["device_code"],
-                "can_set_default": true,
-                "can_bind": true,
-                "can_revoke": false
-            }
-        })
-    );
     let failed = AuthFlow::Failed {
         flow_id: flow_id.clone(),
         expires_at,
@@ -136,8 +113,6 @@ fn auth6_dto_commits_expected_scoped_result() {
     for sensitive in [&flow_id.0, verification_url, "fixture-browser-state", user_code] {
         assert!(!debug.contains(sensitive), "sensitive authorization data in Debug");
     }
-    let paste = AuthPasteRequest { pasted: "fixture-callback-authorization-code".into() };
-    assert!(!format!("{paste:?}").contains(&paste.pasted), "pasted authorization data in Debug");
 }
 
 #[test]

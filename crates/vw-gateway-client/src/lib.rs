@@ -13,11 +13,6 @@ mod tests;
 
 pub use client::ComputerControlApiError;
 pub use client::SessionUiLoadResult;
-#[cfg(not(target_arch = "wasm32"))]
-pub use client::{
-    AgentAppsAuthBinding, AgentAppsAuthCredentials, AgentAppsAuthError, AgentAppsAuthFlowError,
-    AgentAppsAuthLogout, AgentAppsAuthReadError,
-};
 pub use client::{
     AgentAppsLifecycleError, AgentAppsReadError, AgentAppsSettingsError, GatewayClient,
 };
@@ -108,11 +103,6 @@ pub use stream::{
     normalize_chat_stream_event, normalize_chat_tool_event,
 };
 pub use vw_api_types;
-#[cfg(not(target_arch = "wasm32"))]
-pub use vw_api_app_auth::{
-    AuthErrorCode, AuthFlow, AuthFlowId, AuthLoginMethod, AuthPasteRequest, AuthRegion,
-    AuthService, AuthStartRequest, AuthStartResponse,
-};
 pub use vw_api_knowledge::{
     KnowledgeCapabilitiesDto, KnowledgeChunkDto, KnowledgeChunkType, KnowledgeChunkingMode,
     KnowledgeDatasetCreateRequest, KnowledgeDatasetDto, KnowledgeDocumentCreateRequest,

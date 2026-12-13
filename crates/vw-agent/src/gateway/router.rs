@@ -9,21 +9,8 @@ use tower_http::cors::CorsLayer;
 use crate::app::agent::gateway::api::handlers;
 
 pub(crate) fn build_router(cors_whitelist: Vec<String>) -> Router {
-    build_router_with_auth(cors_whitelist, management_auth_router())
-}
-
-pub(super) fn management_auth_router() -> Router {
-    use crate::app::agent::flag;
-    handlers::agent_apps_auth_read::router(
-        flag::VIBEWINDOW_SERVER_PASSWORD.as_deref(),
-        flag::VIBEWINDOW_SERVER_USERNAME.as_deref().unwrap_or("vibewindow"),
-        std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(Into::into),
-    )
-}
-
-pub(super) fn build_router_with_auth(cors_whitelist: Vec<String>, auth: Router) -> Router {
     agent_gateway::router::build_router_with_scoped_api(
-        cors_whitelist, auth, handler_router(), handler_router(),
+        cors_whitelist, handler_router(), handler_router(),
         super::api::voice_router(), super::api::media_router(),
     )
 }

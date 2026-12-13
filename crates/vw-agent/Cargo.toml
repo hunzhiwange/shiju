@@ -64,7 +64,6 @@ gateway-shiju-app = { path = "../libs/gateway-shiju-app" }
 gateway-shiju-account = { path = "../libs/gateway-shiju-account" }
 gateway-desktop-settings = { path = "../libs/gateway-desktop-settings" }
 app-auth-core = { path = "../libs/app-auth-core" }
-gateway-app-auth = { path = "../libs/gateway-app-auth" }
 tool-types = { path = "../libs/tool-types" }
 gateway-skill-market = { path = "../libs/gateway-skill-market" }
 gateway-shiju-knowledge = { path = "../libs/gateway-shiju-knowledge" }

@@ -1,6 +1,6 @@
 use axum::Router;
 fn build_router(cors: Vec<String>) -> Router {
-    crate::router::build_router_with_auth(cors, Router::new(), gateway_global::router(), gateway_global::router(), Router::new())
+    crate::router::build_router_with_scoped_api(cors, gateway_global::router(), gateway_global::router(), Router::new(), Router::new())
 }
 
 use axum::body::Body;

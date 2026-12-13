@@ -399,9 +399,6 @@ pub struct Authorization {
     pub usage_script_origins: Vec<reqwest::Url>,
     pub identities: Vec<IdentityPermit>,
     native_slots: Vec<(AuthService, bool)>,
-    pub auth_browser_local: bool,
-    pub can_set_default: bool,
-    pub can_revoke: bool,
 }
 impl Authorization {
     pub fn native_login_owner(&self, service: AuthService) -> Option<bool> {
@@ -656,9 +653,6 @@ enum Capability<'a> {
         bindings: bool,
     },
     AuthBindingWrite(AuthService),
-    AuthDefaultWrite(AuthService),
-    AuthAccountDelete(AuthService),
-    AuthAccountTerminate(AuthService, AccountTermination),
     AuthFlowStart(AuthService),
 }
 
@@ -770,50 +764,6 @@ pub fn authorize_auth_binding(
     authorize_scoped(path, headers, tenant, target, None, Capability::AuthBindingWrite(service))
 }
 
-pub fn authorize_auth_default(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    service: AuthService,
-) -> Result<Authorization, StatusCode> {
-    authorize_scoped(path, headers, tenant, target, None, Capability::AuthDefaultWrite(service))
-}
-
-pub fn authorize_auth_account_delete(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    service: AuthService,
-) -> Result<Authorization, StatusCode> {
-    authorize_scoped(path, headers, tenant, target, None, Capability::AuthAccountDelete(service))
-}
-
-#[derive(Clone, Copy)]
-pub enum AccountTermination {
-    Logout,
-    Revoke,
-}
-
-pub fn authorize_auth_account_termination(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    service: AuthService,
-    action: AccountTermination,
-) -> Result<Authorization, StatusCode> {
-    authorize_scoped(
-        path,
-        headers,
-        tenant,
-        target,
-        None,
-        Capability::AuthAccountTerminate(service, action),
-    )
-}
-
 pub fn authorize_auth_flow_start(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -901,7 +851,6 @@ fn execution_context(
         usage_script_origins: Vec::new(),
         native_slots: vec![(AuthService::ClaudeOfficial, true), (AuthService::AgyOauth, true),
             (AuthService::DshAccount, true), (AuthService::KimiOauth, true)],
-        auth_browser_local: true, can_set_default: true, can_revoke: true,
     })
 }
 

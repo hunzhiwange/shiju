@@ -8230,7 +8230,6 @@ dependencies = [
  "base64 0.23.1",
  "config-runtime-paths",
  "futures-util",
- "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-lifecycle",
  "gateway-app-provider",
@@ -8373,22 +8372,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "vw-api-app-aggregation",
- "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-app-auth"
-version = "0.7.10"
-dependencies = [
- "gateway-endpoint",
- "gateway-http",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "vw-api-app-auth",
- "vw-api-apps-usage",
  "vw-api-transport",
 ]
 
@@ -19913,7 +19896,6 @@ dependencies = [
  "gateway-agent-apps",
  "gateway-agent-scheduler",
  "gateway-aggregation",
- "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-lifecycle",
  "gateway-app-provider",
@@ -21039,7 +21021,6 @@ dependencies = [
  "gateway-aggregation",
  "gateway-aggregation-native",
  "gateway-aggregation-omo",
- "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-lifecycle",
  "gateway-app-provider",
@@ -21097,7 +21078,6 @@ dependencies = [
  "vw-api-acp-model",
  "vw-api-agent-scheduler",
  "vw-api-app-aggregation",
- "vw-api-app-auth",
  "vw-api-app-diagnostics",
  "vw-api-app-identity",
  "vw-api-app-operations",

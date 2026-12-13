@@ -108,11 +108,11 @@ pub(super) mod settings {
                 );
             }
             Message::Acp(event @ (
-                AcpMessage::CancelEditor | AcpMessage::ToggleCardDetails(_) | AcpMessage::ToggleNativeModelHelp(_)
+                AcpMessage::CancelEditor | AcpMessage::SelectAgent(_) | AcpMessage::ToggleNativeModelHelp(_)
             )) => {
                 use crate::acp_update_message::AcpMessage as UpdateMessage;
                 let message = match event {
-                    AcpMessage::ToggleCardDetails(agent) => UpdateMessage::ToggleCardDetails(agent),
+                    AcpMessage::SelectAgent(agent) => UpdateMessage::SelectAgent(agent),
                     AcpMessage::ToggleNativeModelHelp(agent) => UpdateMessage::ToggleNativeModelHelp(agent),
                     _ => UpdateMessage::CancelEditor,
                 };
@@ -127,6 +127,7 @@ pub(super) mod settings {
                         None,
                     ),
                     client: Err("offline fixture".into()),
+                    locale: app.desktop_locale,
                     snapshot_applied: false,
                     toasts: Vec::new(),
                 };

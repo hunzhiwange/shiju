@@ -114,6 +114,7 @@ fn catalog_is_ready_before_install_status_and_discards_status_after_gateway_chan
     }));
     assert!(!app.acp_settings.loading);
     assert!(app.acp_settings.catalog.contains_key("codex"));
+    assert!(matches!(app.acp_settings.install_instructions.get("codex"), Some(None)));
     assert!(app.acp_settings.installed.is_empty());
 
     let generation = app.acp_settings.install_status_generation;
@@ -682,7 +683,7 @@ fn restore_defaults_without_builtin_keeps_custom_draft() {
 struct Fixture { acp_settings: crate::acp_state::AcpSettingsState, acp_agents: Vec<String>, acp_agent: Option<String> }
 impl Fixture {
  fn new() -> (Self, ()) { (Self { acp_settings: Default::default(), acp_agents: Vec::new(), acp_agent: None }, ()) }
- fn inputs(&mut self) -> super::Update<'_> { super::Update { state: &mut self.acp_settings, acp_agents: &mut self.acp_agents, acp_agent: &mut self.acp_agent, access: desktop_config::ConfigAccess::new(gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1), None), client: Err("fixture: no gateway".into()), snapshot_applied: false, toasts: Vec::new() } }
+ fn inputs(&mut self) -> super::Update<'_> { super::Update { state: &mut self.acp_settings, acp_agents: &mut self.acp_agents, acp_agent: &mut self.acp_agent, access: desktop_config::ConfigAccess::new(gateway_endpoint::GatewayEndpoint::new("127.0.0.1", 1), None), client: Err("fixture: no gateway".into()), locale: config_ui::DesktopLocale::SimplifiedChinese, snapshot_applied: false, toasts: Vec::new() } }
 }
 enum SettingsMessage { Acp(AcpMessage) }
 fn update(app: &mut Fixture, message: SettingsMessage) -> iced::Task<crate::acp_update_message::Message> { match message { SettingsMessage::Acp(message) => super::update(&mut app.inputs(), message) } }

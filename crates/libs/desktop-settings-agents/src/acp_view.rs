@@ -11,7 +11,7 @@ use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_HEIGHT, SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
     primary_action_btn_style, rounded_action_btn_style,
     settings_close_button, settings_divider, settings_error_banner, settings_field_label,
-    settings_flexible_row, settings_group_card, settings_group_header, settings_help_copy_state,
+    settings_flexible_row, tabs::sidebar_action, settings_group_header, settings_help_copy_state,
     settings_icon_tile_style,
     settings_modal_card_style, settings_modal_header, settings_modal_layout, settings_modal_overlay,
     settings_muted_text_style, settings_panel, settings_panel_style, settings_section_content,
@@ -43,7 +43,6 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     let enabled = input.state.enabled.contains(&agent);
     let installed = !employee && input.state.installed.get(&agent) == Some(&true);
     let saving = input.state.saving_agent.as_deref() == Some(agent.as_str());
-    let expanded = input.state.expanded_cards.contains(&agent);
     let testing = input.state.diagnostic_agent.as_deref() == Some(agent.as_str())
         && input.state.diagnostic_id.is_some();
     let toggle_label = if saving {
@@ -135,16 +134,6 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
                     primary_action_btn_style
                 })
                 .on_press_maybe(toggle_message.clone()),
-            button(text(tr(if expanded {
-                "收起"
-            } else if builtin && !employee {
-                "安装或升级"
-            } else {
-                "展开"
-            })).size(13))
-                .padding([7, 12])
-                .style(rounded_action_btn_style)
-                .on_press(acp_message(AcpMessage::ToggleCardDetails(summary_agent.clone()))),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -169,14 +158,6 @@ pub fn acp_card<'a>(input: Input<'a>, agent: String, config: &'a AcpAgentConfig)
     .height(Length::Shrink);
 
     let mut content = column![summary].spacing(10);
-    if !expanded {
-        return container(content)
-            .padding([16, 18])
-            .width(Length::Fill)
-            .style(settings_panel_style)
-            .into();
-    }
-
     if employee {
         content = content.push(text(tr(EMPLOYEE_ACP_HINT)).size(12).style(settings_muted_text_style));
     } else {
@@ -841,17 +822,71 @@ fn catalog_filters(input: Input<'_>) -> Element<'_, Event> {
         InstallFilterChoice(AcpInstallFilter::NotInstalled, i18n.__("未安装")),
     ];
     let selected = choices.iter().copied().find(|choice| choice.0 == input.state.install_filter);
-    row![
-        settings_select(choices, selected, |choice| {
-            acp_message(AcpMessage::InstallFilterChanged(choice.0))
-        })
-        .width(144.0),
+    column![
         settings_text_input(i18n.__("搜索名称或标识"), &input.state.catalog_query)
             .on_input(|query| acp_message(AcpMessage::CatalogQueryChanged(query)))
             .width(Length::Fill),
+        settings_select(choices, selected, |choice| {
+            acp_message(AcpMessage::InstallFilterChanged(choice.0))
+        })
+        .width(Length::Fill),
     ]
     .spacing(8)
-    .align_y(Alignment::Center)
+    .into()
+}
+
+fn catalog_scroll<'a>(content: impl Into<Element<'a, Event>>) -> Element<'a, Event> {
+    scrollable(container(content).padding([0, 7]).width(Length::Fill))
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new().width(4).scroller_width(4),
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn catalog_sidebar<'a>(
+    input: Input<'a>,
+    agents: &[String],
+    selected: Option<&String>,
+    width: f32,
+) -> Element<'a, Event> {
+    let i18n = I18n::new(input.locale);
+    let title = i18n.__("可用 ACP");
+    let header = settings_hover_help_label(
+        input.help,
+        i18n,
+        input.theme,
+        title,
+        text(title).size(15),
+        i18n.__("启用后会出现在聊天、任务和设计生成的 ACP 后端选择中。"),
+    ).wrap();
+    let mut tabs = column![].spacing(2);
+    for agent in agents {
+        let icon = input.employee_icon
+            .filter(|_| agent == acp_agent_registry::EMPLOYEE_ACP_BACKEND)
+            .or_else(|| input.state.icons.get(agent).map(String::as_str));
+        let label = built_in_agent_display_name(agent)
+            .map(|name| i18n.__(name))
+            .unwrap_or(agent.as_str());
+        tabs = tabs.push(sidebar_action(
+            desktop_ui_controls::agent_icons::acp(icon, agent, 18.0),
+            label,
+            None,
+            Some(agent) == selected,
+            acp_message(AcpMessage::SelectAgent(agent.clone())),
+        ));
+    }
+    container(column![
+        container(column![header, catalog_filters(input)].spacing(10)).padding([0, 7]),
+        catalog_scroll(tabs),
+    ].spacing(8))
+    .padding([10, 8])
+    .height(Length::Fill)
+    .width(width)
+    .style(|theme: &iced::Theme| {
+        container::Style::default().background(theme.palette().text.scale_alpha(0.035))
+    })
     .into()
 }
 
@@ -865,6 +900,20 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
             .into();
     }
 
+    let content = responsive(move |size| catalog_view(input, (size.width / 3.0).min(214.0))).into();
+    if input.state.new_agent_expanded {
+        settings_modal_overlay(
+            Some(content),
+            acp_message(AcpMessage::CancelEditor),
+            container(new_agent_form(input)).padding(12),
+        )
+    } else {
+        content
+    }
+}
+
+fn catalog_view(input: Input<'_>, sidebar_width: f32) -> Element<'_, Event> {
+    let i18n = I18n::new(input.locale);
     let python_chevron = if input.state.python.visible {
         Icon::ChevronDown
     } else {
@@ -913,27 +962,6 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
         catalog_controls = catalog_controls.push(crate::acp_python::view(input));
     }
 
-    let title = i18n.__("可用 ACP");
-    let catalog_controls = catalog_controls.push(
-        settings_group_card(
-            column![
-                settings_group_header(
-                    settings_hover_help_label(
-                        input.help,
-                        i18n,
-                        input.theme,
-                        title,
-                        text(title).size(14),
-                        i18n.__("启用后会出现在聊天、任务和设计生成的 ACP 后端选择中。"),
-                    )
-                    .wrap(),
-                ),
-                catalog_filters(input),
-            ]
-            .spacing(10),
-        )
-        .padding(iced::Padding::ZERO.bottom(14)),
-    );
     let mut content = column![catalog_controls].spacing(16).width(Length::Fill);
 
     if let Some(message) = &input.state.status_message {
@@ -954,7 +982,11 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
     }
 
     let agents = filtered_agents(input.state, input.locale);
-    if agents.is_empty() {
+    let selected = input.state.visible_agent(&agents);
+    let sidebar = catalog_sidebar(input, &agents, selected, sidebar_width);
+    if let Some(agent) = selected {
+        content = content.push(acp_card(input, agent.clone(), &input.state.catalog[agent]));
+    } else {
         let message = if input.state.catalog.is_empty() {
             "暂未从网关加载到 ACP 目录，点击刷新后会重新读取。"
         } else if input.state.install_status_loading && input.state.install_filter != AcpInstallFilter::All {
@@ -965,33 +997,19 @@ pub fn view(input: Input<'_>) -> Element<'_, Event> {
         content = content.push(settings_panel(
             text(i18n.__(message)).size(12).style(settings_muted_text_style),
         ));
-    } else {
-        let mut cards = column![].spacing(8);
-        for agent in agents {
-            if let Some(config) = input.state.catalog.get(&agent) {
-                cards = cards.push(acp_card(input, agent, config));
-            }
-        }
-        content = content.push(cards);
     }
 
-    let content: Element<'_, Event> =
-        scrollable(container(content).padding(iced::Padding::default().left(7.0).right(7.0)))
-            .direction(iced::widget::scrollable::Direction::Vertical(
-                iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
-            ))
-            .height(Length::Fill)
-            .into();
-
-    if input.state.new_agent_expanded {
-        settings_modal_overlay(
-            Some(content),
-            acp_message(AcpMessage::CancelEditor),
-            container(new_agent_form(input)).padding(12),
-        )
-    } else {
-        content
-    }
+    let key = selected.and_then(|agent| input.state.catalog.keys().position(|key| key == agent));
+    row![
+        sidebar,
+        iced::widget::rule::vertical(1),
+        iced::widget::keyed::Column::with_children([(key, catalog_scroll(content))])
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
 
 #[derive(Clone, Copy)]

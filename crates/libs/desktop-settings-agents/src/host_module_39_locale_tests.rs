@@ -16,6 +16,7 @@ fn desktop_gettext_area_7_acp_validation_is_localized_without_changing_input() {
             None,
         ),
         client: Err("isolated".into()),
+        locale: config_ui::DesktopLocale::SimplifiedChinese,
         snapshot_applied: false,
         toasts: Vec::new(),
     };

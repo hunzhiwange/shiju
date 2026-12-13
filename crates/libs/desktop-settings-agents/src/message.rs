@@ -108,7 +108,7 @@ pub enum AcpMessage {
     TestAgent(String),
     InstallAgent(String),
     CancelInstall,
-    ToggleCardDetails(String),
+    SelectAgent(String),
     ToggleNativeModelHelp(String),
     ToggleInstallDetails(String),
     CheckUpstream(String),

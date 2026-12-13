@@ -99,3 +99,44 @@ fn command_line_filters_empty_parts_and_preserves_arguments() {
 
     assert_eq!(command_line(&config), "npx @openai/codex --acp");
 }
+
+#[test]
+fn third_party_catalog_includes_all_registered_agents_and_custom_keys_once() {
+    use crate::acp_state::AcpSettingsState;
+
+    let mut state = AcpSettingsState::default();
+    state.catalog.insert("codex".into(), AcpAgentConfig::default());
+    state.catalog.insert("custom-agent".into(), AcpAgentConfig::default());
+    state.catalog_query = "codex".into();
+    let keys = super::third_party_agents(&state);
+    let registered = acp_agent_registry::agent_registry::built_in_agent_labels();
+    assert_eq!(keys.len(), registered.count() + 1);
+    assert!(keys.contains(&"custom-agent"));
+    for (key, _) in acp_agent_registry::agent_registry::built_in_agent_labels() {
+        assert_eq!(keys.iter().filter(|item| **item == key).count(), 1);
+        assert!(super::native_cli_app_id(key).is_some(), "{key}");
+    }
+}
+
+#[test]
+fn manage_acp_focuses_exact_key_even_when_other_names_contain_it() {
+    use crate::acp_state::{AcpInstallFilter, AcpSettingsState};
+    use config_ui::DesktopLocale::SimplifiedChinese;
+
+    let mut state = AcpSettingsState::default();
+    for key in ["pi", "copilot", "pi-custom"] {
+        state.catalog.insert(key.into(), AcpAgentConfig::default());
+    }
+    state.install_filter = AcpInstallFilter::Installed;
+    state.focus_agent("pi".into());
+    assert_eq!(state.install_filter, AcpInstallFilter::All);
+    let agents = super::filtered_agents(&state, SimplifiedChinese);
+    assert_eq!(agents.len(), 3);
+    assert_eq!(state.visible_agent(&agents).map(String::as_str), Some("pi"));
+    state.catalog_query = "custom".into();
+    let filtered = super::filtered_agents(&state, SimplifiedChinese);
+    assert_eq!(state.visible_agent(&filtered).map(String::as_str), Some("pi-custom"));
+    assert_eq!(state.visible_agent(&[]), None);
+    assert_eq!(state.installation("pi"), None);
+    assert_eq!(state.installation(super::EMPLOYEE_ACP_BACKEND), Some(true));
+}

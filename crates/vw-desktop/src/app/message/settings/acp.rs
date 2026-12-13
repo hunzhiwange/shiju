@@ -27,6 +27,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         acp_agent: &mut app.session_state.acp_agent,
         access: crate::app::config::agent_config_access(),
         client: crate::app::config::gateway_client(),
+        locale: app.general_settings.desktop_locale,
         snapshot_applied: false,
         toasts: Vec::new(),
     };

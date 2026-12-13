@@ -364,6 +364,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         _ => None,
     };
     if let Some(event) = overlay_event {
+        let picker_open = app.workspace_state.new_session_picker_project.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        let picker_open = picker_open
+            || crate::app::workbench_projects::workspace_picker_open_at(app, false);
         let effects = overlay::update(
             &mut overlay::State {
                 code_menu: &mut app.navigation_mode.code_projects_menu_open,
@@ -372,7 +376,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 menu_anchor: &mut app.workspace_state.session_menu_anchor,
                 tools_path: &mut app.workspace_state.project_tools_menu_path,
                 creating: &mut app.workspace_state.new_session_creating,
-                picker_open: app.workspace_state.new_session_picker_project.is_some(),
+                picker_open,
             },
             event,
         );

@@ -23,7 +23,7 @@ fn handle_dispatches_recent_overlay_close_to_open_module() {
     let (mut app, _task) = App::new();
     app.workspace_state.hovered_recent_project = Some("/tmp/project".to_string());
     app.workspace_state.session_menu_id = Some("session-1".to_string());
-    app.workspace_state.project_tools_menu_path = Some("/tmp/project".to_string());
+    app.workspace_state.project_tools_menu_path = Some("/tmp/other".to_string());
 
     let task = handle(&mut app, ProjectMessage::RecentOverlayClosed);
 
@@ -31,6 +31,37 @@ fn handle_dispatches_recent_overlay_close_to_open_module() {
     assert!(app.workspace_state.hovered_recent_project.is_none());
     assert!(app.workspace_state.session_menu_id.is_none());
     assert!(app.workspace_state.project_tools_menu_path.is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn hovered_code_sidebar_survives_its_project_popups() {
+    use crate::app::state::WorkspaceMode;
+    use crate::app::workbench_projects::{self, Event};
+    use crate::app::{Message, Screen};
+
+    let (mut app, _) = App::new();
+    let path = "/tmp/project".to_string();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some(path.clone());
+    app.navigation_mode.workspace_mode = WorkspaceMode::Code;
+    app.navigation_panels.show_settings = false;
+    app.workspace_state.hovered_recent_project = Some(path.clone());
+
+    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(true)));
+    let _ = handle(&mut app, ProjectMessage::RecentOverlayClosed);
+    assert!(workbench_projects::workspace_picker_open_at(&app, false));
+    assert_eq!(app.workspace_state.hovered_recent_project.as_ref(), Some(&path));
+
+    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(false)));
+    let _ = handle(&mut app, ProjectMessage::ProjectToolsMenuToggled(path.clone()));
+    let _ = handle(&mut app, ProjectMessage::RecentOverlayClosed);
+    assert_eq!(app.workspace_state.project_tools_menu_path.as_ref(), Some(&path));
+    assert_eq!(app.workspace_state.hovered_recent_project.as_ref(), Some(&path));
+
+    let _ = handle(&mut app, ProjectMessage::ProjectToolsMenuClosed);
+    let _ = handle(&mut app, ProjectMessage::RecentOverlayClosed);
+    assert!(app.workspace_state.hovered_recent_project.is_none());
 }
 
 #[test]

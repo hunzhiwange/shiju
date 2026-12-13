@@ -47,7 +47,11 @@ pub fn update(state: &mut State<'_>, event: Event) -> Vec<Effect> {
             path.map(|path| vec![Effect::Hover(path)]).unwrap_or_default()
         }
         Event::Close => {
-            if state.picker_open {
+            // Iced also reports an exit when a child popup takes the cursor.
+            if state.picker_open
+                || (state.menu_id.is_some() && state.menu_anchor.is_some())
+                || (state.tools_path.is_some() && state.tools_path == state.hovered)
+            {
                 return Vec::new();
             }
             *state.hovered = None;

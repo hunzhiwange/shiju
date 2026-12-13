@@ -19,9 +19,15 @@ pub use controls::SECURITY_TABS;
 
 pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
     let tabs = settings_tab_row(tab_buttons(app, true)).wrap();
-    column![tabs].extend(content(app))
-        .push_maybe((app.security_settings.active_tab == SecuritySettingsTab::Bash).then(|| advanced_checks(app)))
-        .spacing(16).width(Length::Fill).into()
+    column![tabs]
+        .extend(content(app))
+        .extend(
+            (app.security_settings.active_tab == SecuritySettingsTab::Bash)
+                .then(|| advanced_checks(app)),
+        )
+        .spacing(16)
+        .width(Length::Fill)
+        .into()
 }
 
 pub fn tab_buttons<'a>(app: &SecurityView<'a>, active: bool) -> Vec<Element<'a, Message>> {
@@ -324,13 +330,16 @@ pub fn advanced_checks<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         s.policy_expanded,
         Message::SecurityPolicyExpanded(!s.policy_expanded),
     )]
-    .push_maybe(s.policy_expanded.then(|| settings_group_card(policy_rows())))
+    .extend(s.policy_expanded.then(|| settings_group_card(policy_rows()).into()))
     .push(disclosure(
         security_text(locale, "Shell 语法检测"),
         s.validators_expanded,
         Message::SecurityValidatorsExpanded(!s.validators_expanded),
     ))
-    .push_maybe(s.validators_expanded.then(|| settings_group_card(validator_rows())))
+    .extend(
+        s.validators_expanded
+            .then(|| settings_group_card(validator_rows()).into()),
+    )
     .spacing(16)
     .into()
 }

@@ -80,8 +80,6 @@ pub fn tabbed_page_owns_save_error(active_tab: SystemTab) -> bool {
         SystemTab::Models
             | SystemTab::Agents
             | SystemTab::Channels
-            | SystemTab::Memory
-            | SystemTab::Autonomy
             | SystemTab::Security
             | SystemTab::Gateway
             | SystemTab::WebSearch

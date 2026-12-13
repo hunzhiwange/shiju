@@ -1,7 +1,6 @@
 use super::*;
 
 pub(crate) use agent_config::runtime::Config;
-pub(crate) use memory_types::memory::{Memory, MemoryCategory, MemoryEntry};
 pub(crate) use model_types::Provider;
 pub(crate) use gateway_pairing::pairing::PairingGuard;
 use async_trait::async_trait;
@@ -12,60 +11,6 @@ use std::net::SocketAddr;
 pub(crate) use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub(crate) use std::time::Duration;
-
-#[derive(Default)]
-struct MockMemory;
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Memory for MockMemory {
-    fn name(&self) -> &str {
-        "mock"
-    }
-
-    async fn store(
-        &self,
-        _key: &str,
-        _content: &str,
-        _category: MemoryCategory,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(0)
-    }
-
-    async fn health_check(&self) -> bool {
-        true
-    }
-}
 
 #[derive(Default)]
 struct MockProvider {
@@ -99,7 +44,6 @@ fn test_public_connect_info() -> ConnectInfo<SocketAddr> {
 mod auth;
 mod basics;
 mod client_key;
-mod memory_keys;
 mod metrics;
 mod pairing;
 mod state;

@@ -1,7 +1,7 @@
 use crate::store::SqliteKnowledgeStore;
 use crate::chunker::chunk_text_with_limits;
 use agent_database::GlobalDatabase;
-use memory_types::memory::embeddings::EmbeddingProvider;
+use crate::embeddings::EmbeddingProvider;
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;

@@ -5,8 +5,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
 use desktop_settings_runtime::messages::SettingsMessage as Local;
 let message = match message {
 SettingsMessage::ObservabilityBackendChanged(value) => Local::ObservabilityBackendChanged(value),
-SettingsMessage::ObservabilityOtelEndpointChanged(value) => Local::ObservabilityOtelEndpointChanged(value),
-SettingsMessage::ObservabilityOtelServiceNameChanged(value) => Local::ObservabilityOtelServiceNameChanged(value),
 SettingsMessage::ObservabilityRuntimeTraceModeChanged(value) => Local::ObservabilityRuntimeTraceModeChanged(value),
 SettingsMessage::ObservabilityRuntimeTracePathChanged(value) => Local::ObservabilityRuntimeTracePathChanged(value),
 SettingsMessage::ObservabilityRuntimeTraceMaxEntriesChanged(value) => Local::ObservabilityRuntimeTraceMaxEntriesChanged(value),

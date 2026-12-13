@@ -3,7 +3,6 @@ use super::{GatewayWorkflowToolProvider, workflow_runtime, workflow_tool_call_er
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::state::AppState;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use crate::app::agent::observability::NoopObserver;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
@@ -522,8 +521,6 @@ fn test_state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.25,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

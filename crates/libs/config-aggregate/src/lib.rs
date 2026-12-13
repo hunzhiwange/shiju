@@ -12,12 +12,12 @@ use config_computer_control::ComputerControlConfig;
 use config_gateway::GatewayConfig;
 use config_gateway::TunnelConfig;
 use config_hooks::HooksConfig;
-use config_memory::{MemoryConfig, StorageConfig};
+mod knowledge;
+pub use knowledge::KnowledgeConfig;
 use config_observability::ObservabilityConfig;
 use config_plugins::PluginsConfig;
 use config_proxy::ProxyConfig;
-use config_reliability::ReliabilityConfig;
-use config_routing::{EmbeddingRouteConfig, ModelRouteConfig, QueryClassificationConfig};
+use config_routing::EmbeddingRouteConfig;
 use config_security::{AutonomyConfig, IdentityConfig, SecretsConfig, SecurityConfig};
 use config_skills::SkillsConfig;
 use config_tools::{
@@ -88,9 +88,6 @@ pub struct Config {
     pub security: SecurityConfig,
 
     #[serde(default)]
-    pub reliability: ReliabilityConfig,
-
-    #[serde(default)]
     pub scheduler: SchedulerConfig,
 
     #[serde(default)]
@@ -106,13 +103,7 @@ pub struct Config {
     pub plugins: PluginsConfig,
 
     #[serde(default)]
-    pub model_routes: Vec<ModelRouteConfig>,
-
-    #[serde(default)]
     pub embedding_routes: Vec<EmbeddingRouteConfig>,
-
-    #[serde(default)]
-    pub query_classification: QueryClassificationConfig,
 
     #[serde(default)]
     pub cron: CronConfig,
@@ -121,10 +112,7 @@ pub struct Config {
     pub channels_config: ChannelsConfig,
 
     #[serde(default)]
-    pub memory: MemoryConfig,
-
-    #[serde(default)]
-    pub storage: StorageConfig,
+    pub knowledge: KnowledgeConfig,
 
     #[serde(default)]
     pub tunnel: TunnelConfig,
@@ -224,7 +212,6 @@ impl std::fmt::Debug for Config {
             .field("default_model", &self.default_model)
             .field("model_providers", &model_provider_ids)
             .field("default_temperature", &self.default_temperature)
-            .field("model_routes_count", &self.model_routes.len())
             .field("embedding_routes_count", &self.embedding_routes.len())
             .field("delegate_agents", &delegate_agent_ids)
             .field("cli_channel_enabled", &self.channels_config.cli)
@@ -275,18 +262,15 @@ impl Default for Config {
             observability: ObservabilityConfig::default(),
             autonomy: AutonomyConfig::default(),
             security: SecurityConfig::default(),
-            reliability: ReliabilityConfig::default(),
             scheduler: SchedulerConfig::default(),
             workspaces: WorkspacesConfig::default(),
             worktree_settings: WorktreeSettings::default(),
             skills: SkillsConfig::default(),
             plugins: PluginsConfig::default(),
-            model_routes: Vec::new(),
             embedding_routes: Vec::new(),
             cron: CronConfig::default(),
             channels_config: ChannelsConfig::default(),
-            memory: MemoryConfig::default(),
-            storage: StorageConfig::default(),
+            knowledge: KnowledgeConfig::default(),
             tunnel: TunnelConfig::default(),
             gateway: GatewayConfig::default(),
             secrets: SecretsConfig::default(),
@@ -300,7 +284,6 @@ impl Default for Config {
             identity: IdentityConfig::default(),
             agents: HashMap::new(),
             hooks: HooksConfig::default(),
-            query_classification: QueryClassificationConfig::default(),
             model_support_vision: None,
             app_ui: AppUiConfig::default(),
             acp: HashMap::new(),

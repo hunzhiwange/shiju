@@ -1,10 +1,6 @@
 use super::*;
 use crate::session::{llm, processor};
 
-fn reliability() -> ReliabilityConfig {
-    ReliabilityConfig { provider_retries: 0, provider_backoff_ms: 0, ..Default::default() }
-}
-
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn compaction_dropped_async_request_cancels_the_model_worker() {
@@ -16,7 +12,6 @@ async fn compaction_dropped_async_request_cancels_the_model_worker() {
         session,
         vec![json!({"role":"user","content":"history"})],
         "test/model".into(),
-        reliability(),
         crate::provider::provider::resolve_model_limit(None, None, None),
     ));
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
@@ -67,7 +62,6 @@ async fn compaction_failed_attempt_leaves_previous_checkpoint_restorable() {
             session.clone(),
             restored.clone(),
             "test/model".into(),
-            reliability(),
             model_limit(10_000, 10_000, 1000)
         )
         .await

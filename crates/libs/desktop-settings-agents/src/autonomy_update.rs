@@ -90,6 +90,27 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
             false
         }
 
+        crate::autonomy_message::Message::AutonomyToolQueryChanged(query) => {
+            settings.tool_query = query;
+            false
+        }
+
+        crate::autonomy_message::Message::AutonomyToolApprovalChanged(tool, approval) => {
+            use desktop_settings_security::app_init::state::ToolApproval;
+            if settings.tool_approval(&tool) == approval {
+                return false;
+            }
+            settings.auto_approve.retain(|name| name != &tool);
+            settings.always_ask.retain(|name| name != &tool);
+            match approval {
+                ToolApproval::Default => {}
+                ToolApproval::AutoApprove => settings.auto_approve.push(tool),
+                ToolApproval::AlwaysAsk => settings.always_ask.push(tool),
+            }
+            settings.save_error = None;
+            true
+        }
+
         crate::autonomy_message::Message::AutonomyLevelChanged(v) => {
             settings.level = v;
             settings.save_error = None;

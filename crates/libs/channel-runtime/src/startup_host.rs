@@ -4,7 +4,7 @@ use anyhow::Result;
 
 pub trait ChannelStartupHost: crate::host::ChannelHost {
     fn tenant(&self) -> vw_api_transport::id::TenantScope;
-    fn tools(&self, config: &Config, security: &Arc<agent_security::SecurityPolicy>, runtime: Arc<dyn runtime_types::RuntimeAdapter>, memory: Arc<dyn agent_memory::Memory>) -> Vec<Box<dyn tool_types::Tool>>;
+    fn tools(&self, config: &Config, security: &Arc<agent_security::SecurityPolicy>, runtime: Arc<dyn runtime_types::RuntimeAdapter>) -> Vec<Box<dyn tool_types::Tool>>;
     fn skills(&self, workspace: &Path, config: &Config) -> Vec<agent_skills::Skill>;
     fn hooks(&self, config: &Config) -> Result<Option<Arc<agent_hooks::HookRunner>>>;
     fn recursive_policy(&self) -> &'static str {

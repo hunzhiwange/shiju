@@ -23,20 +23,18 @@ pub enum SessionToolGroup {
     Execute,
     Web,
     Collaboration,
-    Memory,
     Integration,
     Mcp,
     Other,
 }
 
 impl SessionToolGroup {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::Files,
         Self::Search,
         Self::Execute,
         Self::Web,
         Self::Collaboration,
-        Self::Memory,
         Self::Integration,
         Self::Mcp,
         Self::Other,
@@ -49,7 +47,6 @@ impl SessionToolGroup {
             Self::Execute => "执行",
             Self::Web => "联网",
             Self::Collaboration => "协作",
-            Self::Memory => "记忆",
             Self::Integration => "系统",
             Self::Mcp => "MCP",
             Self::Other => "其他",
@@ -63,7 +60,6 @@ impl SessionToolGroup {
             Self::Execute => "运行命令、补丁和版本控制操作。",
             Self::Web => "浏览页面、联网请求和搜索。",
             Self::Collaboration => "委托代理、提问、计划和任务协作。",
-            Self::Memory => "读写长期记忆与上下文记录。",
             Self::Integration => "系统配置、状态和集成能力。",
             Self::Mcp => "",
             Self::Other => "当前未归类的工具。",
@@ -463,7 +459,7 @@ impl ShijuSkillSelection {
 pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
     match tool_id {
         "read" | "file_read" | "read_file" | "pdf_read" | "grep" | "content_search"
-        | "glob" | "glob_search" | "code_search" | "codesearch" | "lsp" | "memory_recall" => {
+        | "glob" | "glob_search" | "code_search" | "codesearch" | "lsp" => {
             SessionToolBucket::ReadOnly
         }
         "write" | "file_write" | "apply_patch" | "edit" | "edit_file" | "editfile"
@@ -498,9 +494,7 @@ pub fn tool_bucket(tool_id: &str) -> SessionToolBucket {
         | "todoread"
         | "todowrite"
         | "question"
-        | "skill"
-        | "memory_store"
-        | "memory_forget" => SessionToolBucket::Agent,
+        | "skill" => SessionToolBucket::Agent,
         _ => SessionToolBucket::Other,
     }
 }
@@ -542,7 +536,6 @@ pub fn tool_group(tool_id: &str) -> SessionToolGroup {
         | "cron_runs"
         | "todoread"
         | "todowrite" => SessionToolGroup::Collaboration,
-        "memory_recall" | "memory_store" | "memory_forget" => SessionToolGroup::Memory,
         "batch" => SessionToolGroup::Integration,
         id if id.starts_with("mcp__") => SessionToolGroup::Mcp,
         _ => SessionToolGroup::Other,
@@ -585,9 +578,6 @@ pub fn tool_display_name(tool_id: &str) -> String {
         "question" => "用户提问".to_string(),
         "cron_preview" => "预览定时任务".to_string(),
         "skill" => "加载技能".to_string(),
-        "memory_recall" => "读取记忆".to_string(),
-        "memory_store" => "写入记忆".to_string(),
-        "memory_forget" => "删除记忆".to_string(),
         _ => tool_id
             .split(['_', '-'])
             .filter(|segment| !segment.is_empty())

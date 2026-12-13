@@ -3,7 +3,6 @@ use channel_types::{ChannelMessage, SendMessage};
 use crate::app::agent::channels::QQChannel;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::body::{Bytes, to_bytes};
@@ -51,8 +50,6 @@ fn state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -85,7 +82,6 @@ async fn response_json(response: axum::response::Response) -> (StatusCode, serde
 async fn process_channel_messages_sends_fallback_with_thread_when_gateway_chat_fails() {
     let mut state = state();
     state.provider = Arc::new(FailingProvider);
-    state.auto_save = true;
     let channel = RecordingChannel::default();
     let messages = vec![channel_message()];
 

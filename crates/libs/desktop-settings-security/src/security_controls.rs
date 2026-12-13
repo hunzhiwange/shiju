@@ -5,17 +5,16 @@ use iced::widget::column;
 pub(super) const CONTROL_WIDTH: f32 = 240.0;
 
 pub const SECURITY_TABS: &[SettingsTabDescriptor<SecuritySettingsTab>] = &[
-    SettingsTabDescriptor::new(SecuritySettingsTab::Bash, "Bash", &["bash", "命令安全", "policy"]),
+    SettingsTabDescriptor::new(SecuritySettingsTab::Bash, "命令安全", &["bash", "shell", "policy", "允许命令", "重定向", "环境变量透传", "语法检测", "高级策略检查", "redirect", "environment"]),
     SettingsTabDescriptor::new(
         SecuritySettingsTab::SandboxAndResources,
         "沙箱与资源",
         &["sandbox", "Docker", "资源限制", "内存", "CPU", "子进程"],
     ),
-    SettingsTabDescriptor::new(SecuritySettingsTab::Audit, "审计", &["audit", "审计日志", "签名"]),
     SettingsTabDescriptor::new(
-        SecuritySettingsTab::Syscall,
-        "系统调用",
-        &["syscall", "异常检测", "基线系统调用"],
+        SecuritySettingsTab::Audit,
+        "审计日志",
+        &["audit", "审计日志", "签名"],
     ),
 ];
 

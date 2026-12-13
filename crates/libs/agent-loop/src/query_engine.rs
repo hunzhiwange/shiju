@@ -1,5 +1,4 @@
 use agent_config::runtime::Config;
-use agent_memory::Memory;
 use agent_observability::{Observer, ObserverEvent};
 use model_types::{ChatMessage, Provider};
 
@@ -12,7 +11,6 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 use config_agent::merged_agent_configs;
 
-use agent_loop::context::build_context;
 use agent_loop::core::tool_loop::track_confirmed_tool_history;
 
 use agent_loop::instructions::build_shell_policy_instructions;
@@ -70,14 +68,12 @@ pub struct QueryEngine<H: QueryEngineHost> {
     tools_registry: Vec<Box<dyn Tool>>,
     observer: Arc<RecordingObserver>,
     provider: Arc<dyn Provider>,
-    memory: Arc<dyn Memory>,
     provider_name: String,
     model_name: String,
     default_temperature: f64,
     multimodal_config: config_tools::MultimodalConfig,
     max_iterations: usize,
     max_history_messages: usize,
-    min_memory_relevance_score: f64,
     turn_count: usize,
     timezone: Tz,
     hook_runtime: Option<agent_hooks::HookRuntime>,
@@ -186,7 +182,7 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             Arc::from(agent_observability::create_observer(&config.observability));
         let observer = Arc::new(RecordingObserver::new(base_observer));
 
-        let (memory, tools_registry) = H::assemble_tools(&config, session_id)?;
+        let tools_registry = H::assemble_tools(&config, session_id)?;
 
         let provider_name = config.default_provider.as_deref().unwrap_or("openrouter").to_string();
         let model_name = config
@@ -209,13 +205,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         let provider: Arc<dyn Provider> = if let Some(provider) = provider_override {
             provider
         } else {
-            Arc::from(agent_providers::create_routed_provider_with_options(
+            Arc::from(agent_providers::create_provider_with_url_and_options(
                 &provider_name,
                 config.api_key.as_deref(),
                 config.api_url.as_deref(),
-                &config.reliability,
-                &config.model_routes,
-                &model_name,
                 &provider_runtime_options,
             )?)
         };
@@ -265,14 +258,12 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             tools_registry,
             observer,
             provider,
-            memory,
             provider_name,
             model_name,
             default_temperature: config.default_temperature,
             multimodal_config: config.multimodal,
             max_iterations: main_agent.max_iterations,
             max_history_messages: main_agent.max_history_messages,
-            min_memory_relevance_score: config.memory.min_relevance_score,
             turn_count: 0,
             timezone,
             hook_runtime,
@@ -294,15 +285,8 @@ impl<H: QueryEngineHost> QueryEngine<H> {
 
     async fn submit_message_in_project(&mut self, message: &str) -> Result<String> {
         let history_snapshot = self.history.clone();
-        let memory_context =
-            build_context(self.memory.as_ref(), message, self.min_memory_relevance_score).await;
-
         let now = agent_util::locale::configured_datetime(self.timezone);
-        let enriched = if memory_context.is_empty() {
-            format!("[{now}] {message}")
-        } else {
-            format!("{memory_context}[{now}] {message}")
-        };
+        let enriched = format!("[{now}] {message}");
 
         self.history.push(ChatMessage::user(enriched));
         if let Some(skills) = self.skill_session.as_mut() {

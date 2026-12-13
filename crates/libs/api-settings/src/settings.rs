@@ -42,12 +42,6 @@ pub struct ProxySettingsDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MemorySettingsDto {
-    pub backend: String,
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WebSearchSettingsDto {
     pub enabled: bool,
     pub provider: String,
@@ -73,7 +67,6 @@ pub struct DelegateAgentDto {
 pub struct SettingsDto {
     pub security: SecuritySettingsDto,
     pub proxy: ProxySettingsDto,
-    pub memory: MemorySettingsDto,
     pub web_search: WebSearchSettingsDto,
     pub browser: BrowserSettingsDto,
     #[serde(default)]
@@ -108,14 +101,6 @@ pub struct ProxySettingsPatchDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct MemorySettingsPatchDto {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backend: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct WebSearchSettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
@@ -137,8 +122,6 @@ pub struct SettingsPatchDto {
     pub security: Option<SecuritySettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxySettingsPatchDto>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<MemorySettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_search: Option<WebSearchSettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

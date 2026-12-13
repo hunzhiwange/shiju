@@ -36,15 +36,6 @@ fn acp_security_and_autonomy_defaults_are_populated_1() {
     assert_eq!(security.audit_log_path, "audit.log");
     assert_eq!(security.audit_max_size_mb, 100);
     assert!(!security.audit_sign_events);
-    assert!(!security.syscall_anomaly_enabled);
-    assert!(!security.syscall_anomaly_strict_mode);
-    assert!(!security.syscall_anomaly_alert_on_unknown_syscall);
-    assert_eq!(security.syscall_anomaly_max_denied_events_per_minute, 5);
-    assert_eq!(security.syscall_anomaly_max_total_events_per_minute, 120);
-    assert_eq!(security.syscall_anomaly_max_alerts_per_minute, 30);
-    assert_eq!(security.syscall_anomaly_alert_cooldown_secs, 20);
-    assert_eq!(security.syscall_anomaly_log_path, "syscall-anomalies.log");
-    assert!(security.syscall_anomaly_baseline_syscalls.is_empty());
     assert!(!security.show_help_modal);
     assert!(security.save_error.is_none());
 

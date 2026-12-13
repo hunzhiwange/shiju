@@ -19,10 +19,6 @@ pub enum OperationsCommands {
         #[command(subcommand)]
         command: IntegrationOperationsCommands,
     },
-    Memory {
-        #[command(subcommand)]
-        command: MemoryOperationsCommands,
-    },
     Doctor {
         #[command(subcommand)]
         command: DoctorOperationsCommands,
@@ -65,24 +61,6 @@ pub enum IntegrationOperationsCommands {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum MemoryOperationsCommands {
-    Query {
-        #[arg(long, value_parser = parse_optional_non_empty)]
-        query: Option<String>,
-        #[arg(long, value_parser = parse_optional_non_empty)]
-        category: Option<String>,
-    },
-    Store {
-        #[arg(long, value_parser = parse_required_value)]
-        input: String,
-    },
-    Delete {
-        #[arg(value_parser = parse_required_value)]
-        key: String,
-    },
-}
-
-#[derive(Subcommand, Debug)]
 pub enum DoctorOperationsCommands {
     Get,
     Post,
@@ -105,12 +83,8 @@ impl OperationsCommands {
             } => Some(format!(
                 "update credentials for integration '{integration_id}' in tenant {tenant}"
             )),
-            Self::Memory { command: MemoryOperationsCommands::Delete { key } } => {
-                Some(format!("delete memory '{key}' in tenant {tenant}"))
-            }
             Self::Cron { .. }
             | Self::Integrations { .. }
-            | Self::Memory { .. }
             | Self::Doctor { .. } => None,
         }
     }
@@ -158,18 +132,6 @@ pub async fn run<R: Read, W: Write>(
                     .map_err(anyhow::Error::msg)?
             }
         },
-        OperationsCommands::Memory { command } => match command {
-            MemoryOperationsCommands::Query { query, category } => gateway_interaction::GatewayInteractionClient::new(client.transport().clone()).memory_query_get(query.as_deref(), category.as_deref())
-                .await
-                .map_err(anyhow::Error::msg)?,
-            MemoryOperationsCommands::Store { input } => {
-                let input = read_json_input(&input, stdin)?;
-                gateway_interaction::GatewayInteractionClient::new(client.transport().clone()).memory_store(&input).await.map_err(anyhow::Error::msg)?
-            }
-            MemoryOperationsCommands::Delete { key } => {
-                gateway_interaction::GatewayInteractionClient::new(client.transport().clone()).memory_delete(&key).await.map_err(anyhow::Error::msg)?
-            }
-        },
         OperationsCommands::Doctor { command: DoctorOperationsCommands::Get } => {
             gateway_interaction::GatewayInteractionClient::new(client.transport().clone()).doctor_get().await.map_err(anyhow::Error::msg)?
         }
@@ -195,8 +157,4 @@ fn parse_required_value(value: &str) -> Result<String, String> {
         return Err("value must not be empty".to_string());
     }
     Ok(value.to_string())
-}
-
-fn parse_optional_non_empty(value: &str) -> Result<String, String> {
-    parse_required_value(value)
 }

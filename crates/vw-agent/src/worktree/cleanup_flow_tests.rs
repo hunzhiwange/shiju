@@ -87,7 +87,6 @@ fn request(root: &Path) -> crate::session::processor::Request {
         query: "hello".into(),
         root: Some(root.to_string_lossy().into_owned()),
         model: None,
-        reliability: Default::default(),
         options: json!({}),
         approval: None,
         channel_name: None,

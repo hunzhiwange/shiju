@@ -1,9 +1,8 @@
 use channel_support::{runtime_state::ChannelRuntimeContext, scope::*, routing::ChannelRouteSelection, session::sender_session_store};
 use channel_types as traits;
 use crate::host::ChannelHost;
-use crate::manager::{message_execution::run_message_execution, message_helpers::{maybe_auto_save_message, load_prior_turns}};
+use crate::manager::message_execution::run_message_execution;
 use crate::manager::message_result::LlmExecutionResult;
-use model_types::ChatMessage;
 use std::{path::Path, future::Future, pin::Pin};
 use tokio_util::sync::CancellationToken;
 pub type Request = session_engine::runner_types::Request<agent_approval::ApprovalManager, agent_skills::session_sources::SessionSkillSources>;
@@ -11,12 +10,8 @@ pub type Processor = fn(Request, Option<tokio::sync::mpsc::Sender<String>>) -> P
 async fn resolve_channel_message_snapshot(ctx: &ChannelRuntimeContext, msg: &traits::ChannelMessage) -> anyhow::Result<ChannelMessageSnapshot> {
     channel_support::scope::resolve_channel_message_snapshot(&ctx.project_state, ctx.message_snapshot.as_ref(), &ctx.workspace_dir, msg).await
 }
-fn append_sender_turn(ctx: &ChannelRuntimeContext, key: &str, turn: ChatMessage) {
-    channel_support::history::append_sender_turn(&ctx.conversation_histories, key, turn);
-}
 use agent_approval::ApprovalManager;
 use agent_config::runtime_schema::AutonomyConfig;
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::Provider;
 use std::collections::HashMap;
@@ -61,28 +56,22 @@ fn test_context() -> ChannelRuntimeContext {
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::clone(&provider),
         default_provider: Arc::new("provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: false,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(agent_config::runtime_schema::ReliabilityConfig::default()),
         provider_runtime_options: agent_providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -94,7 +83,6 @@ fn processor_request(root: &std::path::Path) -> Request {
         query: "请读取 docs 文件列表".to_string(),
         root: Some(root.to_string_lossy().to_string()),
         model: None,
-        reliability: agent_config::runtime_schema::ReliabilityConfig::default(),
         options: serde_json::json!({}),
         approval: None,
         channel_name: Some("test".to_string()),
@@ -237,36 +225,6 @@ pub async fn channel_project_scope_processor_uses_captured_directory(host: &'sta
     let info = host.get_session(&session).await.unwrap();
     assert_eq!(Path::new(&info.directory), snapshot.directory);
     assert_eq!(info.project_id, snapshot.scope.project);
-}
-
-pub async fn channel_project_scope_memory_reads_only_matching_scope() {
-    let (temp_a, mut ctx, _) = registered_context().await;
-    let (_temp_b, _, b) = registered_context().await;
-    ctx.memory = Arc::new(agent_memory::sqlite::SqliteMemory::new(temp_a.path()).unwrap());
-    ctx.auto_save_memory = true;
-    let mut msg = channel_message(None);
-    let a = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
-    ctx.project_state
-        .lock()
-        .unwrap()
-        .config
-        .instance_default_projects
-        .insert("feishu:default".into(), b.id);
-    let b = resolve_channel_message_snapshot(&ctx, &msg).await.unwrap();
-    let mut scoped = ctx.clone();
-    scoped.message_snapshot = Some(a.clone());
-    msg.content = "shared memory alpha private project detail".into();
-    maybe_auto_save_message(&scoped, &msg).await;
-    scoped.message_snapshot = Some(b.clone());
-    msg.content = "shared memory beta private project detail".into();
-    maybe_auto_save_message(&scoped, &msg).await;
-    for (snapshot, own, other) in [(a, "alpha", "beta"), (b, "beta", "alpha")] {
-        scoped.message_snapshot = Some(snapshot.clone());
-        append_sender_turn(&scoped, &snapshot.scope.key(), ChatMessage::user("shared memory"));
-        let turns = load_prior_turns(&scoped, &snapshot.scope.key(), "shared memory", false).await;
-        assert!(turns[0].content.contains(own), "{}", turns[0].content);
-        assert!(!turns[0].content.contains(other), "{}", turns[0].content);
-    }
 }
 
 pub async fn channel_project_scope_snapshot_rejects_different_sender(host: &'static dyn ChannelHost) {

@@ -8,9 +8,6 @@ async fn operations_api_uses_documented_routes() {
         (200, json!({"integrations": []})),
         (200, json!({"revision": "r1", "integrations": []})),
         (200, json!({"status": "ok", "revision": "r2"})),
-        (200, json!({"entries": []})),
-        (200, json!({"status": "ok"})),
-        (200, json!({"status": "ok", "deleted": true})),
         (200, json!({"results": [], "summary": {"ok": 0, "warnings": 0, "errors": 0}})),
         (200, json!({"results": [], "summary": {"ok": 0, "warnings": 0, "errors": 0}})),
     ]);
@@ -25,13 +22,6 @@ async fn operations_api_uses_documented_routes() {
         )
         .await
         .expect("credentials");
-    server.client().memory_query_get(Some("find this"), Some("core")).await.expect("memory query");
-    server
-        .client()
-        .memory_store(&json!({"key": "one", "content": "remember", "category": "core"}))
-        .await
-        .expect("memory store");
-    server.client().memory_delete("memory /一").await.expect("memory delete");
     server.client().doctor_get().await.expect("doctor get");
     server.client().doctor_post().await.expect("doctor post");
 
@@ -43,9 +33,6 @@ async fn operations_api_uses_documented_routes() {
             "/v1/integrations/slack%20%2F%E5%9B%A2%E9%98%9F/credentials",
             json!({"revision": "r1", "fields": {"token": "secret"}}),
         ),
-        ("GET", "/v1/memory?query=find+this&category=core", json!(null)),
-        ("POST", "/v1/memory", json!({"key": "one", "content": "remember", "category": "core"})),
-        ("DELETE", "/v1/memory/memory%20%2F%E4%B8%80", json!(null)),
         ("GET", "/v1/doctor", json!(null)),
         ("POST", "/v1/doctor", json!({})),
     ];

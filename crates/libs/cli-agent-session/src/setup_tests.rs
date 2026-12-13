@@ -51,9 +51,6 @@ fn tool_descriptions_always_include_core_tools() {
         "file_edit",
         "glob",
         "grep",
-        "memory_store",
-        "memory_recall",
-        "memory_forget",
         "screenshot",
     ] {
         assert!(!has_tool(&descriptions, name));
@@ -130,7 +127,6 @@ fn interactive_setup_allows_missing_default_provider() {
         default_model: Some("token-plan/qwen3.7-plus".to_string()),
         ..Default::default()
     };
-    config.memory.backend = "none".to_string();
     config.providers.clear();
 
     let setup = super::setup::setup_cli(&config, true, None, None)

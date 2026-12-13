@@ -1,5 +1,4 @@
 use super::*;
-use channel_support::routing_context::classify_message_route;
 use crate::prompt::build_runtime_tool_visibility_prompt;
 
 pub async fn process_channel_message_inner(
@@ -67,8 +66,7 @@ pub async fn process_channel_message_inner(
     }
 
     let history_key = snapshot.scope.key();
-    let route = classify_message_route(ctx.as_ref(), &msg.content)
-        .unwrap_or_else(|| get_route_selection(ctx.as_ref(), &history_key));
+    let route = get_route_selection(ctx.as_ref(), &history_key);
     let (route, acp) = match super::execution_binding::resolve_execution_route(host, &snapshot, route).await {
         Ok(selection) => selection,
         Err(error) => {
@@ -85,18 +83,14 @@ pub async fn process_channel_message_inner(
             return;
         }
     } };
-    maybe_auto_save_message(ctx.as_ref(), &msg).await;
 
     println!("  ⏳ Processing message...");
     let started_at = Instant::now();
 
-    let had_prior_history = has_prior_history(ctx.as_ref(), &history_key);
     let user_turn_content = msg.content.clone();
-
     append_sender_turn(ctx.as_ref(), &history_key, ChatMessage::user(&user_turn_content));
 
-    let prior_turns =
-        load_prior_turns(ctx.as_ref(), &history_key, &msg.content, had_prior_history).await;
+    let prior_turns = load_prior_turns(ctx.as_ref(), &history_key);
     let expose_internal_tool_details =
         msg.channel == "cli" || should_expose_internal_tool_details(&msg.content);
     let excluded_tools_snapshot =

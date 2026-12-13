@@ -4,7 +4,6 @@ pub enum IntegrationKind {
     Skill,
     Plugin,
     Hook,
-    Memory,
     Doctor,
 }
 
@@ -50,7 +49,6 @@ impl IntegrationKind {
             Self::Skill => "skill",
             Self::Plugin => "plugin",
             Self::Hook => "hook",
-            Self::Memory => "memory",
             Self::Doctor => "doctor",
         }
     }

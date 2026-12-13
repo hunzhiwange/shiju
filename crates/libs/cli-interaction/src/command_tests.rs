@@ -244,46 +244,6 @@ fn hooks_commands_route_catalog_audit_and_mutations() {
 }
 
 #[test]
-fn memory_command_preserves_query() {
-    assert_eq!(
-        route_slash_submission("/memory rust async").expect("memory query should route"),
-        Some(CommandRoute::QueryMemory { query: Some("rust async".to_string()) })
-    );
-    assert_eq!(
-        route_slash_submission("/memory").expect("empty memory query should refresh the directory"),
-        Some(CommandRoute::QueryMemory { query: None })
-    );
-}
-
-#[test]
-fn memory_mutation_parser_requires_key_and_content() {
-    assert_eq!(
-        route_slash_submission("/memory remember project/key keep this exact content")
-            .expect("memory store should route"),
-        Some(CommandRoute::ConfirmMemoryStore {
-            key: "project/key".to_string(),
-            content: "keep this exact content".to_string(),
-        })
-    );
-    assert_eq!(
-        route_slash_submission("/memory forget project/key").expect("memory delete should route"),
-        Some(CommandRoute::ConfirmMemoryDelete { key: "project/key".to_string() })
-    );
-
-    for command in [
-        "/memory remember",
-        "/memory remember project/key",
-        "/memory forget",
-        "/memory forget project/key extra",
-    ] {
-        assert!(
-            route_slash_submission(command).is_err(),
-            "invalid memory mutation must be rejected: {command}"
-        );
-    }
-}
-
-#[test]
 fn workflow_selection_routes_current_uuid() {
     assert_eq!(
         route_selection(WORKFLOW_SELECTION_SURFACE, " wf/current ")

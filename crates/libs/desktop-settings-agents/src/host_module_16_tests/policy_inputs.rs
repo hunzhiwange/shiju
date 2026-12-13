@@ -57,6 +57,9 @@ fn inputs(app: &PolicyFixture) -> crate::autonomy_inputs::View<'_> {
 pub(super) fn view(app: &PolicyFixture) -> Element<'_, Message> {
     crate::system_settings_autonomy::view(&inputs(app)).map(auto_event)
 }
+pub(super) fn commands(app: &PolicyFixture) -> Element<'_, Message> {
+    crate::system_settings_autonomy::command_settings(&inputs(app)).map(auto_event)
+}
 pub(super) fn view_overlays<'a>(
     app: &'a PolicyFixture,
     base: Element<'a, Message>,

@@ -6,7 +6,6 @@ pub mod tests {
     use std::sync::Arc;
 
     use crate::agent::Agent;
-    use agent_memory::Memory;
     use agent_observability::Observer;
     use model_types::ChatRequest;
     use model_types::Provider;
@@ -90,26 +89,12 @@ pub mod tests {
             }]),
         });
 
-        let memory_cfg = agent_config::runtime::MemoryConfig {
-            backend: "none".into(),
-            ..agent_config::runtime::MemoryConfig::default()
-        };
-        let mem: Arc<dyn Memory> = Arc::from(
-            agent_memory::create_memory(
-                &memory_cfg,
-                std::path::Path::new("/tmp"),
-                None,
-            )
-            .expect("memory creation should succeed with valid config"),
-        );
-
         let observer: Arc<dyn Observer> =
             Arc::from(agent_observability::NoopObserver {});
 
         let mut agent = Agent::<H>::builder()
             .provider(provider)
             .tools(vec![Box::new(MockTool)])
-            .memory(mem)
             .observer(observer)
             .workspace_dir(std::path::PathBuf::from("/tmp"))
             .build()
@@ -144,26 +129,12 @@ pub mod tests {
             ]),
         });
 
-        let memory_cfg = agent_config::runtime::MemoryConfig {
-            backend: "none".into(),
-            ..agent_config::runtime::MemoryConfig::default()
-        };
-        let mem: Arc<dyn Memory> = Arc::from(
-            agent_memory::create_memory(
-                &memory_cfg,
-                std::path::Path::new("/tmp"),
-                None,
-            )
-            .expect("memory creation should succeed with valid config"),
-        );
-
         let observer: Arc<dyn Observer> =
             Arc::from(agent_observability::NoopObserver {});
 
         let mut agent = Agent::<H>::builder()
             .provider(provider)
             .tools(vec![Box::new(MockTool)])
-            .memory(mem)
             .observer(observer)
             .workspace_dir(std::path::PathBuf::from("/tmp"))
             .build()

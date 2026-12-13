@@ -1,7 +1,7 @@
 use anyhow::Result;
 use vw_agent::config::Config;
 use vw_agent::config::schema::ChannelsConfigExt;
-use vw_agent::{memory, provider::provider};
+use vw_agent::provider::provider;
 
 pub fn show_status(config: &Config, version: &str) -> Result<()> {
     println!("ShiJu Status");
@@ -25,16 +25,6 @@ pub fn show_status(config: &Config, version: &str) -> Result<()> {
     );
     println!("🛡️  Autonomy:      {:?}", config.autonomy.level);
     println!("Docker sandbox: {}", config.security.sandbox.enabled);
-    let effective_memory_backend = memory::effective_memory_backend_name(
-        &config.memory.backend,
-        Some(&config.storage.provider.config),
-    );
-    println!(
-        "Memory:         {} (auto-save: {})",
-        effective_memory_backend,
-        if config.memory.auto_save { "on" } else { "off" }
-    );
-
     println!();
     println!("Security:");
     println!("  Workspace only:    {}", config.autonomy.workspace_only);

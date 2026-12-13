@@ -140,9 +140,6 @@ features = ["ws"]
 [dependencies.gateway-types]
 path = "../gateway-types"
 
-[dependencies.memory-types]
-path = "../memory-types"
-
 [dependencies.observer-types]
 path = "../observer-types"
 
@@ -227,9 +224,6 @@ path = "../gateway-status"
 [dependencies.gateway-tools]
 path = "../gateway-tools"
 
-[dev-dependencies.agent-memory]
-path = "../agent-memory"
-
 [dependencies.agent-doctor]
 path = "../agent-doctor"
 
@@ -269,9 +263,6 @@ optional = true
 
 [dependencies.gateway-cron]
 path = "../gateway-cron"
-
-[dependencies.gateway-memory]
-path = "../gateway-memory"
 
 [dependencies.gateway-integrations]
 path = "../gateway-integrations"

@@ -16,7 +16,21 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
     state.media_catalog = None;
     let request = state.media_catalog_request;
     let endpoint = crate::app::gateway_client_endpoint();
-    Task::perform(
+    state.embedding_models = None;
+    let embedding_endpoint = endpoint.clone();
+    let embeddings = Task::perform(
+        async move {
+            let models = vw_gateway_client::GatewayClient::new(embedding_endpoint)?
+                .knowledge_embedding_presets().await?;
+            Ok(models.into_iter().filter_map(|model| {
+                model.id.strip_prefix("catalog:").map(str::to_owned)
+            }).collect())
+        },
+        move |result| Message::Settings(SettingsMessage::Multimodal(
+            MultimodalMessage::EmbeddingModelsLoaded { request, result },
+        )),
+    );
+    let media = Task::perform(
         async move {
             let client = vw_gateway_client::GatewayClient::new(endpoint)
                 .map_err(|_| "无法连接媒体网关")?;
@@ -38,7 +52,8 @@ pub(super) fn refresh_media_catalog(app: &mut App) -> Task<Message> {
                 result,
             }))
         },
-    )
+    );
+    Task::batch([media, embeddings])
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,6 +62,8 @@ pub(super) fn gateway_changed(app: &mut App) -> Task<Message> {
     state.media_catalog_request = state.media_catalog_request.wrapping_add(1);
     state.media_catalog = None;
     state.media_models.clear();
+    state.embedding_models = None;
+    state.embedding_model.clear();
     state.saving_media_model = false;
     if app.model_settings.active_tab == crate::app::state::ModelConfigTab::Multimodal {
         return refresh_media_catalog(app);
@@ -65,6 +82,42 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         MultimodalMessage::MediaCatalogRefresh => refresh_media_catalog(app),
         #[cfg(target_arch = "wasm32")]
         MultimodalMessage::MediaCatalogRefresh => Task::none(),
+        MultimodalMessage::EmbeddingModelsLoaded { request, result } => {
+            let state = &mut app.multimodal_settings;
+            if state.media_catalog_request == request {
+                state.embedding_models = Some(result);
+            }
+            Task::none()
+        }
+        MultimodalMessage::EmbeddingModelChanged(model) => {
+            let state = &mut app.multimodal_settings;
+            if state.saving_media_model || state.embedding_model == model {
+                return Task::none();
+            }
+            let request = state.media_catalog_request;
+            state.saving_media_model = true;
+            state.save_error = None;
+            let patch = json!({"knowledge": {
+                "embedding_provider": if model.is_empty() { "none" } else { "catalog" },
+                "embedding_model": if model.is_empty() { "text-embedding-3-small" } else { model.as_str() }
+            }});
+            Task::perform(patch_full_agent_config_async(patch), move |result| {
+                Message::Settings(SettingsMessage::Multimodal(
+                    MultimodalMessage::EmbeddingModelSaved { request, model: model.clone(), result },
+                ))
+            })
+        }
+        MultimodalMessage::EmbeddingModelSaved { request, model, result } => {
+            let state = &mut app.multimodal_settings;
+            if state.media_catalog_request == request && state.saving_media_model {
+                state.saving_media_model = false;
+                if result.is_ok() {
+                    state.embedding_model = model;
+                }
+                desktop_settings_runtime::save_feedback::multimodal_saved(state, result.err());
+            }
+            Task::none()
+        }
         MultimodalMessage::MediaCatalogLoaded { request, result } => {
             let state = &mut app.multimodal_settings;
             if state.media_catalog_request == request {

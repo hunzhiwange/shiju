@@ -16,7 +16,6 @@ tool-git = { path = "../libs/tool-git" }
 tool-files = { path = "../libs/tool-files" }
 channel-runtime = { path = "../libs/channel-runtime" }
 task-plan-runner = { path = "../libs/task-plan-runner" }
-tool-memory = { path = "../libs/tool-memory" }
 task-worktree-pool = { path = "../libs/task-worktree-pool" }
 workflow-engine = { path = "../libs/workflow-engine" }
 workflow-core = { path = "../libs/workflow-core" }
@@ -171,7 +170,6 @@ vw-api-session = { path = "../libs/api-session" }
 permission-types = { path = "../libs/permission-types" }
 vw-api-todo = { path = "../libs/api-todo" }
 config-gateway = { path = "../libs/config-gateway" }
-config-memory = { path = "../libs/config-memory" }
 snapshot-types = { path = "../libs/snapshot-types" }
 vw-api-acp-model = { path = "../libs/api-acp-model" }
 config-observability = { path = "../libs/config-observability" }
@@ -181,7 +179,6 @@ provider-model-discovery = { path = "../libs/provider-model-discovery" }
 provider-model-cache = { path = "../libs/provider-model-cache" }
 vw-api-tools = { path = "../libs/api-tools" }
 config-automation = { path = "../libs/config-automation" }
-config-reliability = { path = "../libs/config-reliability" }
 gateway-chat-stream = { path = "../libs/gateway-chat-stream" }
 vw-api-app-identity = { path = "../libs/api-app-identity" }
 config-routing = { path = "../libs/config-routing" }
@@ -207,8 +204,6 @@ plugin-hooks = { path = "../libs/plugin-hooks" }
 tool-web = { path = "../libs/tool-web", default-features = false }
 network-policy = { path = "../libs/network-policy" }
 agent-plugins = { path = "../libs/agent-plugins" }
-agent-memory = { path = "../libs/agent-memory" }
-agent-migration = { path = "../libs/agent-migration" }
 agent-multimodal = { path = "../libs/agent-multimodal" }
 computer-control = { path = "../libs/computer-control" }
 agent-mcp = { path = "../libs/agent-mcp" }
@@ -237,9 +232,6 @@ agent-identity = { path = "../libs/agent-identity" }
 agent-identity-loader = { path = "../libs/agent-identity-loader" }
 goal-engine = { path = "../libs/goal-engine" }
 runtime-flags = { path = "../libs/runtime-flags" }
-memory-postgres = { path = "../libs/memory-postgres", optional = true }
-memory-types = { path = "../libs/memory-types" }
-memory-markdown = { path = "../libs/memory-markdown" }
 process-sandbox = { path = "../libs/process-sandbox" }
 gateway-pairing = { path = "../libs/gateway-pairing" }
 anyhow = "1"
@@ -256,7 +248,6 @@ command-arity = { path = "../libs/command-arity" }
 content-guard = { path = "../libs/content-guard" }
 plugin-types = { path = "../libs/plugin-types" }
 security-audit = { path = "../libs/security-audit" }
-syscall-anomaly = { path = "../libs/syscall-anomaly" }
 permission-engine = { path = "../libs/permission-engine" }
 cron = "0.16"
 directories = "6"
@@ -270,7 +261,6 @@ image = "0.25.9"
 include_dir = "0.7"
 libc = "0.2"
 mail-parser = "0.11"
-memory-algorithms = { path = "../libs/memory-algorithms" }
 mime_guess = "2.0.5"
 minijinja = { version = "2.20.0", features = ["json", "loop_controls"] }
 nanohtml2text = "0.2.1"
@@ -339,7 +329,6 @@ gateway-provider = { path = "../libs/gateway-provider" }
 gateway-pty = { path = "../libs/gateway-pty" }
 gateway-permission = { path = "../libs/gateway-permission" }
 gateway-question = { path = "../libs/gateway-question" }
-gateway-memory = { path = "../libs/gateway-memory" }
 gateway-integrations = { path = "../libs/gateway-integrations" }
 gateway-misc = { path = "../libs/gateway-misc" }
 gateway-global = { path = "../libs/gateway-global" }
@@ -365,9 +354,6 @@ gateway-agent-apps = { path = "../libs/gateway-agent-apps" }
 gateway-external-sessions = { path = "../libs/gateway-external-sessions" }
 agent-gateway = { path = "../libs/agent-gateway" }
 gateway-usage = { path = "../libs/gateway-usage" }
-memory-sqlite = { path = "../libs/memory-sqlite" }
-memory-response-cache = { path = "../libs/memory-response-cache" }
-memory-snapshot = { path = "../libs/memory-snapshot" }
 aisdk.workspace = true
 async-compression = { version = "0.4", features = ["brotli", "deflate", "gzip", "tokio", "zlib", "zstd"] }
 async-imap = { version = "0.11", features = ["runtime-tokio"], default-features = false }
@@ -450,8 +436,6 @@ firecrawl = ["tool-web/firecrawl"]
 "web-fetch-html2md" = ["tool-web/web-fetch-html2md"]
 "web-fetch-plaintext" = ["tool-web/web-fetch-plaintext"]
 probe = ["dep:probe-rs"]
-memory-postgres = ["dep:memory-postgres", "agent-memory/memory-postgres"]
-observability-otel = ["agent-observability/observability-otel"]
 shell-ast = ["dep:tree-sitter", "dep:tree-sitter-bash", "agent-security/shell-ast", "tool-shell/shell-ast"]
 channel-lark = ["dep:channel-lark", "channel-runtime/channel-lark"]
 

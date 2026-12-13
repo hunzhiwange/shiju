@@ -113,15 +113,11 @@ pub use agent_installation as installation;
 
 pub use agent_integrations as integrations;
 
-pub use agent_memory as memory;
-
 #[cfg(not(target_arch = "wasm32"))]
 pub mod knowledge;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
-
-pub(crate) mod migration;
 
 pub(crate) mod multimodal;
 
@@ -223,7 +219,7 @@ pub mod worktree;
 pub mod workflow;
 
 pub use agent_cli_types::{
-    ChannelCommands, CronCommands, IntegrationCommands, MemoryCommands, MigrateCommands,
+    ChannelCommands, CronCommands, IntegrationCommands,
     PluginCommands, ServiceCommands, SkillCommands,
 };
 pub use config::Config;

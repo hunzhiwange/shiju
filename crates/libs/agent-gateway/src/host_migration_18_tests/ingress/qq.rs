@@ -8,15 +8,12 @@ use axum::response::{IntoResponse, Response};
 #[tokio::test]
 async fn qq_webhook_returns_not_found_when_not_configured() {
     let provider: Arc<dyn Provider> = Arc::new(MockProvider::default());
-    let memory: Arc<dyn Memory> = Arc::new(MockMemory);
 
     let state = AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider,
         model: "test-model".into(),
         temperature: 0.0,
-        mem: memory,
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -55,7 +52,6 @@ async fn qq_webhook_returns_not_found_when_not_configured() {
 async fn qq_webhook_validation_returns_signed_challenge() {
     let provider_impl = Arc::new(MockProvider::default());
     let provider: Arc<dyn Provider> = provider_impl.clone();
-    let memory: Arc<dyn Memory> = Arc::new(MockMemory);
 
     let qq =
         Arc::new(QQChannel::new("11111111".into(), "DG5g3B4j9X2KOErG".into(), vec!["*".into()]));
@@ -65,8 +61,6 @@ async fn qq_webhook_validation_returns_signed_challenge() {
         provider,
         model: "test-model".into(),
         temperature: 0.0,
-        mem: memory,
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

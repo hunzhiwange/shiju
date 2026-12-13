@@ -26,7 +26,7 @@ impl ChannelHost for RuntimeHost {
         collect_channel_response(crate::session::processor::Request {
             stream: input.stream, session: input.session, query: input.query,
             root: Some(input.directory.to_string_lossy().into_owned()), model: Some(input.model),
-            reliability: input.reliability, options: input.options, approval: Some(input.approval),
+            options: input.options, approval: Some(input.approval),
             channel_name: Some(input.channel_name), non_cli_approval_context: Some(input.non_cli_approval_context),
             assistant_message_id: None, history: input.history, persist_app_session_artifacts: true,
             app_session_scope: Some(input.project), abort_token: Some(input.abort),
@@ -127,9 +127,9 @@ impl channel_runtime::startup_host::ChannelStartupHost for RuntimeHost {
     fn tenant(&self) -> vw_api_transport::id::TenantScope {
         crate::session::ui_store::current_tenant_scope()
     }
-    fn tools(&self, config: &Config, security: &Arc<crate::security::SecurityPolicy>, runtime: Arc<dyn runtime_types::RuntimeAdapter>, memory: Arc<dyn crate::memory::Memory>) -> Vec<Box<dyn crate::tools::Tool>> {
+    fn tools(&self, config: &Config, security: &Arc<crate::security::SecurityPolicy>, runtime: Arc<dyn runtime_types::RuntimeAdapter>) -> Vec<Box<dyn crate::tools::Tool>> {
         crate::tools::all_tools_with_runtime(
-            Arc::new(config.clone()), security, runtime, memory, &config.browser,
+            Arc::new(config.clone()), security, runtime, &config.browser,
             &config.http_request, &config.web_fetch, &config.workspace_dir, &config.agents,
             config.api_key.as_deref(), config, None,
         )

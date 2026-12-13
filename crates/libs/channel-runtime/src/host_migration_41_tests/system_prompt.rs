@@ -46,12 +46,12 @@ fn channel_prompt_uses_configured_timezone() {
 #[test]
 fn prompt_injects_tools() {
     let ws = make_workspace();
-    let tools = vec![("shell", "Run commands"), ("memory_recall", "Search memory")];
+    let tools = vec![("shell", "Run commands"), ("cron_list", "List scheduled jobs")];
     let prompt = build_system_prompt(ws.path(), "gpt-4o", &tools, &[]);
 
     assert!(prompt.contains("**shell**"));
     assert!(prompt.contains("Run commands"));
-    assert!(prompt.contains("**memory_recall**"));
+    assert!(prompt.contains("**cron_list**"));
 }
 
 #[test]

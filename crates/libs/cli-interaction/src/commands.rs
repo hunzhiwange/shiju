@@ -64,9 +64,6 @@ pub(crate) enum CommandRoute {
     ApplyFullAccess(bool),
     ApplySubagentMode(bool),
     ApplyVim(bool),
-    QueryMemory { query: Option<String> },
-    ConfirmMemoryStore { key: String, content: String },
-    ConfirmMemoryDelete { key: String },
     OpenIntegrations(IntegrationKind),
     ExpandIntegrationPrompt { kind: IntegrationKind, id: String, arguments: String },
     ConfirmIntegrationToggle { kind: IntegrationKind, id: String, enabled: bool },
@@ -202,9 +199,6 @@ const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::local("mcp", "查看 MCP 服务", || {
         CommandRoute::OpenIntegrations(IntegrationKind::Mcp)
-    }),
-    CommandSpec::local("memory", "查询或刷新记忆", || CommandRoute::QueryMemory {
-        query: None,
     }),
     CommandSpec::local("workflows", "查看工作流", || {
         CommandRoute::OpenOrchestration(OrchestrationPanelKind::Workflows)

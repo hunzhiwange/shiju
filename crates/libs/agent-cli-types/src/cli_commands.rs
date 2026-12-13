@@ -95,17 +95,6 @@ pub enum PluginMarketplaceCommands {
 }
 
 #[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub enum MigrateCommands {
-    Openclaw {
-        #[arg(long)]
-        source: Option<std::path::PathBuf>,
-
-        #[arg(long)]
-        dry_run: bool,
-    },
-}
-
-#[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum CronCommands {
     List,
 
@@ -207,40 +196,6 @@ h（小时）、d（天）。
 
     Resume {
         id: String,
-    },
-}
-
-#[derive(Subcommand, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub enum MemoryCommands {
-    List {
-        #[arg(long)]
-        category: Option<String>,
-
-        #[arg(long)]
-        session: Option<String>,
-
-        #[arg(long, default_value = "50")]
-        limit: usize,
-
-        #[arg(long, default_value = "0")]
-        offset: usize,
-    },
-
-    Get {
-        key: String,
-    },
-
-    Stats,
-
-    Clear {
-        #[arg(long)]
-        key: Option<String>,
-
-        #[arg(long)]
-        category: Option<String>,
-
-        #[arg(long)]
-        yes: bool,
     },
 }
 

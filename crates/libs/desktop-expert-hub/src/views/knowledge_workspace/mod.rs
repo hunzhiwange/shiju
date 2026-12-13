@@ -26,7 +26,7 @@ use iced::{
 };
 use std::fmt;
 use vw_api_knowledge::KnowledgeDocumentsBatchAction;
-use {vw_api_knowledge::KnowledgeChunkDto, vw_api_knowledge::KnowledgeChunkType, vw_api_knowledge::KnowledgeChunkingMode, vw_api_knowledge::KnowledgeDatasetDto, vw_api_knowledge::KnowledgeDocumentDto, vw_api_knowledge::KnowledgeDocumentStatus, vw_api_knowledge::KnowledgeEmbeddingPresetDto, vw_api_knowledge::KnowledgeEmbeddingStatusDto, vw_api_knowledge::KnowledgeEmbeddingTestResponse, vw_api_knowledge::KnowledgeIndexingMode, vw_api_knowledge::KnowledgeMatchType, vw_api_knowledge::KnowledgeRetrievalMode};
+use {vw_api_knowledge::KnowledgeChunkDto, vw_api_knowledge::KnowledgeChunkType, vw_api_knowledge::KnowledgeChunkingMode, vw_api_knowledge::KnowledgeDatasetDto, vw_api_knowledge::KnowledgeDocumentDto, vw_api_knowledge::KnowledgeDocumentStatus, vw_api_knowledge::KnowledgeEmbeddingStatusDto, vw_api_knowledge::KnowledgeEmbeddingTestResponse, vw_api_knowledge::KnowledgeIndexingMode, vw_api_knowledge::KnowledgeMatchType, vw_api_knowledge::KnowledgeRetrievalMode};
 
 
 #[derive(Clone, Copy)]
@@ -42,7 +42,7 @@ pub enum ViewMessage { OpenUrlExternal(String) }
 #[derive(Debug, Clone)]
 pub enum Message {
     Knowledge(KnowledgeToolMessage),
-    OpenMemorySettings,
+    OpenMultimodalSettings,
     CopyCode(String),
     AppendToInput(String),
     View(ViewMessage),

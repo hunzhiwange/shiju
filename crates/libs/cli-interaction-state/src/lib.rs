@@ -7,7 +7,7 @@ use session_ui_types::{
 
 use cli_interaction_model::{
     MessageActionState, OverlayState, PromptState, TranscriptModeState, UiAssistantMessage,
-    UiAttachment, UiAttachmentKind, UiCompactBoundary, UiMemoryEntry, UiMessage, UiMessageBase,
+    UiAttachment, UiAttachmentKind, UiCompactBoundary, UiMessage, UiMessageBase,
     UiMessageId, UiMessageOrigin, UiProgressMessage, UiQuestionOverlay, UiStep, UiStepState,
     UiSystemMessage, UiSystemMessageLevel, UiThinkingBlock, UiThinkingPhase, UiThinkingTiming,
     UiTodoOverlay, UiTokenUsage, UiToolResult, UiTurnTerminal, UiUnknownMessage, UiUserMessage,
@@ -327,7 +327,6 @@ pub struct TuiProjectContextState {
     pub workspace_root: Option<PathBuf>,
     pub info: String,
     pub git_status: GitWorkspaceStatus,
-    pub memory_evidence: Option<UiMemoryEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

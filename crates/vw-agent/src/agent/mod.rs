@@ -3,11 +3,9 @@ pub mod agent;
 pub use agent_config::catalog;
 #[cfg(test)]
 use agent_config::catalog::load_agent_configs;
-pub use agent_loop::classifier;
 pub use agent_loop::defaults;
 pub use agent_loop::dispatcher;
 pub mod loop_;
-pub use agent_loop::memory_loader;
 pub mod prompt;
 
 #[cfg(test)]

@@ -17,7 +17,6 @@ pub struct PromptInput {
     pub query: String,
     pub root: String,
     pub model: Option<String>,
-    pub reliability: config_reliability::ReliabilityConfig,
     pub options: Value,
     pub background_acp: bool,
     pub approval_reply_target: String,
@@ -82,10 +81,6 @@ pub trait StreamHost: crate::message_host::MessageHost {
         name: &str,
     ) -> impl Future<Output = Option<config_agent::AgentDefinitionConfig>> + Send;
     fn config() -> impl Future<Output = anyhow::Result<config_aggregate::Config>> + Send;
-    fn project_config(
-        tenant: &TenantScope,
-        path: &Path,
-    ) -> impl Future<Output = anyhow::Result<config_aggregate::Config>> + Send;
     fn native_agent_defaults(
         config: &config_aggregate::Config,
         name: &str,

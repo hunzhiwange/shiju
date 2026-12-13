@@ -19,7 +19,7 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     use crate::app::components::{
         system_settings_agents, system_settings_autonomy, system_settings_channels,
         system_settings_gateway, system_settings_general,
-        system_settings_mcp, system_settings_memory, system_settings_models,
+        system_settings_mcp, system_settings_models,
         system_settings_network, system_settings_security,
     };
 
@@ -61,8 +61,7 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     }));
     let channel_tabs = system_settings_channels::channel_tab_descriptors();
     extend_tabs!(channel_tabs, "智能体 / 通道", Channels);
-    extend_tabs!(system_settings_memory::MEMORY_TABS, "记忆配置", Memory);
-    extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "执行权限", Autonomy);
+    extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "安全配置", Autonomy);
     extend_tabs!(system_settings_security::SECURITY_TABS, "安全配置", Security);
     extend_tabs!(system_settings_gateway::GATEWAY_TABS, "网关配置", Gateway);
     extend_tabs!(system_settings_network::NETWORK_TABS, "网络配置", Network);

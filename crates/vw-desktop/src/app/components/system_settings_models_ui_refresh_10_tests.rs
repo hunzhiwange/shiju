@@ -213,17 +213,17 @@ async fn settings_tabs_core_appearance_models() {
             app.model_settings.active_tab = ModelConfigTab::Models;
             let locale = app.general_settings.desktop_locale;
             let labels: Vec<_> = MODEL_TABS.iter().map(|tab| text(locale, tab.label)).collect();
-            let content = text(locale, "路由规则");
+            let content = text(locale, "图像输入限制");
             assert!(!scene.labels(view(app)).contains(content));
             let message = scene.check(app, view(app), &labels, 1);
             assert!(matches!(
                 message,
                 SettingsMessage::ModelConfigTab(ModelConfigTabMessage::Selected(
-                    ModelConfigTab::ModelRoutes
+                    ModelConfigTab::Multimodal
                 ))
             ));
             apply(app, vec![Message::Settings(message)]);
-            assert_eq!(app.model_settings.active_tab, ModelConfigTab::ModelRoutes);
+            assert_eq!(app.model_settings.active_tab, ModelConfigTab::Multimodal);
             assert!(scene.labels(view(app)).contains(content));
         },
     )

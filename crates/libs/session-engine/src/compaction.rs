@@ -328,17 +328,10 @@ async fn process_inner<H: CompactionHost>(
     let context = super::compaction_checkpoint::restore(&checkpoint_scope::<H>(), &input.session_id, &source)
         .await
         .map_err(|error| session_info::Error::Runtime(anyhow::anyhow!(error)))?;
-    let cfg = config::get_project_for_tenant(
-        &H::current_tenant_scope(),
-        std::path::Path::new(&agent_project::instance::directory()),
-    )
-    .await
-    .map_err(|error| session_info::Error::Runtime(anyhow::anyhow!(error)))?;
     let model_result = H::summarize_async(
         input.session_id.clone(),
         context,
         format!("{}/{}", model.provider_id, model.id),
-        cfg.reliability,
         model.limit.clone(),
     )
     .await;
@@ -484,7 +477,7 @@ pub trait CompactionHost: plugin_hooks::host::HookHost {
     fn project_message(message: &session_port::ui_types::ChatMessage) -> Vec<serde_json::Value>;
     fn get_model(provider: &str, model: &str) -> impl Future<Output = Result<provider::Model, String>> + Send;
     fn summarize_async(session: String, history: Vec<serde_json::Value>, model: String,
-        reliability: config::ReliabilityConfig, limit: provider::ModelLimit) -> impl Future<Output = Result<String, String>> + Send;
+        limit: provider::ModelLimit) -> impl Future<Output = Result<String, String>> + Send;
 }
 fn checkpoint_scope<H: CheckpointHost>() -> String {
     crate::compaction_checkpoint::scope_for_directory(&H::checkpoint_tenant(), &instance::directory())

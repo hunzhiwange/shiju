@@ -76,6 +76,7 @@ pub fn panels(cfg: &serde_json::Value) -> crate::panel::settings::State {
         settings_tab: crate::ui_types::SettingsTab::Sessions,
         show_system_settings: false,
         system_settings_tab: desktop_ui_controls::settings_navigation::SystemTab::General,
+        security_autonomy_active: true,
         system_settings_help_tab: None,
         active_menu: None,
         tab_context_menu: None,

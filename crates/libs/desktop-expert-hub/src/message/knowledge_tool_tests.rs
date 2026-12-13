@@ -705,12 +705,12 @@ fn create_dataset_modal_tracks_tabs_and_supported_embedding_selection() {
     let _ = update(
         &mut app,
         KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(
-            KnowledgeDatasetEmbeddingSelection::LockCurrent,
+            KnowledgeDatasetEmbeddingSelection::Model("catalog:alibaba-cn/text-embedding-v4".into()),
         ),
     );
 
     assert_eq!(app.knowledge.create_dataset_tab, KnowledgeCreateDatasetTab::Retrieval);
-    assert_eq!(selected_dataset_embedding_model(&app).as_deref(), Some("text-embedding-v4"));
+    assert_eq!(selected_dataset_embedding_model(&app).as_deref(), Some("catalog:alibaba-cn/text-embedding-v4"));
 
     let _ = update(&mut app, KnowledgeToolMessage::CloseCreateDatasetModal);
     let _ = update(&mut app, KnowledgeToolMessage::OpenCreateDatasetModal);

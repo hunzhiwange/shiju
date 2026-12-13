@@ -50,7 +50,6 @@ desktop-settings-shell = { path = "../libs/desktop-settings-shell" }
 desktop-settings-network = { path = "../libs/desktop-settings-network" }
 desktop-ui-controls = { path = "../libs/desktop-ui-controls" }
 desktop-navigation = { path = "../libs/desktop-navigation" }
-desktop-settings-memory = { path = "../libs/desktop-settings-memory" }
 desktop-settings-cron = { path = "../libs/desktop-settings-cron" }
 desktop-settings-security = { path = "../libs/desktop-settings-security" }
 desktop-settings-channels = { path = "../libs/desktop-settings-channels" }
@@ -186,7 +185,6 @@ provider-resolution = { path = "../libs/provider-resolution" }
 desktop-assets = { path = "../libs/desktop-assets" }
 gateway-project-profile = { path = "../libs/gateway-project-profile" }
 config-gateway = { path = "../libs/config-gateway" }
-config-memory = { path = "../libs/config-memory" }
 desktop-i18n = { path = "../libs/desktop-i18n" }
 desktop-update = { path = "../libs/desktop-update" }
 gateway-files = { path = "../libs/gateway-files" }
@@ -201,7 +199,6 @@ provider-model-cache = { path = "../libs/provider-model-cache" }
 vw-api-tools = { path = "../libs/api-tools" }
 config-automation = { path = "../libs/config-automation" }
 gateway-config = { path = "../libs/gateway-config" }
-config-reliability = { path = "../libs/config-reliability" }
 gateway-chat-stream = { path = "../libs/gateway-chat-stream" }
 vw-api-app-identity = { path = "../libs/api-app-identity" }
 config-routing = { path = "../libs/config-routing" }

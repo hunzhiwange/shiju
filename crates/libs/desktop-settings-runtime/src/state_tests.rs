@@ -18,18 +18,6 @@ fn hooks_defaults() {
 
 }
 
-#[test]
-fn reliability_defaults_match_runtime_config() {
-    let reliability = ReliabilitySettingsState::default();
-    assert_eq!(reliability.provider_retries, 2);
-    assert_eq!(reliability.provider_backoff_ms, 500);
-    assert_eq!(reliability.channel_initial_backoff_secs, 2);
-    assert_eq!(reliability.channel_max_backoff_secs, 60);
-    assert_eq!(reliability.scheduler_poll_secs, 15);
-    assert_eq!(reliability.scheduler_retries, 2);
-    assert!(!reliability.show_help_modal);
-    assert!(reliability.save_error.is_none());
-}
 
 #[test]
 fn multimodal_defaults_match_runtime_config() {
@@ -47,8 +35,6 @@ fn multimodal_defaults_match_runtime_config() {
 fn observability_defaults_match_runtime_config() {
     let observability = ObservabilitySettingsState::default();
     assert_eq!(observability.backend, "none");
-    assert!(observability.otel_endpoint_input.is_empty());
-    assert!(observability.otel_service_name_input.is_empty());
     assert_eq!(observability.runtime_trace_mode, "none");
     assert_eq!(observability.runtime_trace_path_input, "state/runtime-trace.jsonl");
     assert_eq!(observability.runtime_trace_max_entries, 200);

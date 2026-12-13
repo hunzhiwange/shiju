@@ -23,7 +23,6 @@ pub enum ToolGroup {
     Execute,
     Web,
     Collaboration,
-    Memory,
     Integration,
     Other,
 }
@@ -124,11 +123,6 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
                 group, label: "协作", description: "委托子代理、调度计划和任务流转。"
             }
         }
-        ToolGroup::Memory => {
-            ToolGroupMeta {
-                group, label: "记忆", description: "读写长期记忆和上下文数据。"
-            }
-        }
         ToolGroup::Integration => ToolGroupMeta {
             group,
             label: "系统",
@@ -142,14 +136,13 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
     }
 }
 
-pub fn tool_group_order() -> [ToolGroup; 8] {
+pub fn tool_group_order() -> [ToolGroup; 7] {
     [
         ToolGroup::Files,
         ToolGroup::Search,
         ToolGroup::Execute,
         ToolGroup::Web,
         ToolGroup::Collaboration,
-        ToolGroup::Memory,
         ToolGroup::Integration,
         ToolGroup::Other,
     ]
@@ -171,7 +164,7 @@ pub fn tool_preset_meta() -> [ToolPresetMeta; 5] {
             description: "补齐浏览器、联网和页面取证。",
         },
         ToolPresetMeta {
-            key: "collab", label: "协作", description: "补齐委托、调度和记忆写入。"
+            key: "collab", label: "协作", description: "补齐委托和调度。"
         },
         ToolPresetMeta {
             key: "full", label: "全部", description: "启用当前可见的全部工具。"
@@ -183,7 +176,7 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
     match preset_key {
         "minimal" => tool_matches_any(
             tool_id,
-            &["read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
+            &["read", "file_read", "pdf_read", "grep", "glob", "question"],
         ),
         "coding" => {
             tool_in_preset(tool_id, "minimal")
@@ -234,8 +227,6 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "cron_update",
                         "cron_run",
                         "cron_runs",
-                        "memory_store",
-                        "memory_forget",
                         "todoread",
                         "todowrite",
                     ],
@@ -543,21 +534,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "把指定技能内容注入当前上下文，适合临时加载专项工作流或知识。",
             group: ToolGroup::Collaboration,
         },
-        "memory_recall" => ToolMeta {
-            name: "读取记忆",
-            description: "在长期记忆中按相关性检索事实、偏好和上下文。",
-            group: ToolGroup::Memory,
-        },
-        "memory_store" => ToolMeta {
-            name: "写入记忆",
-            description: "把事实、偏好或笔记写入长期记忆，并按类别归档。",
-            group: ToolGroup::Memory,
-        },
-        "memory_forget" => ToolMeta {
-            name: "删除记忆",
-            description: "按键删除记忆，适合清理过时事实或敏感内容。",
-            group: ToolGroup::Memory,
-        },
         "Config" => ToolMeta {
             name: "配置管理",
             description: "读取或调整运行时配置项，用于会话内配置查询与变更。",
@@ -606,7 +582,7 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
         "McpResource" => ToolMeta {
             name: "MCP 资源",
             description: "列出 MCP 服务器上的资源、资源模板和提示词，读取资源内容或获取提示词。",
-            group: ToolGroup::Other,
+            group: ToolGroup::Integration,
         },
         "media_status" => ToolMeta {
             name: "查询媒体任务",

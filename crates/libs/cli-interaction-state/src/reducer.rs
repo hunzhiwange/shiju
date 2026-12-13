@@ -102,8 +102,7 @@ pub enum TuiAction {
 pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
     match action {
         TuiAction::ReplaceFromSnapshot { snapshot, scope, path } => {
-            let mut project = state.project.clone();
-            project.memory_evidence = None;
+            let project = state.project.clone();
             let session_options = state.session_options.clone();
             let session_capabilities = state.session_capabilities.clone();
             let model_catalog = state.model_catalog.clone();
@@ -127,7 +126,6 @@ pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
         }
         TuiAction::ProjectWorkspaceRootSet(workspace_root) => {
             if state.project.workspace_root != workspace_root {
-                state.project.memory_evidence = None;
             }
             state.project.workspace_root = workspace_root;
         }
@@ -216,17 +214,12 @@ pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
             if matches!(overlay, UiOverlay::Confirm(_)) {
                 state.overlays.stack.retain(|current| !matches!(current, UiOverlay::Confirm(_)));
             }
-            update_memory_evidence_from_overlay(state, Some(&overlay));
             state.overlays.push(overlay);
         }
         TuiAction::OverlayPopped => {
-            let active_overlay = state.overlays.active().cloned();
-            update_memory_evidence_from_overlay(state, active_overlay.as_ref());
             state.overlays.pop();
         }
         TuiAction::OverlayCleared => {
-            let active_overlay = state.overlays.active().cloned();
-            update_memory_evidence_from_overlay(state, active_overlay.as_ref());
             state.overlays.clear();
         }
         TuiAction::SearchQuerySet(query) => {
@@ -296,12 +289,6 @@ pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
             apply_assistant_terminal_update(state, update);
             refresh_search_overlays(state);
         }
-    }
-}
-
-fn update_memory_evidence_from_overlay(state: &mut TuiState, overlay: Option<&UiOverlay>) {
-    if let Some(UiOverlay::Memory(memory)) = overlay {
-        state.project.memory_evidence = memory.entries.get(memory.selected_index).cloned();
     }
 }
 

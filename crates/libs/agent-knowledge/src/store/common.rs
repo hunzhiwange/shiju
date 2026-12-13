@@ -63,7 +63,7 @@ pub struct KeywordRetrievalDataset {
 #[derive(Debug, Clone)]
 pub struct RetrievalScope {
     pub keyword_datasets: Vec<KeywordRetrievalDataset>,
-    pub vector_dataset_ids: Vec<String>,
+    pub vector_datasets: std::collections::BTreeMap<Option<String>, Vec<String>>,
     pub rerank_dataset_ids: Vec<String>,
 }
 

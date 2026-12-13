@@ -37,9 +37,7 @@ fn view_builds_backend_trace_and_error_states() {
     let mut app = test_app();
     keep_element(view(inputs(&app)));
 
-    app.observability_settings.backend = "otel".to_string();
-    app.observability_settings.otel_endpoint_input = "http://collector:4318".to_string();
-    app.observability_settings.otel_service_name_input = "vw-test".to_string();
+    app.observability_settings.backend = "prometheus".to_string();
     app.observability_settings.runtime_trace_mode = "rolling".to_string();
     app.observability_settings.runtime_trace_path_input = "state/runtime-trace.jsonl".to_string();
     app.observability_settings.runtime_trace_max_entries = 100_000;
@@ -63,7 +61,7 @@ fn view_with_log_backend_none_trace_and_min_max_entries() {
 
 #[test]
 fn view_with_all_backend_variants() {
-    for backend in ["none", "log", "prometheus", "otel"] {
+    for backend in ["none", "log", "prometheus"] {
         let app = Fixture {
             observability_settings: ObservabilitySettingsState {
                 backend: backend.to_string(),
@@ -107,9 +105,7 @@ fn view_with_max_entries_at_boundaries() {
 fn view_with_empty_inputs() {
     let app = Fixture {
         observability_settings: ObservabilitySettingsState {
-            backend: "otel".to_string(),
-            otel_endpoint_input: String::new(),
-            otel_service_name_input: String::new(),
+            backend: "prometheus".to_string(),
             runtime_trace_path_input: String::new(),
             ..Default::default()
         },
@@ -143,7 +139,7 @@ fn overlays_return_base_dialog_or_help_modal() {
 fn overlays_with_help_modal_no_save_error() {
     let mut app = test_app();
     app.observability_settings.show_help_modal = true;
-    app.observability_settings.backend = "otel".to_string();
+    app.observability_settings.backend = "prometheus".to_string();
     keep_element(view_overlays(inputs(&app), text("base").into()));
 }
 

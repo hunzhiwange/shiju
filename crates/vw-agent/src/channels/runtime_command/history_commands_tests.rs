@@ -104,7 +104,6 @@ async fn model_server(
     let key = format!("VW_HISTORY_FIXTURE_{}", snapshot.scope.project);
     agent_env::set(&key, "fixture-only");
     crate::config::update_project_for_tenant(&snapshot.scope.chat.tenant, &snapshot.directory, serde_json::json!({
-        "reliability": {"provider_retries":0, "provider_backoff_ms":0},
         "providers": {"default-provider": {"api": format!("http://{address}/v1"), "adapter":"openai-compatible", "env":[key.clone()], "models": {"default-model": {"status":"active", "limit":{"context":1048576, "input":900000,"output":4096}}}}}
     })).await.unwrap();
     (ModelServer { task: server, key }, requests)

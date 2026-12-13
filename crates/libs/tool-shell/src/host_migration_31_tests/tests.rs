@@ -4,14 +4,12 @@ use super::*;
 mod cases {
     use super::*;
 
-    use config_security::{AuditConfig, SyscallAnomalyConfig};
     use agent_runtime::native::NativeRuntime;
     use runtime_types::RuntimeAdapter;
     use agent_security::{
         AutonomyLevel, SecurityPolicy, ShellRedirectPolicy,
     };
     use tempfile::TempDir;
-    use syscall_anomaly::SyscallAnomalyDetector;
 
     fn test_security(autonomy: AutonomyLevel) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
@@ -74,21 +72,6 @@ mod cases {
 
     fn test_runtime() -> Arc<dyn RuntimeAdapter> {
         Arc::new(NativeRuntime::new())
-    }
-
-    fn test_syscall_detector(tmp: &TempDir) -> Arc<SyscallAnomalyDetector> {
-        let log_path = tmp.path().join("shell-syscall-anomalies.log");
-        let cfg = SyscallAnomalyConfig {
-            enabled: true,
-            alert_on_unknown_syscall: true,
-            baseline_syscalls: vec!["read".into(), "write".into()],
-            log_path: log_path.to_string_lossy().to_string(),
-            alert_cooldown_secs: 1,
-            max_alerts_per_minute: 50,
-            ..SyscallAnomalyConfig::default()
-        };
-        let audit = AuditConfig { enabled: false, ..AuditConfig::default() };
-        Arc::new(SyscallAnomalyDetector::new(cfg, tmp.path(), audit))
     }
 
     #[test]
@@ -927,38 +910,6 @@ mod cases {
             assert!(result.output.contains("out\n"));
             assert!(result.output.contains("err\n"));
             assert!(result.error.is_none());
-        })
-        .await
-    }
-
-    #[tokio::test]
-    async fn shell_syscall_detector_writes_anomaly_log() {
-        let context = Arc::new(ToolUseContext::new(
-            uuid::Uuid::new_v4().to_string(),
-            Some(std::env::temp_dir().to_string_lossy().to_string()),
-        ));
-        scope_tool_use_context(context, async {
-            let tmp = tempfile::tempdir().expect("temp dir should be created");
-            let log_path = tmp.path().join("shell-syscall-anomalies.log");
-            let detector = test_syscall_detector(&tmp);
-            let tool = ShellTool::new_with_syscall_detector(
-                test_security(AutonomyLevel::Full),
-                test_runtime(),
-                Some(detector),
-            );
-
-            let result = tool
-                .execute(json!({"command": "echo seccomp denied syscall=openat"}))
-                .await
-                .expect("command execution should return result");
-            assert!(result.success);
-            assert!(result.output.contains("openat"));
-
-            let log = tokio::fs::read_to_string(&log_path)
-                .await
-                .expect("syscall anomaly log should be written");
-            assert!(log.contains("\"kind\":\"unknown_syscall\""));
-            assert!(log.contains("\"syscall\":\"openat\""));
         })
         .await
     }

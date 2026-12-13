@@ -17,7 +17,12 @@ SettingsMessage::AutonomyListRemoveConfirmed(v0, v1) => Local::AutonomyListRemov
 SettingsMessage::AutonomyListRemoveRequested(v0, v1) => Local::AutonomyListRemoveRequested(v0, v1),
 SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(v0) => Local::AutonomyRequireApprovalForMediumRiskToggled(v0),
 SettingsMessage::AutonomyShellRedirectPolicyChanged(v0) => Local::AutonomyShellRedirectPolicyChanged(v0),
-SettingsMessage::AutonomyTabSelected(v0) => Local::AutonomyTabSelected(v0),
+SettingsMessage::AutonomyToolQueryChanged(query) => Local::AutonomyToolQueryChanged(query),
+        SettingsMessage::AutonomyToolApprovalChanged(tool, approval) => Local::AutonomyToolApprovalChanged(tool, approval),
+        SettingsMessage::AutonomyTabSelected(tab) => {
+    app.navigation_panels.security_autonomy_active = true;
+    Local::AutonomyTabSelected(tab)
+}
 SettingsMessage::AutonomyWorkspaceOnlyToggled(v0) => Local::AutonomyWorkspaceOnlyToggled(v0),
  SettingsMessage::AutonomySave => Local::AutonomySave,
  _ => return Task::none(),

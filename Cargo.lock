@@ -608,11 +608,9 @@ dependencies = [
  "config-channels",
  "config-gateway",
  "config-hooks",
- "config-memory",
  "config-observability",
  "config-provider",
  "config-proxy",
- "config-reliability",
  "config-routing",
  "config-runtime-paths",
  "config-security",
@@ -805,7 +803,6 @@ dependencies = [
  "agent-hooks",
  "agent-integrations",
  "agent-loop",
- "agent-memory",
  "agent-multimodal",
  "agent-project",
  "agent-providers",
@@ -833,7 +830,6 @@ dependencies = [
  "gateway-global",
  "gateway-http",
  "gateway-integrations",
- "gateway-memory",
  "gateway-misc",
  "gateway-pairing",
  "gateway-permission",
@@ -844,7 +840,6 @@ dependencies = [
  "gateway-types",
  "hex",
  "libc",
- "memory-types",
  "model-catalog",
  "model-protocol",
  "model-protocols",
@@ -977,20 +972,18 @@ version = "0.7.10"
 dependencies = [
  "agent-config",
  "agent-database",
- "agent-memory",
  "anyhow",
  "async-trait",
  "axum",
  "base64 0.23.1",
  "gateway-error",
  "hex",
- "memory-algorithms",
- "memory-types",
  "mime_guess",
  "once_cell",
  "pdf-extract",
  "postgres",
  "regex",
+ "reqwest 0.13.4",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
@@ -1019,7 +1012,6 @@ dependencies = [
  "agent-config",
  "agent-defaults",
  "agent-hooks",
- "agent-memory",
  "agent-multimodal",
  "agent-observability",
  "agent-project",
@@ -1041,7 +1033,6 @@ dependencies = [
  "json-extract",
  "message-types",
  "model-protocol",
- "model-selection",
  "model-types",
  "observer-types",
  "parking_lot",
@@ -1080,55 +1071,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent-memory"
-version = "0.7.10"
-dependencies = [
- "agent-cli-types",
- "agent-config",
- "agent-util",
- "anyhow",
- "async-trait",
- "axum",
- "chrono",
- "clap",
- "config-memory",
- "config-routing",
- "config-runtime-paths",
- "console",
- "dialoguer",
- "directories",
- "memory-algorithms",
- "memory-markdown",
- "memory-postgres",
- "memory-response-cache",
- "memory-snapshot",
- "memory-sqlite",
- "memory-types",
- "project-storage-paths",
- "reqwest 0.13.4",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "agent-migration"
-version = "0.7.10"
-dependencies = [
- "agent-cli-types",
- "agent-config",
- "agent-memory",
- "anyhow",
- "chrono",
- "rusqlite",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "agent-multimodal"
 version = "0.7.10"
 dependencies = [
@@ -1160,7 +1102,6 @@ dependencies = [
  "chrono",
  "config-observability",
  "observer-backends",
- "observer-otel",
  "observer-prometheus",
  "observer-types",
  "serde",
@@ -1317,8 +1258,6 @@ dependencies = [
  "async-trait",
  "axum",
  "config-provider",
- "config-reliability",
- "config-routing",
  "futures-util",
  "gateway-chat-stream",
  "gateway-endpoint",
@@ -4080,7 +4019,6 @@ dependencies = [
  "agent-health",
  "agent-hooks",
  "agent-loop",
- "agent-memory",
  "agent-observability",
  "agent-project",
  "agent-provider",
@@ -4138,7 +4076,6 @@ dependencies = [
  "agent-config",
  "agent-database",
  "agent-hooks",
- "agent-memory",
  "agent-observability",
  "agent-project",
  "agent-provider",
@@ -4151,11 +4088,9 @@ dependencies = [
  "channel-types",
  "config-agent",
  "config-channels",
- "config-routing",
  "hex",
  "hostname",
  "message-types",
- "model-selection",
  "model-types",
  "ordered-id",
  "pulldown-cmark 0.13.6",
@@ -4442,7 +4377,6 @@ version = "0.7.10"
 dependencies = [
  "acp-server",
  "agent-integrations",
- "agent-migration",
  "agent-service",
  "anyhow",
  "app-self-update",
@@ -4929,12 +4863,10 @@ dependencies = [
  "config-computer-control",
  "config-gateway",
  "config-hooks",
- "config-memory",
  "config-observability",
  "config-plugins",
  "config-provider",
  "config-proxy",
- "config-reliability",
  "config-routing",
  "config-runtime-paths",
  "config-security",
@@ -5017,15 +4949,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "config-memory"
-version = "0.7.10"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "config-observability"
 version = "0.7.10"
 dependencies = [
@@ -5058,15 +4981,6 @@ version = "0.7.10"
 dependencies = [
  "schemars",
  "serde",
-]
-
-[[package]]
-name = "config-reliability"
-version = "0.7.10"
-dependencies = [
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -6084,7 +5998,6 @@ dependencies = [
  "config-gateway",
  "config-hooks",
  "config-observability",
- "config-reliability",
  "config-runtime-paths",
  "config-skills",
  "config-tools",
@@ -6710,29 +6623,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "desktop-settings-memory"
-version = "0.7.10"
-dependencies = [
- "config-aggregate",
- "config-memory",
- "config-ui",
- "desktop-assets",
- "desktop-chat-view",
- "desktop-i18n",
- "desktop-settings-providers",
- "desktop-ui-controls",
- "iced",
- "iced_runtime",
- "image",
- "rfd",
- "serde_json",
- "tempfile",
- "tokio",
- "vw-api-app-identity",
- "vw-api-project-profiles",
-]
-
-[[package]]
 name = "desktop-settings-network"
 version = "0.7.10"
 dependencies = [
@@ -6818,8 +6708,6 @@ version = "0.7.10"
 dependencies = [
  "config-aggregate",
  "config-observability",
- "config-reliability",
- "config-routing",
  "config-tools",
  "config-ui",
  "desktop-assets",
@@ -6895,7 +6783,6 @@ dependencies = [
  "desktop-settings-channels",
  "desktop-settings-cron",
  "desktop-settings-mcp",
- "desktop-settings-memory",
  "desktop-settings-network",
  "desktop-settings-providers",
  "desktop-settings-runtime",
@@ -9028,7 +8915,6 @@ dependencies = [
  "agent-config",
  "agent-health",
  "agent-installation",
- "agent-memory",
  "agent-project",
  "axum",
  "gateway-types",
@@ -9197,7 +9083,6 @@ dependencies = [
  "agent-config",
  "agent-database",
  "agent-knowledge",
- "agent-memory",
  "agent-paths",
  "anyhow",
  "async-trait",
@@ -9245,25 +9130,6 @@ dependencies = [
  "vw-api-mcp-inspect",
  "vw-api-mcp-management",
  "vw-api-transport",
-]
-
-[[package]]
-name = "gateway-memory"
-version = "0.7.10"
-dependencies = [
- "agent-config",
- "anyhow",
- "async-trait",
- "axum",
- "gateway-pairing",
- "gateway-types",
- "memory-types",
- "model-types",
- "observer-backends",
- "parking_lot",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -9585,7 +9451,6 @@ dependencies = [
  "config-agent",
  "config-agent-profile",
  "config-aggregate",
- "config-reliability",
  "config-runtime-paths",
  "futures-util",
  "gateway-chat-stream",
@@ -9852,7 +9717,6 @@ dependencies = [
  "channel-qq",
  "gateway-error",
  "gateway-pairing",
- "memory-types",
  "model-types",
  "observer-types",
  "parking_lot",
@@ -12581,96 +12445,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "memory-algorithms"
-version = "0.7.10"
-
-[[package]]
-name = "memory-markdown"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "memory-types",
- "project-storage-paths",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "memory-postgres"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "memory-types",
- "parking_lot",
- "postgres",
- "rustls",
- "rustls-pki-types",
- "tokio",
- "tokio-postgres-rustls",
- "uuid",
-]
-
-[[package]]
-name = "memory-response-cache"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "chrono",
- "hex",
- "parking_lot",
- "project-storage-paths",
- "rusqlite",
- "sha2 0.11.0",
- "tempfile",
-]
-
-[[package]]
-name = "memory-snapshot"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "chrono",
- "project-storage-paths",
- "rusqlite",
- "tempfile",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "memory-sqlite"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "memory-algorithms",
- "memory-types",
- "parking_lot",
- "project-storage-paths",
- "rusqlite",
- "sha2 0.11.0",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "memory-types"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "async-trait",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "message-types"
 version = "0.7.10"
 dependencies = [
@@ -12904,13 +12678,6 @@ dependencies = [
  "http 1.5.0",
  "parking_lot",
  "vw-api-transport",
-]
-
-[[package]]
-name = "model-selection"
-version = "0.7.10"
-dependencies = [
- "config-routing",
 ]
 
 [[package]]
@@ -13933,17 +13700,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "observer-otel"
-version = "0.7.10"
-dependencies = [
- "observer-types",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "tracing",
-]
-
-[[package]]
 name = "observer-prometheus"
 version = "0.7.10"
 dependencies = [
@@ -14042,78 +13798,6 @@ dependencies = [
  "openssl-src",
  "pkg-config",
  "vcpkg",
-]
-
-[[package]]
-name = "opentelemetry"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b84bcd6ae87133e903af7ef497404dda70c60d0ea14895fc8a5e6722754fc2a0"
-dependencies = [
- "futures-core",
- "futures-sink",
- "js-sys",
- "pin-project-lite",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "opentelemetry-http"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7a6d09a73194e6b66df7c8f1b680f156d916a1a942abf2de06823dd02b7855d"
-dependencies = [
- "async-trait",
- "bytes",
- "http 1.5.0",
- "opentelemetry",
- "reqwest 0.12.28",
-]
-
-[[package]]
-name = "opentelemetry-otlp"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a2366db2dca4d2ad033cad11e6ee42844fd727007af5ad04a1730f4cb8163bf"
-dependencies = [
- "http 1.5.0",
- "opentelemetry",
- "opentelemetry-http",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "prost",
- "reqwest 0.12.28",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "opentelemetry-proto"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7175df06de5eaee9909d4805a3d07e28bb752c34cab57fa9cff549da596b30f"
-dependencies = [
- "opentelemetry",
- "opentelemetry_sdk",
- "prost",
- "tonic",
- "tonic-prost",
-]
-
-[[package]]
-name = "opentelemetry_sdk"
-version = "0.31.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e14ae4f5991976fd48df6d843de219ca6d31b01daaab2dad5af2badeded372bd"
-dependencies = [
- "futures-channel",
- "futures-executor",
- "futures-util",
- "opentelemetry",
- "percent-encoding",
- "rand 0.9.5",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -15930,7 +15614,6 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "futures-channel",
  "futures-core",
  "futures-util",
  "http 1.5.0",
@@ -17867,22 +17550,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "syscall-anomaly"
-version = "0.7.10"
-dependencies = [
- "anyhow",
- "chrono",
- "config-security",
- "parking_lot",
- "regex",
- "security-audit",
- "serde",
- "serde_json",
- "tempfile",
- "tracing",
-]
-
-[[package]]
 name = "system-configuration"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18763,38 +18430,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 
 [[package]]
-name = "tonic"
-version = "0.14.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac2a5518c70fa84342385732db33fb3f44bc4cc748936eb5833d2df34d6445ef"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "bytes",
- "http 1.5.0",
- "http-body",
- "http-body-util",
- "percent-encoding",
- "pin-project",
- "sync_wrapper",
- "tokio-stream",
- "tower-layer",
- "tower-service",
- "tracing",
-]
-
-[[package]]
-name = "tonic-prost"
-version = "0.14.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50849f68853be452acf590cde0b146665b8d507b3b8af17261df47e02c209ea0"
-dependencies = [
- "bytes",
- "prost",
- "tonic",
-]
-
-[[package]]
 name = "tool-agents"
 version = "0.7.10"
 dependencies = [
@@ -18832,7 +18467,6 @@ dependencies = [
  "agent-config",
  "agent-defaults",
  "agent-hooks",
- "agent-memory",
  "agent-observability",
  "agent-paths",
  "agent-runtime",
@@ -18854,7 +18488,6 @@ dependencies = [
  "serde",
  "serde_json",
  "session-port",
- "syscall-anomaly",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -18864,7 +18497,6 @@ dependencies = [
  "tool-context",
  "tool-files",
  "tool-mcp",
- "tool-memory",
  "tool-services",
  "tool-shell",
  "tool-types",
@@ -19049,21 +18681,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tool-memory"
-version = "0.7.10"
-dependencies = [
- "agent-security",
- "anyhow",
- "async-trait",
- "memory-sqlite",
- "memory-types",
- "serde_json",
- "tempfile",
- "tokio",
- "tool-types",
-]
-
-[[package]]
 name = "tool-services"
 version = "0.7.10"
 dependencies = [
@@ -19122,7 +18739,6 @@ dependencies = [
  "serde_json",
  "shell-command",
  "shell-words",
- "syscall-anomaly",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -20234,8 +19850,6 @@ dependencies = [
  "agent-log",
  "agent-loop",
  "agent-mcp",
- "agent-memory",
- "agent-migration",
  "agent-multimodal",
  "agent-observability",
  "agent-paths",
@@ -20296,12 +19910,10 @@ dependencies = [
  "config-computer-control",
  "config-gateway",
  "config-hooks",
- "config-memory",
  "config-observability",
  "config-plugins",
  "config-provider",
  "config-proxy",
- "config-reliability",
  "config-routing",
  "config-runtime-paths",
  "config-security",
@@ -20360,7 +19972,6 @@ dependencies = [
  "gateway-integrations",
  "gateway-knowledge",
  "gateway-mcp",
- "gateway-memory",
  "gateway-misc",
  "gateway-model",
  "gateway-model-catalog",
@@ -20414,13 +20025,6 @@ dependencies = [
  "local-app-auth",
  "mail-parser",
  "mcp-client",
- "memory-algorithms",
- "memory-markdown",
- "memory-postgres",
- "memory-response-cache",
- "memory-snapshot",
- "memory-sqlite",
- "memory-types",
  "message-types",
  "mime_guess",
  "minijinja",
@@ -20503,7 +20107,6 @@ dependencies = [
  "sse-stream",
  "storage-types",
  "strsim",
- "syscall-anomaly",
  "system-configuration",
  "tar",
  "task-file-store",
@@ -20534,7 +20137,6 @@ dependencies = [
  "tool-files",
  "tool-git",
  "tool-mcp",
- "tool-memory",
  "tool-services",
  "tool-shell",
  "tool-types",
@@ -21167,12 +20769,10 @@ dependencies = [
  "config-computer-control",
  "config-gateway",
  "config-hooks",
- "config-memory",
  "config-observability",
  "config-plugins",
  "config-provider",
  "config-proxy",
- "config-reliability",
  "config-routing",
  "config-runtime-paths",
  "config-security",
@@ -21211,10 +20811,8 @@ dependencies = [
  "config-channels",
  "config-gateway",
  "config-hooks",
- "config-memory",
  "config-observability",
  "config-proxy",
- "config-reliability",
  "config-routing",
  "config-runtime-paths",
  "config-security",
@@ -21255,7 +20853,6 @@ dependencies = [
  "desktop-settings-channels",
  "desktop-settings-cron",
  "desktop-settings-mcp",
- "desktop-settings-memory",
  "desktop-settings-network",
  "desktop-settings-providers",
  "desktop-settings-runtime",

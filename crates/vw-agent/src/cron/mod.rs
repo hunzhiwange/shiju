@@ -1,5 +1,4 @@
 pub use agent_cron::active_runs;
-pub use agent_cron::consolidation;
 pub(crate) mod delivery;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

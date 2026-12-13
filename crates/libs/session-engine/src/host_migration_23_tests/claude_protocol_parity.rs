@@ -33,7 +33,7 @@ fn delegate_capability_policy_is_consistent_across_agenttool_gateway_and_legacy_
     let parent_tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(DelegateParityTool { name: "file_read" }),
         Arc::new(DelegateParityTool { name: "shell" }),
-        Arc::new(DelegateParityTool { name: "memory_store" }),
+        Arc::new(DelegateParityTool { name: "cron_add" }),
         Arc::new(DelegateParityTool { name: "skill" }),
         Arc::new(DelegateParityTool { name: "AgentTool" }),
     ];

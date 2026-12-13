@@ -471,7 +471,6 @@ fn default_tool_read_only(tool_id: &str) -> bool {
             | "content_search"
             | "grep"
             | "codesearch"
-            | "memory_recall"
             | "cron_list"
             | "cron_preview"
             | "cron_runs"
@@ -494,8 +493,6 @@ fn default_tool_destructive(tool_id: &str) -> bool {
             | "cron_remove"
             | "cron_update"
             | "cron_run"
-            | "memory_store"
-            | "memory_forget"
             | "schedule"
             | "todowrite"
             | "browser"
@@ -504,7 +501,7 @@ fn default_tool_destructive(tool_id: &str) -> bool {
 }
 
 fn default_tool_concurrency_safe(tool_id: &str) -> bool {
-    default_tool_read_only(tool_id) || matches!(tool_id, "memory_recall")
+    default_tool_read_only(tool_id)
 }
 
 fn default_tool_requires_user_interaction(tool_id: &str) -> bool {

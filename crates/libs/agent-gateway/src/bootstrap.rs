@@ -4,11 +4,10 @@ use std::sync::Arc;
 use anyhow::Result;
 use gateway_pairing::pairing::is_public_bind;
 pub fn gateway_provider(config: &Config) -> Arc<dyn Provider> {
-    let result = agent_providers::create_resilient_provider_with_options(
+    let result = agent_providers::create_provider_with_url_and_options(
         config.default_provider.as_deref().unwrap_or("openrouter"),
         config.api_key.as_deref(),
         config.api_url.as_deref(),
-        &config.reliability,
         &agent_providers::ProviderRuntimeOptions {
             configured_provider_ids: config.providers.keys().cloned().collect(),
             auth_profile_override: None,

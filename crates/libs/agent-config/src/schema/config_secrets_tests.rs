@@ -99,7 +99,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     config.proxy.all_proxy = Some("socks5://user:pass@proxy.example:1080".to_string());
     config.browser.computer_use.api_key = Some("computer-use-key".to_string());
     config.web_search.brave_api_key = Some("brave-key".to_string());
-    config.storage.provider.config.db_url = Some("postgres://user:pass@localhost/db".to_string());
     config.gateway.paired_tokens = vec!["paired-token".to_string()];
     config.embedding_routes = vec![EmbeddingRouteConfig {
         hint: "semantic".to_string(),
@@ -119,7 +118,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert!(SecretStore::is_encrypted(config.proxy.all_proxy.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(config.browser.computer_use.api_key.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(config.web_search.brave_api_key.as_deref().unwrap()));
-    assert!(SecretStore::is_encrypted(config.storage.provider.config.db_url.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(&config.gateway.paired_tokens[0]));
     assert!(SecretStore::is_encrypted(config.embedding_routes[0].api_key.as_deref().unwrap()));
 
@@ -131,10 +129,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert_eq!(config.proxy.all_proxy.as_deref(), Some("socks5://user:pass@proxy.example:1080"));
     assert_eq!(config.browser.computer_use.api_key.as_deref(), Some("computer-use-key"));
     assert_eq!(config.web_search.brave_api_key.as_deref(), Some("brave-key"));
-    assert_eq!(
-        config.storage.provider.config.db_url.as_deref(),
-        Some("postgres://user:pass@localhost/db")
-    );
     assert_eq!(config.gateway.paired_tokens, vec!["paired-token".to_string()]);
     assert_eq!(config.embedding_routes[0].api_key.as_deref(), Some("embedding-key"));
 }
@@ -209,26 +203,4 @@ fn config_secrets_channel_failure_does_not_block_core_configuration() {
     assert!(config.channels_config.unavailable_channels.contains("dingtalk:default"));
     config.api_key = Some("enc2:not-hex".into());
     assert!(decrypt_config_secrets(&mut config, tmp.path()).is_err());
-}
-
-#[test]
-fn unreadable_memory_database_url_can_be_replaced_without_blocking_config_load() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut config = Config {
-        config_path: tmp.path().join("config.json"),
-        ..Config::default()
-    };
-    let unreadable = "enc2:not-hex";
-    config.memory.backend = "postgres".into();
-    config.storage.provider.config.db_url = Some(unreadable.into());
-
-    decrypt_config_secrets(&mut config, tmp.path()).unwrap();
-    encrypt_config_secrets(&mut config).unwrap();
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(unreadable));
-
-    let replacement = "postgres://localhost/memory";
-    config.storage.provider.config.db_url = Some(replacement.into());
-    encrypt_config_secrets(&mut config).unwrap();
-    decrypt_config_secrets(&mut config, tmp.path()).unwrap();
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(replacement));
 }

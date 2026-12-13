@@ -11,7 +11,6 @@ pub use desktop_settings_security::security_state::*;
 
 pub(crate) use desktop_settings_security::app_init::state::AutonomySettingsState;
 
-pub(crate) use desktop_settings_memory::state::StorageSettingsState;
 
 
 

@@ -46,17 +46,12 @@ CronRemoveTool => "cron_remove",
 CronUpdateTool => "cron_update",
 CronRunTool => "cron_run",
 CronRunsTool => "cron_runs",
-MemoryStoreTool => "memory_store",
-MemoryRecallTool => "memory_recall",
-MemoryForgetTool => "memory_forget",
 ScheduleTool => "schedule",
 MoveWorkflowStepTool => "move_workflow_step",
 #[cfg(not(target_arch = "wasm32"))]
 TaskBoardReadTool => "read_task_board",
 #[cfg(not(target_arch = "wasm32"))]
 TaskBoardWriteTool => "manage_task_board",
-#[cfg(not(target_arch = "wasm32"))]
-ShellToolWithSyscallDetector => "bash",
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 PowerShellTool => "power_shell",
 #[cfg(not(target_arch = "wasm32"))]

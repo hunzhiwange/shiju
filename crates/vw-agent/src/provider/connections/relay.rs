@@ -12,6 +12,10 @@ pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<St
     if !is_dashscope_compatible(&model.provider_id, &base) {
         return None;
     }
+    bound_api_key(model).await
+}
+
+pub(crate) async fn bound_api_key(model: &model_types::Model) -> Option<String> {
     let binding = model.connection()?.clone();
     let provider = model.provider_id.clone();
     let api = model.api.clone();

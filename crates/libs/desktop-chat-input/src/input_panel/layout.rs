@@ -81,7 +81,7 @@ pub fn view<'a, Message: Clone + 'a>(
     });
     let mut header = row![shortcuts]
         .spacing(12)
-        .padding([0, 8])
+        .padding(Padding::ZERO.right(8))
         .align_y(Alignment::End);
     if let Some(companion) = parts.companion {
         header = header.push(companion);

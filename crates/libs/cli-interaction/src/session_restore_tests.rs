@@ -524,7 +524,7 @@ fn tui_first_response_cd_switch_opens_a_draft_without_session_requests() {
     let workspace = tempfile::tempdir().expect("workspace");
     let target = workspace.path().canonicalize().unwrap();
     let expected_target = target.clone();
-    let (endpoint, requests, server) = gateway_fixture_for_paths(13, move |path| {
+    let (endpoint, requests, server) = gateway_fixture_for_paths(12, move |path| {
         let route = path.split('?').next().unwrap();
         let body = match route {
             "/v1/projects/resolve" => resolved_project(&expected_target),
@@ -549,7 +549,7 @@ fn tui_first_response_cd_switch_opens_a_draft_without_session_requests() {
                 "default": {"fixture": "example"}
             }),
             "/v1/config" | "/v1/global/config" | "/v1/global/config/acp" => json!({}),
-            "/v1/skills" | "/v1/plugins" | "/v1/memory" | "/v1/workflow/applications" => json!([]),
+            "/v1/skills" | "/v1/plugins" | "/v1/workflow/applications" => json!([]),
             "/v1/mcp/inspect" => json!({"servers": []}),
             "/v1/cron" => json!({"jobs": []}),
             "/v1/agent-scheduler/projects/target-project/tasks" => {

@@ -1,8 +1,7 @@
 use super::*;
 use crate::app::agent::config::{
-    Config, MemoryConfig,
+    Config,
 };
-use crate::app::agent::memory::{self, Memory};
 use crate::app::agent::runtime::NativeRuntime;
 use runtime_types::RuntimeAdapter;
 use crate::app::agent::security::SecurityPolicy;
@@ -11,11 +10,6 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-
-fn test_memory(workspace: &Path) -> Arc<dyn Memory> {
-    let mem_cfg = MemoryConfig { backend: "markdown".into(), ..MemoryConfig::default() };
-    Arc::from(memory::create_memory(&mem_cfg, workspace, None).unwrap())
-}
 
 fn test_config(workspace: &Path) -> Config {
     Config {
@@ -40,14 +34,12 @@ fn all_tools_wrapper_registers_default_network_tools() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let root_config = test_config(&workspace);
     let security = Arc::new(SecurityPolicy::default());
 
     let tools = all_tools(
         Arc::new(root_config.clone()),
         &security,
-        memory,
         &root_config.browser,
         &root_config.http_request,
         &root_config.web_fetch,
@@ -112,9 +104,6 @@ fn coding_turn_defers_optional_builtins_and_omits_workflow_actions() {
         "wait_threads",
         "read_task_board",
         "manage_task_board",
-        "memory_store",
-        "memory_recall",
-        "memory_forget",
         "pdf_read",
         "screenshot",
         "image_asset_read",
@@ -189,14 +178,14 @@ fn live_main_and_butler_keep_search_but_respect_explicit_filters() {
         let context = ToolUseContext::new("live", None).with_agent_name(agent);
         let exposure = tool_assembly::exposure::TurnToolExposure::new(&context, "");
         let specs = exposure.apply(
-            ["tool_search", "Config", "memory_recall", "move_workflow_step"]
+            ["tool_search", "Config", "cron_list", "move_workflow_step"]
                 .map(|id| ToolSpec::new(id, id, json!({})))
                 .to_vec(),
         );
         for (options, search) in [
             (json!({}), true),
-            (json!({"allowed_tools": ["tool_search", "memory_recall", "Config"]}), true),
-            (json!({"allowed_tools": ["memory_recall", "Config"]}), false),
+            (json!({"allowed_tools": ["tool_search", "cron_list", "Config"]}), true),
+            (json!({"allowed_tools": ["cron_list", "Config"]}), false),
         ] {
             let allowed = crate::session::processor::allowed_tool_ids_for_request_from_specs(
                 &specs, &options,
@@ -207,7 +196,7 @@ fn live_main_and_butler_keep_search_but_respect_explicit_filters() {
             let first = discovery.exposed_specs();
             let visible = |id: &str| first.iter().any(|spec| spec.id == id);
             assert_eq!(visible("tool_search"), search);
-            assert_eq!(visible("memory_recall"), !search);
+            assert_eq!(visible("cron_list"), !search);
             assert_eq!(visible("Config"), !search || agent == config_agent::SHIJU_BUTLER_AGENT_KEY);
             assert!(!visible("move_workflow_step"));
         }

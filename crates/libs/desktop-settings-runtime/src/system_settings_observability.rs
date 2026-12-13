@@ -45,7 +45,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         LabeledOption { value: "none", label: runtime_text(locale, "无") },
         LabeledOption { value: "log", label: runtime_text(locale, "日志") },
         LabeledOption { value: "prometheus", label: "Prometheus" },
-        LabeledOption { value: "otel", label: "OTel" },
     ];
     let selected_backend = backend_options.iter().find(|option| option.value == s.backend).cloned();
     let backend_row = settings_flexible_row_with_help(app.render_help, i18n,
@@ -62,36 +61,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     );
 
     let inactive = runtime_text(locale, "当前模式下不生效。");
-    let otel_endpoint = settings_text_input("http://localhost:4318", &s.otel_endpoint_input)
-        .on_input(|value| {
-            Message::Settings(message::SettingsMessage::ObservabilityOtelEndpointChanged(value))
-        })
-        .width(Length::Fill);
-    let otel_endpoint_row = settings_flexible_row_with_help(app.render_help, i18n,
-        theme,
-        runtime_text(locale, "OTEL 端点"),
-        runtime_text(locale, "仅 backend=otel 时生效。"),
-        CONTROL_WIDTH,
-        if s.backend == "otel" {
-            otel_endpoint.into()
-        } else {
-            settings_control_with_hint(otel_endpoint, inactive)
-        },
-    );
-
-    let otel_service_row = settings_flexible_row_with_help(app.render_help, i18n,
-        theme,
-        runtime_text(locale, "OTEL 服务名"),
-        runtime_text(locale, "OTel 上报时使用的 service.name。"),
-        CONTROL_WIDTH,
-        settings_text_input("vibewindow", &s.otel_service_name_input)
-            .on_input(|value| {
-                Message::Settings(message::SettingsMessage::ObservabilityOtelServiceNameChanged(
-                    value,
-                ))
-            })
-            .width(Length::Fill),
-    );
 
     let trace_options = [
         LabeledOption { value: "none", label: runtime_text(locale, "无") },
@@ -155,7 +124,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             container(settings_page_heading_with_help(app.render_help, i18n,
                 theme,
                 runtime_text(locale, "可观测性配置"),
-                runtime_text(locale, "配置运行时观测后端、OTEL 上报和追踪存储策略。")
+                runtime_text(locale, "配置运行时观测后端和追踪存储策略。")
             ))
             .width(Length::Fill),
             help_btn
@@ -164,18 +133,9 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             runtime_text(locale, "观测后端"),
-            runtime_text(locale, "选择观测后端并配置 OTel 端点。")
+            runtime_text(locale, "选择观测后端。")
         ),
-        settings_group_card(
-            column![
-                backend_row,
-                settings_divider(),
-                otel_endpoint_row,
-                settings_divider(),
-                otel_service_row
-            ]
-            .spacing(0),
-        ),
+        settings_group_card(column![backend_row]),
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             runtime_text(locale, "运行时追踪"),

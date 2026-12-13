@@ -1,7 +1,6 @@
 use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::{project, session};
@@ -39,8 +38,6 @@ fn state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

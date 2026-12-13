@@ -99,8 +99,6 @@ async fn recovery_window_gateway_fixture() {
     crate::config::update_global_for_tenant(&tenant, json!({
         "providers": {"recovery-window": {"api":format!("http://127.0.0.1:{model_port}/v1"), "env":["VW_RECOVERY_WINDOW_API_KEY"], "models":{"original":{"status":"active"}}}},
         "default_provider":"recovery-window", "default_model":"recovery-window/original",
-        "reliability":{"provider_retries":2, "provider_backoff_ms":3000},
-        "memory":{"backend":"none","auto_save":false}
     })).await.unwrap();
     let config = crate::config::get_global_for_tenant(&tenant).await.unwrap();
     let (event_tx, _) = tokio::sync::broadcast::channel(64);
@@ -116,8 +114,6 @@ async fn recovery_window_gateway_fixture() {
         ),
         model: "original".into(),
         temperature: 0.0,
-        mem: Arc::new(crate::memory::NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(crate::security::pairing::PairingGuard::new(
             true,
             &["window-fixture-token".into()],

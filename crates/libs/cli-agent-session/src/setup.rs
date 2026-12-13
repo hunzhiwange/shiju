@@ -1,6 +1,5 @@
 use vw_agent::approval::ApprovalManager;
 use vw_agent::config::Config;
-use vw_agent::memory::{self, Memory};
 use vw_agent::observability::{self, Observer, ObserverEvent};
 use model_types::Provider;
 use vw_agent::runtime;
@@ -15,7 +14,6 @@ use vw_agent::agent::loop_::instructions::{
 pub(crate) struct CliSetup {
     pub(crate) observer: Arc<dyn Observer>,
 
-    pub(crate) mem: Arc<dyn Memory>,
 
     pub(crate) provider: Box<dyn Provider>,
 
@@ -121,19 +119,11 @@ pub(crate) fn setup_cli(
         &config.workspace_dir,
     ));
 
-    let mem: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage(
-        &config.memory,
-        Some(&config.storage.provider.config),
-        &config.workspace_dir,
-        config.api_key.as_deref(),
-    )?);
-    tracing::info!(backend = mem.name(), "Memory initialized");
 
     let tools_registry = vw_agent::tools::all_tools_with_runtime(
         Arc::new(config.clone()),
         &security,
         runtime,
-        mem.clone(),
         &config.browser,
         &config.http_request,
         &config.web_fetch,
@@ -173,13 +163,10 @@ pub(crate) fn setup_cli(
             &provider_runtime_options,
         ))
     } else {
-        vw_agent::providers::create_routed_provider_with_options(
+        vw_agent::providers::create_provider_with_url_and_options(
             &provider_name,
             config.api_key.as_deref(),
             config.api_url.as_deref(),
-            &config.reliability,
-            &config.model_routes,
-            &model_name,
             &provider_runtime_options,
         )?
     };
@@ -222,7 +209,6 @@ pub(crate) fn setup_cli(
 
     Ok(CliSetup {
         observer,
-        mem,
         provider,
         tools_registry,
         provider_name,

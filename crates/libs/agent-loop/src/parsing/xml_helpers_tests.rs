@@ -30,7 +30,7 @@ fn extract_xml_pairs_skips_unclosed_and_continues_after_open_tag() {
 #[test]
 fn parse_xml_tool_calls_supports_json_and_nested_args() {
     let calls = parse_xml_tool_calls(
-        r#"<shell>{"command":"pwd"}</shell><memory_recall><query>abc</query></memory_recall>"#,
+        r#"<shell>{"command":"pwd"}</shell><codesearch><query>abc</query></codesearch>"#,
     )
     .expect("tool calls should parse");
 

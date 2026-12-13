@@ -2,7 +2,6 @@ use super::*;
 use super::super::RATE_LIMIT_WINDOW_SECS;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::{Memory, MemoryCategory, MemoryEntry, NoneMemory};
 use crate::app::agent::observability::traits::{Observer, ObserverEvent, ObserverMetric};
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
@@ -49,67 +48,6 @@ impl Provider for FailingProvider {
 }
 
 #[derive(Default)]
-struct TrackingMemory {
-    entries: Mutex<Vec<(String, String, MemoryCategory)>>,
-    fail_store: bool,
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-impl Memory for TrackingMemory {
-    fn name(&self) -> &str {
-        "tracking"
-    }
-
-    async fn store(
-        &self,
-        key: &str,
-        content: &str,
-        category: MemoryCategory,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        self.entries.lock().push((key.to_string(), content.to_string(), category));
-        if self.fail_store {
-            anyhow::bail!("intentional memory store failure");
-        }
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(self.entries.lock().len())
-    }
-
-    async fn health_check(&self) -> bool {
-        true
-    }
-}
-
-#[derive(Default)]
 struct RecordingObserver {
     events: Mutex<Vec<ObserverEvent>>,
 }
@@ -141,16 +79,12 @@ fn peer() -> SocketAddr {
 }
 
 fn state(require_pairing: bool, paired_tokens: &[String], agent_rate_limit: u32) -> AppState {
-    let mut config = Config::default();
-    config.memory.backend = "none".to_string();
-    config.memory.hygiene_enabled = false;
+    let config = Config::default();
     AppState {
         config: Arc::new(parking_lot::Mutex::new(config)),
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, paired_tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, agent_rate_limit, 100)),
@@ -302,38 +236,12 @@ async fn handle_agent_returns_bad_gateway_when_agent_engine_fails() {
 }
 
 #[tokio::test]
-async fn handle_agent_auto_saves_trimmed_message_and_ignores_store_failure() {
-    let memory = Arc::new(TrackingMemory { fail_store: true, ..TrackingMemory::default() });
-    let mut state = state(false, &[], 100);
-    state.provider = Arc::new(FailingProvider);
-    state.mem = memory.clone();
-    state.auto_save = true;
-    state.config.lock().default_provider = Some("unsupported-provider".to_string());
-
-    let response = handle_agent(
-        State(state),
-        ConnectInfo(peer()),
-        HeaderMap::new(),
-        Ok(Json(AgentBody { message: "  remember this  \n".to_string() })),
-    )
-    .await;
-
-    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-    let entries = memory.entries.lock();
-    assert_eq!(entries.len(), 1);
-    assert!(entries[0].0.starts_with("webhook_msg_"));
-    assert_eq!(entries[0].1, "remember this");
-    assert_eq!(entries[0].2, MemoryCategory::Conversation);
-}
-
-#[tokio::test]
 async fn handle_agent_records_failure_events_with_default_labels() {
     let observer = Arc::new(RecordingObserver::default());
     let mut state = state(false, &[], 100);
     state.observer = observer.clone();
     state.model = "endpoint-model".to_string();
     state.config.lock().default_provider = None;
-    state.config.lock().memory.backend = "postgres".to_string();
 
     let response = handle_agent(
         State(state),

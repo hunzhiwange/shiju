@@ -16,8 +16,6 @@ pub struct Request<A, S> {
 
     pub model: Option<String>,
 
-    pub reliability: agent_config::runtime::ReliabilityConfig,
-
     pub options: Value,
 
     pub approval: Option<Arc<A>>,
@@ -109,7 +107,6 @@ impl<A, S: Clone> Clone for Request<A, S> {
             query: self.query.clone(),
             root: self.root.clone(),
             model: self.model.clone(),
-            reliability: self.reliability.clone(),
             options: self.options.clone(),
             approval: self.approval.clone(),
             channel_name: self.channel_name.clone(),

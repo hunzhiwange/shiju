@@ -264,62 +264,6 @@ pub fn create_provider_with_url_and_options(
     create_provider_with_options(name, api_key, options)
 }
 
-pub fn create_resilient_provider(
-    primary_name: &str,
-    api_key: Option<&str>,
-    api_url: Option<&str>,
-    reliability: &config_reliability::ReliabilityConfig,
-) -> anyhow::Result<Box<dyn Provider>> {
-    create_resilient_provider_with_options(
-        primary_name,
-        api_key,
-        api_url,
-        reliability,
-        &ProviderRuntimeOptions::default(),
-    )
-}
-
-pub fn create_resilient_provider_with_options(
-    primary_name: &str,
-    api_key: Option<&str>,
-    api_url: Option<&str>,
-    _reliability: &config_reliability::ReliabilityConfig,
-    options: &ProviderRuntimeOptions,
-) -> anyhow::Result<Box<dyn Provider>> {
-    create_provider_with_url_and_options(primary_name, api_key, api_url, options)
-}
-
-pub fn create_routed_provider(
-    primary_name: &str,
-    api_key: Option<&str>,
-    api_url: Option<&str>,
-    reliability: &config_reliability::ReliabilityConfig,
-    model_routes: &[config_routing::ModelRouteConfig],
-    default_model: &str,
-) -> anyhow::Result<Box<dyn Provider>> {
-    create_routed_provider_with_options(
-        primary_name,
-        api_key,
-        api_url,
-        reliability,
-        model_routes,
-        default_model,
-        &ProviderRuntimeOptions::default(),
-    )
-}
-
-pub fn create_routed_provider_with_options(
-    primary_name: &str,
-    api_key: Option<&str>,
-    api_url: Option<&str>,
-    reliability: &config_reliability::ReliabilityConfig,
-    _model_routes: &[config_routing::ModelRouteConfig],
-    _default_model: &str,
-    options: &ProviderRuntimeOptions,
-) -> anyhow::Result<Box<dyn Provider>> {
-    create_resilient_provider_with_options(primary_name, api_key, api_url, reliability, options)
-}
-
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

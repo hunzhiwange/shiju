@@ -248,7 +248,7 @@ fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
     match preset_key {
         "minimal" => tool_matches_any(
             tool_id,
-            &["read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
+            &["read", "file_read", "pdf_read", "grep", "glob", "question"],
         ),
         "coding" => {
             tool_in_preset(tool_id, "minimal")
@@ -287,8 +287,6 @@ fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "cron_update",
                         "cron_run",
                         "cron_runs",
-                        "memory_store",
-                        "memory_forget",
                         "todoread",
                         "todowrite",
                     ],

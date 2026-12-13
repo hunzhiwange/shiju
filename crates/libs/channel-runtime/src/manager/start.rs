@@ -1,14 +1,11 @@
 use super::*;
 use channel_support::config::NON_CLI_EXCLUDED_TOOLS;
 use std::{collections::HashMap, sync::Mutex};
-use agent_memory::{self as memory, Memory};
 use agent_observability::{self as observability, Observer};
 use agent_security::SecurityPolicy;
 use agent_approval::ApprovalManager;
-use provider::create_routed_provider_nonblocking;
+use provider::create_provider_nonblocking;
 use listener::spawn_supervised_listener;
-const DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS: u64 = 2;
-const DEFAULT_CHANNEL_MAX_BACKOFF_SECS: u64 = 60;
 
 #[allow(clippy::too_many_lines)]
 pub async fn run_channels(
@@ -25,13 +22,10 @@ pub async fn run_channels(
     let provider_runtime_options = build_provider_runtime_options(&config);
 
     let provider: Arc<dyn Provider> = Arc::from(
-        create_routed_provider_nonblocking(
+        create_provider_nonblocking(
             &provider_name,
             config.api_key.clone(),
             config.api_url.clone(),
-            config.reliability.clone(),
-            config.model_routes.clone(),
-            model.clone(),
             provider_runtime_options.clone(),
         )
         .await?,
@@ -65,15 +59,8 @@ pub async fn run_channels(
         &config.workspace_dir,
     ));
     let temperature = config.default_temperature;
-    let mem: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage(
-        &config.memory,
-        Some(&config.storage.provider.config),
-        &config.workspace_dir,
-        config.api_key.as_deref(),
-    )?);
-
     let workspace = config.workspace_dir.clone();
-    let tools_registry = Arc::new(host.tools(&config, &security, runtime, Arc::clone(&mem)));
+    let tools_registry = Arc::new(host.tools(&config, &security, runtime));
 
     let skills = host.skills(&workspace, &config);
 
@@ -117,15 +104,6 @@ pub async fn run_channels(
 
     println!("VibeWindow Channel Server");
     println!(" Model:    {model}");
-    let effective_backend = memory::effective_memory_backend_name(
-        &config.memory.backend,
-        Some(&config.storage.provider.config),
-    );
-    println!(
-        "  💡 Memory:   {} (auto-save: {})",
-        effective_backend,
-        if config.memory.auto_save { "on" } else { "off" }
-    );
     println!("  Channels: {}", channels.iter().map(|c| c.name()).collect::<Vec<_>>().join(", "));
     println!();
     println!("  Listening for messages... (Ctrl+C to stop)");
@@ -133,16 +111,12 @@ pub async fn run_channels(
 
     agent_health::mark_component_ok("channels");
 
-    let (initial_backoff_secs, max_backoff_secs) = channel_listener_backoff_secs(&config);
-
     let (tx, rx) = tokio::sync::mpsc::channel::<traits::ChannelMessage>(100);
 
     for ch in &configured_channels {
         listeners.handles.push(spawn_supervised_listener(
             ch.clone(),
             tx.clone(),
-            initial_backoff_secs,
-            max_backoff_secs,
         ));
     }
     drop(tx);
@@ -165,28 +139,22 @@ pub async fn run_channels(
         channels_by_name,
         provider: Arc::clone(&provider),
         default_provider: Arc::new(provider_name),
-        memory: Arc::clone(&mem),
         tools_registry: Arc::clone(&tools_registry),
         observer,
         system_prompt: Arc::new(system_prompt),
         model: Arc::new(model.clone()),
         temperature,
-        auto_save_memory: config.memory.auto_save,
         max_iterations: main_agent.max_iterations,
-        min_relevance_score: config.memory.min_relevance_score,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(provider_cache_seed)),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: config.api_key.clone(),
         api_url: config.api_url.clone(),
-        reliability: Arc::new(config.reliability.clone()),
         provider_runtime_options,
         workspace_dir: Arc::new(config.workspace_dir.clone()),
         message_timeout_secs,
         multimodal: config.multimodal.clone(),
         hooks: host.hooks(&config)?,
-        query_classification: config.query_classification.clone(),
-        model_routes: config.model_routes.clone(),
         approval_manager: Arc::new(ApprovalManager::from_config(&config.autonomy)),
     });
 
@@ -267,13 +235,6 @@ pub fn build_channel_tool_descriptions(
     tool_descs.retain(|(name, _)| !NON_CLI_EXCLUDED_TOOLS.contains(name));
 
     tool_descs
-}
-
-pub fn channel_listener_backoff_secs(config: &Config) -> (u64, u64) {
-    (
-        config.reliability.channel_initial_backoff_secs.max(DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS),
-        config.reliability.channel_max_backoff_secs.max(DEFAULT_CHANNEL_MAX_BACKOFF_SECS),
-    )
 }
 
 pub fn build_channels_by_name(

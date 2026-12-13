@@ -13,7 +13,6 @@ pub fn prepare_request<A, S: Default>(
         query: input.query,
         root: Some(input.root),
         model: input.model,
-        reliability: input.reliability,
         options: input.options,
         approval: Some(approval),
         channel_name: Some("desktop".to_string()),

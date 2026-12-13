@@ -68,8 +68,6 @@ fn make_pair_state(pairing: PairingGuard, rate_limit: u32) -> AppState {
         provider: Arc::new(MockProvider::default()),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(MockMemory),
-        auto_save: false,
         pairing: Arc::new(pairing),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(rate_limit, 100, 1_000)),

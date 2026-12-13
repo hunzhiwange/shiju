@@ -1,5 +1,4 @@
 use super::{
-    IntegrationItem,
     IntegrationKind,
     Result,
     TuiAction,
@@ -52,11 +51,6 @@ impl V3GatewayApp {
             format!("{} 目录", kind.command_name()),
             items,
         );
-    }
-
-    pub(super) fn replace_memory_items(&mut self, mut items: Vec<IntegrationItem>) {
-        self.state.integration_catalog.retain(|item| item.kind != IntegrationKind::Memory);
-        self.state.integration_catalog.append(&mut items);
     }
 
     pub(super) fn expand_integration_prompt(

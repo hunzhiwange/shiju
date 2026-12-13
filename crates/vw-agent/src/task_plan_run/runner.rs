@@ -86,11 +86,6 @@ impl SessionRunner for GatewaySessionRunner {
             self.acp_full_access(&request).await.map_err(|error| error.to_string())?;
         let options = gateway_session_options(&request, acp_full_access);
         let acp = selected_acp_agent(request.acp_agent.as_deref()).is_some();
-        let reliability =
-            crate::config::get_project_for_tenant(&self.tenant, Path::new(&request.root))
-                .await
-                .map_err(|error| error.to_string())?
-                .reliability;
         if cancellation.is_cancelled() {
             return Err("工作流会话已取消".to_string());
         }
@@ -102,7 +97,6 @@ impl SessionRunner for GatewaySessionRunner {
             query: request.query,
             root: Some(request.root),
             model: request.model,
-            reliability,
             options: Value::Object(options),
             approval: None,
             channel_name: acp.then(|| "desktop".to_string()),

@@ -31,7 +31,6 @@ const ALL_COMMANDS: &[(&str, &str)] = &[
     ("shiju skills --help", "技能管理"),
     ("shiju plugins --help", "插件管理"),
     ("shiju task --help", "本地项目任务"),
-    ("shiju memory --help", "代理记忆"),
     ("shiju config --help", "配置与配置 Schema"),
     ("shiju completions --help", "Shell 补全脚本"),
     ("shiju provider --help", "Gateway 提供商"),

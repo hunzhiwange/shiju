@@ -1,4 +1,4 @@
-use super::{DEFAULT_TIMEZONE, ModelRoute, PreviewAutoSaveMode, timezone_options};
+use super::{DEFAULT_TIMEZONE, PreviewAutoSaveMode, timezone_options};
 use std::collections::HashSet;
 
 #[test]
@@ -78,31 +78,4 @@ fn preview_auto_save_mode_constant_is_all_variants() {
             PreviewAutoSaveMode::OnWindowChange,
         ]
     );
-}
-
-#[test]
-fn model_route_serde_roundtrip() {
-    let route = ModelRoute {
-        pattern: "test/*".to_string(),
-        provider: "anthropic".to_string(),
-        model: "claude-sonnet-4-6".to_string(),
-        priority: 10,
-    };
-    let json = serde_json::to_value(&route).unwrap();
-    assert_eq!(json["pattern"], "test/*");
-    assert_eq!(json["provider"], "anthropic");
-    assert_eq!(json["model"], "claude-sonnet-4-6");
-    assert_eq!(json["priority"], 10);
-
-    let deserialized: ModelRoute = serde_json::from_value(json).unwrap();
-    assert_eq!(route, deserialized);
-}
-
-#[test]
-fn model_route_default_fields() {
-    let route: ModelRoute = serde_json::from_value(serde_json::json!({})).unwrap();
-    assert!(route.pattern.is_empty());
-    assert!(route.provider.is_empty());
-    assert!(route.model.is_empty());
-    assert_eq!(route.priority, 0);
 }

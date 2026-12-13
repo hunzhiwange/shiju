@@ -1,11 +1,9 @@
 use agent_hooks::HookRunner;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::agent::agent::memory_loader::DefaultMemoryLoader;
 use crate::app::agent::agent::prompt::SystemPromptBuilder;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::Config;
-use crate::app::agent::memory::{self, Memory};
 use crate::app::agent::observability::{self, Observer};
 use model_types::{ChatMessage, Provider};
 use crate::app::agent::runtime;
@@ -35,19 +33,11 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             &config.workspace_dir,
         ));
 
-        let memory: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage_and_routes(
-            &config.memory,
-            &config.embedding_routes,
-            Some(&config.storage.provider.config),
-            &config.workspace_dir,
-            config.api_key.as_deref(),
-        )?);
-
+        crate::provider::provider::ensure_host();
         let tools = crate::app::agent::tools::all_tools_with_runtime(
             Arc::new(config.clone()),
             &security,
             runtime,
-            memory.clone(),
             &config.browser,
             &config.http_request,
             &config.web_fetch,
@@ -73,13 +63,10 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             ..crate::app::agent::providers::ProviderRuntimeOptions::default()
         };
         let provider: Box<dyn Provider> =
-            crate::app::agent::providers::create_routed_provider_with_options(
+            crate::app::agent::providers::create_provider_with_url_and_options(
                 provider_name,
                 config.api_key.as_deref(),
                 config.api_url.as_deref(),
-                &config.reliability,
-                &config.model_routes,
-                &model_name,
                 &provider_runtime_options,
             )?;
 
@@ -88,11 +75,9 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
         let mut agent = Agent::builder()
             .provider(provider)
             .tools(tools)
-            .memory(memory)
             .observer(observer)
             .security(security.clone())
             .approval(approval)
-            .memory_loader(Box::new(DefaultMemoryLoader::new(5, config.memory.min_relevance_score)))
             .prompt_builder(SystemPromptBuilder::with_defaults())
             .config(config_agent::effective_main_agent_config(&config.agents))
             .model_name(model_name)
@@ -103,7 +88,6 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
                 config,
             ))
             .skills_prompt_mode(config.skills.prompt_injection_mode)
-            .auto_save(config.memory.auto_save)
             .multimodal_config(config.multimodal.clone())
             .timezone(timezone)
             .build()?;

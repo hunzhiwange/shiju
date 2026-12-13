@@ -5,9 +5,6 @@ use tokio::sync::mpsc::Sender;
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait TurnAgent {
-    fn auto_save(&self) -> bool;
-    async fn store_user_message(&self, message: &str) -> Result<()>;
-    async fn load_memory_context(&self, message: &str) -> Result<String>;
     fn configured_datetime(&self) -> String;
     fn turn_history(&mut self) -> &mut Vec<ChatMessage>;
     async fn select_model(&self, message: &str) -> Result<String>;
@@ -28,17 +25,9 @@ pub async fn turn<A: TurnAgent>(
     user_message: &str,
     on_delta: Option<Sender<String>>,
 ) -> Result<String> {
-    if agent.auto_save() {
-        let _ = agent.store_user_message(user_message).await;
-    }
-    let context = agent.load_memory_context(user_message).await.unwrap_or_default();
     let now = agent.configured_datetime();
     let stamped_user_message = format!("[{now}] {user_message}");
-    let enriched = match &context {
-        c if !c.is_empty() => format!("{c}{stamped_user_message}"),
-        _ => stamped_user_message,
-    };
-    agent.turn_history().push(ChatMessage::user(enriched));
+    agent.turn_history().push(ChatMessage::user(stamped_user_message));
     let effective_model = agent.select_model(user_message).await?;
     let persistent_len = agent.turn_history().len();
     let protocol = agent.system_prompt()?;

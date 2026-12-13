@@ -8,14 +8,9 @@ fn observability_defaults_are_stable() {
 }
 
 #[test]
-fn observability_deserializes_optional_otlp_fields() {
-    let parsed: super::ObservabilityConfig = serde_json::from_value(serde_json::json!({
-        "backend": "otel",
-        "otel_endpoint": "http://localhost:4318",
-        "otel_service_name": "vw"
-    }))
-    .unwrap();
-
-    assert_eq!(parsed.otel_endpoint.as_deref(), Some("http://localhost:4318"));
-    assert_eq!(parsed.otel_service_name.as_deref(), Some("vw"));
+fn observability_deserializes_backend_with_trace_defaults() {
+    let parsed: super::ObservabilityConfig =
+        serde_json::from_str(r#"{"backend":"prometheus"}"#).unwrap();
+    assert_eq!(parsed.backend, "prometheus");
+    assert_eq!(parsed.runtime_trace_mode, "none");
 }

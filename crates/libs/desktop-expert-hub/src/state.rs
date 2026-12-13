@@ -26,11 +26,11 @@ pub enum KnowledgeCreateDatasetTab {
     Retrieval,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum KnowledgeDatasetEmbeddingSelection {
     #[default]
     FollowGlobal,
-    LockCurrent,
+    Model(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

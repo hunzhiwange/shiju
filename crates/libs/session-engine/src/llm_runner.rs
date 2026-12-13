@@ -352,8 +352,9 @@ pub fn run_llm_step<H: LlmStreamHost>(
     result
 }
 
+#[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "Keep the existing request forwarding interface")]
-pub fn run_llm_step_with_retry<H: LlmStreamHost>(
+pub(crate) fn run_llm_step_with_retry<H: LlmStreamHost>(
     session_id: &str,
     messages: &[serde_json::Value],
     system: &[String],

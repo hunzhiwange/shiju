@@ -1,23 +1,18 @@
 #[test]
-fn security_defaults_disable_sandbox_and_syscall_alerting() {
+fn security_defaults_disable_bash_and_sandbox() {
     let security = super::SecurityConfig::default();
 
     assert!(!security.bash.enabled);
     assert!(!security.sandbox.enabled);
-    assert!(!security.syscall_anomaly.enabled);
-    assert!(!security.syscall_anomaly.alert_on_unknown_syscall);
 }
 
 #[test]
 fn missing_security_fields_use_disabled_defaults() {
     let security: super::SecurityConfig = serde_json::from_str("{}").unwrap();
     let sandbox: super::SandboxConfig = serde_json::from_str("{}").unwrap();
-    let syscall_anomaly: super::SyscallAnomalyConfig = serde_json::from_str("{}").unwrap();
 
     assert!(!security.bash.enabled);
     assert!(!sandbox.enabled);
-    assert!(!syscall_anomaly.enabled);
-    assert!(!syscall_anomaly.alert_on_unknown_syscall);
 }
 
 #[test]

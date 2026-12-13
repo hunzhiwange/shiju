@@ -285,7 +285,6 @@ impl GoalEngine {
                 state/goals.json with fresh descriptions (don't reuse failed step IDs).\n\
              3. If the goal is truly blocked and needs human input, mark it `blocked` in \
                 state/goals.json and explain what you need from the user.\n\
-             4. Use memory_store to record what you learned from the failures.\n\n\
              Be decisive. Do not leave the goal in its current state.",
         );
 

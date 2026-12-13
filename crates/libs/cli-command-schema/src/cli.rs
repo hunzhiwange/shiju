@@ -2,7 +2,7 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::parse_temperature;
 use agent_cli_types::{
-    ChannelCommands, CronCommands, IntegrationCommands, MemoryCommands, PluginCommands,
+    ChannelCommands, CronCommands, IntegrationCommands, PluginCommands,
     ServiceCommands, SkillCommands,
 };
 use config_security as security;
@@ -77,7 +77,7 @@ Examples:
   shiju agent -p anthropic --model claude-sonnet-4-20250514
   shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
   shiju agent --autonomy-level full
-  shiju agent -m \"quick task\" --memory-backend none")]
+  shiju agent -m \"quick task\"")]
     Agent {
         #[arg(short, long)]
         message: Option<String>,
@@ -102,9 +102,6 @@ Examples:
 
         #[arg(long)]
         max_history_messages: Option<usize>,
-
-        #[arg(long)]
-        memory_backend: Option<String>,
     },
 
     #[command(long_about = "\
@@ -241,24 +238,6 @@ Examples:
         project_dir: String,
         #[command(subcommand)]
         task_command: TaskCommands,
-    },
-
-    #[command(long_about = "\
-Manage agent memory entries.
-
-List, inspect, and clear memory entries stored by the agent. \
-Supports filtering by category and session, pagination, and \
-batch clearing with confirmation.
-
-Examples:
-  shiju memory stats
-  shiju memory list
-  shiju memory list --category core --limit 10
-  shiju memory get <key>
-  shiju memory clear --category conversation --yes")]
-    Memory {
-        #[command(subcommand)]
-        memory_command: MemoryCommands,
     },
 
     #[command(long_about = "\

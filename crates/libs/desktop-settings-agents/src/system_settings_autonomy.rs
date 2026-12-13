@@ -25,13 +25,9 @@ const CONTROL_WIDTH: f32 = 240.0;
 pub const AUTONOMY_TABS: &[SettingsTabDescriptor<AutonomySettingsTab>] = &[
     SettingsTabDescriptor::new(
         AutonomySettingsTab::Permissions,
-        "权限与审批",
-        &["approval", "执行级别", "审批阈值", "重定向"],
-    ),
-    SettingsTabDescriptor::new(
-        AutonomySettingsTab::ToolsAndPaths,
-        "工具与路径",
-        &["shell", "命令", "禁止路径", "自动审批", "允许根目录"],
+        "执行权限",
+        &["权限与审批", "工具与路径", "autonomy", "agent run", "自治", "approval", "执行级别",
+          "审批阈值", "自动审批", "始终询问", "工作区", "禁止路径", "允许根目录", "工具审批"],
     ),
 ];
 
@@ -59,7 +55,6 @@ fn list_editor<'a>(
     kind: AutonomyListKind,
     label: Element<'a, Message>,
     hint: Option<&'static str>,
-    available_tools: &[String],
 ) -> Element<'a, Message> {
     let state = &settings.list_editor;
     let values = settings.list(kind);
@@ -72,12 +67,7 @@ fn list_editor<'a>(
     };
     let mut editor = TagEditor::new(i18n, values, draft, i18n.__(placeholder));
     editor.error = state.error(kind).map(|error| i18n.__(error));
-    editor.add = if kind.is_tool_list() {
-        available_tools.iter().find(|tool| tool.as_str() == draft.trim() && !values.iter().any(|value| value == *tool))
-            .map(|tool| Message::AutonomySuggestedItemAdded(kind, tool.clone()))
-    } else {
-        Some(Message::AutonomyListAdd(kind))
-    };
+    editor.add = Some(Message::AutonomyListAdd(kind));
     editor.confirm_remove = state.pending_remove_index(kind).map(|index| (
         index,
         Message::AutonomyListRemoveCanceled,
@@ -86,21 +76,13 @@ fn list_editor<'a>(
 
     if kind.has_suggestions() {
         let is_open = state.suggestions_open == Some(kind);
-        let (show, hide, empty) = if kind.is_tool_list() {
-            ("选择工具", "收起工具", "没有匹配的工具")
-        } else {
-            ("常用命令", "收起命令", "没有匹配的常用命令")
-        };
+        let (show, hide, empty) = ("常用命令", "收起命令", "没有匹配的常用命令");
         editor.suggestions_toggle = Some((
             i18n.__(if is_open { hide } else { show }),
             Message::AutonomyListSuggestionsToggled(kind),
         ));
         if is_open {
-            let mut candidates = if kind.is_tool_list() {
-                available_tools.to_vec()
-            } else {
-                config_security::AutonomyConfig::default().allowed_commands
-            };
+            let mut candidates = config_security::AutonomyConfig::default().allowed_commands;
             candidates.sort_unstable();
             candidates.dedup();
             let query = draft.trim().to_ascii_lowercase();
@@ -143,6 +125,161 @@ fn bool_row<'a>(
 }
 
 pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
+    let tabs = settings_tab_row(tab_buttons(app, true)).wrap();
+    column![tabs].extend(content(app)).spacing(16).width(Length::Fill).into()
+}
+
+pub fn tab_buttons<'a>(app: &View<'a>, active: bool) -> Vec<Element<'a, Message>> {
+    let s = app.autonomy_settings;
+    let i18n = I18n::new(app.desktop_locale);
+    let theme = app.app_theme;
+    AUTONOMY_TABS.iter().map(|descriptor| {
+        let label = i18n.__(descriptor.label);
+        settings_tab_button_with_active_help(
+            label,
+            active && s.active_tab == descriptor.tab,
+            Message::AutonomyTabSelected(descriptor.tab),
+            || {
+                let description = "配置执行级别、风险审批、工作区访问和工具审批。";
+                let summary = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
+                    label,
+                    i18n.__(description),
+                    Some(theme.palette().text),
+                    i18n,
+                );
+                settings_help_with_details(summary, i18n, Message::AutonomyHelpOpen)
+            },
+        )
+        .into()
+    }).collect()
+}
+
+fn list_help<'a>(app: &View<'_>, label: &'static str, help: &'static str) -> Element<'a, Message> {
+    let i18n = I18n::new(app.desktop_locale);
+    let label = i18n.__(label);
+    settings_hover_help_label(
+        app.help_text, i18n, app.app_theme, label, settings_field_label(label), i18n.__(help),
+    ).wrap().into()
+}
+
+pub fn command_settings<'a>(app: &View<'a>) -> Element<'a, Message> {
+    let s = app.autonomy_settings;
+    let i18n = I18n::new(app.desktop_locale);
+    let theme = app.app_theme;
+    let redirect_row = || {
+        settings_flexible_row_with_help(app.help_text,
+            i18n,
+            theme,
+            i18n.__("重定向策略"),
+            i18n.__("控制 shell 命令中的输出重定向如何处理。"),
+            CONTROL_WIDTH,
+            row![
+                segment_button(
+                    desktop_i18n::I18n::new(app.desktop_locale).__("阻断"),
+                    s.shell_redirect_policy == ShellRedirectPolicy::Block,
+                    Message::AutonomyShellRedirectPolicyChanged(
+                            ShellRedirectPolicy::Block,
+                        ),
+                ),
+                segment_button(
+                    desktop_i18n::I18n::new(app.desktop_locale).__("移除"),
+                    s.shell_redirect_policy == ShellRedirectPolicy::Strip,
+                    Message::AutonomyShellRedirectPolicyChanged(
+                            ShellRedirectPolicy::Strip,
+                        ),
+                ),
+                segment_button(
+                    desktop_i18n::I18n::new(app.desktop_locale).__("直接执行"),
+                    s.shell_redirect_policy == ShellRedirectPolicy::Allow,
+                    Message::AutonomyShellRedirectPolicyChanged(
+                            ShellRedirectPolicy::Allow,
+                        ),
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .wrap(),
+        )
+    };
+
+    let allowed_commands_row = || list_editor(
+        i18n, s, AutonomyListKind::AllowedCommands,
+        list_help(app, "允许命令", "Shell 白名单，每次添加一个命令。"), None,
+    );
+    let shell_env_row = || list_editor(
+        i18n, s, AutonomyListKind::ShellEnvPassthrough,
+        list_help(app, "环境变量透传", "允许透传到 shell 的环境变量名，每次添加一个。"),
+        None,
+    );
+    settings_group_card(column![
+        allowed_commands_row(),
+        settings_divider(),
+        redirect_row(),
+        settings_divider(),
+        shell_env_row(),
+    ]).into()
+}
+
+fn tool_approvals<'a>(
+    i18n: I18n,
+    settings: &'a AutonomySettingsState,
+    available_tools: &'a [String],
+) -> Element<'a, Message> {
+    use desktop_settings_security::app_init::state::ToolApproval;
+    use desktop_ui_controls::system_settings_common::{settings_select, settings_text_input};
+    use iced::widget::{container, scrollable};
+    use iced::widget::scrollable::{Direction, Scrollbar};
+
+    #[derive(Clone, Copy, PartialEq)]
+    struct Choice(ToolApproval, &'static str);
+
+    impl std::fmt::Display for Choice {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.1)
+        }
+    }
+
+    let choices = [
+        Choice(ToolApproval::Default, i18n.__("默认策略")),
+        Choice(ToolApproval::AutoApprove, i18n.__("自动审批")),
+        Choice(ToolApproval::AlwaysAsk, i18n.__("始终询问")),
+    ];
+    let query = settings.tool_query.trim().to_lowercase();
+    let mut tools: Vec<_> = available_tools.iter()
+        .chain(&settings.auto_approve)
+        .chain(&settings.always_ask)
+        .filter(|tool| tool.to_lowercase().contains(&query))
+        .collect();
+    tools.sort_unstable();
+    tools.dedup();
+
+    let mut list = column![].spacing(8);
+    if tools.is_empty() {
+        list = list.push(text(i18n.__("没有匹配的工具")).size(13).style(settings_muted_text_style));
+    }
+    for tool in tools {
+        let current = settings.tool_approval(tool);
+        let selected = choices.into_iter().find(|choice| choice.0 == current);
+        let picker = settings_select(choices, selected, move |choice| {
+            Message::AutonomyToolApprovalChanged(tool.clone(), choice.0)
+        })
+        .width(164);
+        list = list.push(row![text(tool.as_str()).size(14).width(Length::Fill), picker]
+            .spacing(8).align_y(Alignment::Center));
+    }
+    column![
+        text(i18n.__("监督模式下，始终询问优先于自动审批。")).size(13).style(settings_muted_text_style),
+        settings_text_input(i18n.__("搜索工具"), &settings.tool_query)
+            .on_input(Message::AutonomyToolQueryChanged),
+        container(
+            scrollable(container(list).padding([0, 7]).width(Length::Fill))
+                .height(Length::Shrink)
+                .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))),
+        ).max_height(260).width(Length::Fill),
+    ].spacing(10).into()
+}
+
+pub fn content<'a>(app: &View<'a>) -> Vec<Element<'a, Message>> {
     let s = app.autonomy_settings;
     let i18n = I18n::new(app.desktop_locale);
     let theme = app.app_theme;
@@ -220,151 +357,45 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
         )
     };
 
-    let redirect_row = || {
-        settings_flexible_row_with_help(app.help_text,
-            i18n,
-            theme,
-            i18n.__("重定向策略"),
-            i18n.__("控制 shell 命令中的输出重定向如何处理。"),
-            CONTROL_WIDTH,
-            row![
-                segment_button(
-                    desktop_i18n::I18n::new(app.desktop_locale).__("阻断"),
-                    s.shell_redirect_policy == ShellRedirectPolicy::Block,
-                    Message::AutonomyShellRedirectPolicyChanged(
-                            ShellRedirectPolicy::Block,
-                        ),
-                ),
-                segment_button(
-                    desktop_i18n::I18n::new(app.desktop_locale).__("移除"),
-                    s.shell_redirect_policy == ShellRedirectPolicy::Strip,
-                    Message::AutonomyShellRedirectPolicyChanged(
-                            ShellRedirectPolicy::Strip,
-                        ),
-                ),
-                segment_button(
-                    desktop_i18n::I18n::new(app.desktop_locale).__("直接执行"),
-                    s.shell_redirect_policy == ShellRedirectPolicy::Allow,
-                    Message::AutonomyShellRedirectPolicyChanged(
-                            ShellRedirectPolicy::Allow,
-                        ),
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .wrap(),
-        )
-    };
-
-    let list_help = |label, help| {
-        let label = i18n.__(label);
-        settings_hover_help_label(app.help_text, i18n, theme, label, settings_field_label(label), i18n.__(help))
-            .wrap()
-            .into()
-    };
-    let tool_picker_help = "搜索并勾选现有工具。";
-
-    let allowed_commands_row = || list_editor(
-        i18n, s, AutonomyListKind::AllowedCommands,
-        list_help("允许命令", "Shell 白名单，每次添加一个命令。"), None, available_tools,
-    );
     let forbidden_paths_row = || list_editor(
         i18n, s, AutonomyListKind::ForbiddenPaths,
         settings_field_label(i18n.__("禁止路径")).into(),
         Some(i18n.__("限制代理访问这些路径，即使在工作区外也保持拒绝。")),
-        available_tools,
-    );
-    let shell_env_row = || list_editor(
-        i18n, s, AutonomyListKind::ShellEnvPassthrough,
-        list_help("环境变量透传", "允许透传到 shell 的环境变量名，每次添加一个。"),
-        None, available_tools,
-    );
-    let auto_approve_row = || list_editor(
-        i18n, s, AutonomyListKind::AutoApprove,
-        list_help("自动审批", tool_picker_help),
-        Some(i18n.__("这些工具无需额外审批即可执行。")), available_tools,
-    );
-    let always_ask_row = || list_editor(
-        i18n, s, AutonomyListKind::AlwaysAsk,
-        list_help("始终询问", tool_picker_help),
-        Some(i18n.__("这些工具始终要求确认。")), available_tools,
     );
     let roots_row = || list_editor(
         i18n, s, AutonomyListKind::AllowedRoots,
-        list_help("允许根目录", "额外允许访问的目录，每次添加一个。"),
-        None, available_tools,
+        list_help(app, "允许根目录", "额外允许访问的目录，每次添加一个。"),
+        None,
     );
 
-    let tabs = settings_tab_row(AUTONOMY_TABS.iter().map(|descriptor| {
-        let label = i18n.__(descriptor.label);
-        settings_tab_button_with_active_help(
-            label,
-            s.active_tab == descriptor.tab,
-            Message::AutonomyTabSelected(descriptor.tab),
-            || {
-                let description = match descriptor.tab {
-                    AutonomySettingsTab::Permissions => "核心执行级别、审批阈值与重定向策略。",
-                    AutonomySettingsTab::ToolsAndPaths => "为 shell 命令、路径访问和自动审批设置边界。",
-                };
-                let summary = desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
-                    label,
-                    i18n.__(description),
-                    Some(theme.palette().text),
-                    i18n,
-                );
-                settings_help_with_details(summary, i18n, Message::AutonomyHelpOpen)
-            },
-        )
-        .into()
-    }))
-    .wrap();
+    let heading = |title: &'static str| desktop_ui_controls::system_settings_common::settings_group_heading(i18n.__(title), "");
+    let panel: Element<'a, Message> = column![
+        settings_group_card(level_row()),
+        heading("风险审批"),
+        settings_group_card(column![approve_medium_row(), settings_divider(), block_high_row()]),
+        heading("工作区访问"),
+        settings_group_card(column![
+            workspace_only_row(),
+            settings_divider(),
+            roots_row(),
+            settings_divider(),
+            forbidden_paths_row(),
+        ]),
+        heading("工具审批"),
+        settings_group_card(tool_approvals(i18n, s, available_tools)),
+    ]
+    .spacing(12)
+    .width(Length::Fill)
+    .into();
 
-    let panel: Element<'_, Message> = match s.active_tab {
-        AutonomySettingsTab::Permissions =>
-            settings_group_card(
-                column![
-                    level_row(),
-                    settings_divider(),
-                    workspace_only_row(),
-                    settings_divider(),
-                    approve_medium_row(),
-                    settings_divider(),
-                    block_high_row(),
-                    settings_divider(),
-                    redirect_row(),
-                ]
-                .spacing(0),
-            )
-            .into(),
-        AutonomySettingsTab::ToolsAndPaths =>
-            settings_group_card(
-                column![
-                    allowed_commands_row(),
-                    settings_divider(),
-                    forbidden_paths_row(),
-                    settings_divider(),
-                    shell_env_row(),
-                    settings_divider(),
-                    auto_approve_row(),
-                    settings_divider(),
-                    always_ask_row(),
-                    settings_divider(),
-                    roots_row(),
-                ]
-                .spacing(0),
-            )
-            .into(),
-    };
-
-    let mut col = column![tabs]
-    .spacing(16)
-    .width(Length::Fill);
+    let mut rows = Vec::with_capacity(2);
 
     if let Some(error) = s.save_error.as_deref() {
-        col = col.push(settings_error_banner(i18n.__(error)));
+        rows.push(settings_error_banner(i18n.__(error)));
     }
 
-    col.push(panel).into()
+    rows.push(panel);
+    rows
 }
 
 pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a, M>, map: fn(Message) -> M) -> Element<'a, M> {
@@ -442,8 +473,7 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &View<'_>, dialog: Element<'a,
     "shell_redirect_policy": "allow",
     "shell_env_passthrough": [],
     "auto_approve": [
-      "file_read",
-      "memory_recall"
+      "file_read"
     ],
     "always_ask": [],
     "allowed_roots": []

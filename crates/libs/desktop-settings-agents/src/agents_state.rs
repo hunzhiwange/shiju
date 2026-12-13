@@ -8,7 +8,6 @@ pub enum AgentConfigTab {
     Acp,
     Mcp,
     Plugins,
-    Reliability,
     DialogueFlow,
     QuickMessages,
 }

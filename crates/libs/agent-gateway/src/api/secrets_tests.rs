@@ -181,7 +181,6 @@ fn full_config() -> Config {
     config.web_fetch.api_key = secret("web-fetch-key");
     config.web_search.api_key = secret("web-search-key");
     config.web_search.brave_api_key = secret("brave-key");
-    config.storage.provider.config.db_url = secret("postgres://user:pass@localhost/db");
     config.tunnel.cloudflare = Some(CloudflareTunnelConfig { token: "cloudflare-token".into() });
     config.tunnel.ngrok =
         Some(NgrokTunnelConfig { auth_token: "ngrok-token".into(), domain: None });
@@ -257,7 +256,6 @@ fn assert_all_config_secrets_masked(config: &Config) {
     assert_eq!(config.web_fetch.api_key.as_deref(), Some(MASKED_SECRET));
     assert_eq!(config.web_search.api_key.as_deref(), Some(MASKED_SECRET));
     assert_eq!(config.web_search.brave_api_key.as_deref(), Some(MASKED_SECRET));
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(MASKED_SECRET));
     assert_eq!(
         config.tunnel.cloudflare.as_ref().map(|value| value.token.as_str()),
         Some(MASKED_SECRET)

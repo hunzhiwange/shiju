@@ -2,7 +2,6 @@ use channel_support::runtime_state::ChannelRuntimeContext;
 use channel_types::{Channel, SendMessage, self as traits};
 use agent_approval::ApprovalManager;
 use agent_config::runtime_schema::AutonomyConfig;
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::Provider;
 use std::collections::HashMap;
@@ -145,28 +144,22 @@ pub fn context(
         channels_by_name: Arc::new(channels_by_name),
         provider: Arc::clone(&provider),
         default_provider: Arc::new("provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: false,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(agent_config::runtime_schema::ReliabilityConfig::default()),
         provider_runtime_options: agent_providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }

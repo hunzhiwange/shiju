@@ -15,7 +15,8 @@ use std::sync::{Arc, OnceLock};
 use tokio::process::Command;
 use tokio::time::{self, Duration};
 
-const MIN_POLL_SECONDS: u64 = 5;
+const POLL_INTERVAL: Duration = Duration::from_secs(60);
+const JOB_RETRIES: u32 = 3;
 
 const SHELL_JOB_TIMEOUT_SECS: u64 = 120;
 
@@ -47,8 +48,7 @@ pub async fn wait_for_schedule_scan(interval: &mut time::Interval) {
 }
 
 pub async fn run(host: &dyn SchedulerHost, config: Config) -> Result<()> {
-    let poll_secs = config.reliability.scheduler_poll_secs.max(MIN_POLL_SECONDS);
-    let mut interval = time::interval(Duration::from_secs(poll_secs));
+    let mut interval = time::interval(POLL_INTERVAL);
     interval.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let security = Arc::new(SecurityPolicy::from_configs(
         &config.autonomy,
@@ -108,10 +108,9 @@ pub async fn execute_job_with_retry(host: &dyn SchedulerHost,
     };
 
     let mut last_output = String::new();
-    let retries = run_config.reliability.scheduler_retries;
-    let mut backoff_ms = run_config.reliability.provider_backoff_ms.max(200);
+    let mut backoff_ms = 500_u64;
 
-    for attempt in 0..=retries {
+    for attempt in 0..=JOB_RETRIES {
         if let Some(error) = job.window_error(Utc::now()) {
             return (false, error.to_string());
         }
@@ -129,7 +128,7 @@ pub async fn execute_job_with_retry(host: &dyn SchedulerHost,
             return (false, last_output);
         }
 
-        if attempt < retries {
+        if attempt < JOB_RETRIES {
             let jitter_ms = u64::from(Utc::now().timestamp_subsec_millis() % 250);
             time::sleep(Duration::from_millis(backoff_ms + jitter_ms)).await;
             backoff_ms = (backoff_ms.saturating_mul(2)).min(30_000);

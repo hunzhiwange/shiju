@@ -229,20 +229,9 @@ async fn knowledge_embedding_status_reports_unavailable_vector_provider() {
 }
 
 #[tokio::test]
-async fn knowledge_embedding_presets_include_supported_routes() {
-    let Json(presets) =
-        knowledge_embedding_presets().await.expect("embedding presets should succeed");
-
-    assert!(presets.iter().any(|preset| preset.provider_id == "alibaba"));
-    assert!(presets.iter().any(|preset| preset.provider_id == "alibaba-cn"));
-    assert!(
-        presets.iter().any(|preset| {
-            preset.id == "doubao-volcengine"
-                && preset.provider_id.starts_with("custom:")
-                && preset.endpoint_url.as_deref().is_some_and(|url| url.contains("volces.com"))
-        }),
-        "Doubao/Volcengine must be routed through a custom OpenAI-compatible endpoint"
-    );
+async fn embedding_models_do_not_fall_back_to_vendor_templates() {
+    let Json(models) = knowledge_embedding_presets().await.unwrap();
+    assert!(models.is_empty());
 }
 
 #[tokio::test]
@@ -972,8 +961,6 @@ async fn knowledge_store_helper_uses_state_config() {
         provider: std::sync::Arc::new(StaticProvider),
         model: "test".to_string(),
         temperature: 0.0,
-        mem: std::sync::Arc::new(agent_memory::NoneMemory::new()),
-        auto_save: false,
         pairing: std::sync::Arc::new(gateway_pairing::pairing::PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: std::sync::Arc::new(gateway_types::GatewayRateLimiter::new(
@@ -1027,9 +1014,9 @@ fn embedding_config(base_url: &str, api_key: Option<&str>) -> agent_config::runt
         api_key: api_key.map(str::to_string),
         ..agent_config::runtime::Config::default()
     };
-    config.memory.embedding_provider = "none".to_string();
-    config.memory.embedding_model = "hint:knowledge".to_string();
-    config.memory.embedding_dimensions = 1536;
+    config.knowledge.embedding_provider = "none".to_string();
+    config.knowledge.embedding_model = "hint:knowledge".to_string();
+    config.knowledge.embedding_dimensions = 1536;
     config.embedding_routes = vec![agent_config::runtime::EmbeddingRouteConfig {
         hint: "knowledge".to_string(),
         provider: format!("custom:{base_url}"),

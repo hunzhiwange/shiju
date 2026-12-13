@@ -21,11 +21,7 @@ impl AutonomyListKind {
     }
 
     pub const fn has_suggestions(self) -> bool {
-        matches!(self, Self::AllowedCommands) || self.is_tool_list()
-    }
-
-    pub const fn is_tool_list(self) -> bool {
-        matches!(self, Self::AutoApprove | Self::AlwaysAsk)
+        matches!(self, Self::AllowedCommands)
     }
 }
 
@@ -76,6 +72,7 @@ impl AutonomyListEditorState {
 #[derive(Debug, Clone)]
 pub struct AutonomySettingsState {
     pub active_tab: AutonomySettingsTab,
+    pub tool_query: String,
     pub level: config_security::AutonomyLevel,
     pub workspace_only: bool,
     pub allowed_commands: Vec<String>,
@@ -95,7 +92,14 @@ pub struct AutonomySettingsState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutonomySettingsTab {
     Permissions,
-    ToolsAndPaths,
+
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolApproval {
+    Default,
+    AutoApprove,
+    AlwaysAsk,
 }
 
 impl Default for AutonomySettingsState {
@@ -108,6 +112,7 @@ impl AutonomySettingsState {
     pub fn from_config(config: &config_security::AutonomyConfig) -> Self {
         Self {
             active_tab: AutonomySettingsTab::Permissions,
+            tool_query: String::new(),
             level: config.level,
             workspace_only: config.workspace_only,
             allowed_commands: config.allowed_commands.clone(),
@@ -122,6 +127,16 @@ impl AutonomySettingsState {
             list_editor: AutonomyListEditorState::default(),
             show_help_modal: false,
             save_error: None,
+        }
+    }
+
+    pub fn tool_approval(&self, name: &str) -> ToolApproval {
+        if self.always_ask.iter().any(|tool| tool == name) {
+            ToolApproval::AlwaysAsk
+        } else if self.auto_approve.iter().any(|tool| tool == name) {
+            ToolApproval::AutoApprove
+        } else {
+            ToolApproval::Default
         }
     }
 

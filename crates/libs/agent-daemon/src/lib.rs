@@ -77,9 +77,6 @@ pub async fn wait_for_shutdown_signal() -> Result<ShutdownSignal> {
 }
 
 pub async fn run(config: Config, host: String, port: u16, services: std::sync::Arc<dyn DaemonHost>) -> Result<()> {
-    let initial_backoff = config.reliability.channel_initial_backoff_secs.max(1);
-    let max_backoff = config.reliability.channel_max_backoff_secs.max(initial_backoff);
-
     agent_health::mark_component_ok("daemon");
 
     let mut handles: Vec<JoinHandle<()>> = vec![spawn_state_writer(config.clone())];
@@ -113,8 +110,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
         let shutdown = gateway_shutdown.clone();
         Some(tokio::spawn(supervise_component(
             "gateway".into(),
-            initial_backoff,
-            max_backoff,
             gateway_shutdown.clone(),
             move || {
                 let cfg = gateway_cfg.clone();
@@ -143,8 +138,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
         let scheduler_services = services.clone();
         handles.push(spawn_component_supervisor(
             "scheduler",
-            initial_backoff,
-            max_backoff,
             move || {
                 let cfg = scheduler_cfg.clone();
                 let services = scheduler_services.clone();
@@ -289,8 +282,6 @@ fn spawn_state_writer(config: Config) -> JoinHandle<()> {
 
 fn spawn_component_supervisor<F, Fut>(
     name: impl Into<String>,
-    initial_backoff_secs: u64,
-    max_backoff_secs: u64,
     run_component: F,
 ) -> JoinHandle<()>
 where
@@ -301,8 +292,6 @@ where
     tokio::spawn(async move {
         let _ = supervise_component(
             name,
-            initial_backoff_secs,
-            max_backoff_secs,
             CancellationToken::new(),
             run_component,
         )
@@ -312,8 +301,6 @@ where
 
 async fn supervise_component<F, Fut>(
     name: String,
-    initial_backoff_secs: u64,
-    max_backoff_secs: u64,
     shutdown: CancellationToken,
     mut run_component: F,
 ) -> Result<()>
@@ -321,8 +308,9 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<()>>,
 {
-    let mut backoff = initial_backoff_secs.max(1);
-    let max_backoff = max_backoff_secs.max(backoff);
+    const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
+    const MAX_BACKOFF: Duration = Duration::from_secs(60);
+    let mut backoff = INITIAL_BACKOFF;
 
     while !shutdown.is_cancelled() {
         agent_health::mark_component_ok(&name);
@@ -334,7 +322,7 @@ where
                     "component exited unexpectedly",
                 );
                 tracing::warn!("Daemon component '{name}' exited unexpectedly");
-                backoff = initial_backoff_secs.max(1);
+                backoff = INITIAL_BACKOFF;
             }
             Err(e) => {
                 agent_health::mark_component_error(&name, e.to_string());
@@ -352,9 +340,9 @@ where
         tokio::select! {
             biased;
             () = shutdown.cancelled() => break,
-            () = tokio::time::sleep(Duration::from_secs(backoff)) => {}
+            () = tokio::time::sleep(backoff) => {}
         }
-        backoff = backoff.saturating_mul(2).min(max_backoff);
+        backoff = backoff.saturating_mul(2).min(MAX_BACKOFF);
     }
     Ok(())
 }

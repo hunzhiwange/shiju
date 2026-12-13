@@ -58,7 +58,6 @@ pub mod mcp_status;
 pub mod mcp_tool;
 #[cfg(not(target_arch = "wasm32"))]
 mod media;
-pub use tool_memory::{memory_forget, memory_recall, memory_store};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pdf_read;
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
@@ -132,9 +131,6 @@ pub use grep::GrepTool;
 pub use http_request::HttpRequestTool;
 pub use image_asset_read::ImageAssetReadTool;
 pub use mcp_status::McpStatusTool;
-pub use memory_forget::MemoryForgetTool;
-pub use memory_recall::MemoryRecallTool;
-pub use memory_store::MemoryStoreTool;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pdf_read::PdfReadTool;
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
@@ -219,7 +215,6 @@ pub use tool_assembly::ids::*;
 #[cfg(test)]
 use crate::app::agent::config::DelegateAgentConfig;
 #[cfg(test)]
-use crate::app::agent::memory::Memory;
 #[cfg(test)]
 use runtime_types::RuntimeAdapter;
 #[cfg(test)]

@@ -1,8 +1,0 @@
-[package]
-name = "memory-algorithms"
-version = "0.7.10"
-edition = "2024"
-license = "MIT"
-
-[lib]
-doctest = false

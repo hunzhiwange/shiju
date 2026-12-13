@@ -10,7 +10,7 @@ fn update_ignores_messages_for_other_settings_sections() {
         ..Default::default()
     };
 
-    let _ = update(&mut app, SettingsMessage::ReliabilityHelpClose);
+    let _ = update(&mut app, SettingsMessage::Hooks(crate::messages::HooksMessage::CatalogRefresh));
 
     assert_eq!(app.max_images, 7);
     assert_eq!(app.max_image_size_mb, 12);

@@ -1,7 +1,6 @@
 use super::run::run;
 use super::setup::CliSetup;
 use vw_agent::config::Config;
-use vw_agent::memory::NoneMemory;
 use vw_agent::observability::traits::ObserverMetric;
 use vw_agent::observability::{Observer, ObserverEvent};
 use model_types::Provider;
@@ -87,7 +86,6 @@ pub(super) fn setup_cli(
 
     Ok(CliSetup {
         observer: Arc::new(RecordingObserver),
-        mem: Arc::new(NoneMemory::new()),
         provider: Box::new(StaticProvider),
         tools_registry: Vec::new(),
         provider_name,

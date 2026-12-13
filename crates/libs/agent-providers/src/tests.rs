@@ -132,8 +132,7 @@ fn sanitized_api_errors_redact_multiple_secret_shapes_and_truncate_utf8_safely()
 }
 
 #[test]
-fn url_and_routed_factories_delegate_to_provider_creation() {
-    let reliability = config_reliability::ReliabilityConfig::default();
+fn url_factories_delegate_to_provider_creation() {
     let options = ProviderRuntimeOptions { secrets_encrypt: false, ..Default::default() };
 
     assert!(create_provider_with_url("openai", Some("key"), Some("https://example.test")).is_ok());
@@ -142,24 +141,6 @@ fn url_and_routed_factories_delegate_to_provider_creation() {
             "openai",
             None,
             Some("https://example.test"),
-            &options
-        )
-        .is_ok()
-    );
-    assert!(create_resilient_provider("openai", None, None, &reliability).is_ok());
-    assert!(
-        create_resilient_provider_with_options("openai", None, None, &reliability, &options)
-            .is_ok()
-    );
-    assert!(create_routed_provider("openai", None, None, &reliability, &[], "gpt").is_ok());
-    assert!(
-        create_routed_provider_with_options(
-            "openai",
-            None,
-            None,
-            &reliability,
-            &[],
-            "gpt",
             &options
         )
         .is_ok()

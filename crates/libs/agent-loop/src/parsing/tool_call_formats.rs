@@ -314,9 +314,6 @@ pub fn canonicalize_tool_name(tool_name: &str) -> &str {
         "file_edit" | "editfile" | "edit_file" => "file_edit",
         "write" | "filewrite" | "file_write" | "writefile" | "write_file" => "file_write",
         "filelist" | "file_list" | "listfiles" | "list_files" => "file_list",
-        "memoryrecall" | "memory_recall" | "recall" | "memrecall" => "memory_recall",
-        "memorystore" | "memory_store" | "store" | "memstore" => "memory_store",
-        "memoryforget" | "memory_forget" | "forget" | "memforget" => "memory_forget",
         "http_request" | "http" | "fetch" | "curl" | "wget" => "http_request",
         _ => tool_name,
     }
@@ -402,9 +399,6 @@ pub fn default_param_for_tool(tool: &str) -> &'static str {
         | "list_files" => "path",
         "grep" | "glob" => "pattern",
         "codesearch" => "query",
-        "memory_recall" | "memoryrecall" | "recall" | "memrecall" | "memory_forget"
-        | "memoryforget" | "forget" | "memforget" => "query",
-        "memory_store" | "memorystore" | "store" | "memstore" => "content",
         "web_search_tool" | "websearch" | "web_search" | "WebSearch" => "query",
         "http_request" | "http" | "fetch" | "curl" | "wget" | "browser_open" | "BrowserOpen"
         | "web_fetch" | "webfetch" | "WebFetch" => "url",

@@ -51,10 +51,8 @@ fn agents_error_banner_follows_agent_tabs() {
     assert_eq!(super::tab_save_error(&app, AgentConfigTab::Agents), Some("agents save failed"));
 
     app.acp_settings.save_error = Some("acp save failed".to_string());
-    app.reliability_settings.save_error = Some("reliability save failed".to_string());
     for (tab, expected) in [
         (crate::app::state::AgentConfigTab::Acp, Some("acp save failed")),
-        (crate::app::state::AgentConfigTab::Reliability, Some("reliability save failed")),
         (crate::app::state::AgentConfigTab::Channels, None),
         (crate::app::state::AgentConfigTab::Mcp, None),
         (crate::app::state::AgentConfigTab::Plugins, None),
@@ -106,12 +104,12 @@ async fn settings_tabs_capabilities_appearance_agents() {
             assert!(matches!(
                 config,
                 SettingsMessage::AgentConfigTab(AgentConfigTabMessage::Selected(
-                    AgentConfigTab::Reliability
+                    AgentConfigTab::QuickMessages
                 ))
             ));
             let _ = app.update(Message::Settings(config));
             let labels = scene.labels(super::view(app));
-            assert_eq!(app.agents_settings.active_config_tab, AgentConfigTab::Reliability);
+            assert_eq!(app.agents_settings.active_config_tab, AgentConfigTab::QuickMessages);
             assert!(!labels.contains("fixture agent error"));
         },
     )

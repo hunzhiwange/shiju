@@ -2,8 +2,6 @@
 use super::chat::run_gateway_chat_with_tools;
 use super::state::AppState;
 #[cfg(test)]
-use super::util::qq_memory_key;
-#[cfg(test)]
 use channel_types::ChannelMessage;
 
 use axum::{

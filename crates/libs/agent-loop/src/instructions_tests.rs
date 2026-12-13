@@ -58,7 +58,6 @@ fn static_instructions_leave_conditional_schemas_to_the_round() {
         "apply_patch",
         "bash",
         "tool_search",
-        "memory_recall",
         "glob",
         "grep",
         "file_edit",

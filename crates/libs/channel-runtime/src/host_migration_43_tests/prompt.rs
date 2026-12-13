@@ -1,7 +1,5 @@
 use crate::prompt::*;
 use model_types::ChatMessage;
-use channel_support::prompt::{MEMORY_CONTEXT_MAX_CHARS, MEMORY_CONTEXT_ENTRY_MAX_CHARS};
-use agent_memory::{Memory, MemoryCategory, MemoryEntry};
 use tool_types::{Tool, ToolResult};
 use session_engine::instruction::{InstructionSource, Resolved};
 use serde_json::{Value, json};
@@ -25,78 +23,6 @@ impl Tool for NamedTool {
 
     async fn execute(&self, _args: Value) -> anyhow::Result<ToolResult> {
         Ok(ToolResult { success: true, output: "ok".to_string(), error: None })
-    }
-}
-
-#[derive(Clone)]
-struct FakeMemory {
-    entries: Vec<MemoryEntry>,
-    fail: bool,
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-impl Memory for FakeMemory {
-    fn name(&self) -> &str {
-        "fake"
-    }
-
-    async fn store(
-        &self,
-        _key: &str,
-        _content: &str,
-        _category: MemoryCategory,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        if self.fail {
-            anyhow::bail!("recall failed");
-        }
-        Ok(self.entries.clone())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(self.entries.clone())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(self.entries.len())
-    }
-
-    async fn health_check(&self) -> bool {
-        !self.fail
-    }
-}
-
-fn memory_entry(key: &str, content: &str, score: Option<f64>) -> MemoryEntry {
-    MemoryEntry {
-        id: key.to_string(),
-        key: key.to_string(),
-        content: content.to_string(),
-        category: MemoryCategory::Core,
-        timestamp: "2026-01-01T00:00:00Z".to_string(),
-        session_id: None,
-        score,
     }
 }
 
@@ -205,15 +131,15 @@ fn channel_keeps_unspecified_model_empty() {
 fn runtime_tool_visibility_matches_first_model_request() {
     let tools: Vec<Box<dyn Tool>> = vec![
         Box::new(NamedTool("tool_search")),
-        Box::new(NamedTool("memory_recall")),
+        Box::new(NamedTool("cron_list")),
         Box::new(NamedTool("move_workflow_step")),
     ];
     for native in [true, false] {
         let prompt = build_runtime_tool_visibility_prompt(&tools, &[], native);
         assert!(prompt.contains("- Allowed tools (1):"));
         assert!(prompt.contains("  - `tool_search`"));
-        assert!(!prompt.contains("  - `memory_recall`"));
-        assert!(!prompt.contains("**memory_recall**"));
+        assert!(!prompt.contains("  - `cron_list`"));
+        assert!(!prompt.contains("**cron_list**"));
         assert!(!prompt.contains("move_workflow_step"));
     }
 }
@@ -264,88 +190,6 @@ fn runtime_tool_visibility_xml_protocol_lists_sorted_tools_and_exclusions() {
     assert!(prompt.contains("Excluded by runtime policy: alpha, zeta"));
     assert!(prompt.contains("Tool Use Protocol"));
     assert!(prompt.contains("<tool_call>"));
-}
-
-#[test]
-fn memory_context_skip_predicate_handles_special_keys_and_size() {
-    assert!(should_skip_memory_context_entry(" assistant_resp_42 ", "short"));
-    assert!(should_skip_memory_context_entry("Chat_History", "short"));
-    assert!(should_skip_memory_context_entry("normal", &"x".repeat(MEMORY_CONTEXT_MAX_CHARS + 1)));
-    assert!(!should_skip_memory_context_entry("normal", "short"));
-}
-
-#[tokio::test]
-async fn memory_context_filters_scores_special_keys_and_truncates_long_entries() {
-    let long_content = "a".repeat(MEMORY_CONTEXT_ENTRY_MAX_CHARS + 20);
-    let mem = FakeMemory {
-        entries: vec![
-            memory_entry("keep", "useful", Some(0.9)),
-            memory_entry("low", "hidden", Some(0.1)),
-            memory_entry("assistant_resp_1", "hidden", Some(1.0)),
-            memory_entry("chat_history", "hidden", Some(1.0)),
-            memory_entry("long", &long_content, None),
-        ],
-        fail: false,
-    };
-
-    let context = build_memory_context(&mem, "query", 0.5, None).await;
-
-    assert!(context.starts_with("[Memory context]\n"));
-    assert!(context.contains("- keep: useful\n"));
-    assert!(context.contains("- long: "));
-    assert!(context.contains("..."));
-    assert!(!context.contains("hidden"));
-    assert!(!context.contains("- low:"));
-    assert!(context.ends_with('\n'));
-}
-
-#[tokio::test]
-async fn memory_context_is_empty_when_recall_fails_or_filters_everything() {
-    let failing = FakeMemory { entries: Vec::new(), fail: true };
-    assert_eq!(build_memory_context(&failing, "query", 0.0, None).await, "");
-
-    let filtered =
-        FakeMemory { entries: vec![memory_entry("low", "hidden", Some(0.1))], fail: false };
-    assert_eq!(build_memory_context(&filtered, "query", 0.9, None).await, "");
-}
-
-#[tokio::test]
-async fn memory_context_limits_included_entries_to_maximum() {
-    let mem = FakeMemory {
-        entries: vec![
-            memory_entry("one", "1", None),
-            memory_entry("two", "2", None),
-            memory_entry("three", "3", None),
-            memory_entry("four", "4", None),
-            memory_entry("five", "5", None),
-        ],
-        fail: false,
-    };
-
-    let context = build_memory_context(&mem, "query", 0.0, None).await;
-
-    assert!(context.contains("- one: 1\n"));
-    assert!(context.contains("- four: 4\n"));
-    assert!(!context.contains("- five: 5\n"));
-}
-
-#[tokio::test]
-async fn memory_context_stops_when_total_character_budget_would_be_exceeded() {
-    let long_key = "k".repeat(1_980);
-    let mem = FakeMemory {
-        entries: vec![
-            memory_entry(&format!("{long_key}-1"), "short", None),
-            memory_entry(&format!("{long_key}-2"), "short", None),
-            memory_entry("tail", "should not fit", None),
-        ],
-        fail: false,
-    };
-
-    let context = build_memory_context(&mem, "query", 0.0, None).await;
-
-    assert!(context.contains(&format!("- {long_key}-1: short\n")));
-    assert!(context.contains(&format!("- {long_key}-2: short\n")));
-    assert!(!context.contains("- tail: should not fit\n"));
 }
 
 #[test]
@@ -473,8 +317,6 @@ fn system_prompt_default_wrapper_uses_xml_task_text() {
         "model-y",
         &[],
         &[],
-        None,
-        Some(10),
         runtime_time::zones::SHANGHAI,
     );
 

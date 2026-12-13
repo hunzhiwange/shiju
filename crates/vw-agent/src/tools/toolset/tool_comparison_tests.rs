@@ -96,7 +96,6 @@ impl Replay {
         config.http_request.enabled = false;
         config.web_fetch.enabled = false;
         config.web_search.enabled = false;
-        config.memory.backend = "markdown".into();
         let root = Some(root.display().to_string());
         let mut base = ToolUseContext::new("comparison", root.clone());
         if task == "scheduled" {

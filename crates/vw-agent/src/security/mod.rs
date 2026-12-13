@@ -14,8 +14,6 @@ pub use agent_security::prompt_guard as prompt_guard;
 
 pub use secret_store::secrets as secrets;
 
-pub mod syscall_anomaly;
-
 pub use process_sandbox::traits as traits;
 
 #[allow(unused_imports)]
@@ -28,9 +26,6 @@ pub use policy::{AutonomyLevel, SecurityPolicy, ShellRedirectPolicy};
 
 #[allow(unused_imports)]
 pub use secrets::SecretStore;
-
-#[allow(unused_imports)]
-pub use syscall_anomaly::{SyscallAnomalyAlert, SyscallAnomalyDetector, SyscallAnomalyKind};
 
 #[allow(unused_imports)]
 pub use traits::{NoopSandbox, Sandbox};

@@ -1,5 +1,4 @@
 use crate::{llm_stream as llm, compaction_summary::{request_input, MAX_OVERFLOW_RECOVERIES}};
-use agent_config::runtime::ReliabilityConfig;
 use model_types::ModelLimit;
 use serde_json::{Value,json};
 use tokio_util::sync::CancellationToken;
@@ -34,11 +33,10 @@ impl crate::compaction_summary::SummaryHost for ModelHost {
         crate::llm_runner::run_llm_step::<Self>(session,messages,system,model,options,tools,allowed,on_event,cancellation)
     }
 }
-fn summarize(session: &str, history: &[Value], model: &str, reliability: &ReliabilityConfig, cancellation: Option<&CancellationToken>, limit: &ModelLimit) -> Result<String,String> {
-    crate::compaction_summary::summarize::<ModelHost>(session,history,model,reliability,cancellation,limit)
+fn summarize(session: &str, history: &[Value], model: &str, cancellation: Option<&CancellationToken>, limit: &ModelLimit) -> Result<String,String> {
+    crate::compaction_summary::summarize::<ModelHost>(session,history,model,cancellation,limit)
 }
 fn response(text: &str) -> Vec<llm::StreamEvent> { vec![llm::StreamEvent::Delta(text.into()),llm::StreamEvent::Done { finish_reason: Some("stop".into()),usage:Default::default() }] }
-fn reliability() -> ReliabilityConfig { ReliabilityConfig { provider_retries:0,provider_backoff_ms:0,..Default::default() } }
 fn model_limit(context:u64,input:u64,output:u64)->ModelLimit { ModelLimit { context,input:Some(input),output } }
 fn overflow_error(message:&str)->llm::StreamEvent { llm::StreamEvent::Error(message_types::AssistantError::APIError { message:message.into(),status_code:Some(400),is_retryable:false,response_headers:None,response_body:None,metadata:None }) }
 #[test]
@@ -55,7 +53,6 @@ fn compaction_single_request_preserves_structured_history() {
             "single-summary",
             &history,
             "test/model",
-            &reliability(),
             None,
             &model_state::resolve_model_limit(None, None, None)
         )
@@ -86,7 +83,6 @@ fn compaction_overflow_trims_request_copy_and_keeps_tool_pairs() {
         "overflow-summary",
         &history,
         "test/model",
-        &reliability(),
         None,
         &model_state::resolve_model_limit(None, None, None),
     )
@@ -107,7 +103,6 @@ fn compaction_reuses_cancellation_and_retry() {
             "cancel-summary",
             &[json!({"role":"user","content":"history"})],
             "test/model",
-            &reliability(),
             Some(&token),
             &model_state::resolve_model_limit(None, None, None)
         )
@@ -125,13 +120,11 @@ fn compaction_reuses_cancellation_and_retry() {
         },
     )]);
     enqueue_test_llm_stream(response("recovered"));
-    let reliability = ReliabilityConfig { provider_retries: 1, ..reliability() };
     assert_eq!(
         summarize(
             "retry-summary",
             &[json!({"role":"user","content":"history"})],
             "test/model",
-            &reliability,
             None,
             &model_state::resolve_model_limit(None, None, None)
         )
@@ -153,7 +146,7 @@ fn compaction_preflight_bounds_large_tool_output_without_mutating_source() {
     let original = history.clone();
     let limit = model_limit(4_000, 4_000, 1_000);
     let summary =
-        summarize("preflight-summary", &history, "test/model", &reliability(), None, &limit)
+        summarize("preflight-summary", &history, "test/model", None, &limit)
             .unwrap();
     let requests = take_test_llm_messages("preflight-summary");
     assert_eq!(requests.len(), 1);
@@ -182,7 +175,7 @@ fn compaction_range_overflow_recovers_single_large_message() {
     let before = history.clone();
     let limit = model_limit(2_000_000, 2_000_000, 4_096);
     let summary =
-        summarize("range-summary", &history, "test/model", &reliability(), None, &limit).unwrap();
+        summarize("range-summary", &history, "test/model", None, &limit).unwrap();
     let requests = take_test_llm_messages("range-summary");
     assert_eq!(requests.len(), 2);
     assert!(
@@ -206,7 +199,6 @@ fn compaction_overflow_retries_are_bounded_and_preserve_source() {
         "bounded-summary",
         &history,
         "test/model",
-        &reliability(),
         None,
         &model_limit(2_000_000, 2_000_000, 4096),
     );
@@ -234,7 +226,6 @@ fn compaction_impossible_budget_preserves_system_and_skips_model() {
         "impossible-summary",
         &history,
         "test/model",
-        &reliability(),
         None,
         &model_limit(100, 100, 50),
     );
@@ -250,7 +241,7 @@ fn compaction_equal_context_and_output_uses_bounded_request_allocation() {
     let limit = ModelLimit { context: 1_048_576, input: None, output: 1_048_576 };
     let history = vec![json!({"role":"user", "content":"Continue the task"})];
     assert_eq!(
-        summarize("kimi-summary", &history, "shiju/kimi-k3", &reliability(), None, &limit).unwrap(),
+        summarize("kimi-summary", &history, "shiju/kimi-k3", None, &limit).unwrap(),
         "checkpoint"
     );
     let requests = take_test_llm_messages("kimi-summary");
@@ -269,7 +260,7 @@ fn compaction_unknown_window_recovers_from_provider_overflow_without_changing_hi
     let limit = ModelLimit { context: 0, input: None, output: 0 };
     let history = vec![json!({"role":"user", "content":"x".repeat(1_000_000)})];
     let before = history.clone();
-    summarize("unknown-summary", &history, "custom/model", &reliability(), None, &limit).unwrap();
+    summarize("unknown-summary", &history, "custom/model", None, &limit).unwrap();
     let requests = take_test_llm_messages("unknown-summary");
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].options["max_output_tokens"], 4096);
@@ -306,7 +297,6 @@ fn compaction_empty_output_is_normalized_without_replaying_partial_streams() {
             "empty-summary",
             &[json!({"role":"user","content":"history"})],
             "test/model",
-            &ReliabilityConfig { provider_retries: 3, ..reliability() },
             None,
             &model_limit(10_000, 10_000, 1000),
         )

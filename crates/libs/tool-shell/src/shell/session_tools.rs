@@ -13,8 +13,6 @@ const DEFAULT_FOLLOWUP_YIELD_TIME_MS: u64 = 10_000;
 struct ProcessMetadata {
     scope: ShellProcessScope,
     semantics: ExitSemantics,
-    command: String,
-    detector: Option<Arc<SyscallAnomalyDetector>>,
 }
 
 fn rejected(message: String) -> ToolCallResult {
@@ -58,7 +56,6 @@ impl<H: ContextHost> ShellTool<H> {
             Err(error) => return Ok(rejected(error.to_string())),
         };
         let semantics = ExitSemantics::for_parsed_command(&parse_command(&plan.effective_command));
-        let command = plan.effective_command.clone();
         let security = self.security.clone();
         let runtime = self.runtime.clone();
         let docker = self.docker_sandbox.clone();
@@ -85,8 +82,6 @@ impl<H: ContextHost> ShellTool<H> {
                 ProcessMetadata {
                     scope: scope.clone(),
                     semantics,
-                    command,
-                    detector: self.syscall_detector.clone(),
                 },
             );
         }
@@ -125,9 +120,6 @@ fn session_result(
         ShellProcessState::TimedOut => "timed_out",
     };
     let output = normalize_line_endings(snapshot.output);
-    if let Some(detector) = &record.detector {
-        let _ = detector.inspect_command_output(&record.command, &output, "", snapshot.exit_code);
-    }
     let legacy = match snapshot.state {
         ShellProcessState::Running => {
             ToolResult { success: true, output: output.clone(), error: None }

@@ -101,9 +101,9 @@ async fn settings_tabs_core_appearance_security() {
                     &app,
                     system_settings_security::view(&input).map(Message::Security),
                     &labels,
-                    4
+                    labels.len() - 1
                 ),
-                Message::Security(SecurityMessage::SecurityTabSelected(SecuritySettingsTab::Syscall))
+                Message::Security(SecurityMessage::SecurityTabSelected(SecuritySettingsTab::Audit))
             ));
         }
     }

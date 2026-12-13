@@ -33,7 +33,6 @@ fn local_operations_commands_keep_parsing() {
     for args in [
         vec!["shiju", "cron", "list"],
         vec!["shiju", "integrations", "list"],
-        vec!["shiju", "memory", "list"],
         vec!["shiju", "doctor"],
     ] {
         let cli = crate::cli::Cli::try_parse_from(args)
@@ -42,7 +41,6 @@ fn local_operations_commands_keep_parsing() {
             cli.command,
             crate::cli::Commands::Cron { .. }
                 | crate::cli::Commands::Integrations { .. }
-                | crate::cli::Commands::Memory { .. }
                 | crate::cli::Commands::Doctor { .. }
         ));
     }
@@ -228,7 +226,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         autonomy_level,
         max_iterations,
         max_history_messages,
-        memory_backend,
     } = defaults.command
     else {
         panic!("expected agent command");
@@ -241,7 +238,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(autonomy_level, None);
     assert_eq!(max_iterations, None);
     assert_eq!(max_history_messages, None);
-    assert_eq!(memory_backend, None);
 
     let explicit = crate::cli::Cli::try_parse_from([
         "vibewindow",
@@ -262,8 +258,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         "7",
         "--max-history-messages",
         "33",
-        "--memory-backend",
-        "none",
     ])
     .expect("explicit agent options should parse");
     let crate::cli::Commands::Agent {
@@ -274,7 +268,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         peripheral,
         max_iterations,
         max_history_messages,
-        memory_backend,
         ..
     } = explicit.command
     else {
@@ -287,7 +280,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(peripheral, ["board:/dev/one", "board:/dev/two"]);
     assert_eq!(max_iterations, Some(7));
     assert_eq!(max_history_messages, Some(33));
-    assert_eq!(memory_backend.as_deref(), Some("none"));
 }
 
 #[test]

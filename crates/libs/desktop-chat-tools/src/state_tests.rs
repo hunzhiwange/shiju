@@ -232,7 +232,6 @@ fn tool_selector_group_and_display_name_match_known_tools() {
     assert_eq!(tool_group("grep"), SessionToolGroup::Search);
     assert_eq!(tool_group("bash"), SessionToolGroup::Execute);
     assert_eq!(tool_group("browser"), SessionToolGroup::Web);
-    assert_eq!(tool_group("memory_store"), SessionToolGroup::Memory);
     assert_eq!(tool_display_name("apply_patch"), "补丁编辑".to_string());
 }
 
@@ -395,14 +394,14 @@ fn tool_selector_normalizes_explicit_selection_after_bucket_filter_changes() {
 fn tool_selector_toggles_group_collapse_and_manual_skill_off_again() {
     let mut selector = SessionToolSelectorState::default();
 
-    selector.toggle_group_collapsed(SessionToolGroup::Memory);
+    selector.toggle_group_collapsed(SessionToolGroup::Files);
     selector.toggle_manual_skill("skill-a");
-    assert!(selector.is_group_collapsed(SessionToolGroup::Memory));
+    assert!(selector.is_group_collapsed(SessionToolGroup::Files));
     assert!(selector.is_manual_skill_selected("skill-a"));
 
-    selector.toggle_group_collapsed(SessionToolGroup::Memory);
+    selector.toggle_group_collapsed(SessionToolGroup::Files);
     selector.toggle_manual_skill("skill-a");
-    assert!(!selector.is_group_collapsed(SessionToolGroup::Memory));
+    assert!(!selector.is_group_collapsed(SessionToolGroup::Files));
     assert!(!selector.is_manual_skill_selected("skill-a"));
 }
 
@@ -418,7 +417,6 @@ fn selector_tab_labels_and_tool_groups_cover_every_variant() {
         ("bash", SessionToolGroup::Execute),
         ("http_request", SessionToolGroup::Web),
         ("question", SessionToolGroup::Collaboration),
-        ("memory_forget", SessionToolGroup::Memory),
         ("batch", SessionToolGroup::Integration),
         ("state_get", SessionToolGroup::Other),
         ("unregistered_tool", SessionToolGroup::Other),
@@ -509,9 +507,6 @@ fn tool_display_names_cover_known_runtime_surfaces() {
         ("agent", "委托代理"),
         ("question", "用户提问"),
         ("skill", "加载技能"),
-        ("memory_recall", "读取记忆"),
-        ("memory_store", "写入记忆"),
-        ("memory_forget", "删除记忆"),
     ];
 
     for (tool_id, expected) in cases {

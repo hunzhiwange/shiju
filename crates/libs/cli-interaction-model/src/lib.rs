@@ -33,7 +33,7 @@ pub use message_action::{MessageActionIntent, MessageActionKind, MessageActionSt
 #[allow(unused_imports)]
 pub use overlay::{
     McpServerTransport, OverlayFocus, OverlayState, UiConfirmIntent, UiConfirmOverlay,
-    UiErrorOverlay, UiMcpOverlay, UiMcpServerInfo, UiMemoryEntry, UiMemoryOverlay, UiOverlay,
+    UiErrorOverlay, UiMcpOverlay, UiMcpServerInfo, UiOverlay,
     UiOverlayKind, UiPermissionOverlay, UiQuestionOverlay, UiQuestionSurfaceKind, UiReportOverlay,
     UiSearchMatch, UiSearchOverlay, UiTaskOverlay, UiTaskStepItem, UiTodoOverlay,
 };

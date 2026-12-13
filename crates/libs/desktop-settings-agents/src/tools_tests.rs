@@ -22,7 +22,7 @@ fn tool_in_preset_rejects_unknown_preset() {
 #[test]
 fn tool_in_preset_accepts_declared_members_and_inheritance() {
     let minimal =
-        ["read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"];
+        ["read", "file_read", "pdf_read", "grep", "glob", "question"];
     let coding_only = ["write", "file_write", "apply_patch", "bash", "shell"];
     let research_only = [
         "browser",
@@ -55,8 +55,6 @@ fn tool_in_preset_accepts_declared_members_and_inheritance() {
         "cron_update",
         "cron_run",
         "cron_runs",
-        "memory_store",
-        "memory_forget",
         "todoread",
         "todowrite",
     ];
@@ -132,7 +130,6 @@ fn tool_group_metadata_and_order_are_exact() {
         (ToolGroup::Execute, "执行", "运行命令、补丁和版本控制操作。"),
         (ToolGroup::Web, "联网", "浏览页面、联网请求与外部检索。"),
         (ToolGroup::Collaboration, "协作", "委托子代理、调度计划和任务流转。"),
-        (ToolGroup::Memory, "记忆", "读写长期记忆和上下文数据。"),
         (ToolGroup::Integration, "系统", "代理路由、集成能力与系统辅助工具。"),
         (ToolGroup::Other, "其他", "当前未归类的可调用工具。"),
     ];
@@ -152,7 +149,7 @@ fn tool_preset_metadata_is_exact_and_ordered() {
         ("minimal", "最小", "只保留只读分析能力。"),
         ("coding", "编码", "启用文件读写、编辑和命令执行。"),
         ("research", "研究", "补齐浏览器、联网和页面取证。"),
-        ("collab", "协作", "补齐委托、调度和记忆写入。"),
+        ("collab", "协作", "补齐委托和调度。"),
         ("full", "全部", "启用当前可见的全部工具。"),
     ];
 
@@ -224,9 +221,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("AskUserQuestion", "用户提问", ToolGroup::Collaboration),
         ("Sleep", "短暂等待", ToolGroup::Collaboration),
         ("skill", "加载技能", ToolGroup::Collaboration),
-        ("memory_recall", "读取记忆", ToolGroup::Memory),
-        ("memory_store", "写入记忆", ToolGroup::Memory),
-        ("memory_forget", "删除记忆", ToolGroup::Memory),
         ("Config", "配置管理", ToolGroup::Integration),
         ("screenshot", "屏幕截图", ToolGroup::Web),
         ("image_asset_read", "重载图像资源", ToolGroup::Web),
@@ -235,7 +229,7 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("RemoteTrigger", "远端触发", ToolGroup::Integration),
         ("notebook_edit", "编辑笔记本", ToolGroup::Files),
         ("PowerShell", "PowerShell", ToolGroup::Execute),
-        ("McpResource", "MCP 资源", ToolGroup::Other),
+        ("McpResource", "MCP 资源", ToolGroup::Integration),
         ("media_status", "查询媒体任务", ToolGroup::Other),
         ("media_submit", "提交媒体任务", ToolGroup::Other),
         ("invalid", "无效调用", ToolGroup::Other),

@@ -72,8 +72,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let (
                 editor_commit,
                 editor_saves,
-                routing_commit,
-                routing_saves,
                 worktree_saves,
                 preference_saves,
             ) = {
@@ -82,28 +80,22 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 }
                 crate::app::message::terminal::workspace::flush(app);
                 let commit = crate::app::message::editor::metrics::commit(app, None);
-                let (routing_commit, routing_saves) =
-                    crate::app::message::settings::routing_persistence::flush(app);
                 (
                     commit,
                     app.preview_state.editor_config_persistence.wait_for_idle(),
-                    routing_commit,
-                    routing_saves,
                     crate::app::message::settings::wait_for_worktree_saves(app),
                     app.desktop_preferences_persistence.wait_for_idle(),
                 )
             };
             #[cfg(target_arch = "wasm32")]
-            let (editor_commit, routing_commit) = (Task::none(), Task::none());
+            let editor_commit = Task::none();
             Task::batch([
                 editor_commit,
-                routing_commit,
                 Task::perform(
                     async move {
                         #[cfg(not(target_arch = "wasm32"))]
                         tokio::join!(
                             wait_for_editor_settings_saves(editor_saves),
-                            wait_for_settings_saves(routing_saves),
                             wait_for_settings_saves(worktree_saves),
                             wait_for_settings_saves(preference_saves)
                         );
@@ -343,8 +335,6 @@ pub(crate) fn shutdown(app: &mut App, window_id: Option<iced::window::Id>) -> Ta
     let requests = take_shutdown_stream_requests(app);
     let editor_commit = crate::app::message::editor::metrics::commit(app, None);
     let editor_saves = app.preview_state.editor_config_persistence.wait_for_idle();
-    let (routing_commit, routing_saves) =
-        crate::app::message::settings::routing_persistence::flush(app);
     let worktree_saves = crate::app::message::settings::wait_for_worktree_saves(app);
     let preference_saves = app.desktop_preferences_persistence.wait_for_idle();
     app.web_install.runtime.shutdown();
@@ -360,7 +350,6 @@ pub(crate) fn shutdown(app: &mut App, window_id: Option<iced::window::Id>) -> Ta
 
     Task::batch([
         editor_commit,
-        routing_commit,
         window_id
             .map_or_else(Task::none, |id| iced::window::set_mode(id, iced::window::Mode::Hidden)),
         Task::perform(
@@ -368,7 +357,6 @@ pub(crate) fn shutdown(app: &mut App, window_id: Option<iced::window::Id>) -> Ta
                 tokio::join!(
                     stop_shutdown_streams(requests),
                     wait_for_editor_settings_saves(editor_saves),
-                    wait_for_settings_saves(routing_saves),
                     wait_for_settings_saves(worktree_saves),
                     wait_for_settings_saves(preference_saves)
                 );

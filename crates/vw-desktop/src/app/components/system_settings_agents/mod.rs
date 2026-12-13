@@ -85,11 +85,6 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
         &["plugin", "plugins", "插件目录", "启用"],
     ),
     SettingsTabDescriptor::new(
-        AgentConfigTab::Reliability,
-        "可靠性",
-        &["reliability", "retry", "Provider 重试次数", "退避", "频道重连", "调度器重试"],
-    ),
-    SettingsTabDescriptor::new(
         AgentConfigTab::QuickMessages,
         "快捷消息",
         &["quick messages", "chat", "输入框", "Git 操作", "创建新会话", "自定义消息"],
@@ -128,21 +123,9 @@ fn tab_help(app: &App, tab: AgentConfigTab, label: &'static str) -> Option<Eleme
     let description = match tab {
         AgentConfigTab::DialogueFlow => "配置时间线中的推理摘要、工具展开和跟进行为。",
         AgentConfigTab::QuickMessages => "配置聊天输入框上方的常用消息、摘要接力与 Git 动作。",
-        AgentConfigTab::Reliability => {
-            "统一配置 provider 重试、频道重连退避和调度重试策略。"
-        }
         _ => return None,
     };
-    let summary = tab_description(app, label, description);
-    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-    let details = match tab {
-        AgentConfigTab::Reliability => Some(SettingsMessage::ReliabilityHelpOpen),
-        _ => None,
-    };
-    Some(match details {
-        Some(details) => settings_help_with_details(summary, i18n, Message::Settings(details)),
-        None => settings_click_help(summary),
-    })
+    Some(settings_click_help(tab_description(app, label, description)))
 }
 
 fn tab_description(
@@ -284,13 +267,6 @@ fn tab_content<'a>(
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .height(Length::Fill)
         .into(),
-        AgentConfigTab::Reliability => scrollable(
-            container(crate::app::components::system_settings_reliability::view(app))
-                .padding(form_padding),
-        )
-        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-        .height(Length::Fill)
-        .into(),
         AgentConfigTab::DialogueFlow => scrollable(
             container(crate::app::components::system_settings_dialogue_flow::view(app))
                 .padding(form_padding),
@@ -344,7 +320,6 @@ fn tab_save_error(app: &App, tab: AgentConfigTab) -> Option<&str> {
         AgentConfigTab::Agents => app.agents_settings.save_error.as_deref(),
         AgentConfigTab::Acp if app.acp_settings.loading => None,
         AgentConfigTab::Acp => app.acp_settings.save_error.as_deref(),
-        AgentConfigTab::Reliability => app.reliability_settings.save_error.as_deref(),
         AgentConfigTab::Channels
         | AgentConfigTab::Mcp
         | AgentConfigTab::Plugins
@@ -368,3 +343,6 @@ mod profile_modal_tests;
 
 #[cfg(test)]
 mod defaults_tests;
+
+#[cfg(test)]
+mod tab_help_tests;

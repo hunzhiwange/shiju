@@ -1,7 +1,6 @@
 use super::{extract_bearer_token, require_auth};
 use agent_config::runtime::Config;
 use gateway_types::{AppState, GatewayRateLimiter, IdempotencyStore};
-use memory_types::memory::NoneMemory;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -31,8 +30,6 @@ fn state(require_pairing: bool, paired_tokens: &[String]) -> AppState<(), (), ()
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, paired_tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

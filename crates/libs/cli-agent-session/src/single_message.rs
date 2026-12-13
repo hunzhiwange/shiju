@@ -1,15 +1,13 @@
 use vw_agent::approval::ApprovalManager;
 use vw_agent::config::Config;
-use vw_agent::memory::MemoryCategory;
 use model_types::ChatMessage;
 use vw_agent::security::SecurityPolicy;
 use anyhow::Result;
 use std::sync::Arc;
 
 use super::setup::CliSetup;
-use vw_agent::agent::loop_::context::build_context;
 use vw_agent::agent::loop_::core::{
-    AUTOSAVE_MIN_MESSAGE_CHARS, autosave_memory_key, run_tool_call_loop,
+    run_tool_call_loop,
 };
 
 pub(crate) async fn run_single_message(
@@ -18,21 +16,9 @@ pub(crate) async fn run_single_message(
     message: String,
     temperature: f64,
 ) -> Result<String> {
-    if config.memory.auto_save && message.chars().count() >= AUTOSAVE_MIN_MESSAGE_CHARS {
-        let user_key = autosave_memory_key("user_msg");
-        let _ = setup.mem.store(&user_key, &message, MemoryCategory::Conversation, None).await;
-    }
-
-    let mem_context: String =
-        build_context(setup.mem.as_ref(), &message, config.memory.min_relevance_score).await;
-
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %Z");
 
-    let enriched = if mem_context.is_empty() {
-        format!("[{now}] {message}")
-    } else {
-        format!("{mem_context}[{now}] {message}")
-    };
+    let enriched = format!("[{now}] {message}");
 
     let mut history = vec![ChatMessage::system(&setup.system_prompt), ChatMessage::user(&enriched)];
 

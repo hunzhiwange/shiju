@@ -16,7 +16,6 @@ pub struct ChannelExecutionInput {
     pub query: String,
     pub directory: std::path::PathBuf,
     pub model: String,
-    pub reliability: agent_config::runtime_schema::ReliabilityConfig,
     pub options: serde_json::Value,
     pub approval: Arc<agent_approval::ApprovalManager>,
     pub channel_name: String,

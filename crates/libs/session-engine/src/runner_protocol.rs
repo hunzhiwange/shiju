@@ -377,7 +377,6 @@ pub fn compact_transient_history_for_request<H: RunnerCheckpointHost + crate::co
     llm_messages: &mut Vec<Value>,
     current_user_index: &mut Option<usize>,
     model: &str,
-    reliability: &agent_config::runtime::ReliabilityConfig,
     on_event: &mut impl FnMut(StreamEvent) -> bool,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
     model_limit: &model_types::ModelLimit,
@@ -431,7 +430,6 @@ pub fn compact_transient_history_for_request<H: RunnerCheckpointHost + crate::co
         session_id,
         &summary_input,
         model,
-        reliability,
         cancellation,
         model_limit,
     )?;

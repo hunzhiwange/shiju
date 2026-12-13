@@ -11,7 +11,7 @@ pub use autonomy::{
     ShellRedirectPolicy,
 };
 pub use bash::{BashPolicyChecksConfig, BashSecurityConfig, BashValidatorChecksConfig};
-pub use monitoring::{AuditConfig, SyscallAnomalyConfig};
+pub use monitoring::AuditConfig;
 pub use sandbox::{DockerSandboxConfig, ResourceLimitsConfig, SandboxConfig};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -27,9 +27,6 @@ pub struct SecurityConfig {
 
     #[serde(default)]
     pub audit: AuditConfig,
-
-    #[serde(default)]
-    pub syscall_anomaly: SyscallAnomalyConfig,
 }
 
 impl Default for SecurityConfig {
@@ -39,7 +36,6 @@ impl Default for SecurityConfig {
             sandbox: SandboxConfig::default(),
             resources: ResourceLimitsConfig::default(),
             audit: AuditConfig::default(),
-            syscall_anomaly: SyscallAnomalyConfig::default(),
         }
     }
 }

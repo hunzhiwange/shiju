@@ -2,7 +2,6 @@ use crate::{GeneralSettingsTab, SystemTab, general_fields::GeneralSettingField};
 use desktop_settings_agents::agents_state::AgentConfigTab;
 use desktop_settings_channels::state::ChannelsSettingsTab;
 use desktop_settings_mcp::state::McpSettingsTab;
-use desktop_settings_memory::state::MemorySettingsTab;
 use desktop_settings_network::state::GatewaySettingsTab;
 use desktop_settings_providers::state::ModelConfigTab;
 use desktop_settings_security::{
@@ -17,7 +16,6 @@ pub enum SystemSettingsSearchTarget {
     Models(ModelConfigTab),
     Agents(AgentConfigTab),
     Channels(ChannelsSettingsTab),
-    Memory(MemorySettingsTab),
     Autonomy(AutonomySettingsTab),
     Security(SecuritySettingsTab),
     Gateway(GatewaySettingsTab),
@@ -35,9 +33,7 @@ impl SystemSettingsSearchTarget {
             Self::Agents(_) | Self::Channels(_) | Self::AgentMcp(_) => {
                 SystemTab::Agents
             }
-            Self::Memory(_) => SystemTab::Memory,
-            Self::Autonomy(_) => SystemTab::Autonomy,
-            Self::Security(_) => SystemTab::Security,
+            Self::Autonomy(_) | Self::Security(_) => SystemTab::Security,
             Self::Gateway(_) => SystemTab::Gateway,
         }
     }
@@ -71,8 +67,7 @@ pub struct ActiveNavigation {
     pub models: ModelConfigTab,
     pub agents: AgentConfigTab,
     pub channels: ChannelsSettingsTab,
-    pub memory: MemorySettingsTab,
-    pub autonomy: AutonomySettingsTab,
+    pub autonomy: Option<AutonomySettingsTab>,
     pub security: SecuritySettingsTab,
     pub gateway: GatewaySettingsTab,
     pub mcp: McpSettingsTab,
@@ -101,14 +96,11 @@ pub fn search_target_is_active(
                 && state.agents == AgentConfigTab::Channels
                 && state.channels == tab
         }
-        SystemSettingsSearchTarget::Memory(tab) => {
-            state.page == SystemTab::Memory && state.memory == tab
-        }
         SystemSettingsSearchTarget::Autonomy(tab) => {
-            state.page == SystemTab::Autonomy && state.autonomy == tab
+            state.page == SystemTab::Security && state.autonomy == Some(tab)
         }
         SystemSettingsSearchTarget::Security(tab) => {
-            state.page == SystemTab::Security && state.security == tab
+            state.page == SystemTab::Security && state.autonomy.is_none() && state.security == tab
         }
         SystemSettingsSearchTarget::Gateway(tab) => {
             state.page == SystemTab::Gateway && state.gateway == tab
@@ -126,7 +118,6 @@ use config_ui::DesktopLocale;
 use desktop_i18n::I18n;
 pub fn navigation_label(locale: DesktopLocale, tab: SystemTab) -> &'static str {
     match tab {
-        SystemTab::Memory => desktop_i18n::settings_runtime::text(locale, "记忆系统配置"),
         SystemTab::Observability => desktop_i18n::settings_runtime::text(locale, "可观测性配置"),
         SystemTab::Security => desktop_i18n::settings_security::text(locale, "安全配置"),
         _ => connection_target_label(locale, SystemSettingsSearchTarget::TopLevel(tab))
@@ -144,10 +135,9 @@ pub fn localize_catalog(
         use desktop_i18n::settings_security::text as security_text;
         use desktop_ui_controls::settings_navigation::ThirdPartyPage;
         match entry.target {
-            SystemSettingsSearchTarget::Memory(tab) => {
-                entry.label =
-                    desktop_settings_memory::system_settings_memory::memory_tab_label(locale, tab);
-                entry.parent_label = Some(runtime_text(locale, "记忆系统配置"));
+            SystemSettingsSearchTarget::Autonomy(_) => {
+                entry.label = i18n.__(entry.original_label);
+                entry.parent_label = Some(security_text(locale, "安全配置"));
             }
             SystemSettingsSearchTarget::Security(tab) => {
                 entry.label =
@@ -211,19 +201,17 @@ fn connection_target_label(
     use SystemSettingsSearchTarget::{Gateway, Models, Network, TopLevel};
     use desktop_i18n::settings_models::{self};
     use settings_models::connection_text::text;
-        Gateway(GatewaySettingsTab::Service) => "服务管理",
     let key = match target {
         Models(tab) => {
             return Some(settings_models::text(
                 locale,
                 match tab {
                     ModelConfigTab::Models => "模型",
-                    ModelConfigTab::ModelRoutes => "模型路由",
-                    ModelConfigTab::QueryClassification => "模型分类",
                     ModelConfigTab::Multimodal => "多模态",
                 },
             ));
         }
+        Gateway(GatewaySettingsTab::Service) => "服务管理",
         Gateway(GatewaySettingsTab::Config) => "配置",
         Gateway(GatewaySettingsTab::Skeys) => "skey 管理",
         TopLevel(SystemTab::Providers) => "模型提供商",

@@ -16,7 +16,6 @@ mod cron;
 pub(crate) use cron::{open_page as open_cron_page, refresh_cron_page};
 pub(crate) mod cron_history;
 mod dialogue_flow;
-mod embedding_routes;
 mod gateway;
 mod gateway_client;
 mod general;
@@ -24,9 +23,7 @@ mod hooks;
 mod http_request;
 pub(crate) mod mcp;
 pub(crate) mod mcp_management_form;
-mod memory;
 mod messages;
-mod model_routes;
 mod models;
 pub(crate) use models::{model_catalog_directory, models_refresh_task};
 mod multimodal;
@@ -35,15 +32,11 @@ pub(crate) mod plugin_install;
 mod projects;
 pub(crate) mod providers;
 mod proxy;
-mod query_classification;
 mod quick_messages;
-mod reliability;
-pub(crate) mod routing_persistence;
 mod scheduler;
 mod security;
 mod sessions;
 pub(crate) mod skills;
-mod storage;
 mod tabs;
 pub(crate) use tabs::{management_page, open_agent_management, refresh_agent_management};
 mod themes;
@@ -62,7 +55,7 @@ use iced::Task;
 pub(crate) use messages::{
     AcpMessage, AgentConfigTabMessage, AgentsMessage, ChannelsMessage, GatewayClientMessage,
     GeneralSettingsMessage, McpMessage,
-    ModelConfigTabMessage, ModelRoutesMessage, MultimodalMessage,
+    ModelConfigTabMessage, MultimodalMessage,
     QuickMessagesMessage, SettingsMessage, ThemesMessage,
 };
 
@@ -87,14 +80,6 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
             &mut app.scheduler_settings,
             save_error,
         ),
-        "reliability" => desktop_settings_runtime::save_feedback::reliability_saved(
-            &mut app.reliability_settings,
-            save_error,
-        ),
-        "memory" => desktop_settings_memory::save_feedback::memory_saved(
-            &mut app.memory_settings,
-            save_error,
-        ),
         "security" => desktop_settings_security::save_feedback::security_saved(
             &mut app.security_settings,
             save_error,
@@ -105,10 +90,6 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
         ),
         "observability" => desktop_settings_runtime::save_feedback::observability_saved(
             &mut app.observability_settings,
-            save_error,
-        ),
-        "storage" => desktop_settings_memory::save_feedback::storage_saved(
-            &mut app.storage_settings,
             save_error,
         ),
         "proxy" => desktop_settings_network::save_feedback::proxy_saved(
@@ -143,24 +124,10 @@ fn apply_agent_config_saved(app: &mut App, tag: &'static str, result: Result<(),
             &mut app.skills_settings,
             save_error,
         ),
-        "model_routes" => desktop_settings_providers::save_feedback::model_routes_saved(
-            &mut app.model_routes_settings.save_error,
-            raw_error,
-        ),
-        "embedding_routes" => desktop_settings_providers::save_feedback::embedding_routes_saved(
-            &mut app.embedding_routes_settings,
-            raw_error,
-        ),
         "gateway" => desktop_settings_network::save_feedback::gateway_saved(
             &mut app.gateway_settings,
             raw_error,
         ),
-        "query_classification" => {
-            desktop_settings_runtime::save_feedback::query_classification_saved(
-                &mut app.query_classification_settings,
-                save_error,
-            )
-        }
         _ => {}
     }
 }
@@ -200,24 +167,9 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         }
         SettingsRoute::TabSelected(message) => tabs::update(app, message),
         SettingsRoute::General(message) => general::update(app, message),
-        SettingsRoute::EmbeddingRoutes(message) => {
-            update_config_panel(app, message, "embedding_routes_settings", embedding_routes::update)
-        }
         SettingsRoute::Hooks(message) => {
             update_config_panel(app, message, "hooks_settings", hooks::update)
         }
-        SettingsRoute::Storage(message) => {
-            update_config_panel(app, message, "storage_settings", storage::update)
-        }
-        SettingsRoute::ModelRoutes(message) => {
-            update_config_panel(app, message, "model_routes_settings", model_routes::update)
-        }
-        SettingsRoute::QueryClassification(message) => update_config_panel(
-            app,
-            message,
-            "query_classification_settings",
-            query_classification::update,
-        ),
         SettingsRoute::Browser(message) => {
             update_config_panel(app, message, "browser_settings", browser::update)
         }
@@ -227,9 +179,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsRoute::HttpRequest(message) => {
             update_config_panel(app, message, "http_request_settings", http_request::update)
         }
-        SettingsRoute::Memory(message) => {
-            update_config_panel(app, message, "memory_settings", memory::update)
-        }
         SettingsRoute::Channels(message) => {
             update_config_panel(app, message, "channels_settings", channels::update)
         }
@@ -238,6 +187,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 &message,
                 SettingsMessage::Multimodal(
                     MultimodalMessage::MediaCatalogRefresh
+                        | MultimodalMessage::EmbeddingModelsLoaded { .. }
+                        | MultimodalMessage::EmbeddingModelSaved { .. }
                         | MultimodalMessage::MediaCatalogLoaded { .. }
                         | MultimodalMessage::MediaModelSaved { .. }
                 )
@@ -262,8 +213,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsRoute::AgentConfigSaved { tag, result } => {
             if tag == "agent" {
                 agents::handle_agents_config_saved(app, result)
-            } else if tag == "memory_storage" {
-                memory::backend_saved(app, result)
             } else if tag == "autonomy" {
                 autonomy::handle_saved(app, result)
             } else {
@@ -290,9 +239,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsRoute::SchedulerEnabledToggled(message) => {
             update_config_panel(app, message, "scheduler_settings", scheduler::update)
         }
-        SettingsRoute::ReliabilityProviderRetriesChanged(message) => {
-            update_config_panel(app, message, "reliability_settings", reliability::update)
-        }
         SettingsRoute::SecurityBashSecurityEnabledToggled(message) => {
             update_config_panel(app, message, "security_settings", security::update)
         }
@@ -316,10 +262,6 @@ pub(crate) mod aggregation_omp;
 
 
 #[cfg(test)]
-pub(crate) use messages::EmbeddingRoutesMessage;
-#[cfg(test)]
 pub(crate) use messages::GatewayMessage;
 #[cfg(test)]
 pub(crate) use messages::HooksMessage;
-#[cfg(test)]
-pub(crate) use messages::MemoryMessage;

@@ -32,10 +32,6 @@ async fn channel_project_scope_processor_uses_captured_directory() {
     channel_runtime::session_contracts::channel_project_scope_processor_uses_captured_directory(crate::channels::manager::contract_host()).await;
 }
 
-#[tokio::test]
-async fn channel_project_scope_memory_reads_only_matching_scope() {
-    channel_runtime::session_contracts::channel_project_scope_memory_reads_only_matching_scope().await;
-}
 
 #[tokio::test]
 async fn channel_project_scope_snapshot_rejects_different_sender() {

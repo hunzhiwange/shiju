@@ -44,7 +44,7 @@ use vw_agent::cron;
 use agent_integrations as integrations;
 use agent_service as service;
 use vw_agent::{
-    channels, config, daemon, doctor, gateway, initialize_runtime_build_id, memory, observability,
+    channels, config, daemon, doctor, gateway, initialize_runtime_build_id, observability,
     plugins, skills,
 };
 
@@ -150,7 +150,6 @@ pub async fn run() -> Result<()> {
             autonomy_level,
             max_iterations,
             max_history_messages,
-            memory_backend,
         } => {
             if let Some(level) = autonomy_level {
                 config.autonomy.level = level;
@@ -161,9 +160,6 @@ pub async fn run() -> Result<()> {
             }
             if let Some(n) = max_history_messages {
                 main_agent.max_history_messages = n;
-            }
-            if let Some(ref backend) = memory_backend {
-                config.memory.backend = backend.clone();
             }
             Box::pin(cli_agent_session::run(
                 config,
@@ -251,9 +247,6 @@ pub async fn run() -> Result<()> {
             cli_task_commands::handle_command(&project_dir, task_command).await
         }
 
-        Commands::Memory { memory_command } => {
-            memory::cli::handle_command(memory_command, &config).await
-        }
 
         Commands::Config { api_options, config_command } => match config_command {
             ConfigCommands::Schema => {

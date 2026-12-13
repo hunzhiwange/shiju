@@ -44,8 +44,6 @@ pub(crate) mod runtime_command;
 pub(crate) mod scope;
 pub(crate) mod session;
 
-#[cfg(any(test, target_arch = "wasm32"))]
-use crate::app::agent::memory::MemoryCategory;
 use crate::app::agent::skills;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use config::*;
@@ -80,7 +78,6 @@ use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
-use crate::app::agent::memory::{self, Memory};
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::observability::{self, Observer, runtime_trace};
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -119,11 +116,6 @@ use std::time::Instant;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-const AUTOSAVE_MIN_MESSAGE_CHARS: usize = 20;
-
-const DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS: u64 = 2;
-
-const DEFAULT_CHANNEL_MAX_BACKOFF_SECS: u64 = 60;
 
 const CHANNEL_MESSAGE_TIMEOUT_SECS: u64 = 300;
 

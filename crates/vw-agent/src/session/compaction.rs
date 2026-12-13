@@ -23,8 +23,8 @@ impl session_engine::compaction::CompactionHost for Host {
     async fn get_model(provider: &str, model: &str) -> Result<crate::provider::provider::Model, String> {
         crate::provider::provider::get_model(provider, model).await.map_err(|e| e.to_string())
     }
-    async fn summarize_async(session: String, history: Vec<serde_json::Value>, model: String, reliability: crate::config::ReliabilityConfig, limit: crate::provider::provider::ModelLimit) -> Result<String, String> {
-        super::compaction_summary::summarize_async(session, history, model, reliability, limit).await
+    async fn summarize_async(session: String, history: Vec<serde_json::Value>, model: String, limit: crate::provider::provider::ModelLimit) -> Result<String, String> {
+        super::compaction_summary::summarize_async(session, history, model, limit).await
     }
 }
 pub async fn process(input: ProcessInput, model: &crate::provider::provider::Model) -> Result<CompactionOutcome, super::session::Error> {

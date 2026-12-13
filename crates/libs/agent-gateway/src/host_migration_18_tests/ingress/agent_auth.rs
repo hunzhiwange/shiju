@@ -10,7 +10,6 @@ async fn agent_endpoint_requires_bearer_token_when_pairing_enabled() {
     let provider_impl = Arc::new(MockProvider::default());
     let provider: Arc<dyn Provider> = provider_impl;
 
-    let memory: Arc<dyn Memory> = Arc::new(MockMemory);
 
     let paired_token = "zc_test_token".to_string();
 
@@ -19,8 +18,6 @@ async fn agent_endpoint_requires_bearer_token_when_pairing_enabled() {
         provider,
         model: "test-model".into(),
         temperature: 0.0,
-        mem: memory,
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(true, std::slice::from_ref(&paired_token))),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

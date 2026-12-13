@@ -3,7 +3,6 @@ use gateway_types::{GatewayRateLimiter, IdempotencyStore};
 use std::time::Duration;
 use agent_gateway::route_catalog::gateway_route_summary;
 
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::body::Body;
@@ -33,8 +32,6 @@ fn state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -48,25 +45,6 @@ fn state() -> AppState {
         session_query_engines: Default::default(),
         hook_runtime: None,
         channels: Default::default(),
-    }
-}
-
-#[tokio::test]
-async fn gateway_disables_a_broken_memory_backend_without_changing_settings() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut config = Config {
-        workspace_dir: temp.path().into(),
-        ..Config::default()
-    };
-    config.memory.hygiene_enabled = false;
-    for backend in ["postgres", "unsupported-backend"] {
-        config.memory.backend = backend.into();
-
-        let memory = initialize_gateway_memory(&config).await;
-
-        assert_eq!(memory.name(), "none");
-        assert_eq!(config.memory.backend, backend);
-        assert!(config.storage.provider.config.db_url.is_none());
     }
 }
 
@@ -128,8 +106,6 @@ fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
         "/v1/integrations/settings",
         "/v1/integrations/{id}/credentials",
         "/v1/doctor",
-        "/v1/memory",
-        "/v1/memory/{key}",
         "/v1/cli-tools",
         "/v1/api-health",
         "/v1/dashboard/config",

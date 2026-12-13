@@ -5,7 +5,7 @@ mod quick_messages;
 pub use gateway_client::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
 use preferences::deserialize_timezone;
 pub use preferences::{
-    DEFAULT_TIMEZONE, DesktopLocale, ModelRoute, PreviewAutoSaveMode, TuiKeybindingOverrideConfig,
+    DEFAULT_TIMEZONE, DesktopLocale, PreviewAutoSaveMode, TuiKeybindingOverrideConfig,
     default_timezone, timezone_options,
 };
 use quick_messages::default_quick_messages;
@@ -74,8 +74,6 @@ pub struct AppSystemSettingsConfig {
     #[serde(default = "default_quick_messages")]
     pub quick_messages: Vec<QuickMessageConfig>,
     #[serde(default)]
-    pub model_routes: Vec<ModelRoute>,
-    #[serde(default)]
     pub tui_keybindings: Vec<TuiKeybindingOverrideConfig>,
 }
 
@@ -143,7 +141,6 @@ impl Default for AppSystemSettingsConfig {
             dialogue_flow_expand_shell_tool_section: default_false(),
             dialogue_flow_expand_edit_tool_section: default_false(),
             quick_messages: default_quick_messages(),
-            model_routes: Vec::new(),
             tui_keybindings: Vec::new(),
         }
     }

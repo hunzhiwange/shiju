@@ -69,27 +69,6 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
         items.push(DiagItem::error(cat, "gateway port is 0 (invalid)"));
     }
 
-    for route in &config.model_routes {
-        if route.hint.is_empty() {
-            items.push(DiagItem::warn(cat, "model route with empty hint"));
-        }
-        if let Some(reason) = provider_validation_error(&route.provider) {
-            items.push(DiagItem::warn(
-                cat,
-                format!(
-                    "model route \"{}\" uses invalid provider \"{}\": {}",
-                    route.hint, route.provider, reason
-                ),
-            ));
-        }
-        if route.model.is_empty() {
-            items.push(DiagItem::warn(
-                cat,
-                format!("model route \"{}\" has empty model", route.hint),
-            ));
-        }
-    }
-
     for route in &config.embedding_routes {
         if route.hint.trim().is_empty() {
             items.push(DiagItem::warn(cat, "embedding route with empty hint"));
@@ -118,7 +97,7 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
     }
 
     if let Some(hint) = config
-        .memory
+        .knowledge
         .embedding_model
         .strip_prefix("hint:")
         .map(str::trim)
@@ -127,7 +106,7 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
             items.push(DiagItem::warn(
                 cat,
                 format!(
-                    "memory.embedding_model uses hint \"{hint}\" but no matching [[embedding_routes]] entry exists"
+                    "knowledge.embedding_model uses hint \"{hint}\" but no matching [[embedding_routes]] entry exists"
                 ),
             ));
         }

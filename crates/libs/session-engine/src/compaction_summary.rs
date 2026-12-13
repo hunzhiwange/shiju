@@ -1,4 +1,3 @@
-use agent_config::runtime::ReliabilityConfig;
 use model_types::ModelLimit;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -21,10 +20,9 @@ fn run_llm_step_with_retry<H: SummaryHost>(
     options: &Value, available_tools: &[tool_types::ToolSpec],
     allowed_tools: &std::collections::HashSet<String>,
     on_event: &mut dyn FnMut(crate::processor_events::StreamEvent) -> bool,
-    additional_retries: u32, initial_backoff_ms: u64,
     cancellation: Option<&CancellationToken>,
 ) -> Result<crate::llm_step::LlmStep, String> {
-    crate::recovery::RetryBudget::new(additional_retries, initial_backoff_ms).run(
+    crate::recovery::RetryBudget::default().run(
         false, cancellation, on_event, |sink| H::run_llm_step(
             session_id, messages, system, model.clone(), options, available_tools,
             allowed_tools, sink, cancellation,
@@ -41,7 +39,6 @@ pub fn summarize<H: SummaryHost>(
     session_id: &str,
     history: &[Value],
     model: &str,
-    reliability: &ReliabilityConfig,
     cancellation: Option<&CancellationToken>,
     limit: &ModelLimit,
 ) -> Result<String, String> {
@@ -70,8 +67,6 @@ pub fn summarize<H: SummaryHost>(
             &[],
             &Default::default(),
             &mut |_| true,
-            reliability.provider_retries,
-            reliability.provider_backoff_ms,
             cancellation,
         );
         match result {

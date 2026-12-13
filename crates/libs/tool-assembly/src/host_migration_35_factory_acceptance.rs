@@ -1,5 +1,4 @@
-use agent_config::runtime_schema::{Config, BrowserConfig, MemoryConfig, DelegateAgentConfig};
-use agent_memory::{self as memory, Memory};
+use agent_config::runtime_schema::{Config, BrowserConfig, DelegateAgentConfig};
 use agent_security::SecurityPolicy;
 use std::{sync::Arc, collections::HashMap};
 use tempfile::TempDir;
@@ -13,9 +12,6 @@ fn test_config(tmp: &TempDir) -> Config {
 pub fn all_tools_excludes_browser_when_disabled<H: crate::factory::FactoryHost>() {
     let tmp = TempDir::new().unwrap();
     let security = Arc::new(SecurityPolicy::default());
-    let mem_cfg = MemoryConfig { backend: "markdown".into(), ..MemoryConfig::default() };
-    let mem: Arc<dyn Memory> =
-        Arc::from(memory::create_memory(&mem_cfg, tmp.path(), None).unwrap());
 
     let browser = BrowserConfig {
         enabled: false,
@@ -29,7 +25,6 @@ pub fn all_tools_excludes_browser_when_disabled<H: crate::factory::FactoryHost>(
     let tools = crate::factory::all_tools::<H>(
         Arc::new(Config::default()),
         &security,
-        mem,
         &browser,
         &http,
         &agent_config::runtime_schema::WebFetchConfig::default(),
@@ -50,9 +45,6 @@ pub fn all_tools_excludes_browser_when_disabled<H: crate::factory::FactoryHost>(
 pub fn all_tools_includes_browser_when_enabled<H: crate::factory::FactoryHost>() {
     let tmp = TempDir::new().unwrap();
     let security = Arc::new(SecurityPolicy::default());
-    let mem_cfg = MemoryConfig { backend: "markdown".into(), ..MemoryConfig::default() };
-    let mem: Arc<dyn Memory> =
-        Arc::from(memory::create_memory(&mem_cfg, tmp.path(), None).unwrap());
 
     let browser = BrowserConfig {
         enabled: true,
@@ -66,7 +58,6 @@ pub fn all_tools_includes_browser_when_enabled<H: crate::factory::FactoryHost>()
     let tools = crate::factory::all_tools::<H>(
         Arc::new(Config::default()),
         &security,
-        mem,
         &browser,
         &http,
         &agent_config::runtime_schema::WebFetchConfig::default(),
@@ -160,10 +151,8 @@ pub fn all_tools_registers_agent_tool_for_delegate_agents<H: crate::factory::Fac
 fn agent_factory_names<H: crate::factory::FactoryHost>(agents: &HashMap<String, DelegateAgentConfig>, credential: Option<&str>) -> Vec<String> {
     let tmp = TempDir::new().unwrap();
     let security = Arc::new(SecurityPolicy::default());
-    let mem_cfg = MemoryConfig { backend: "markdown".into(), ..MemoryConfig::default() };
-    let mem: Arc<dyn Memory> = Arc::from(memory::create_memory(&mem_cfg, tmp.path(), None).unwrap());
     let cfg = test_config(&tmp);
-    crate::factory::all_tools::<H>(Arc::new(Config::default()), &security, mem, &BrowserConfig::default(),
+    crate::factory::all_tools::<H>(Arc::new(Config::default()), &security, &BrowserConfig::default(),
         &agent_config::runtime_schema::HttpRequestConfig::default(),
         &agent_config::runtime_schema::WebFetchConfig::default(), tmp.path(), agents, credential, &cfg, None)
         .iter().map(|tool| tool.name().to_string()).collect()

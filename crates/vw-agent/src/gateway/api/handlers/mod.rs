@@ -36,7 +36,6 @@ pub mod knowledge;
 
 pub mod instance;
 
-pub mod memory;
 
 pub mod mcp;
 mod mcp_host;
@@ -82,7 +81,6 @@ pub use integrations::{
     handle_api_integrations_settings,
 };
 
-pub use memory::{handle_api_memory_delete, handle_api_memory_list, handle_api_memory_store};
 
 pub use mcp::{handle_api_mcp_app_call, handle_api_mcp_inspect};
 

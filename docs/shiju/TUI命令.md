@@ -21,7 +21,7 @@
 | `/files [relative-path]` | 已实现（只读） | `OpenWorkspaceFiles` → `directory_file_list`；选择文件 → `file_read_in_directory` | 只接受当前 Gateway 目录内相对路径；响应 root/path、UTF-8 与文本内容不匹配时拒绝 |
 | `/hooks`、`/hooks audit` | 已实现 | `hooks_get` → Hook 目录；`hook_audit_get` → 受限审计摘要 | 迟到目录结果丢弃；畸形、过量和敏感文本受限处理 |
 | `/hooks trust|revoke <plugin-id> <hook-hash>` | 已实现 | 当前目录 Hook 快照 + 类型确认 → `hook_trust`/`hook_revoke` → 刷新目录与审计 | 仅接受当前快照中的精确稳定凭据；并发 mutation、状态漂移或响应不匹配时拒绝 |
-| `/cd <path>` | 已实现 | `project_resolve(create_if_missing=false)` → 临时 runtime rebind → 会话、能力、集成和编排完整 bootstrap → 原子提交 | 活动 stream、排队输入、并发切换或 memory mutation 时拒绝；失败保留旧目录并恢复命令草稿 |
+| `/cd <path>` | 已实现 | `project_resolve(create_if_missing=false)` → 临时 runtime rebind → 会话、能力、集成和编排完整 bootstrap → 原子提交 | 活动 stream、排队输入、并发切换 时拒绝；失败保留旧目录并恢复命令草稿 |
 | `/resume` | 已实现 | 会话选择 → `session_ui_load` | 无候选或加载失败写入 transcript |
 | `/continue` | 已实现 | 最近非归档会话 → `session_ui_load` | 无候选显式失败 |
 | `/new` | 已实现 | `session_create` → canonical snapshot | 创建失败不切换本地状态 |
@@ -38,9 +38,6 @@
 | `/skills`、`/skills enable|disable|delete <id>` | 已实现 | `skills_get` → stable ID prompt/toggle/delete | 非目录 ID、内建或不可变项拒绝；删除确认 |
 | `/plugins`、`/plugins enable|disable|delete <id>` | 已实现 | `plugins_get` → stable ID toggle/delete | 非目录 ID 拒绝；删除确认 |
 | `/mcp` | 已实现（只读） | `mcp_inspect` → 服务目录 | 单来源失败隔离；不伪造 prompt/resource/tool 执行 |
-| `/memory [query]` | 已实现 | `memory_query_get` → 当前目录查询快照 | mutation 期间拒绝查询；迟到目录或查询结果丢弃 |
-| `/memory remember <key> <content>` | 已实现 | 类型确认 → `memory_store(category=core)` → 按原查询刷新 | 空 key/content、并发 mutation 或目录切换时拒绝 |
-| `/memory forget <key>` | 已实现 | 当前目录查询快照 + 类型确认 → `memory_delete` → 刷新 | 只删除当前快照中的精确 key；快照过期或外部 key 拒绝 |
 | `/workflows` | 已实现 | `workflow_applications_list` → 选择 stable UUID → `workflow_application_get` | UUID 必须来自当前 Workflow 快照 |
 | `/schedule`、`/schedule enable|disable|delete <owned-job-id>` | 已实现 | `cron_jobs_get`；选择详情加载 job/runs；确认后启停或删除并刷新 | 详情与 mutation 只接受当前 Cron 快照拥有的 ID |
 | `/agents` | 已实现（只读） | scoped scheduler workers → 只读目录 | 项目 scope 不可解析时显示来源错误 |
@@ -79,4 +76,4 @@
 
 - 活动目录包含 30 个稳定命令；另有 `/rewind`、`/summarize` 两个仅解析别名。
 - `/skill:<stable-id>` 与 `/workflow:<uuid>` 是活动动态来源；MCP prompt/resource/tool 执行仍未接入。
-- 文件管理只读；Hook、Memory、Cron、Scheduler、集成删除及会话破坏性操作均要求稳定快照、精确 ID 和确认。
+- 文件管理只读；Hook、Cron、Scheduler、集成删除及会话破坏性操作均要求稳定快照、精确 ID 和确认。

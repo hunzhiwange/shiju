@@ -9,7 +9,6 @@ fn request(root: &std::path::Path, query: &str) -> Request {
         query: query.into(),
         root: Some(root.to_string_lossy().into_owned()),
         model: Some("unused-provider/unused-model".into()),
-        reliability: Default::default(),
         options: json!({"agent":"main","allowed_tools":["bash","file_read"]}),
         approval: None,
         channel_name: None,

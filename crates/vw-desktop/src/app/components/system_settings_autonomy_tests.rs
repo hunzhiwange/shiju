@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::state::AutonomySettingsTab;
+use crate::app::state::SecuritySettingsTab;
 fn test_app() -> App { App::new().0 }
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread")]
@@ -12,12 +12,18 @@ async fn settings_tabs_core_appearance_autonomy() {
         concat!(module_path!(), "::settings_tabs_core_appearance_autonomy"),
         test_app,
         |scene, app| {
-            app.autonomy_settings.active_tab = AutonomySettingsTab::Permissions;
+            app.navigation_panels.security_autonomy_active = true;
+            app.security_settings.active_tab = crate::app::state::SecuritySettingsTab::Bash;
             let i18n = I18n::new(app.general_settings.desktop_locale);
-            let labels: Vec<_> = AUTONOMY_TABS.iter().map(|tab| i18n.__(tab.label)).collect();
+            use super::super::system_settings_security::{SECURITY_TABS, view};
+            use desktop_settings_security::system_settings_security::security_tab_label;
+            let labels: Vec<_> = AUTONOMY_TABS.iter().map(|tab| i18n.__(tab.label))
+                .chain(SECURITY_TABS.iter().map(|tab| security_tab_label(app.general_settings.desktop_locale, tab.tab)))
+                .collect();
+            assert_eq!(labels.len(), 4);
             assert!(matches!(
-                scene.check(app, view(app), &labels, AUTONOMY_TABS.len() - 1),
-                SettingsMessage::AutonomyTabSelected(AutonomySettingsTab::ToolsAndPaths)
+                scene.check(app, view(app), &labels, labels.len() - 1),
+                SettingsMessage::SecurityTabSelected(SecuritySettingsTab::Audit)
             ));
         },
     )

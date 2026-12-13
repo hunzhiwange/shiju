@@ -4,7 +4,6 @@ use crate::discovery::ToolDiscoveryCatalog;
 use agent_config::runtime_schema::{Config, DelegateAgentConfig, BrowserConfig, HttpRequestConfig, WebFetchConfig};
 use agent_security::{SecurityPolicy, AutonomyLevel};
 use agent_runtime::NativeRuntime;
-use agent_memory::Memory;
 use runtime_types::RuntimeAdapter;
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::Arc};
 use tool_agents::agent_tool::AgentToolChildSessionCreatedCallback;
@@ -36,17 +35,12 @@ CronRemoveTool,
 CronUpdateTool,
 CronRunTool,
 CronRunsTool,
-MemoryStoreTool,
-MemoryRecallTool,
-MemoryForgetTool,
 ScheduleTool,
 MoveWorkflowStepTool,
 #[cfg(not(target_arch = "wasm32"))]
 TaskBoardReadTool,
 #[cfg(not(target_arch = "wasm32"))]
 TaskBoardWriteTool,
-#[cfg(not(target_arch = "wasm32"))]
-ShellToolWithSyscallDetector,
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 PowerShellTool,
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,12 +88,10 @@ pub struct ConstructionContext<'a> {
  pub config: Option<&'a Arc<Config>>,
  pub security: &'a Arc<SecurityPolicy>,
  pub runtime: &'a Arc<dyn RuntimeAdapter>,
- pub memory: Option<&'a Arc<dyn Memory>>,
  pub browser_config: Option<&'a BrowserConfig>,
  pub workspace_dir: Option<&'a Path>,
  pub session_id: Option<&'a str>,
  pub project_scope: Option<String>,
- pub syscall_detector: Option<&'a Arc<syscall_anomaly::SyscallAnomalyDetector>>,
 }
 pub trait FactoryHost: tool_mcp::McpToolHost<Connections = plugin_mcp::mcp_connections::McpSessionConnections> {
  fn block_on<F: std::future::Future + Send>(future: F) -> F::Output where F::Output: Send;
@@ -125,7 +117,7 @@ pub fn default_tools_with_runtime<H: FactoryHost>(
 ) -> Vec<Box<dyn Tool>> {
     let has_shell_access = runtime.has_shell_access();
     let has_filesystem_access = runtime.has_filesystem_access();
-    let construction = ConstructionContext { root_config: None, http_config: None, web_fetch_config: None, api_key: None, cron_full_access: false, config: None, security: &security, runtime: &runtime, memory: None, browser_config: None, workspace_dir: None, session_id: None, project_scope: None, syscall_detector: None };
+    let construction = ConstructionContext { root_config: None, http_config: None, web_fetch_config: None, api_key: None, cron_full_access: false, config: None, security: &security, runtime: &runtime, browser_config: None, workspace_dir: None, session_id: None, project_scope: None };
     let mut tool_arcs: Vec<Arc<dyn Tool>> = Vec::new();
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -158,7 +150,6 @@ pub fn default_tools_with_runtime<H: FactoryHost>(
 pub fn all_tools<H: FactoryHost>(
     config: Arc<Config>,
     security: &Arc<SecurityPolicy>,
-    memory: Arc<dyn Memory>,
     browser_config: &agent_config::runtime_schema::BrowserConfig,
     http_config: &agent_config::runtime_schema::HttpRequestConfig,
     web_fetch_config: &agent_config::runtime_schema::WebFetchConfig,
@@ -172,7 +163,6 @@ pub fn all_tools<H: FactoryHost>(
         config,
         security,
         Arc::new(NativeRuntime::new()),
-        memory,
         browser_config,
         http_config,
         web_fetch_config,
@@ -189,7 +179,6 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
     config: Arc<Config>,
     security: &Arc<SecurityPolicy>,
     runtime: Arc<dyn RuntimeAdapter>,
-    memory: Arc<dyn Memory>,
     browser_config: &agent_config::runtime_schema::BrowserConfig,
     http_config: &agent_config::runtime_schema::HttpRequestConfig,
     web_fetch_config: &agent_config::runtime_schema::WebFetchConfig,
@@ -202,25 +191,14 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
     let has_shell_access = runtime.has_shell_access();
     let has_filesystem_access = runtime.has_filesystem_access();
 
-    let vibewindow_dir = root_config
-        .config_path
-        .parent()
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| runtime.storage_path());
-
     let session_id = session_id_override
         .filter(|value| !value.trim().is_empty())
         .or_else(|| workspace_dir.file_name().and_then(|name| name.to_str()))
         .unwrap_or("default-session");
     let project_scope = H::project_scope(workspace_dir);
 
-    let syscall_detector = Arc::new(syscall_anomaly::SyscallAnomalyDetector::new(
-        root_config.security.syscall_anomaly.clone(),
-        &vibewindow_dir,
-        root_config.security.audit.clone(),
-    ));
     let cron_full_access = security.autonomy == AutonomyLevel::Full && !security.workspace_only;
-    let construction = ConstructionContext { root_config: Some(root_config), http_config: Some(http_config), web_fetch_config: Some(web_fetch_config), api_key: None, cron_full_access, config: Some(&config), security, runtime: &runtime, memory: Some(&memory), browser_config: Some(browser_config), workspace_dir: Some(workspace_dir), session_id: Some(session_id), project_scope: project_scope.clone(), syscall_detector: Some(&syscall_detector) };
+    let construction = ConstructionContext { root_config: Some(root_config), http_config: Some(http_config), web_fetch_config: Some(web_fetch_config), api_key: None, cron_full_access, config: Some(&config), security, runtime: &runtime, browser_config: Some(browser_config), workspace_dir: Some(workspace_dir), session_id: Some(session_id), project_scope: project_scope.clone() };
     let system_cron_config = tool_context::context::current_tool_use_context::<H>()
         .filter(|context| {
             context.agent_name() == Some(config_agent::SHIJU_BUTLER_AGENT_KEY)
@@ -258,9 +236,6 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         H::construct(ToolConstruction::CronUpdateTool, &cron_construction),
         H::construct(ToolConstruction::CronRunTool, &cron_construction),
         H::construct(ToolConstruction::CronRunsTool, &cron_construction),
-        H::construct(ToolConstruction::MemoryStoreTool, &construction),
-        H::construct(ToolConstruction::MemoryRecallTool, &construction),
-        H::construct(ToolConstruction::MemoryForgetTool, &construction),
         H::construct(ToolConstruction::ScheduleTool, &construction),
         H::construct(ToolConstruction::MoveWorkflowStepTool, &construction),
     ];
@@ -273,7 +248,7 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
 
     #[cfg(not(target_arch = "wasm32"))]
     if has_shell_access {
-        tool_arcs.push(H::construct(ToolConstruction::ShellToolWithSyscallDetector, &construction));
+        tool_arcs.push(H::construct(ToolConstruction::ShellTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::BashWaitTool, &construction));
         tool_arcs.push(H::construct(ToolConstruction::BashCancelTool, &construction));
         #[cfg(target_os = "windows")]

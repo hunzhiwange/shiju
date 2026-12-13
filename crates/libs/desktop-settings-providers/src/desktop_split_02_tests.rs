@@ -68,22 +68,3 @@ fn model_detail_and_model_settings_defaults_are_stable() {
     assert!(state.detail_modal.is_none());
 }
 }
-
-mod behavior_1 {
-use crate::app_init::state::*;
-#[test]
-fn route_classification_defaults_are_ready_to_edit_0() {
-    let embedding = EmbeddingRouteDraft::default();
-    assert!(embedding.pattern.is_empty());
-    assert!(embedding.provider.is_empty());
-    assert!(embedding.model.is_empty());
-    assert!(embedding.dimensions.is_empty());
-    assert!(embedding.api_key_input.is_empty());
-    let embedding_routes = EmbeddingRoutesSettingsState::default();
-    assert!(embedding_routes.routes.is_empty());
-    assert!(embedding_routes.save_error.is_none());
-    assert!(!embedding_routes.save_success);
-
-
-}
-}

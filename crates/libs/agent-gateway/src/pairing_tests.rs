@@ -4,7 +4,6 @@ use agent_config::runtime::Config;
 use agent_config::runtime::SystemConfigStore;
 use agent_config::runtime_schema::ConfigExt;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
-use memory_types::memory::NoneMemory;
 use model_types::Provider;
 use axum::body::to_bytes;
 use axum::extract::{ConnectInfo, State};
@@ -74,8 +73,6 @@ fn state_with(pairing: PairingGuard, rate_limit: u32, config: Config) -> AppStat
         provider: Arc::new(StaticProvider),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(pairing),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(rate_limit, 100, 1_000)),

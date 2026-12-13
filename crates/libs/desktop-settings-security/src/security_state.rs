@@ -1,26 +1,23 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityListKind {
     DockerWorkspaceRoots,
-    SyscallAnomalyBaselineSyscalls,
 }
 
 impl SecurityListKind {
-    pub const ALL: [Self; 2] = [
-        Self::SyscallAnomalyBaselineSyscalls,
+    pub const ALL: [Self; 1] = [
         Self::DockerWorkspaceRoots,
     ];
 
     pub const fn index(self) -> usize {
         match self {
-            Self::SyscallAnomalyBaselineSyscalls => 0,
-            Self::DockerWorkspaceRoots => 1,
+            Self::DockerWorkspaceRoots => 0,
         }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct SecurityListEditorState {
-    drafts: [String; 2],
+    drafts: [String; 1],
     pending_remove: Option<(SecurityListKind, usize)>,
 }
 
@@ -56,12 +53,13 @@ pub enum SecuritySettingsTab {
     Bash,
     SandboxAndResources,
     Audit,
-    Syscall,
 }
 
 #[derive(Debug, Clone)]
 pub struct SecuritySettingsState {
     pub active_tab: SecuritySettingsTab,
+    pub policy_expanded: bool,
+    pub validators_expanded: bool,
     pub bash: config_security::BashSecurityConfig,
     pub sandbox_enabled: bool,
     pub docker: config_security::DockerSandboxConfig,
@@ -75,15 +73,6 @@ pub struct SecuritySettingsState {
     pub audit_log_path: String,
     pub audit_max_size_mb: u32,
     pub audit_sign_events: bool,
-    pub syscall_anomaly_enabled: bool,
-    pub syscall_anomaly_strict_mode: bool,
-    pub syscall_anomaly_alert_on_unknown_syscall: bool,
-    pub syscall_anomaly_max_denied_events_per_minute: u32,
-    pub syscall_anomaly_max_total_events_per_minute: u32,
-    pub syscall_anomaly_max_alerts_per_minute: u32,
-    pub syscall_anomaly_alert_cooldown_secs: u64,
-    pub syscall_anomaly_log_path: String,
-    pub syscall_anomaly_baseline_syscalls: Vec<String>,
     pub list_editor: SecurityListEditorState,
     pub show_help_modal: bool,
     pub save_error: Option<String>,
@@ -93,6 +82,8 @@ impl Default for SecuritySettingsState {
     fn default() -> Self {
         Self {
             active_tab: SecuritySettingsTab::Bash,
+            policy_expanded: false,
+            validators_expanded: false,
             bash: config_security::BashSecurityConfig::default(),
             sandbox_enabled: false,
             docker: Default::default(),
@@ -106,15 +97,6 @@ impl Default for SecuritySettingsState {
             audit_log_path: "audit.log".to_string(),
             audit_max_size_mb: 100,
             audit_sign_events: false,
-            syscall_anomaly_enabled: false,
-            syscall_anomaly_strict_mode: false,
-            syscall_anomaly_alert_on_unknown_syscall: false,
-            syscall_anomaly_max_denied_events_per_minute: 5,
-            syscall_anomaly_max_total_events_per_minute: 120,
-            syscall_anomaly_max_alerts_per_minute: 30,
-            syscall_anomaly_alert_cooldown_secs: 20,
-            syscall_anomaly_log_path: "syscall-anomalies.log".to_string(),
-            syscall_anomaly_baseline_syscalls: Vec::new(),
             list_editor: SecurityListEditorState::default(),
             show_help_modal: false,
             save_error: None,
@@ -126,18 +108,12 @@ impl SecuritySettingsState {
     pub fn list(&self, kind: SecurityListKind) -> &[String] {
         match kind {
             SecurityListKind::DockerWorkspaceRoots => &self.docker.allowed_workspace_roots,
-            SecurityListKind::SyscallAnomalyBaselineSyscalls => {
-                &self.syscall_anomaly_baseline_syscalls
-            }
         }
     }
 
     pub fn list_mut(&mut self, kind: SecurityListKind) -> &mut Vec<String> {
         match kind {
             SecurityListKind::DockerWorkspaceRoots => &mut self.docker.allowed_workspace_roots,
-            SecurityListKind::SyscallAnomalyBaselineSyscalls => {
-                &mut self.syscall_anomaly_baseline_syscalls
-            }
         }
     }
 }

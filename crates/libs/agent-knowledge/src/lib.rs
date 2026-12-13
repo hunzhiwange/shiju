@@ -14,3 +14,15 @@ mod import_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod embeddings;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod embedding_config;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use embedding_config::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod vector;

@@ -14,8 +14,6 @@ fn model_settings_error_banner_is_local_to_tabbed_view() {
     let mut app = test_app();
     let cases = [
         (ModelConfigTab::Models, "models error"),
-        (ModelConfigTab::ModelRoutes, "routes error"),
-        (ModelConfigTab::QueryClassification, "classification error"),
         (ModelConfigTab::Multimodal, "multimodal error"),
     ];
 
@@ -25,9 +23,7 @@ fn model_settings_error_banner_is_local_to_tabbed_view() {
     }
 
     app.model_settings.save_error = Some((cases[0].1.to_string()).into());
-    app.model_routes_settings.save_error = Some((cases[1].1.to_string()).into());
-    app.query_classification_settings.save_error = Some(cases[2].1.to_string());
-    app.multimodal_settings.save_error = Some(cases[3].1.to_string());
+    app.multimodal_settings.save_error = Some(cases[1].1.to_string());
 
     for (tab, expected) in cases {
         app.model_settings.active_tab = tab;

@@ -32,6 +32,12 @@ pub struct RetryBudget {
     backoff_ms: u64,
 }
 
+impl Default for RetryBudget {
+    fn default() -> Self {
+        Self::new(3, 500)
+    }
+}
+
 impl RetryBudget {
     pub fn new(additional_retries: u32, backoff_ms: u64) -> Self {
         Self {

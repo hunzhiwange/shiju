@@ -1,5 +1,4 @@
 use agent_config::runtime::{Config, MultimodalConfig};
-use memory_types::memory::Memory;
 use observer_types::Observer;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
@@ -17,10 +16,6 @@ pub struct AppState<SessionEngines, Channels, Hooks> {
     pub model: String,
 
     pub temperature: f64,
-
-    pub mem: Arc<dyn Memory>,
-
-    pub auto_save: bool,
 
     pub pairing: Arc<PairingGuard>,
 

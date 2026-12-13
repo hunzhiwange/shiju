@@ -159,7 +159,7 @@ def prepare(output, port, config_overrides=None):
            if key in ("PATH", "TMPDIR", "LANG", "LC_ALL", "SHELL", "USER", "LOGNAME", "SYSTEMROOT")}
     env.update(HOME=str(home), VIBEWINDOW_CONFIG_DIR=str(home / ".shiju-harness-dev"),
                ACP_FIXTURE_KEY="fixture-key", RUST_LOG="warn")
-    config = {"workspace_dir": str(cwd), "reliability": {"provider_retries": 0}, "providers": {
+    config = {"workspace_dir": str(cwd), "providers": {
         "fixture": {"name": "Fixture", "api": f"http://127.0.0.1:{port}/v1", "adapter": "openai",
                     "env": ["ACP_FIXTURE_KEY"], "models": {
                         model: {"status": "active", "tool_call": True,

@@ -5,6 +5,8 @@ pub fn build_security_settings(
 
     crate::security_state::SecuritySettingsState {
         active_tab: crate::security_state::SecuritySettingsTab::Bash,
+        policy_expanded: false,
+        validators_expanded: false,
         bash: security_cfg.bash.clone(),
         docker: security_cfg.sandbox.docker.clone(),
         docker_memory_mb: security_cfg.sandbox.docker.memory_limit_mb.map(|n| n.to_string()).unwrap_or_default(),
@@ -24,32 +26,6 @@ pub fn build_security_settings(
         },
         audit_max_size_mb: security_cfg.audit.max_size_mb.clamp(1, 10_000),
         audit_sign_events: security_cfg.audit.sign_events,
-        syscall_anomaly_enabled: security_cfg.syscall_anomaly.enabled,
-        syscall_anomaly_strict_mode: security_cfg.syscall_anomaly.strict_mode,
-        syscall_anomaly_alert_on_unknown_syscall: security_cfg
-            .syscall_anomaly
-            .alert_on_unknown_syscall,
-        syscall_anomaly_max_denied_events_per_minute: security_cfg
-            .syscall_anomaly
-            .max_denied_events_per_minute
-            .clamp(1, 10_000),
-        syscall_anomaly_max_total_events_per_minute: security_cfg
-            .syscall_anomaly
-            .max_total_events_per_minute
-            .clamp(1, 100_000),
-        syscall_anomaly_max_alerts_per_minute: security_cfg
-            .syscall_anomaly
-            .max_alerts_per_minute
-            .clamp(1, 10_000),
-        syscall_anomaly_alert_cooldown_secs: security_cfg
-            .syscall_anomaly
-            .alert_cooldown_secs
-            .clamp(1, 3600),
-        syscall_anomaly_log_path: {
-            let value = security_cfg.syscall_anomaly.log_path.trim().to_string();
-            if value.is_empty() { "syscall-anomalies.log".to_string() } else { value }
-        },
-        syscall_anomaly_baseline_syscalls: security_cfg.syscall_anomaly.baseline_syscalls.clone(),
         list_editor: crate::security_state::SecurityListEditorState::default(),
         show_help_modal: false,
         save_error: None,

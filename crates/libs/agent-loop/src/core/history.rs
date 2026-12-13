@@ -1,13 +1,6 @@
 use super::tool_execution::CallView;
 use model_types::ToolCall;
 use tool_types::Tool;
-use uuid::Uuid;
-
-
-
-pub fn autosave_memory_key(prefix: &str) -> String {
-    format!("{prefix}_{}", Uuid::new_v4())
-}
 
 pub fn tools_to_openai_format(tools_registry: &[Box<dyn Tool>]) -> Vec<serde_json::Value> {
     tools_registry

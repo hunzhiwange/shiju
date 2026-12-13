@@ -10,13 +10,6 @@ pub fn channel_session_options(route: &ChannelRouteSelection, full_access: bool)
 }
 
 #[doc(hidden)]
-pub fn channel_request_reliability(
-    ctx: &ChannelRuntimeContext,
-) -> agent_config::runtime_schema::ReliabilityConfig {
-    ctx.reliability.as_ref().clone()
-}
-
-#[doc(hidden)]
 pub async fn stop_channel_execution(
     host: &dyn crate::host::ChannelHost,
     execution: impl std::future::Future<Output = anyhow::Result<ChannelProcessorResponse>>,
@@ -79,7 +72,7 @@ pub async fn run_message_execution(
             stream: host.now_ms(),
             session: session_id.clone(), query: msg.content.clone(), directory: request_root_dir.clone(),
             model: channel_model_request_model(&route.provider, &route.model),
-            reliability: channel_request_reliability(ctx), options, approval: ctx.approval_manager.clone(),
+            options, approval: ctx.approval_manager.clone(),
             channel_name: msg.channel.clone(),
             non_cli_approval_context: tool_context::approval::NonCliApprovalContext { sender: msg.sender.clone(), reply_target: msg.reply_target.clone(), prompt_tx: approval_prompt_tx },
             history: session_history, project: snapshot.scope.project.clone(), abort: processor_abort.clone(),

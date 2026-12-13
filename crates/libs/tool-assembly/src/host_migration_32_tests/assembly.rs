@@ -6,9 +6,8 @@ use host::Host;
 use crate::factory::FactoryHost;
 type ToolRuntimeContext = crate::runtime::ToolRuntimeContext<Host>;
 use agent_config::runtime_schema::{
-    BrowserConfig, Config, DelegateAgentConfig, HttpRequestConfig, MemoryConfig, WebFetchConfig,
+    BrowserConfig, Config, DelegateAgentConfig, HttpRequestConfig, WebFetchConfig,
 };
-use agent_memory::{self, Memory};
 use agent_runtime::NativeRuntime;
 use runtime_types::RuntimeAdapter;
 use agent_security::SecurityPolicy;
@@ -86,11 +85,6 @@ impl RuntimeAdapter for CapabilityRuntime {
     ) -> anyhow::Result<tokio::process::Command> {
         anyhow::bail!("capability-test runtime does not execute shell commands")
     }
-}
-
-fn test_memory(workspace: &Path) -> Arc<dyn Memory> {
-    let mem_cfg = MemoryConfig { backend: "markdown".into(), ..MemoryConfig::default() };
-    Arc::from(agent_memory::create_memory_for_migration(&mem_cfg.backend, workspace).unwrap())
 }
 
 fn test_config(workspace: &Path) -> Config {
@@ -230,7 +224,6 @@ fn write_mcp_fixture_workspace(dir: &Path) -> PathBuf {
 fn build_all_tools(
     config: Config,
     runtime: Arc<dyn RuntimeAdapter>,
-    memory: Arc<dyn Memory>,
     browser: &BrowserConfig,
     http: &HttpRequestConfig,
     web_fetch: &WebFetchConfig,
@@ -245,7 +238,6 @@ fn build_all_tools(
         Arc::new(config),
         &security,
         runtime,
-        memory,
         browser,
         http,
         web_fetch,
@@ -325,7 +317,6 @@ fn forced_docker_sandbox_reaches_shell_with_native_runtime() {
     let tools = build_all_tools(
         config.clone(),
         Arc::new(NativeRuntime::new()),
-        test_memory(workspace),
         &config.browser,
         &config.http_request,
         &config.web_fetch,
@@ -347,7 +338,6 @@ fn all_tools_with_runtime_respects_optional_tool_configurations() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let mut root_config = test_config(&workspace);
     root_config.web_search.enabled = true;
     root_config.web_search.provider = "exa".to_string();
@@ -372,7 +362,6 @@ fn all_tools_with_runtime_respects_optional_tool_configurations() {
     let tools = build_all_tools(
         root_config.clone(),
         Arc::new(NativeRuntime::new()),
-        memory,
         &browser,
         &http,
         &web_fetch,
@@ -399,7 +388,6 @@ fn all_tools_with_runtime_registers_brave_search_without_ipc_tools() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let mut root_config = test_config(&workspace);
     root_config.web_search.enabled = true;
     root_config.web_search.provider = "brave".to_string();
@@ -410,7 +398,6 @@ fn all_tools_with_runtime_registers_brave_search_without_ipc_tools() {
         Arc::new(root_config.clone()),
         &security,
         Arc::new(NativeRuntime::new()),
-        memory,
         &BrowserConfig::default(),
         &HttpRequestConfig::default(),
         &WebFetchConfig::default(),
@@ -432,7 +419,6 @@ fn all_tools_with_runtime_filters_delegate_agents() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let root_config = test_config(&workspace);
 
     let mut agents = HashMap::new();
@@ -446,7 +432,6 @@ fn all_tools_with_runtime_filters_delegate_agents() {
     let tools = build_all_tools(
         root_config.clone(),
         Arc::new(NativeRuntime::new()),
-        memory,
         &BrowserConfig::default(),
         &HttpRequestConfig::default(),
         &WebFetchConfig::default(),
@@ -466,7 +451,6 @@ fn canonical_agent_tool_registers_when_delegate_agent_exists() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let root_config = test_config(&workspace);
 
     let mut agents = HashMap::new();
@@ -475,7 +459,6 @@ fn canonical_agent_tool_registers_when_delegate_agent_exists() {
     let tools = build_all_tools(
         root_config.clone(),
         Arc::new(NativeRuntime::new()),
-        memory,
         &BrowserConfig::default(),
         &HttpRequestConfig::default(),
         &WebFetchConfig::default(),
@@ -563,7 +546,6 @@ fn codex_discovery_tool_factory_can_find_builtins_without_mcp() {
     assert!(first.iter().any(|spec| spec.id == "batch"));
     let search = first.iter().find(|spec| spec.id == TOOL_SEARCH_ID).unwrap();
     assert!(search.description.contains("create_thread"));
-    assert!(!search.description.contains("memory_store"));
     discovery.search(json!({"query": "create_thread", "limit": 1})).unwrap();
     let refreshed = discovery.rebase(selected.clone());
     let next = refreshed.exposed_specs();

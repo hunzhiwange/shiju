@@ -64,7 +64,6 @@ pub enum UiOverlayKind {
     Report,
     Error,
     Mcp,
-    Memory,
     Settings,
     Permissions,
     Integration,
@@ -85,7 +84,6 @@ pub enum UiOverlay {
     Report(UiReportOverlay),
     Error(UiErrorOverlay),
     Mcp(UiMcpOverlay),
-    Memory(UiMemoryOverlay),
     Settings(SettingsPanel),
     Permissions(UiPermissionOverlay),
     Integration(IntegrationPanel),
@@ -107,7 +105,6 @@ impl UiOverlay {
             Self::Report(_) => UiOverlayKind::Report,
             Self::Error(_) => UiOverlayKind::Error,
             Self::Mcp(_) => UiOverlayKind::Mcp,
-            Self::Memory(_) => UiOverlayKind::Memory,
             Self::Settings(_) => UiOverlayKind::Settings,
             Self::Permissions(_) => UiOverlayKind::Permissions,
             Self::Integration(_) => UiOverlayKind::Integration,
@@ -189,13 +186,6 @@ pub enum UiConfirmIntent {
         plugin_id: String,
         hook_hash: String,
         trusted: bool,
-    },
-    MemoryStore {
-        key: String,
-        content: String,
-    },
-    MemoryDelete {
-        key: String,
     },
     TaskControl {
         id: String,
@@ -617,19 +607,4 @@ pub struct UiMcpOverlay {
     pub servers: Vec<UiMcpServerInfo>,
     pub selected_index: usize,
     pub config_source: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UiMemoryEntry {
-    pub scope: String,
-    pub filename: String,
-    pub path: String,
-    pub preview_lines: Vec<String>,
-    pub total_lines: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct UiMemoryOverlay {
-    pub entries: Vec<UiMemoryEntry>,
-    pub selected_index: usize,
 }

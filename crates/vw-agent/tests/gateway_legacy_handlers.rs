@@ -7,7 +7,6 @@ fn reexported_legacy_handlers_are_available() {
     let _ = handlers::handle_api_config_get;
     let _ = handlers::handle_api_cron_list;
     let _ = handlers::handle_api_integrations;
-    let _ = handlers::handle_api_memory_list;
     let _ = handlers::handle_api_health;
     let _ = handlers::handle_api_tools;
 }

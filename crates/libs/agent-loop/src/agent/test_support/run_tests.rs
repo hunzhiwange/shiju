@@ -1,7 +1,6 @@
 use crate::agent::Agent;
 use crate::run::run_with_agent_factory;
 use agent_config::runtime::Config;
-use agent_memory::NoneMemory;
 use agent_observability::{Observer, ObserverEvent};
 use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
 use anyhow::{Result, anyhow};
@@ -150,7 +149,6 @@ fn agent_for_config_with_provider<H: crate::agent::AgentHost>(
     Agent::<H>::builder()
         .provider(provider)
         .tools(Vec::new())
-        .memory(Arc::new(NoneMemory::new()))
         .observer(observer)
         .model_name(
             config

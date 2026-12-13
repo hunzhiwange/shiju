@@ -3,7 +3,6 @@ use super::{
     HOOK_CATALOG_SURFACE,
     HOST_MESSAGE_BUDGET,
     HostMessage,
-    IntegrationKind,
     TryRecvError,
     V3DisplayEvent,
     V3GatewayApp,
@@ -418,61 +417,6 @@ impl ActiveRunner {
                                 "failed to {} Hook {plugin_id} {hook_hash}: {error}",
                                 if trusted { "trust" } else { "revoke" }
                             ),
-                        ),
-                    }
-                }
-                Ok(HostMessage::MemorySearchFinished { generation, directory, query, result }) => {
-                    if generation != self.memory_generation
-                        || directory.as_path() != app.runtime().directory()
-                    {
-                        continue;
-                    }
-                    match result {
-                        Ok(items) => {
-                            self.memory_snapshot_directory = Some(directory);
-                            self.memory_snapshot_query.clone_from(&query);
-                            app.replace_memory_items(items);
-                            app.open_integrations(IntegrationKind::Memory);
-                        }
-                        Err(error) => push_runner_error(
-                            app,
-                            format!(
-                                "failed to {} memory: {error}",
-                                if query.is_some() { "query" } else { "refresh" }
-                            ),
-                        ),
-                    }
-                }
-                Ok(HostMessage::MemoryMutationFinished {
-                    generation,
-                    directory,
-                    query,
-                    action,
-                    key,
-                    result,
-                }) => {
-                    if generation != self.memory_generation
-                        || directory.as_path() != app.runtime().directory()
-                    {
-                        continue;
-                    }
-                    self.memory_mutation_generation = None;
-                    match result {
-                        Ok(items) => {
-                            self.memory_snapshot_directory = Some(directory);
-                            self.memory_snapshot_query.clone_from(&query);
-                            app.replace_memory_items(items);
-                            app.widget_mut().push_history(V3DisplayEvent::System {
-                                text: format!(
-                                    "记忆已{}: {key}",
-                                    if action == "store" { "写入" } else { "删除" }
-                                ),
-                            });
-                            app.open_integrations(IntegrationKind::Memory);
-                        }
-                        Err(error) => push_runner_error(
-                            app,
-                            format!("failed to {action} memory {key}: {error}"),
                         ),
                     }
                 }

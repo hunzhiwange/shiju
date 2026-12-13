@@ -12,7 +12,6 @@ use super::{
     GatewayStreamAttemptResult,
     GatewayUiRuntime,
     HostMessage,
-    MemoryMutation,
     OrchestrationSnapshot,
     Ordering,
     OwnedWorkflowRunRequest,
@@ -33,8 +32,6 @@ use super::{
     load_workspace_files_blocking,
     mpsc,
     mutate_hook_and_refresh_blocking,
-    mutate_memory_and_refresh_blocking,
-    query_memory_blocking,
     read_workspace_file_blocking,
     restore_or_create_session_state,
     resume_workflow_run_blocking,
@@ -276,43 +273,6 @@ pub(super) fn spawn_hook_mutation(
             plugin_id,
             hook_hash,
             trusted,
-            result,
-        });
-    });
-}
-
-pub(super) fn spawn_memory_search(
-    runtime: GatewayUiRuntime,
-    generation: u64,
-    query: Option<String>,
-    sender: mpsc::Sender<HostMessage>,
-) {
-    std::thread::spawn(move || {
-        let directory = runtime.directory().to_path_buf();
-        let result = query_memory_blocking(&runtime, query.as_deref());
-        let _ =
-            sender.send(HostMessage::MemorySearchFinished { generation, directory, query, result });
-    });
-}
-
-pub(super) fn spawn_memory_mutation(
-    runtime: GatewayUiRuntime,
-    generation: u64,
-    mutation: MemoryMutation,
-    query: Option<String>,
-    sender: mpsc::Sender<HostMessage>,
-) {
-    std::thread::spawn(move || {
-        let directory = runtime.directory().to_path_buf();
-        let action = mutation.action_name();
-        let key = mutation.key().to_string();
-        let result = mutate_memory_and_refresh_blocking(&runtime, &mutation, query.as_deref());
-        let _ = sender.send(HostMessage::MemoryMutationFinished {
-            generation,
-            directory,
-            query,
-            action,
-            key,
             result,
         });
     });

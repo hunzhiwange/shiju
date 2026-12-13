@@ -1,5 +1,5 @@
 use super::{
-    AppSystemSettingsConfig, AppUiConfig, DEFAULT_TIMEZONE, ModelRoute, PreviewAutoSaveMode,
+    AppSystemSettingsConfig, AppUiConfig, DEFAULT_TIMEZONE, PreviewAutoSaveMode,
     QuickMessageConfig, QuickMessageGroup, QuickMessageKind, default_timezone,
 };
 
@@ -188,12 +188,6 @@ fn serde_defaults_fill_nested_ui_config() {
             }]
         },
         "preview_auto_save": "afterDelay",
-        "model_routes": [{
-            "pattern": "code/*",
-            "provider": "openai",
-            "model": "gpt-5.4",
-            "priority": 9
-        }]
     }))
     .unwrap();
 
@@ -205,15 +199,6 @@ fn serde_defaults_fill_nested_ui_config() {
     assert_eq!(settings.gateway_client.port, config_gateway::DEFAULT_GATEWAY_PORT);
     assert_eq!(settings.preview_auto_save, PreviewAutoSaveMode::AfterDelay);
     assert!(!settings.dialogue_flow_show_reasoning_summary);
-    assert_eq!(
-        settings.model_routes,
-        vec![ModelRoute {
-            pattern: "code/*".to_string(),
-            provider: "openai".to_string(),
-            model: "gpt-5.4".to_string(),
-            priority: 9,
-        }]
-    );
 }
 
 #[test]

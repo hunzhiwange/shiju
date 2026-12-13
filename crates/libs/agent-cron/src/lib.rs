@@ -6,7 +6,6 @@ pub mod active_runs;
 pub mod history;
 pub mod scheduler;
 pub mod delivery;
-pub mod consolidation;
 pub mod execution;
 
 pub mod store;

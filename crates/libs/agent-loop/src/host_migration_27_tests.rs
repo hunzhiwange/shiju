@@ -1,4 +1,4 @@
-use crate::core::history::{autosave_memory_key, tools_to_openai_format, build_native_assistant_history};
+use crate::core::history::{tools_to_openai_format, build_native_assistant_history};
 use crate::parsing::ParsedToolCall;
 use model_types::ToolCall;
 use tool_types::Tool;
@@ -35,24 +35,6 @@ impl Tool for Testcov0084Tool {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(self.name(), self.description(), self.parameters_schema())
     }
-}
-
-#[test]
-fn autosave_memory_key_uses_prefix_and_unique_suffix() {
-    let first = autosave_memory_key("chat");
-    let second = autosave_memory_key("chat");
-
-    assert!(first.starts_with("chat_"));
-    assert!(second.starts_with("chat_"));
-    assert_ne!(first, second);
-}
-
-#[test]
-fn autosave_memory_key_allows_empty_prefix() {
-    let key = autosave_memory_key("");
-
-    assert!(key.starts_with('_'));
-    assert!(key.len() > 1);
 }
 
 #[test]

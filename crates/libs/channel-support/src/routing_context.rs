@@ -25,10 +25,6 @@ pub fn default_route_selection(ctx: &ChannelRuntimeContext) -> ChannelRouteSelec
 
 pub use crate::routing::get_route_selection;
 
-pub fn classify_message_route(ctx: &ChannelRuntimeContext, message: &str) -> Option<ChannelRouteSelection> {
-    crate::routing::classify_message_route(&ctx.query_classification, &ctx.model_routes, message)
-}
-
 pub fn set_route_selection(ctx: &ChannelRuntimeContext, sender_key: &str, next: ChannelRouteSelection) {
     crate::routing::set_route_selection(&ctx.route_overrides, default_route_selection(ctx), sender_key, next)
 }

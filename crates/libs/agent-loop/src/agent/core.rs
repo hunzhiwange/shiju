@@ -1,9 +1,7 @@
 use super::builder::AgentBuilder;
-use crate::memory_loader::MemoryLoader;
 use crate::prompt::{PromptContext, SystemPromptBuilder};
 use agent_approval::ApprovalManager;
 use agent_config::schema::Config;
-use agent_memory::Memory;
 use agent_observability::Observer;
 use model_types::{ChatMessage, Provider};
 use agent_security::SecurityPolicy;
@@ -16,19 +14,16 @@ pub struct Agent<H: super::AgentHost> {
     pub(crate) provider: Box<dyn Provider>,
     pub(crate) tools: Vec<Box<dyn Tool>>,
     pub(crate) _tool_specs: Vec<ToolSpec>,
-    pub(crate) memory: Arc<dyn Memory>,
     pub(crate) observer: Arc<dyn Observer>,
     pub(crate) security: Option<Arc<SecurityPolicy>>,
     pub(crate) prompt_builder: SystemPromptBuilder,
     pub(crate) approval: Option<Arc<ApprovalManager>>,
-    pub(crate) memory_loader: Box<dyn MemoryLoader>,
     pub(crate) config: config_agent::AgentDefinitionConfig,
     pub(crate) model_name: String,
     pub(crate) temperature: f64,
     pub(crate) workspace_dir: std::path::PathBuf,
     pub(crate) skills: Vec<agent_skills::types::Skill>,
     pub(crate) skills_prompt_mode: agent_config::schema::SkillsPromptInjectionMode,
-    pub(crate) auto_save: bool,
     pub(crate) history: Vec<ChatMessage>,
     pub(crate) multimodal_config: config_tools::MultimodalConfig,
     pub(crate) timezone: Tz,
@@ -121,8 +116,6 @@ impl<H: super::AgentHost> Agent<H> {
     }
     #[cfg(any(test, feature = "test-support"))]
     pub fn skill_context_window_tokens(&self) -> usize { self.skill_session.context_window_tokens }
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn fixture_auto_save(&mut self, enabled: bool) { self.auto_save = enabled; }
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture_timezone(&mut self, timezone: runtime_time::zones::NamedTimeZone) { self.timezone = timezone; }
 }

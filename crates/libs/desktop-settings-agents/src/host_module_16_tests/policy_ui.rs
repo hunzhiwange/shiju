@@ -134,7 +134,6 @@ fn fixture() -> PolicyFixture {
         (0..28).map(|index| format!("fixture_tool_{index:02}")).collect();
     app.security_settings.sandbox_enabled = true;
     app.security_settings.bash.enabled = false;
-    app.security_settings.syscall_anomaly_baseline_syscalls = vec!["read".into()];
     app.security_settings.audit_log_path =
         "/workspace/虚构/測試/long-fixture-directory/audit.log".into();
     app
@@ -156,25 +155,13 @@ async fn ui_refresh_22_layout_and_interaction() {
         (DesktopLocale::English, Theme::Dark, 960, "en-dark"),
     ] {
         app.desktop_locale = locale;
-        for (tab, name, height) in [
-            (AutonomySettingsTab::Permissions, "permissions", 780),
-            (AutonomySettingsTab::ToolsAndPaths, "tools", 1500),
-        ] {
-            app.autonomy_settings.active_tab = tab;
-            app.autonomy_settings.list_editor.request_remove(AutonomyListKind::AllowedCommands, 0);
-            snapshot(
-                view(&app),
-                &mut renderer,
-                &theme,
-                Size::new(width, height),
-                &format!("{name}-{tag}"),
-            );
-        }
+        app.autonomy_settings.list_editor.request_remove(AutonomyListKind::AllowedCommands, 0);
+        snapshot(view(&app), &mut renderer, &theme, Size::new(width, 1800), &format!("permissions-{tag}"));
+        snapshot(commands(&app), &mut renderer, &theme, Size::new(width, 900), &format!("commands-{tag}"));
         for (tab, name, height) in [
             (SecuritySettingsTab::Bash, "bash", 2250),
             (SecuritySettingsTab::SandboxAndResources, "sandbox", 1100),
-            (SecuritySettingsTab::Audit, "audit", 620),
-            (SecuritySettingsTab::Syscall, "syscall", 1200),
+            (SecuritySettingsTab::Audit, "audit", 2000),
         ] {
             app.security_settings.active_tab = tab;
             snapshot(
@@ -319,7 +306,7 @@ fn click(ui: &mut Ui<'_>, renderer: &mut Renderer, point: iced::Point) -> Vec<Me
 async fn ui_refresh_22_preserves_values_and_disabled_states() {
     use super::policy_inputs::security;
     use super::policy_inputs::update;
-    use desktop_settings_security::security_state::{SecurityListKind, SecuritySettingsTab};
+    use desktop_settings_security::security_state::SecuritySettingsTab;
     use iced::keyboard::key::Named;
 
     if !isolated("ui_refresh_22_preserves_values_and_disabled_states") {
@@ -345,9 +332,8 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     drop(ui);
 
     let allowed = AutonomyListKind::AllowedCommands;
-    app.autonomy_settings.active_tab = AutonomySettingsTab::ToolsAndPaths;
     let size = Size::new(640, 1500);
-    let mut ui = scene(view(&app), &mut renderer, size);
+    let mut ui = scene(commands(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
     assert!(click(&mut ui, &mut renderer, positions.label("添加").center()).is_empty());
     let request = click(&mut ui, &mut renderer, positions.label("×").center());
@@ -362,7 +348,7 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     drop(ui);
     assert!(!update(&mut app, settings.clone()));
     assert_eq!(app.autonomy_settings.allowed_commands, ["fixture-tool --inspect"]);
-    let mut ui = scene(view(&app), &mut renderer, size);
+    let mut ui = scene(commands(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
     let canceled = click(&mut ui, &mut renderer, positions.label("取消").center());
     assert!(matches!(canceled.as_slice(), [Message::Autonomy(Auto::AutonomyListRemoveCanceled)]));
@@ -382,7 +368,7 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
 
     let env = AutonomyListKind::ShellEnvPassthrough;
     app.autonomy_settings.list_editor.set_draft(env, "invalid-name".into());
-    let mut ui = scene(view(&app), &mut renderer, size);
+    let mut ui = scene(commands(&app), &mut renderer, size);
     let input = geometry(&mut ui, &renderer).input("invalid-name").center();
     assert!(click(&mut ui, &mut renderer, input).is_empty());
     let messages =
@@ -398,7 +384,7 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     assert!(!update(&mut app, settings.clone()));
     assert_eq!(app.autonomy_settings.list(env), previous);
     assert!(app.autonomy_settings.save_error.is_none());
-    let mut ui = scene(view(&app), &mut renderer, size);
+    let mut ui = scene(commands(&app), &mut renderer, size);
     let positions = geometry(&mut ui, &renderer);
     let input = positions.input("invalid-name");
     let error = positions.label("环境变量名必须匹配 [A-Za-z_][A-Za-z0-9_]*");
@@ -415,6 +401,20 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     drop(ui);
 
     app.security_settings.active_tab = SecuritySettingsTab::Bash;
+    let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 800));
+    let positions = geometry(&mut ui, &renderer);
+    assert!(!positions.labels.iter().any(|(label, _)| label == "命令规则" || label == "空命令"));
+    assert!(matches!(
+        click(&mut ui, &mut renderer, positions.label("高级策略检查").center()).as_slice(),
+        [Message::Security(Secure::SecurityPolicyExpanded(true))]
+    ));
+    assert!(matches!(
+        click(&mut ui, &mut renderer, positions.label("Shell 语法检测").center()).as_slice(),
+        [Message::Security(Secure::SecurityValidatorsExpanded(true))]
+    ));
+    drop(ui);
+    app.security_settings.policy_expanded = true;
+    app.security_settings.validators_expanded = true;
     app.security_settings.bash.policy.workspace_paths = true;
     let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 2400));
     let positions = geometry(&mut ui, &renderer);
@@ -426,25 +426,6 @@ async fn ui_refresh_22_preserves_values_and_disabled_states() {
     }
     drop(ui);
     assert!(app.security_settings.bash.policy.workspace_paths);
-
-    let baseline = SecurityListKind::SyscallAnomalyBaselineSyscalls;
-    app.security_settings.active_tab = SecuritySettingsTab::Syscall;
-    app.security_settings.list_editor.set_draft(baseline, "read".into());
-    let mut ui = scene(security::view(&app), &mut renderer, Size::new(640, 1600));
-    let positions = geometry(&mut ui, &renderer);
-    let point = positions.input("read").center();
-    assert!(click(&mut ui, &mut renderer, point).is_empty());
-    let messages =
-        send(&mut ui, &mut renderer, mouse::Cursor::Available(point), &[key(Named::Enter)]);
-    let [Message::Security(settings @ Secure::SecurityListAdd(SecurityListKind::SyscallAnomalyBaselineSyscalls))] =
-        messages.as_slice()
-    else {
-        panic!("expected the system call baseline list action");
-    };
-    drop(ui);
-    assert!(!update(&mut app, settings.clone()));
-    assert_eq!(app.security_settings.syscall_anomaly_baseline_syscalls, ["read"]);
-    assert!(app.security_settings.save_error.is_some());
 }
 
 fn assert_contextual_help(
@@ -679,32 +660,16 @@ async fn help_rollout_14_renders_contextual_help() {
         app.app_theme = theme;
         let i18n = I18n::new(locale);
         let t = |key: &'static str| i18n.__(key);
-        for (tab, persistent, help) in [
-            (
-                AutonomySettingsTab::Permissions,
-                &[
-                    "完全",
-                    "仅允许在工作区路径内操作，除非显式加入 allowed_roots。",
-                    "对中风险动作触发审批，而不是直接执行。",
-                    "直接执行",
-                ][..],
-                &[
-                    ("级别", 0, "决定代理默认可执行的动作范围。", true),
-                ][..],
-            ),
-            (
-                AutonomySettingsTab::ToolsAndPaths,
-                &["确认删除该列表项？", "取消", "确认删除", "这些工具无需额外审批即可执行。"][..],
-                &[][..],
-            ),
-        ] {
-            app.autonomy_settings.active_tab = tab;
-            let persistent: Vec<_> =
-                [error].into_iter().chain(persistent.iter().map(|s| t(s))).collect();
-            let help: Vec<_> =
-                help.iter().map(|&(title, index, body, opens_on_hover)| (t(title), index, t(body), opens_on_hover)).collect();
-            assert_contextual_help(&app, view(&app), &mut renderer, 1300, &persistent, &help);
-        }
+        assert_contextual_help(
+            &app, view(&app), &mut renderer, 1800,
+            &[error, t("完全"), t("仅允许在工作区路径内操作，除非显式加入 allowed_roots。"),
+              t("对中风险动作触发审批，而不是直接执行。"), t("工具审批")],
+            &[(t("级别"), 0, t("决定代理默认可执行的动作范围。"), true)],
+        );
+        assert_contextual_help(
+            &app, commands(&app), &mut renderer, 1100,
+            &[t("直接执行"), t("确认删除该列表项？"), t("取消"), t("确认删除")], &[],
+        );
     }
 }
 
@@ -722,6 +687,8 @@ async fn help_rollout_14_security_renders_contextual_help() {
     let error = "fixture security save failed";
     app.security_settings.save_error = Some(error.into());
     app.security_settings.sandbox_enabled = false;
+    app.security_settings.policy_expanded = true;
+    app.security_settings.validators_expanded = true;
 
     for (locale, theme) in [
         (DesktopLocale::SimplifiedChinese, Theme::Light),
@@ -742,7 +709,7 @@ async fn help_rollout_14_security_renders_contextual_help() {
                 ][..],
                 &[
                     ("策略检查", 0, "执行前检查命令权限、路径、风险和重定向。例如 git push 属于中风险，监督模式开启中风险审批时需要批准。关闭本组会停用下列策略。", true),
-                    ("Shell 语法检测", 0, "逐项检查命令文本。例如花括号扩展检查会阻止 echo {a,b}。阻断会停止执行，警告提示风险，同一命令可能触发多项检查。", true),
+                    ("Shell 语法检测", 1, "逐项检查命令文本。例如花括号扩展检查会阻止 echo {a,b}。阻断会停止执行，警告提示风险，同一命令可能触发多项检查。", true),
                 ][..],
             ),
             (
@@ -758,16 +725,8 @@ async fn help_rollout_14_security_renders_contextual_help() {
                 SecuritySettingsTab::Audit,
                 &["为审计事件添加签名，提高完整性。"][..],
                 &[
-                    ("审计日志", 0, "记录并限制安全事件日志。", true),
+                    ("审计日志", 1, "记录并限制安全事件日志。", true),
                     ("审计日志路径", 0, "指定审计日志文件的写入位置。", true),
-                ][..],
-            ),
-            (
-                SecuritySettingsTab::Syscall,
-                &["使用更严格的异常检测规则。"][..],
-                &[
-                    ("系统调用异常检测", 0, "监控系统调用行为并限制告警节奏。", true),
-                    ("系统调用日志路径", 0, "指定系统调用异常日志的写入位置。", true),
                 ][..],
             ),
         ] {
@@ -780,7 +739,7 @@ async fn help_rollout_14_security_renders_contextual_help() {
                 &app,
                 security::view(&app),
                 &mut renderer,
-                1450,
+                2300,
                 &persistent,
                 &help,
             );
@@ -797,6 +756,8 @@ async fn settings_help_gap_12_bash_inactive_checks() {
         return;
     }
     let mut app = fixture();
+    app.security_settings.policy_expanded = true;
+    app.security_settings.validators_expanded = true;
     app.security_settings.active_tab = SecuritySettingsTab::Bash;
     app.security_settings.bash.enabled = false;
     app.security_settings.bash.policy.enabled = true;
@@ -842,97 +803,45 @@ async fn settings_help_gap_12_bash_inactive_checks() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn settings_help_gap_12_audit_and_syscall_help() {
+async fn settings_help_gap_12_audit_help() {
     use super::policy_inputs::security;
-    use desktop_settings_security::security_state::{SecurityListKind, SecuritySettingsTab};
+    use desktop_settings_security::security_state::SecuritySettingsTab;
 
-    if !isolated("settings_help_gap_12_audit_and_syscall_help") {
+    if !isolated("settings_help_gap_12_audit_help") {
         return;
     }
     let mut app = fixture();
     let s = &mut app.security_settings;
     s.audit_log_path = "fixtures/安全审计.log".into();
     s.audit_max_size_mb = 123;
-    s.syscall_anomaly_baseline_syscalls = vec!["read".into()];
-    s.list_editor.set_draft(SecurityListKind::SyscallAnomalyBaselineSyscalls, "openat".into());
     let mut renderer = renderer().await;
     for (locale, theme) in HELP_LOCALE_THEMES {
         app.desktop_locale = locale;
         app.app_theme = theme;
         let t = |key| I18n::new(locale).__(key);
         for width in [420, 760] {
-            let size = Size::new(width, 1480);
-            for (tab, fields) in [
-                (
-                    SecuritySettingsTab::Audit,
-                    &[
-                        ("审计日志路径", "指定审计日志文件的写入位置。"),
-                        ("审计大小上限", "限制单个审计日志文件的最大大小。"),
-                    ][..],
-                ),
-                (
-                    SecuritySettingsTab::Syscall,
-                    &[("系统调用基线", "允许的系统调用白名单基线，每次添加一个。")][..],
-                ),
-            ] {
-                app.security_settings.active_tab = tab;
-                let mut ui = scene(security::view(&app), &mut renderer, size);
-                for &(title, description) in fields {
-                    assert_help_card(
-                        &app,
-                        &mut ui,
-                        &mut renderer,
-                        size,
-                        t(title),
-                        t(description),
-                        t(description),
-                    );
-                }
-                let positions = geometry(&mut ui, &renderer);
-                match tab {
-                    SecuritySettingsTab::Audit => {
-                        positions.input("fixtures/安全审计.log");
-                        positions.label("123 MB");
-                        positions.label(t("记录安全相关动作和事件。"));
-                    }
-                    SecuritySettingsTab::Syscall => {
-                        let input = positions.input("openat").center();
-                        assert!(click(&mut ui, &mut renderer, input).is_empty());
-                        assert!(matches!(
-                            send(
-                                &mut ui,
-                                &mut renderer,
-                                mouse::Cursor::Available(input),
-                                &[key(iced::keyboard::key::Named::Enter)]
-                            )
-                            .as_slice(),
-                            [Message::Security(Secure::SecurityListAdd(
-                                SecurityListKind::SyscallAnomalyBaselineSyscalls
-                            ))]
-                        ));
-                        drop(ui);
-                        app.security_settings.list_editor.request_remove(
-                            SecurityListKind::SyscallAnomalyBaselineSyscalls,
-                            0,
-                        );
-                        let mut ui = scene(security::view(&app), &mut renderer, size);
-                        let open = geometry(&mut ui, &renderer);
-                        open.label(t("确认删除该列表项？"));
-                        assert_eq!(open.inputs, positions.inputs);
-                        assert!(matches!(
-                            click(&mut ui, &mut renderer, open.label(t("确认删除")).center())
-                                .as_slice(),
-                            [Message::Security(Secure::SecurityListRemoveConfirmed(
-                                SecurityListKind::SyscallAnomalyBaselineSyscalls,
-                                0
-                            ))]
-                        ));
-                        drop(ui);
-                        app.security_settings.list_editor.cancel_remove();
-                    }
-                    _ => unreachable!(),
-                }
+            let size = Size::new(width, 2300);
+            let fields = [
+                ("审计日志路径", "指定审计日志文件的写入位置。"),
+                ("审计大小上限", "限制单个审计日志文件的最大大小。"),
+            ];
+            app.security_settings.active_tab = SecuritySettingsTab::Audit;
+            let mut ui = scene(security::view(&app), &mut renderer, size);
+            for (title, description) in fields {
+                assert_help_card(
+                    &app,
+                    &mut ui,
+                    &mut renderer,
+                    size,
+                    t(title),
+                    t(description),
+                    t(description),
+                );
             }
+            let positions = geometry(&mut ui, &renderer);
+            positions.input("fixtures/安全审计.log");
+            positions.label("123 MB");
+            positions.label(t("记录安全相关动作和事件。"));
         }
     }
 }

@@ -52,7 +52,6 @@ agent-snapshot = { path = "../agent-snapshot" }
 agent-installation = { path = "../agent-installation" }
 session-text = { path = "../session-text" }
 config-aggregate = { path = "../config-aggregate" }
-config-reliability = { path = "../config-reliability" }
 config-agent-profile = { path = "../config-agent-profile" }
 vw-api-chat = { path = "../api-chat" }
 vw-api-media = { path = "../api-media" }

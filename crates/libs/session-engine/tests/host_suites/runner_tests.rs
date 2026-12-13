@@ -177,17 +177,7 @@ fn request_with_session(session: &str) -> super::Request {
         abort_token: None,
         session_tools: crate::session::runtime::SessionToolset::default(),
         session_skills: Default::default(),
-        reliability: crate::app::agent::config::ReliabilityConfig::default(),
     }
-}
-
-#[test]
-fn request_reliability_values_feed_main_model_step_policy() {
-    let mut request = request_with_session("configured-provider-policy");
-    request.reliability.provider_retries = 7;
-    request.reliability.provider_backoff_ms = 1_250;
-
-    assert_eq!(session_engine::runner::request_provider_retry_policy::<super::AgentRunnerHost>(&request), (7, 1_250));
 }
 
 #[test]
@@ -580,7 +570,6 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
         &mut messages,
         &mut Some(3),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -649,7 +638,6 @@ fn compaction_lifecycle_keeps_history_and_omits_completion_when_summary_fails() 
         &mut messages,
         &mut Some(2),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -1147,7 +1135,6 @@ fn compaction_lifecycle_failure_preserves_multibyte_history() {
         &mut messages,
         &mut Some(3),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -1188,7 +1175,6 @@ fn compaction_lifecycle_rejects_truncated_summary_without_replacing_history() {
         &mut messages,
         &mut Some(1),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |_| true,
         None,
         &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -1226,10 +1212,6 @@ fn compaction_lifecycle_user_anchor_survives_identical_tool_message_and_rebuild(
                 &mut messages,
                 &mut current_user_index,
                 "provider/model",
-                &crate::app::agent::config::ReliabilityConfig {
-                    provider_retries: 0,
-                    ..Default::default()
-                },
                 &mut |_| true,
                 None,
                 &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -1308,7 +1290,6 @@ fn desktop_compaction_checkpoint_boundary_replays_two_compactions() {
                 &mut context,
                 &mut user,
                 "provider/model",
-                &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
                 &mut |_| true,
                 None,
                 &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -1481,7 +1462,6 @@ fn desktop_interrupted_summary_checkpoint_preserves_last_complete_checkpoint() {
             &mut live,
             &mut user_index,
             "provider/model",
-            &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
             &mut |event| {
                 completed |= matches!(
                     event,
@@ -1541,7 +1521,6 @@ fn compaction_lifecycle_checkpoint_write_failure_keeps_raw_history() {
         &mut context,
         &mut Some(1),
         "provider/model",
-        &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -1606,7 +1585,6 @@ fn compaction_lifecycle_installs_only_valid_uncancelled_candidates() {
             &mut context,
             &mut user,
             "provider/model",
-            &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
             &mut |event| {
                 !matches!(
                     event,
@@ -1892,7 +1870,6 @@ fn discovery_request(workspace: &std::path::Path) -> super::Request {
     req.root = Some(workspace.to_string_lossy().into_owned());
     req.model = Some("model-recovery/original".into());
     req.options = serde_json::json!({"allowed_tools":["tool_search", DISCOVERY_ALPHA, DISCOVERY_BETA, "batch"], "full_access":true});
-    req.reliability.provider_backoff_ms = 0;
     req.session_tools = crate::session::runtime::SessionToolset::new(vec![
         std::sync::Arc::new(DiscoveryFileTool {
             id: DISCOVERY_ALPHA,
@@ -2114,8 +2091,7 @@ fn codex_discovery_processor_final_step_omits_tools_even_after_loading() {
 #[test]
 fn codex_discovery_processor_retry_preserves_loaded_snapshot_without_duplicates() {
     with_discovery_processor_test(|workspace, _| {
-        let mut req = discovery_request(workspace.path());
-        req.reliability.provider_retries = 1;
+        let req = discovery_request(workspace.path());
         discovery_stream(&[("search", "tool_search", serde_json::json!({"query":"alpha"}))]);
         super::llm_runner::enqueue_test_llm_stream(vec![crate::session::llm::StreamEvent::Error(
             crate::session::message::AssistantError::APIError {
@@ -2802,7 +2778,6 @@ fn codex_plugin_compat_t10_compaction_restores_qualified_invocation_arguments() 
         &mut history,
         &mut Some(2),
         "provider/model",
-        &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |_| true,
         None,
         &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -2856,7 +2831,6 @@ fn codex_plugin_compat_t42_processor_emits_around_real_summary() {
             &mut history,
             &mut Some(2),
             "fixture/model",
-            &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
             &mut |_| true,
             None,
             &crate::provider::provider::resolve_model_limit(None, None, None),

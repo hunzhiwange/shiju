@@ -17,7 +17,6 @@ where
     let mut agent = Agent::<H>::builder()
         .provider(Box::new(provider.clone()))
         .tools(discovery_tools::<H::Context>(workspace.path()))
-        .memory(Arc::new(agent_memory::NoneMemory))
         .observer(Arc::new(agent_observability::NoopObserver))
         .workspace_dir(workspace.path().to_path_buf())
         .model_name("fixture/model".into())

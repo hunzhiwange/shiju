@@ -1,10 +1,3 @@
-pub fn reliability_saved(
-    state: &mut crate::state::ReliabilitySettingsState,
-    error: Option<String>,
-) {
-    state.save_error = error;
-}
-
 pub fn observability_saved(
     state: &mut crate::state::ObservabilitySettingsState,
     error: Option<String>,
@@ -17,12 +10,5 @@ pub fn multimodal_saved(state: &mut crate::state::MultimodalSettingsState, error
 }
 
 pub fn hooks_saved(state: &mut crate::state::HooksSettingsState, error: Option<String>) {
-    state.save_error = error;
-}
-
-pub fn query_classification_saved(
-    state: &mut crate::state::QueryClassificationSettingsState,
-    error: Option<String>,
-) {
     state.save_error = error;
 }

@@ -14,8 +14,6 @@ futures-util = "0.3.32"
 serde_json = "1"
 model-types = { path = "../model-types" }
 config-provider = { path = "../config-provider" }
-config-reliability = { path = "../config-reliability" }
-config-routing = { path = "../config-routing" }
 reqwest = { version = "0.13", default-features = false }
 tokio = { version = "1", features = ["sync"] }
 tokio-stream = { version = "0.1.18", features = ["sync"] }

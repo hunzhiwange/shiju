@@ -166,9 +166,11 @@ pub fn run<H: RunnerHost>(
         req.options["delegate_allowed_skills"] = json!(skills);
         req.options["delegate_default_allowed_skills"] = json!(skills);
     }
-    let (provider_retries, provider_backoff_ms) = request_provider_retry_policy::<H>(&req);
-    let mut initial_budget =
-        crate::recovery::RetryBudget::new(if employee { 0 } else { provider_retries }, provider_backoff_ms);
+    let mut initial_budget = if employee {
+        crate::recovery::RetryBudget::new(0, 0)
+    } else {
+        crate::recovery::RetryBudget::default()
+    };
     let selected_model =
         match initial_budget.run(is_acp, req.abort_token.as_ref(), &mut on_event, |_| {
             resolve_request_model::<H>(&req)
@@ -699,16 +701,13 @@ pub fn run<H: RunnerHost>(
                 .with_tool_exposure_snapshot(exposed_tools.iter().cloned()),
         );
 
-        let (provider_retries, provider_backoff_ms) = request_provider_retry_policy::<H>(&req);
         tracing::debug!(
             target: "vw_agent",
             session_id = %req.session,
             step_index = step_index.saturating_add(1),
-            provider_retries,
-            provider_backoff_ms,
             is_acp,
             max_iterations = turn_policy.max_iterations,
-            "session processor selected retry budget"
+            "session processor starting model step"
         );
         step_index = step_index.saturating_add(1);
 
@@ -793,7 +792,6 @@ pub fn run<H: RunnerHost>(
                 history,
                 user_index,
                 &selected_model.model,
-                &req.reliability,
                 on_event,
                 req.abort_token.as_ref(),
                 &model_limit,
@@ -893,9 +891,7 @@ pub fn run<H: RunnerHost>(
         }
 
         let provider_options = provider_request_options(&req.options);
-        let mut retry_budget = initial_budget.take().unwrap_or_else(|| {
-            crate::recovery::RetryBudget::new(provider_retries, provider_backoff_ms)
-        });
+        let mut retry_budget = initial_budget.take().unwrap_or_default();
         let step_out = match tool_context::context::scope_tool_use_context_sync::<H::CtxHost, _>(
             ctx.tool_use_context().clone(),
             || {

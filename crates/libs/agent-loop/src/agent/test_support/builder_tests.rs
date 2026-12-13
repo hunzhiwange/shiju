@@ -1,12 +1,10 @@
 use crate::agent::builder::AgentBuilder;
-use crate::memory_loader::MemoryLoader;
 use crate::prompt::SystemPromptBuilder;
 use agent_approval::ApprovalManager;
 use agent_config::runtime::{
     AutonomyConfig, MultimodalConfig,
     SkillsPromptInjectionMode,
 };
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::Provider;
 use agent_security::SecurityPolicy;
@@ -58,25 +56,10 @@ impl Tool for TestTool {
     }
 }
 
-struct TestMemoryLoader;
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl MemoryLoader for TestMemoryLoader {
-    async fn load_context(
-        &self,
-        _memory: &dyn agent_memory::Memory,
-        _user_message: &str,
-    ) -> anyhow::Result<String> {
-        Ok("loaded".into())
-    }
-}
-
 fn required_builder<H: crate::agent::AgentHost>() -> AgentBuilder<H> {
     AgentBuilder::<H>::new()
         .tools(vec![Box::new(TestTool { name: "first_tool" })])
         .provider(Box::new(TestProvider))
-        .memory(Arc::new(NoneMemory::new()))
         .observer(Arc::new(NoopObserver))
 }
 
@@ -84,7 +67,6 @@ fn required_builder_with_tools<H: crate::agent::AgentHost>(tools: Vec<Box<dyn To
     AgentBuilder::<H>::new()
         .tools(tools)
         .provider(Box::new(TestProvider))
-        .memory(Arc::new(NoneMemory::new()))
         .observer(Arc::new(NoopObserver))
 }
 
@@ -100,7 +82,6 @@ pub fn build_reports_first_missing_required_dependency<H: crate::agent::AgentHos
 pub fn build_reports_missing_provider_after_tools_are_present<H: crate::agent::AgentHost>() {
     let error = match AgentBuilder::<H>::new()
         .tools(Vec::new())
-        .memory(Arc::new(NoneMemory::new()))
         .observer(Arc::new(NoopObserver))
         .build()
     {
@@ -111,25 +92,10 @@ pub fn build_reports_missing_provider_after_tools_are_present<H: crate::agent::A
     assert!(error.to_string().contains("provider is required"));
 }
 
-pub fn build_reports_missing_memory_after_provider_is_present<H: crate::agent::AgentHost>() {
+pub fn build_reports_missing_observer_after_provider_is_present<H: crate::agent::AgentHost>() {
     let error = match AgentBuilder::<H>::new()
         .tools(Vec::new())
         .provider(Box::new(TestProvider))
-        .observer(Arc::new(NoopObserver))
-        .build()
-    {
-        Ok(_) => panic!("builder should reject a missing memory"),
-        Err(error) => error,
-    };
-
-    assert!(error.to_string().contains("memory is required"));
-}
-
-pub fn build_reports_missing_observer_after_memory_is_present<H: crate::agent::AgentHost>() {
-    let error = match AgentBuilder::<H>::new()
-        .tools(Vec::new())
-        .provider(Box::new(TestProvider))
-        .memory(Arc::new(NoneMemory::new()))
         .build()
     {
         Ok(_) => panic!("builder should reject a missing observer"),
@@ -145,7 +111,6 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert_eq!(agent.tools.len(), 1);
     assert_eq!(agent._tool_specs.len(), 1);
     assert_eq!(agent._tool_specs[0].id, "first_tool");
-    assert_eq!(agent.memory.name(), "none");
     assert_eq!(agent.observer.name(), "noop");
     assert_eq!(agent.config.max_iterations, 50_000);
     assert_eq!(agent.config.max_history_messages, 1_000);
@@ -156,7 +121,6 @@ pub fn build_fills_defaults_when_optional_fields_are_absent<H: crate::agent::Age
     assert!(agent.security.is_none());
     assert!(agent.approval.is_none());
     assert_eq!(agent.skills_prompt_mode, SkillsPromptInjectionMode::Compact);
-    assert!(!agent.auto_save);
     assert!(agent.history.is_empty());
     assert!(agent.skills.is_empty());
     assert_eq!(agent.multimodal_config.max_images, 100);
@@ -204,14 +168,12 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
         .security(Arc::new(SecurityPolicy::default()))
         .prompt_builder(SystemPromptBuilder::with_defaults())
         .approval(ApprovalManager::from_config(&AutonomyConfig::default()))
-        .memory_loader(Box::new(TestMemoryLoader))
         .config(config)
         .model_name("test-model".into())
         .temperature(0.25)
         .workspace_dir(PathBuf::from("/tmp/testcov-0075"))
         .skills(vec![skill])
         .skills_prompt_mode(SkillsPromptInjectionMode::Compact)
-        .auto_save(true)
         .multimodal_config(multimodal_config)
         .timezone(runtime_time::zones::NEW_YORK)
         .build()
@@ -226,17 +188,8 @@ pub fn build_uses_configured_optional_fields<H: crate::agent::AgentHost>() {
     assert_eq!(agent.skills.len(), 1);
     assert_eq!(agent.skills[0].name, "test-skill");
     assert_eq!(agent.skills_prompt_mode, SkillsPromptInjectionMode::Compact);
-    assert!(agent.auto_save);
     assert_eq!(agent.multimodal_config.max_images, 2);
     assert_eq!(agent.multimodal_config.max_image_size_mb, 3);
     assert!(agent.multimodal_config.allow_remote_fetch);
     assert_eq!(agent.timezone, runtime_time::zones::NEW_YORK);
-}
-
-pub async fn build_uses_configured_memory_loader<H: crate::agent::AgentHost>() {
-    let agent = required_builder::<H>().memory_loader(Box::new(TestMemoryLoader)).build().unwrap();
-
-    let loaded = agent.memory_loader.load_context(agent.memory.as_ref(), "message").await.unwrap();
-
-    assert_eq!(loaded, "loaded");
 }

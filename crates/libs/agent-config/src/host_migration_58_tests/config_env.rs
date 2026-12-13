@@ -38,9 +38,6 @@ const CONFIG_ENV_KEYS: &[&str] = &[
     "WEB_SEARCH_MAX_RESULTS",
     "VIBEWINDOW_WEB_SEARCH_TIMEOUT_SECS",
     "WEB_SEARCH_TIMEOUT_SECS",
-    "VIBEWINDOW_STORAGE_PROVIDER",
-    "VIBEWINDOW_STORAGE_DB_URL",
-    "VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS",
     "VIBEWINDOW_PROXY_ENABLED",
     "VIBEWINDOW_HTTP_PROXY",
     "HTTP_PROXY",
@@ -229,14 +226,11 @@ fn legacy_provider_replaces_builtin_shiju_default() {
 }
 
 #[test]
-fn valid_workspace_skills_and_storage_values_are_normalized() {
+fn valid_workspace_and_skills_values_are_normalized() {
     let env = ConfigEnvGuard::new();
     for (key, value) in [
         ("VIBEWINDOW_WORKSPACE", "/tmp/vibewindow-config-env"),
         ("VIBEWINDOW_SKILLS_PROMPT_MODE", " FULL "),
-        ("VIBEWINDOW_STORAGE_PROVIDER", " postgres "),
-        ("VIBEWINDOW_STORAGE_DB_URL", " postgres://db.example/vw "),
-        ("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS", "9"),
     ] {
         env.set(key, value);
     }
@@ -246,9 +240,6 @@ fn valid_workspace_skills_and_storage_values_are_normalized() {
 
     assert_eq!(config.workspace_dir, Path::new("/tmp/vibewindow-config-env").join("workspace"));
     assert_eq!(config.skills.prompt_injection_mode, SkillsPromptInjectionMode::Full);
-    assert_eq!(config.storage.provider.config.provider, "postgres");
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some("postgres://db.example/vw"));
-    assert_eq!(config.storage.provider.config.connect_timeout_secs, Some(9));
 }
 
 #[test]
@@ -290,9 +281,6 @@ fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
         ("VIBEWINDOW_BRAVE_API_KEY", "  "),
         ("VIBEWINDOW_WEB_SEARCH_MAX_RESULTS", "0"),
         ("VIBEWINDOW_WEB_SEARCH_TIMEOUT_SECS", "0"),
-        ("VIBEWINDOW_STORAGE_PROVIDER", "  "),
-        ("VIBEWINDOW_STORAGE_DB_URL", "  "),
-        ("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS", "0"),
     ] {
         env.set(key, value);
     }
@@ -311,9 +299,6 @@ fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
     config.web_search.brave_api_key = Some("configured-brave-key".to_string());
     config.web_search.max_results = 6;
     config.web_search.timeout_secs = 8;
-    config.storage.provider.config.provider = "sqlite".to_string();
-    config.storage.provider.config.db_url = Some("sqlite://configured".to_string());
-    config.storage.provider.config.connect_timeout_secs = Some(5);
     apply_env_overrides(&mut config);
 
     assert_eq!(config.api_key.as_deref(), Some("configured-key"));
@@ -329,9 +314,6 @@ fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
     assert_eq!(config.web_search.brave_api_key.as_deref(), Some("configured-brave-key"));
     assert_eq!(config.web_search.max_results, 6);
     assert_eq!(config.web_search.timeout_secs, 8);
-    assert_eq!(config.storage.provider.config.provider, "sqlite");
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some("sqlite://configured"));
-    assert_eq!(config.storage.provider.config.connect_timeout_secs, Some(5));
 }
 
 #[test]
@@ -342,7 +324,6 @@ fn numeric_overrides_accept_inclusive_boundaries() {
         ("VIBEWINDOW_TEMPERATURE", "0"),
         ("VIBEWINDOW_WEB_SEARCH_MAX_RESULTS", "1"),
         ("VIBEWINDOW_WEB_SEARCH_TIMEOUT_SECS", "1"),
-        ("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS", "1"),
     ] {
         env.set(key, value);
     }
@@ -353,7 +334,6 @@ fn numeric_overrides_accept_inclusive_boundaries() {
     assert_eq!(lower.default_temperature, 0.0);
     assert_eq!(lower.web_search.max_results, 1);
     assert_eq!(lower.web_search.timeout_secs, 1);
-    assert_eq!(lower.storage.provider.config.connect_timeout_secs, Some(1));
 
     for (key, value) in [
         ("VIBEWINDOW_GATEWAY_PORT", "65535"),

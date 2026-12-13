@@ -61,7 +61,7 @@ fn resolve_retrieval_scope_classifies_modes_and_rejects_missing_dataset() {
             .collect::<Vec<_>>(),
         vec![(full_text_id, 7), (hybrid_id, 13)]
     );
-    assert_eq!(scope.vector_dataset_ids, vec![vector_id, hybrid_id]);
+    assert_eq!(scope.vector_datasets[&None], vec![vector_id, hybrid_id]);
     assert_eq!(scope.rerank_dataset_ids, vec![vector_id]);
 
     let missing_id = "00000000-0000-4000-8000-000000000099".to_string();

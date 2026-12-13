@@ -195,8 +195,6 @@ mod tests {
     }
 
     mod e2e_helpers {
-        use crate::app::agent::config::MemoryConfig;
-        use crate::app::agent::memory::{self, Memory};
         use crate::app::agent::observability::{NoopObserver, Observer};
         use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
         use std::sync::{Arc, Mutex};
@@ -250,11 +248,6 @@ mod tests {
             }
         }
 
-        pub fn make_memory() -> Arc<dyn Memory> {
-            let cfg = MemoryConfig { backend: "none".into(), ..MemoryConfig::default() };
-            Arc::from(memory::create_memory(&cfg, &std::env::temp_dir(), None).unwrap())
-        }
-
         pub fn make_observer() -> Arc<dyn Observer> {
             Arc::from(NoopObserver {})
         }
@@ -304,7 +297,6 @@ mod tests {
         let mut agent = Agent::builder()
             .provider(Box::new(provider) as Box<dyn Provider>)
             .tools(vec![file_read_tool])
-            .memory(make_memory())
             .observer(make_observer())
             .workspace_dir(workspace.clone())
             .build()
@@ -386,7 +378,6 @@ mod tests {
         let mut agent = Agent::builder()
             .provider(Box::new(provider) as Box<dyn Provider>)
             .tools(vec![file_read_tool])
-            .memory(make_memory())
             .observer(make_observer())
             .workspace_dir(workspace.clone())
             .build()
@@ -455,7 +446,6 @@ mod tests {
         let mut agent = Agent::builder()
             .provider(provider)
             .tools(vec![file_read_tool])
-            .memory(make_memory())
             .observer(make_observer())
             .workspace_dir(workspace.clone())
             .model_name("gpt-5.3-codex".to_string())

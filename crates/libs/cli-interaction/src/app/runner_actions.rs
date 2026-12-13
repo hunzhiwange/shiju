@@ -2,7 +2,6 @@
 use super::{
     ActiveRunner,
     CronMutation,
-    MemoryMutation,
     PathBuf,
     PendingPermissionReplyDto,
     PermissionDecision,
@@ -29,7 +28,6 @@ use super::{
 use super::{
     ActiveRunner,
     CronMutation,
-    MemoryMutation,
     PathBuf,
     PendingPermissionReplyDto,
     PermissionDecision,
@@ -320,13 +318,6 @@ impl ActiveRunner {
             }
             UiConfirmIntent::HookMutation { plugin_id, hook_hash, trusted } => {
                 self.start_hook_mutation(app, plugin_id.as_str(), hook_hash.as_str(), trusted)
-            }
-            UiConfirmIntent::MemoryStore { key, content } => {
-                self.start_memory_mutation(app, MemoryMutation::Store { key, content })
-            }
-            UiConfirmIntent::MemoryDelete { key } => {
-                self.require_memory_key(app, key.as_str())?;
-                self.start_memory_mutation(app, MemoryMutation::Delete { key })
             }
             UiConfirmIntent::TaskControl { id, action } => {
                 app.control_owned_task(id.as_str(), action)

@@ -36,7 +36,6 @@ pub(crate) mod agent {
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) use crate::integrations;
 
-    pub use crate::memory;
     pub(crate) use crate::multimodal;
     pub use crate::observability;
     #[cfg(any(test, target_arch = "wasm32"))]

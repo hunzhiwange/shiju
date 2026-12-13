@@ -54,8 +54,6 @@ pub struct ModelDetailModalState {
 pub enum ModelConfigTab {
     #[default]
     Models,
-    ModelRoutes,
-    QueryClassification,
     Multimodal,
 }
 
@@ -85,14 +83,6 @@ pub struct ModelSettingsState {
     pub default_model: Option<String>,
     pub save_error: Option<desktop_i18n::settings_models::messages::Feedback>,
     pub detail_modal: Option<ModelDetailModalState>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ModelRoute {
-    pub pattern: String,
-    pub provider: String,
-    pub model: String,
-    pub priority_input: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -133,11 +123,4 @@ pub struct CustomProviderModelModalState {
     pub output_modalities: Option<Vec<String>>,
     pub inherited_capabilities: Option<ModelCapabilityDefaults>,
     pub original_model_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ModelRoutesSettingsState {
-    pub persistence: crate::routing_persistence::RoutingPersistence,
-    pub routes: Vec<ModelRoute>,
-    pub save_error: Option<desktop_i18n::settings_models::messages::Feedback>,
 }

@@ -1,11 +1,3 @@
-pub fn webhook_memory_key() -> String {
-    format!("webhook_msg_{}", uuid::Uuid::new_v4())
-}
-
-pub fn qq_memory_key(msg: &channel_types::ChannelMessage) -> String {
-    format!("qq_{}_{}", msg.sender, msg.id)
-}
-
 pub fn hash_webhook_secret(value: &str) -> String {
     use sha2::{Digest, Sha256};
 

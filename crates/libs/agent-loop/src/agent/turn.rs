@@ -1,5 +1,4 @@
 use super::core::Agent;
-use agent_memory::MemoryCategory;
 use model_types::ChatMessage;
 use anyhow::Result;
 
@@ -44,13 +43,6 @@ impl<H: super::AgentHost> Agent<H> {
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl<H: super::AgentHost> crate::turn::TurnAgent for Agent<H> {
-    fn auto_save(&self) -> bool { self.auto_save }
-    async fn store_user_message(&self, message: &str) -> Result<()> {
-        self.memory.store("user_msg", message, MemoryCategory::Conversation, None).await
-    }
-    async fn load_memory_context(&self, message: &str) -> Result<String> {
-        self.memory_loader.load_context(self.memory.as_ref(), message).await
-    }
     fn configured_datetime(&self) -> String {
         agent_util::locale::configured_datetime(self.timezone)
     }

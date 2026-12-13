@@ -1,5 +1,5 @@
 use super::cli_commands::{
-    ChannelCommands, CronCommands, IntegrationCommands, MemoryCommands, MigrateCommands,
+    ChannelCommands, CronCommands, IntegrationCommands,
     ServiceCommands, SkillCommands,
 };
 
@@ -24,15 +24,7 @@ fn channel_add_preserves_type_and_json_config() {
 #[test]
 fn command_enums_are_cloneable_and_comparable() {
     assert_eq!(SkillCommands::List.clone(), SkillCommands::List);
-    assert_eq!(
-        MigrateCommands::Openclaw { source: None, dry_run: true }.clone(),
-        MigrateCommands::Openclaw { source: None, dry_run: true }
-    );
     assert_eq!(CronCommands::List.clone(), CronCommands::List);
-    assert_eq!(
-        MemoryCommands::List { category: None, session: None, limit: 50, offset: 0 }.clone(),
-        MemoryCommands::List { category: None, session: None, limit: 50, offset: 0 }
-    );
     assert_eq!(
         IntegrationCommands::List { category: None, status: None }.clone(),
         IntegrationCommands::List { category: None, status: None }

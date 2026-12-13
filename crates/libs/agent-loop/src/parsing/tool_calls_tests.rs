@@ -459,7 +459,7 @@ fn detect_tool_call_parse_issue_catches_tag_and_fence_aliases() {
         "```tool-call\ninvalid\n```",
         "```tool file_read\ninvalid\n```",
         "```tool shell\ninvalid\n```",
-        "```tool memory_store\ninvalid\n```",
+        "```tool cron_add\ninvalid\n```",
         "```tool custom\ninvalid\n```",
     ] {
         assert!(detect_tool_call_parse_issue(marker, &[]).is_some(), "{marker}");

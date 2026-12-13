@@ -55,18 +55,6 @@ impl std::fmt::Display for PreviewAutoSaveMode {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default, PartialEq)]
-pub struct ModelRoute {
-    #[serde(default)]
-    pub pattern: String,
-    #[serde(default)]
-    pub provider: String,
-    #[serde(default)]
-    pub model: String,
-    #[serde(default)]
-    pub priority: u32,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct TuiKeybindingOverrideConfig {

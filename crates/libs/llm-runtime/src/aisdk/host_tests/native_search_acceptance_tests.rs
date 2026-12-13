@@ -380,11 +380,6 @@ fn desktop_request(workspace: &std::path::Path) -> crate::session::processor::Re
         query: "inspect ledger".into(),
         root: Some(workspace.to_string_lossy().into()),
         model: Some("model-recovery/original".into()),
-        reliability: crate::config::ReliabilityConfig {
-            provider_retries: 0,
-            provider_backoff_ms: 0,
-            ..Default::default()
-        },
         options: json!({"allowed_tools":["tool_search", READ],"full_access":true}),
         approval: None,
         channel_name: None,

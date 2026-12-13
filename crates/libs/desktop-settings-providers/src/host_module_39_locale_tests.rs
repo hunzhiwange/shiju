@@ -62,28 +62,6 @@ fn desktop_i18n_settings_models_cached_details_translate_without_mutating_servic
 
 #[test]
 fn desktop_i18n_settings_models_validation_and_sync_keep_semantics_after_switch() {
-    use crate::app_init::state::EmbeddingRouteDraft;
-    let mut state = crate::app_init::state::EmbeddingRoutesSettingsState::default();
-    state.routes = vec![EmbeddingRouteDraft {
-        pattern: String::new(),
-        provider: "custom:原始/🚀".into(),
-        model: "model/原始".into(),
-        dimensions: "1024".into(),
-        api_key_input: "原始-secret".into(),
-    }];
-    let _ = crate::embedding_routes_update::update(
-        &mut state,
-        crate::embedding_view_message::EmbeddingRoutesMessage::Save,
-    );
-    for (locale, expected) in [
-        (DesktopLocale::SimplifiedChinese, "第 1 条路由的 pattern 不能为空"),
-        (DesktopLocale::TraditionalChinese, "第 1 條路由的 pattern 不能為空"),
-        (DesktopLocale::English, "Route 1 pattern must not be empty"),
-    ] {
-        assert_eq!(state.save_error.as_ref().unwrap().display(locale), expected);
-        assert_eq!(state.routes[0].provider, "custom:原始/🚀");
-        assert_eq!(state.routes[0].api_key_input, "原始-secret");
-    }
     let mut provider = crate::provider_state::ProviderSettingsState::default();
     let mut models = crate::state::ModelSettingsState::default();
     provider.loading = false;

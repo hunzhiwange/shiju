@@ -197,7 +197,7 @@ fn direct_batch_and_search_respect_readonly_delegation_and_native_denials() {
     use serde_json::json;
 
     let first = |turn: TurnToolExposure| {
-        let specs = ["tool_search", "batch", "glob", "grep", "memory_recall"]
+        let specs = ["tool_search", "batch", "glob", "grep", "cron_list"]
             .map(|id| crate::ToolSpec::new(id, id, json!({})));
         let mut ids = ToolDiscoverySession::new(turn.apply(specs.to_vec()))
             .exposed_specs()
@@ -222,7 +222,7 @@ fn direct_batch_and_search_respect_readonly_delegation_and_native_denials() {
     assert_eq!(first(TurnToolExposure::new(&review, "")), read_tools);
     let child = main.clone().for_child(
         "child".into(),
-        ["tool_search", "batch", "glob", "grep", "memory_recall"].map(String::from).to_vec(),
+        ["tool_search", "batch", "glob", "grep", "cron_list"].map(String::from).to_vec(),
     );
     assert_eq!(first(TurnToolExposure::new(&child, "")), read_tools);
 
@@ -242,7 +242,7 @@ fn direct_batch_and_search_respect_readonly_delegation_and_native_denials() {
     let denied = main.with_native_permission(std::sync::Arc::new(policy));
     assert_eq!(
         first(TurnToolExposure::new(&denied, "")),
-        ["glob", "grep", "memory_recall"]
+        ["glob", "grep", "cron_list"]
     );
 }
 

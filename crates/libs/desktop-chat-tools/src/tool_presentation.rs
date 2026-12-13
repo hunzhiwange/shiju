@@ -136,9 +136,6 @@ pub fn tool_verb(tool_name: &str) -> &'static str {
         "schedule" | "cron_add" | "cron_list" | "cron_run" | "cron_update" | "cron_remove" => {
             "调度"
         }
-        "memory_store" => "存储记忆",
-        "memory_recall" => "回忆记忆",
-        "memory_forget" => "遗忘记忆",
         "git_operations" | "git_diff" | "get_changed_files" => "Git Diff",
         "view_image" => "图片信息",
         "get_errors" => "诊断",

@@ -53,9 +53,8 @@ pub async fn run_channels_with_source(
         let next = {
             let (notification_tx, _notification_rx) = tokio::sync::mpsc::channel(1);
             for bot in super::channels_config::configured_cron_wecom(&config, host.tenant()) {
-                let (initial, max) = super::start::channel_listener_backoff_secs(&config);
                 listeners.handles.push(super::listener::spawn_supervised_listener(
-                    bot, notification_tx.clone(), initial, max,
+                    bot, notification_tx.clone(),
                 ));
             }
             let enabled =

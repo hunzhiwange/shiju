@@ -180,12 +180,10 @@ fn tab_icon(tab: SystemTab) -> Icon {
         SystemTab::Models => Icon::Hexagon,
         SystemTab::Agents => Icon::Robot,
         SystemTab::Channels => Icon::ChatTextFill,
-        SystemTab::Memory => Icon::Journals,
         SystemTab::Gateway => Icon::HddNetwork,
         SystemTab::WebSearch | SystemTab::HttpRequest | SystemTab::Browser => Icon::Globe,
         SystemTab::Proxy | SystemTab::Tunnel => Icon::Link45Deg,
         SystemTab::Security => Icon::ShieldLock,
-        SystemTab::Autonomy => Icon::Sliders,
         SystemTab::Hooks => Icon::GitBranch,
         SystemTab::Observability => Icon::Speedometer2,
     }

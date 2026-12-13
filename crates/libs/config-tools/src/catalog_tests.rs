@@ -71,7 +71,6 @@ fn optional_tools_default_enabled_without_becoming_required() {
         "http_request",
         "AgentTool",
         "create_thread",
-        "memory_store",
         "Browser",
         "Config",
         "image_asset_read",

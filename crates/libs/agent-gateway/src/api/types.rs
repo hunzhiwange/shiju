@@ -1,6 +1,5 @@
 use serde::Serialize;
 
-pub use gateway_memory::{MemoryQuery, MemoryStoreBody};
 
 pub use gateway_cron::requests::{CronAddBody, CronUpdateBody};
 

@@ -276,7 +276,6 @@ mod cases {
         assert!(prompt.contains("[exhausted] Failed step"));
         assert!(prompt.contains("some context"));
         assert!(prompt.contains("policy_denied"));
-        assert!(prompt.contains("memory_store"));
     }
 
     #[test]

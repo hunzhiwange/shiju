@@ -74,8 +74,6 @@ fn view_builds_default_disabled_docker_and_threshold_states() {
     app.security_settings.sandbox_enabled = false;
     app.security_settings.resources_memory_monitoring = false;
     app.security_settings.audit_enabled = false;
-    app.security_settings.syscall_anomaly_enabled = false;
-    app.security_settings.syscall_anomaly_strict_mode = true;
     keep_element(view(&app.inputs()));
 
     app.security_settings.sandbox_enabled = true;
@@ -87,24 +85,16 @@ fn view_builds_default_disabled_docker_and_threshold_states() {
     app.security_settings.audit_sign_events = true;
         vec!["example.com".to_string(), "api.internal".to_string()];
         vec!["payments".to_string(), "admin".to_string()];
-    app.security_settings.syscall_anomaly_alert_on_unknown_syscall = false;
-    app.security_settings.syscall_anomaly_max_denied_events_per_minute = 10_000;
-    app.security_settings.syscall_anomaly_max_total_events_per_minute = 100_000;
-    app.security_settings.syscall_anomaly_max_alerts_per_minute = 10_000;
-    app.security_settings.syscall_anomaly_alert_cooldown_secs = 3600;
-    app.security_settings.syscall_anomaly_log_path = "logs/syscall-anomalies.log".to_string();
-    app.security_settings.syscall_anomaly_baseline_syscalls =
-        vec!["read".to_string(), "write".to_string(), "openat".to_string()];
     keep_element(view(&app.inputs()));
 }
 
 #[test]
 fn security_save_error_banner_follows_tabs() {
     let mut app = test_app();
-    assert_eq!(view(&app.inputs()).as_widget().children().len(), 2);
+    assert_eq!(view(&app.inputs()).as_widget().children().len(), 3);
 
     app.security_settings.save_error = Some("security save failed".to_string());
-    assert_eq!(view(&app.inputs()).as_widget().children().len(), 3);
+    assert_eq!(view(&app.inputs()).as_widget().children().len(), 4);
 }
 
 #[test]
@@ -115,7 +105,6 @@ fn view_builds_each_security_tab_and_unicode_list_items() {
         SecuritySettingsTab::Bash,
         SecuritySettingsTab::SandboxAndResources,
         SecuritySettingsTab::Audit,
-        SecuritySettingsTab::Syscall,
     ] {
         app.security_settings.active_tab = tab;
         keep_element(view(&app.inputs()));
@@ -131,10 +120,10 @@ fn list_editor_builds_bounded_scrolling_saved_items() {
     let app = test_app();
     keep_element(list_editor(
         &app.inputs(),
-        SecurityListKind::SyscallAnomalyBaselineSyscalls,
-        "系统调用基线",
+        SecurityListKind::DockerWorkspaceRoots,
+        "允许的工作区根目录",
         "说明",
-        "例如 openat",
+        "例如 /workspace",
         &items,
         "",
         None,

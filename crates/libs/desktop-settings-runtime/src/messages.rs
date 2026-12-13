@@ -24,6 +24,9 @@ pub enum MultimodalMessage {
     OcrEnabledToggled(bool),
     ModelSupportsImagesToggled(bool),
     OcrModelChanged(String),
+    EmbeddingModelChanged(String),
+    EmbeddingModelSaved { request: u64, model: String, result: Result<(), String> },
+    EmbeddingModelsLoaded { request: u64, result: Result<Vec<String>, String> },
     MediaCatalogRefresh,
     MediaCatalogLoaded {
         request: u64,
@@ -41,33 +44,12 @@ pub enum MultimodalMessage {
     },
 }
 
-#[derive(Debug, Clone)]
-pub enum QueryClassificationMessage {
-    Refresh,
-    EnabledToggled(bool),
-    AddRule,
-    RemoveRule(usize),
-    PatternChanged(usize, String),
-    CategoryChanged(usize, String),
-    PriorityChanged(usize, String),
-}
 pub type HookCatalogLoaded = Result<Vec<gateway_desktop_settings::HookCatalogEntryDto>, String>;
 pub type HookAuditLoaded = Result<Vec<gateway_desktop_settings::HookAuditEntryDto>, String>;
 pub type HookMutationCompleted = Result<gateway_desktop_settings::HookMutationResponseDto, String>;
 #[derive(Debug, Clone)]
 pub enum SettingsMessage {
-ReliabilityProviderRetriesChanged(u32),
-ReliabilityProviderBackoffMsChanged(u64),
-ReliabilityChannelInitialBackoffSecsChanged(u64),
-ReliabilityChannelMaxBackoffSecsChanged(u64),
-ReliabilitySchedulerPollSecsChanged(u64),
-ReliabilitySchedulerRetriesChanged(u32),
-ReliabilitySave,
-ReliabilityHelpOpen,
-ReliabilityHelpClose,
 ObservabilityBackendChanged(String),
-ObservabilityOtelEndpointChanged(String),
-ObservabilityOtelServiceNameChanged(String),
 ObservabilityRuntimeTraceModeChanged(String),
 ObservabilityRuntimeTracePathChanged(String),
 ObservabilityRuntimeTraceMaxEntriesChanged(u32),
@@ -75,6 +57,4 @@ ObservabilityHelpOpen,
 ObservabilityHelpClose,
 Hooks(HooksMessage),
 Multimodal(MultimodalMessage),
-QueryClassification(QueryClassificationMessage),
-NavigateModelRoutes,
 }

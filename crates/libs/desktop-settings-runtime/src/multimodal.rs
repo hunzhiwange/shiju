@@ -80,7 +80,10 @@ pub fn update(state: &mut MultimodalSettingsState, message: SettingsMessage) -> 
         MultimodalMessage::OcrModelChanged(value) => {
             state.ocr_model = value;
         }
-        MultimodalMessage::MediaCatalogRefresh
+        MultimodalMessage::EmbeddingModelChanged(_)
+        | MultimodalMessage::EmbeddingModelSaved { .. }
+        | MultimodalMessage::EmbeddingModelsLoaded { .. }
+        | MultimodalMessage::MediaCatalogRefresh
         | MultimodalMessage::MediaCatalogLoaded { .. }
         | MultimodalMessage::MediaModelChanged { .. }
         | MultimodalMessage::MediaModelSaved { .. } => return None,

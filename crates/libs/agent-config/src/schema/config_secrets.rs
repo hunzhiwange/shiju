@@ -85,15 +85,6 @@ pub fn decrypt_config_secrets(config: &mut Config, vibewindow_dir: &Path) -> Res
         &mut config.web_search.brave_api_key,
         "config.web_search.brave_api_key",
     )?;
-    if decrypt_optional_secret(
-        &store,
-        &mut config.storage.provider.config.db_url,
-        "config.storage.provider.config.db_url",
-    )
-    .is_err()
-    {
-        tracing::warn!("Could not decrypt the memory database URL. Replace it in memory storage settings.");
-    }
     decrypt_vec_secrets(&store, &mut config.gateway.paired_tokens, "config.gateway.paired_tokens")?;
     for route in &mut config.embedding_routes {
         decrypt_optional_secret(&store, &mut route.api_key, "config.embedding_routes.*.api_key")?;
@@ -135,11 +126,6 @@ pub fn encrypt_config_secrets(config_to_save: &mut Config) -> Result<()> {
         "config.web_search.brave_api_key",
     )?;
 
-    encrypt_optional_secret(
-        &store,
-        &mut config_to_save.storage.provider.config.db_url,
-        "config.storage.provider.config.db_url",
-    )?;
     encrypt_vec_secrets(
         &store,
         &mut config_to_save.gateway.paired_tokens,

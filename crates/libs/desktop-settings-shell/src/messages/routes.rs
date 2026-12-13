@@ -13,15 +13,10 @@ pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     AppProviders(AppProviders),
     TabSelected(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     General(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    EmbeddingRoutes(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     Hooks(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    Storage(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    ModelRoutes(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    QueryClassification(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     Browser(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     WebSearch(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     HttpRequest(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    Memory(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     Channels(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     Multimodal(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     Acp(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
@@ -53,9 +48,6 @@ pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     CronHistory(desktop_settings_cron::message::HistoryMessage),
     CronFullAccessConfirm(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
     SchedulerEnabledToggled(SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>),
-    ReliabilityProviderRetriesChanged(
-        SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>,
-    ),
     SecurityBashSecurityEnabledToggled(
         SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders>,
     ),
@@ -92,15 +84,10 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SystemHelpClose
         | SettingsMessage::ToggleSettingsSidebar ) => SettingsRoute::TabSelected(message),
             message @ SettingsMessage::General(_) => SettingsRoute::General(message),
-            message @ SettingsMessage::EmbeddingRoutes(_) => SettingsRoute::EmbeddingRoutes(message),
             message @ SettingsMessage::Hooks(_) => SettingsRoute::Hooks(message),
-            message @ SettingsMessage::Storage(_) => SettingsRoute::Storage(message),
-            message @ SettingsMessage::ModelRoutes(_) => SettingsRoute::ModelRoutes(message),
-            message @ SettingsMessage::QueryClassification(_) => SettingsRoute::QueryClassification(message),
             message @ SettingsMessage::Browser(_) => SettingsRoute::Browser(message),
             message @ SettingsMessage::WebSearch(_) => SettingsRoute::WebSearch(message),
             message @ SettingsMessage::HttpRequest(_) => SettingsRoute::HttpRequest(message),
-            message @ SettingsMessage::Memory(_) => SettingsRoute::Memory(message),
             message @ SettingsMessage::Channels(_) => SettingsRoute::Channels(message),
             message @ SettingsMessage::Multimodal(_) => SettingsRoute::Multimodal(message),
             message @ SettingsMessage::Acp(_) => SettingsRoute::Acp(message),
@@ -346,18 +333,11 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SchedulerSave
         | SettingsMessage::SchedulerHelpOpen
         | SettingsMessage::SchedulerHelpClose ) => SettingsRoute::SchedulerEnabledToggled(message),
-            message @ (SettingsMessage::ReliabilityProviderRetriesChanged(_)
-        | SettingsMessage::ReliabilityProviderBackoffMsChanged(_)
-        | SettingsMessage::ReliabilityChannelInitialBackoffSecsChanged(_)
-        | SettingsMessage::ReliabilityChannelMaxBackoffSecsChanged(_)
-        | SettingsMessage::ReliabilitySchedulerPollSecsChanged(_)
-        | SettingsMessage::ReliabilitySchedulerRetriesChanged(_)
-        | SettingsMessage::ReliabilitySave
-        | SettingsMessage::ReliabilityHelpOpen
-        | SettingsMessage::ReliabilityHelpClose ) => SettingsRoute::ReliabilityProviderRetriesChanged(message),
             message @ (SettingsMessage::SecurityBashSecurityEnabledToggled(_)
         | SettingsMessage::SecurityBashPolicyCheckToggled(_, _)
         | SettingsMessage::SecurityBashValidatorCheckToggled(_, _)
+        | SettingsMessage::SecurityPolicyExpanded(_)
+        | SettingsMessage::SecurityValidatorsExpanded(_)
         | SettingsMessage::SecurityTabSelected(_)
         | SettingsMessage::SecurityListDraftChanged(_, _)
         | SettingsMessage::SecurityListAdd(_)
@@ -378,14 +358,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SecurityAuditLogPathChanged(_)
         | SettingsMessage::SecurityAuditMaxSizeMbChanged(_)
         | SettingsMessage::SecurityAuditSignEventsToggled(_)
-        | SettingsMessage::SecuritySyscallAnomalyEnabledToggled(_)
-        | SettingsMessage::SecuritySyscallAnomalyStrictModeToggled(_)
-        | SettingsMessage::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(_)
-        | SettingsMessage::SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(_)
-        | SettingsMessage::SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(_)
-        | SettingsMessage::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(_)
-        | SettingsMessage::SecuritySyscallAnomalyAlertCooldownSecsChanged(_)
-        | SettingsMessage::SecuritySyscallAnomalyLogPathChanged(_)
         | SettingsMessage::SecuritySave
         | SettingsMessage::SecurityHelpOpen
         | SettingsMessage::SecurityHelpClose ) => SettingsRoute::SecurityBashSecurityEnabledToggled(message),
@@ -395,6 +367,8 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::AutonomyListDraftChanged(_, _)
         | SettingsMessage::AutonomyListAdd(_)
         | SettingsMessage::AutonomyListSuggestionsToggled(_)
+        | SettingsMessage::AutonomyToolQueryChanged(_)
+        | SettingsMessage::AutonomyToolApprovalChanged(_, _)
         | SettingsMessage::AutonomySuggestedItemAdded(_, _)
         | SettingsMessage::AutonomyListRemoveRequested(_, _)
         | SettingsMessage::AutonomyListRemoveConfirmed(_, _)
@@ -406,8 +380,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::AutonomyHelpOpen
         | SettingsMessage::AutonomyHelpClose ) => SettingsRoute::AutonomyTabSelected(message),
             message @ (SettingsMessage::ObservabilityBackendChanged(_)
-        | SettingsMessage::ObservabilityOtelEndpointChanged(_)
-        | SettingsMessage::ObservabilityOtelServiceNameChanged(_)
         | SettingsMessage::ObservabilityRuntimeTraceModeChanged(_)
         | SettingsMessage::ObservabilityRuntimeTracePathChanged(_)
         | SettingsMessage::ObservabilityRuntimeTraceMaxEntriesChanged(_)

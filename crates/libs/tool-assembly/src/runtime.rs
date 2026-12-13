@@ -5,7 +5,6 @@ use crate::tool_search::TOOL_SEARCH_ID;
 use crate::agents::{agent_tool_parallel_limit, enabled_delegate_agents};
 use agent_config::runtime_schema::Config;
 use agent_security::SecurityPolicy;
-use agent_memory::Memory;
 use agent_runtime::NativeRuntime;
 use runtime_types::RuntimeAdapter;
 use plugin_mcp::mcp_connections::McpSessionConnections;
@@ -181,23 +180,6 @@ pub fn execution_environment_for_config_inner<H: RuntimeHost>(
     });
     let security = security_for_tool_context(&config, &workspace_dir, base_context.as_ref());
     let runtime: Arc<dyn RuntimeAdapter> = Arc::new(NativeRuntime::new());
-    let mem_cfg = config.memory.clone();
-    let memory: Arc<dyn Memory> = Arc::from(
-        agent_memory::create_memory(&mem_cfg, &workspace_dir, None).unwrap_or_else(
-            |_| {
-                agent_memory::create_memory(
-                    &agent_config::runtime_schema::MemoryConfig {
-                        backend: "markdown".to_string(),
-                        ..Default::default()
-                    },
-                    &workspace_dir,
-                    None,
-                )
-                .expect("failed to create fallback memory")
-            },
-        ),
-    );
-
     let browser_config = config.browser.clone();
     let http_config = config.http_request.clone();
     let web_fetch_config = config.web_fetch.clone();
@@ -210,7 +192,6 @@ pub fn execution_environment_for_config_inner<H: RuntimeHost>(
         config.clone(),
         &security,
         runtime,
-        memory,
         &browser_config,
         &http_config,
         &web_fetch_config,

@@ -10,7 +10,6 @@ doctest = false
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 agent-config = { path = "../agent-config" }
 gateway-error = { path = "../gateway-error" }
-memory-types = { path = "../memory-types" }
 observer-types = { path = "../observer-types" }
 model-types = { path = "../model-types" }
 gateway-pairing = { path = "../gateway-pairing" }

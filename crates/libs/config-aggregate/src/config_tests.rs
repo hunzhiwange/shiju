@@ -30,7 +30,6 @@ fn config_defaults_promote_shiju_as_primary_provider() {
     );
     assert!(config.model_providers.is_empty());
     assert!(config.agents.is_empty());
-    assert!(config.model_routes.is_empty());
     assert!(config.embedding_routes.is_empty());
     assert!(config.acp.is_empty());
     assert!(config.mcp_servers.is_empty());
@@ -226,27 +225,6 @@ fn config_debug_impl_shows_channel_count() {
     let debug_str = format!("{:?}", config);
     assert!(debug_str.contains("cli_channel_enabled: true"));
     assert!(debug_str.contains("enabled_channels_count"));
-}
-
-#[test]
-fn config_debug_impl_shows_model_route_counts() {
-    let mut config = super::Config::default();
-    config.model_routes.push(super::ModelRouteConfig {
-        hint: "reasoning".into(),
-        provider: "openrouter".into(),
-        model: "claude-opus".into(),
-        max_tokens: None,
-        api_key: None,
-    });
-    config.model_routes.push(super::ModelRouteConfig {
-        hint: "fast".into(),
-        provider: "groq".into(),
-        model: "llama".into(),
-        max_tokens: None,
-        api_key: None,
-    });
-    let debug_str = format!("{:?}", config);
-    assert!(debug_str.contains("model_routes_count: 2"));
 }
 
 #[test]

@@ -23,10 +23,6 @@ pub fn build_runtime_tool_visibility_prompt(tools_registry: &[Box<dyn Tool>], ex
     )
 }
 
-pub use channel_support::prompt::should_skip_memory_context_entry;
-
-pub use channel_support::prompt::build_memory_context;
-
 pub fn build_system_prompt(
     workspace_dir: &std::path::Path,
     model_name: &str,

@@ -5,12 +5,6 @@ use serde::{Deserialize, Serialize};
 pub struct ObservabilityConfig {
     pub backend: String,
 
-    #[serde(default)]
-    pub otel_endpoint: Option<String>,
-
-    #[serde(default)]
-    pub otel_service_name: Option<String>,
-
     #[serde(default = "default_runtime_trace_mode")]
     pub runtime_trace_mode: String,
 
@@ -25,8 +19,6 @@ impl Default for ObservabilityConfig {
     fn default() -> Self {
         Self {
             backend: "none".into(),
-            otel_endpoint: None,
-            otel_service_name: None,
             runtime_trace_mode: default_runtime_trace_mode(),
             runtime_trace_path: default_runtime_trace_path(),
             runtime_trace_max_entries: default_runtime_trace_max_entries(),

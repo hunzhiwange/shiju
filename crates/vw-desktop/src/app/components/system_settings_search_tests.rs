@@ -1,6 +1,6 @@
 use super::system_settings_search::{SystemSettingsSearchTarget, catalog};
 use crate::app::App;
-use crate::app::state::{MemorySettingsTab, ModelConfigTab};
+use crate::app::state::ModelConfigTab;
 
 #[test]
 fn catalog_extracts_unique_navigable_child_tabs_and_scoped_keywords() {
@@ -35,9 +35,21 @@ fn catalog_extracts_unique_navigable_child_tabs_and_scoped_keywords() {
         SystemSettingsSearchTarget::Channels(_),
         if cfg!(target_arch = "wasm32") { 7 } else { 8 }
     );
-    assert_target_count!(SystemSettingsSearchTarget::Memory(_), 5);
-    assert_target_count!(SystemSettingsSearchTarget::Autonomy(_), 2);
-    assert_target_count!(SystemSettingsSearchTarget::Security(_), 6);
+    assert_target_count!(SystemSettingsSearchTarget::Autonomy(_), 1);
+    assert_target_count!(SystemSettingsSearchTarget::Security(_), 3);
+    let permissions = entries.iter().find(|entry| entry.matches("执行权限")).unwrap();
+    assert_eq!(
+        permissions.target,
+        SystemSettingsSearchTarget::Autonomy(crate::app::state::AutonomySettingsTab::Permissions)
+    );
+    assert_eq!(permissions.target.page(), super::system_settings::SystemTab::Security);
+    assert_eq!(permissions.original_parent_label, Some("安全配置"));
+    use crate::app::state::SecuritySettingsTab;
+    for (query, tab) in [("审计日志", SecuritySettingsTab::Audit), ("重定向", SecuritySettingsTab::Bash)] {
+        assert!(entries.iter().any(|entry|
+            entry.target == SystemSettingsSearchTarget::Security(tab) && entry.matches(query)
+        ));
+    }
     assert_target_count!(SystemSettingsSearchTarget::Gateway(_), 2);
     assert_target_count!(SystemSettingsSearchTarget::Network(_), 5);
     assert_target_count!(SystemSettingsSearchTarget::AgentMcp(_), 4);
@@ -56,13 +68,6 @@ fn catalog_extracts_unique_navigable_child_tabs_and_scoped_keywords() {
             .collect::<Vec<_>>(),
         vec![SystemSettingsSearchTarget::AgentMcp(crate::app::state::McpSettingsTab::Servers)]
     );
-
-    let postgres_matches = child_entries
-        .iter()
-        .filter(|entry| entry.matches("postgresql"))
-        .map(|entry| entry.target)
-        .collect::<Vec<_>>();
-    assert_eq!(postgres_matches, vec![SystemSettingsSearchTarget::Memory(MemorySettingsTab::Storage)]);
 
     #[cfg(target_arch = "wasm32")]
     assert!(!child_entries.iter().any(|entry| {

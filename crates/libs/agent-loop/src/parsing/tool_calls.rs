@@ -396,7 +396,6 @@ pub fn detect_tool_call_parse_issue(
         || trimmed.contains("```tool file_")
         || trimmed.contains("```tool shell")
         || trimmed.contains("```tool web_")
-        || trimmed.contains("```tool memory_")
         || trimmed.contains("```tool ")
         || trimmed.contains("\"tool_calls\"")
         || (trimmed.contains("\"name\"") && trimmed.contains("\"arguments\""))

@@ -1,6 +1,4 @@
 use crate::agent::Agent;
-use crate::memory_loader::MemoryLoader;
-use agent_memory::{Memory, MemoryCategory, MemoryEntry, NoneMemory};
 use agent_observability::{NoopObserver, Observer};
 use model_types::ProviderCapabilities;
 use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider, ToolCall};
@@ -15,7 +13,6 @@ use config_agent::AgentDefinitionConfig;
 #[derive(Default)]
 struct ProviderState {
     responses: Vec<Result<ChatResponse, String>>,
-    seen_models: Vec<String>,
     seen_messages: Vec<Vec<ChatMessage>>,
 }
 
@@ -29,7 +26,6 @@ impl ProviderHandle {
         Self {
             state: Arc::new(Mutex::new(ProviderState {
                 responses,
-                seen_models: Vec::new(),
                 seen_messages: Vec::new(),
             })),
         }
@@ -41,10 +37,6 @@ impl ProviderHandle {
 
     pub fn native_provider(&self) -> Box<dyn Provider> {
         Box::new(RecordingProvider { state: self.state.clone(), native_tools: true })
-    }
-
-    fn seen_models(&self) -> Vec<String> {
-        self.state.lock().seen_models.clone()
     }
 
     pub fn seen_messages(&self) -> Vec<Vec<ChatMessage>> {
@@ -81,11 +73,10 @@ impl Provider for RecordingProvider {
     async fn chat(
         &self,
         request: ChatRequest<'_>,
-        model: &str,
+        _model: &str,
         _temperature: f64,
     ) -> Result<ChatResponse> {
         let mut state = self.state.lock();
-        state.seen_models.push(model.to_string());
         state.seen_messages.push(request.messages.to_vec());
 
         if state.responses.is_empty() {
@@ -96,87 +87,6 @@ impl Provider for RecordingProvider {
             Ok(response) => Ok(response),
             Err(message) => Err(anyhow!(message)),
         }
-    }
-}
-
-#[derive(Default)]
-struct RecordingMemory {
-    #[expect(clippy::type_complexity, reason = "Record the complete memory call for assertions")]
-    stores: Mutex<Vec<(String, String, MemoryCategory, Option<String>)>>,
-}
-
-impl RecordingMemory {
-    fn stored_entries(&self) -> Vec<(String, String, MemoryCategory, Option<String>)> {
-        self.stores.lock().clone()
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Memory for RecordingMemory {
-    fn name(&self) -> &str {
-        "recording"
-    }
-
-    async fn store(
-        &self,
-        key: &str,
-        content: &str,
-        category: MemoryCategory,
-        session_id: Option<&str>,
-    ) -> Result<()> {
-        self.stores.lock().push((
-            key.to_string(),
-            content.to_string(),
-            category,
-            session_id.map(ToString::to_string),
-        ));
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn get(&self, _key: &str) -> Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> Result<usize> {
-        Ok(self.stores.lock().len())
-    }
-
-    async fn health_check(&self) -> bool {
-        true
-    }
-}
-
-struct StaticMemoryLoader {
-    result: Result<String, String>,
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl MemoryLoader for StaticMemoryLoader {
-    async fn load_context(&self, _memory: &dyn Memory, _user_message: &str) -> Result<String> {
-        self.result.clone().map_err(|message| anyhow!(message))
     }
 }
 
@@ -228,8 +138,6 @@ fn tool_response() -> ChatResponse {
 
 fn build_agent<H: crate::agent::AgentHost>(
     provider: Box<dyn Provider>,
-    memory: Arc<dyn Memory>,
-    memory_loader: Box<dyn MemoryLoader>,
     config: AgentDefinitionConfig,
 ) -> Agent<H> {
     let observer: Arc<dyn Observer> = Arc::new(NoopObserver);
@@ -237,9 +145,7 @@ fn build_agent<H: crate::agent::AgentHost>(
     Agent::<H>::builder()
         .provider(provider)
         .tools(vec![Box::new(EchoTool)])
-        .memory(memory)
         .observer(observer)
-        .memory_loader(memory_loader)
         .config(config)
         .model_name("base-model".to_string())
         .workspace_dir(PathBuf::from("/tmp"))
@@ -247,11 +153,9 @@ fn build_agent<H: crate::agent::AgentHost>(
         .expect("agent should build with required dependencies")
 }
 
-fn default_agent<H: crate::agent::AgentHost>(provider: Box<dyn Provider>, memory_loader: Box<dyn MemoryLoader>) -> Agent<H> {
+fn default_agent<H: crate::agent::AgentHost>(provider: Box<dyn Provider>) -> Agent<H> {
     build_agent::<H>(
         provider,
-        Arc::new(NoneMemory::new()),
-        memory_loader,
         AgentDefinitionConfig::default(),
     )
 }
@@ -281,9 +185,6 @@ pub async fn turn_uses_ephemeral_system_reminder_and_enriches_user_message<H: cr
     let provider = ProviderHandle::with_responses(vec![Ok(text_response("hello"))]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader {
-            result: Ok("[Memory context]\n- tone: concise\n\n".to_string()),
-        }),
     );
 
     let response = agent.turn("hi").await.expect("turn should succeed");
@@ -294,7 +195,6 @@ pub async fn turn_uses_ephemeral_system_reminder_and_enriches_user_message<H: cr
 
     let requests = provider.seen_messages();
     let user = final_user_message(&requests[0]);
-    assert!(user.content.contains("[Memory context]\n- tone: concise"));
     assert!(user.content.contains("] hi"));
 }
 
@@ -305,7 +205,6 @@ pub async fn agent_and_query_engine_use_ephemeral_agent_context_each_turn<H: cra
     ]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
 
     agent.turn("one").await.expect("first turn should succeed");
@@ -328,7 +227,6 @@ pub async fn agent_and_query_engine_use_ephemeral_stream_context_each_turn<H: cr
     ]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
     let (on_delta, _receiver) = tokio::sync::mpsc::channel(128);
 
@@ -348,7 +246,6 @@ pub async fn turn_timestamp_uses_configured_timezone<H: crate::agent::AgentHost>
     let provider = ProviderHandle::with_responses(vec![Ok(text_response("hello"))]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
     agent.fixture_timezone(runtime_time::zones::UTC);
 
@@ -360,53 +257,11 @@ pub async fn turn_timestamp_uses_configured_timezone<H: crate::agent::AgentHost>
     assert!(user.content.ends_with("] hi"));
 }
 
-pub async fn turn_skips_memory_context_when_loader_fails<H: crate::agent::AgentHost>() {
-    let provider = ProviderHandle::with_responses(vec![Ok(text_response("plain"))]);
-    let mut agent = default_agent::<H>(
-        provider.provider(),
-        Box::new(StaticMemoryLoader { result: Err("recall failed".to_string()) }),
-    );
-
-    let response = agent.turn("hi").await.expect("turn should keep going without memory");
-
-    assert_eq!(response, "plain");
-    let requests = provider.seen_messages();
-    let user = final_user_message(&requests[0]);
-    assert!(!user.content.contains("[Memory context]"));
-    assert!(user.content.contains("] hi"));
-}
-
-pub async fn turn_auto_save_records_user_message_without_blocking_response<H: crate::agent::AgentHost>() {
-    let provider = ProviderHandle::with_responses(vec![Ok(text_response("saved"))]);
-    let memory = Arc::new(RecordingMemory::default());
-    let mut agent = build_agent::<H>(
-        provider.provider(),
-        memory.clone(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
-        AgentDefinitionConfig::default(),
-    );
-    agent.fixture_auto_save(true);
-
-    let response = agent.turn("remember me").await.expect("turn should succeed");
-
-    assert_eq!(response, "saved");
-    assert_eq!(
-        memory.stored_entries(),
-        vec![(
-            "user_msg".to_string(),
-            "remember me".to_string(),
-            MemoryCategory::Conversation,
-            None
-        )]
-    );
-}
-
 pub async fn turn_executes_tool_calls_and_returns_final_response<H: crate::agent::AgentHost>() {
     let provider =
         ProviderHandle::with_responses(vec![Ok(tool_response()), Ok(text_response("done"))]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
 
     let response = agent.turn("use a tool").await.expect("tool loop should finish");
@@ -420,7 +275,6 @@ pub async fn turn_propagates_provider_error<H: crate::agent::AgentHost>() {
     let provider = ProviderHandle::with_responses(vec![Err("provider failed".to_string())]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
 
     let error = agent.turn("hi").await.expect_err("provider error should propagate");
@@ -436,8 +290,6 @@ pub async fn turn_trims_history_after_success<H: crate::agent::AgentHost>() {
     };
     let mut agent = build_agent::<H>(
         provider.provider(),
-        Arc::new(NoneMemory::new()),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
         config,
     );
 
@@ -456,7 +308,6 @@ pub async fn turn_with_stream_sends_progress_and_final_response<H: crate::agent:
     let provider = ProviderHandle::with_responses(vec![Ok(text_response("streamed answer"))]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
     let (tx, rx) = tokio::sync::mpsc::channel(8);
 
@@ -474,7 +325,6 @@ pub async fn turn_with_stream_timestamp_uses_configured_timezone<H: crate::agent
     let provider = ProviderHandle::with_responses(vec![Ok(text_response("streamed answer"))]);
     let mut agent = default_agent::<H>(
         provider.provider(),
-        Box::new(StaticMemoryLoader { result: Ok(String::new()) }),
     );
     agent.fixture_timezone(runtime_time::zones::UTC);
     let (tx, _rx) = tokio::sync::mpsc::channel(8);
@@ -485,36 +335,4 @@ pub async fn turn_with_stream_timestamp_uses_configured_timezone<H: crate::agent
     let user = final_user_message(&requests[0]);
     assert!(user.content.contains("+00:00 (UTC)"));
     assert!(user.content.ends_with("] hi"));
-}
-
-pub async fn turn_with_stream_auto_saves_and_uses_memory_context<H: crate::agent::AgentHost>() {
-    let provider = ProviderHandle::with_responses(vec![Ok(text_response("streamed"))]);
-    let memory = Arc::new(RecordingMemory::default());
-    let mut agent = build_agent::<H>(
-        provider.provider(),
-        memory.clone(),
-        Box::new(StaticMemoryLoader { result: Ok("[Memory context]\n".to_string()) }),
-        AgentDefinitionConfig::default(),
-    );
-    agent.fixture_auto_save(true);
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
-
-    let response =
-        agent.turn_with_stream("stream memory", tx).await.expect("streaming turn should succeed");
-
-    assert_eq!(response, "streamed");
-    assert_eq!(
-        memory.stored_entries(),
-        vec![(
-            "user_msg".to_string(),
-            "stream memory".to_string(),
-            MemoryCategory::Conversation,
-            None
-        )]
-    );
-    let requests = provider.seen_messages();
-    let user = final_user_message(&requests[0]);
-    assert!(user.content.contains("[Memory context]"));
-    assert!(user.content.contains("] stream memory"));
-    assert!(!collect_chunks(rx).await.is_empty());
 }

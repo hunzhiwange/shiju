@@ -1,12 +1,10 @@
 use crate::agent::core::Agent;
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use tool_types::{Tool, ToolResult};
 use model_types::ProviderCapabilities;
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::sync::Arc;
 use config_agent::AgentDefinitionConfig;
 
@@ -79,7 +77,6 @@ fn build_agent_with_provider_and_tools<H: crate::agent::AgentHost>(
     Agent::<H>::builder()
         .tools(tools)
         .provider(provider)
-        .memory(Arc::new(NoneMemory::new()))
         .observer(Arc::new(NoopObserver))
         .build()
         .expect("core test agent should build")
@@ -195,9 +192,8 @@ pub fn build_system_prompt_omits_tool_protocol_for_native_provider<H: crate::age
     assert!(!prompt.contains("<tool>"));
 }
 
-pub fn from_config_builds_agent_with_none_memory_and_supported_provider<H: crate::agent::AgentHost>() {
+pub fn from_config_builds_agent_with_supported_provider<H: crate::agent::AgentHost>() {
     let mut config = agent_config::runtime::Config::default();
-    config.memory.backend = "none".to_string();
     config.default_provider = Some("openai".to_string());
     config.default_model = Some("testcov-0076-model".to_string());
     config.default_temperature = 0.25;
@@ -210,12 +206,10 @@ pub fn from_config_builds_agent_with_none_memory_and_supported_provider<H: crate
     assert_eq!(agent.model_name, "testcov-0076-model");
     assert_eq!(agent.temperature, 0.25);
     assert_eq!(agent.workspace_dir, config.workspace_dir);
-    assert_eq!(agent.memory.name(), "none");
 }
 
 pub fn from_config_rejects_unknown_provider<H: crate::agent::AgentHost>() {
     let mut config = agent_config::runtime::Config::default();
-    config.memory.backend = "none".to_string();
     config.default_provider = Some("testcov-0076-unknown-provider".to_string());
     config.workspace_dir =
         std::env::temp_dir().join(format!("vibe-window-testcov-0076-error-{}", std::process::id()));
@@ -230,7 +224,6 @@ pub fn from_config_rejects_unknown_provider<H: crate::agent::AgentHost>() {
 
 pub fn from_config_accepts_configured_custom_provider<H: crate::agent::AgentHost>() {
     let mut config = agent_config::runtime::Config::default();
-    config.memory.backend = "none".to_string();
     config.default_provider = Some("test-custom-provider".to_string());
     config.default_model = Some("test-custom-provider/model".to_string());
     config.providers.insert(

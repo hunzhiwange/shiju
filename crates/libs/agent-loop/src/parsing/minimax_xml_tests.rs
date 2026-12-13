@@ -21,7 +21,7 @@ after"#;
 fn parses_single_quoted_attributes_json_parameters_and_body_fallbacks() {
     let response = r#"
 before <minimax:tool_call>
-<invoke name='memory_store'>
+<invoke name='cron_add'>
   <parameter name='content'>{"topic":"rust","ok":true}</parameter>
   <parameter name="empty">   </parameter>
 </invoke>
@@ -37,7 +37,7 @@ before <minimax:tool_call>
     assert!(text.contains("after"));
     assert!(!text.contains("minimax:tool_call"));
     assert_eq!(calls.len(), 4);
-    assert_eq!(calls[0].name, "memory_store");
+    assert_eq!(calls[0].name, "cron_add");
     assert_eq!(calls[0].arguments["content"], serde_json::json!({"topic": "rust", "ok": true}));
     assert_eq!(calls[1].arguments, serde_json::json!({"path": "/tmp/a.txt", "content": "hello"}));
     assert_eq!(calls[2].arguments, serde_json::json!({"value": [1, 2, 3]}));

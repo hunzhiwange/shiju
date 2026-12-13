@@ -16,7 +16,7 @@ const MODEL_COMMANDS: &[(&str, &str, bool)] = &[
 ];
 
 const CONVERSATION_COMMANDS: &[(&str, &str, bool)] = &[
-    ("/new", "开启新对话并保存长期记忆", false),
+    ("/new", "开启新对话", false),
     ("/clear", "清空对话上下文", false),
 ];
 

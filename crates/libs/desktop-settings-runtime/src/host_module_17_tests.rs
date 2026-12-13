@@ -1,14 +1,13 @@
 use crate::{
     Message,
-    messages::{MultimodalMessage, QueryClassificationMessage, SettingsMessage},
+    messages::{MultimodalMessage, SettingsMessage},
     state::*,
 };
-use desktop_settings_providers::state::{ModelRoute, ModelSummary, ProviderModelsSummary};
+use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 use iced::advanced::renderer::{Headless, Style};
-use iced::advanced::widget::operation::{Operation, Scrollable};
 use iced::advanced::{Layout, clipboard, layout, widget::Tree};
 use iced::keyboard::{self, Key, key::Named};
-use iced::{Element, Event, Font, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
+use iced::{Element, Event, Font, Point, Rectangle, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 use config_ui::DesktopLocale;
@@ -16,8 +15,6 @@ use serde_json::json;
 
 const OCR_PICKER: &[usize] = &[3, 0, 4, 0, 1, 0, 0, 0];
 const REMOTE_FETCH: &[usize] = &[1, 0, 4, 0, 1, 0, 0];
-const CATEGORY_ROW: &[usize] = &[4, 0, 1, 0, 1, 0];
-const RULE_PRIORITY: &[usize] = &[4, 0, 1, 0, 2, 0];
 
 const FIRST_MODEL: &str = "fixture-a/vision";
 const SECOND_MODEL: &str = "fixture-b/vision";
@@ -42,21 +39,6 @@ fn fixture() -> Fixture {
         .collect();
     app.multimodal_settings.ocr_model = FIRST_MODEL.into();
     app.multimodal_settings.ocr_enabled = true;
-    app.model_routes_settings.routes = ["写代码／寫程式", "reasoning"]
-        .into_iter()
-        .map(|pattern| ModelRoute {
-            pattern: pattern.into(),
-            provider: "fixture-a".into(),
-            model: "vision".into(),
-            priority_input: "-10".into(),
-        })
-        .collect();
-    app.query_classification_settings.enabled = true;
-    app.query_classification_settings.rules = vec![QueryClassificationRuleInput {
-        pattern: "fixture".into(),
-        category: "写代码／寫程式".into(),
-        priority_input: "-5".into(),
-    }];
     app
 }
 
@@ -201,9 +183,7 @@ fn key(name: Named) -> Event {
 #[derive(Default)]
 struct Fixture {
     model_settings: desktop_settings_providers::state::ModelSettingsState,
-    model_routes_settings: desktop_settings_providers::state::ModelRoutesSettingsState,
     multimodal_settings: MultimodalSettingsState,
-    query_classification_settings: QueryClassificationSettingsState,
     desktop_locale: DesktopLocale,
 }
 mod system_settings_multimodal {
@@ -219,21 +199,6 @@ mod system_settings_multimodal {
         })
     }
 }
-mod system_settings_query_classification {
-    use super::*;
-    pub fn view(app: &Fixture) -> Element<'_, Message> {
-        static THEME: Theme = Theme::Dark;
-        crate::system_settings_query_classification::view(
-            crate::system_settings_query_classification::View {
-                query_classification_settings: &app.query_classification_settings,
-                model_routes: &app.model_routes_settings.routes,
-                desktop_locale: app.desktop_locale,
-                app_theme: &THEME,
-                render_help: |_, body, _, _| iced::widget::text(body).into(),
-            },
-        )
-    }
-}
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn ui_refresh_11_layout_and_interaction() {
     let mut renderer = renderer().await;
@@ -247,28 +212,21 @@ async fn ui_refresh_11_layout_and_interaction() {
         (DesktopLocale::TraditionalChinese, Theme::Dark, 960, "hant-dark-960"),
     ] {
         app.desktop_locale = locale;
-        for (page, view, field) in [
-            ("classification", system_settings_query_classification::view(&app), CATEGORY_ROW),
-            ("multimodal", system_settings_multimodal::view(&app), &[1, 0, 0, 0][..]),
-        ] {
-            let mut scene = Scene::new(
-                view,
-                &mut renderer,
-                Size::new(width, if width == 420 { 1500 } else { 1300 }),
-            );
-            assert_row(&scene, field, width, &[1, 0, 0]);
-            if page == "multimodal" {
-                let picker = scene.bounds(OCR_PICKER);
-                assert_centered(picker, scene.bounds(&child(OCR_PICKER, &[0, 0])));
-                assert_centered(picker, scene.bounds(&child(OCR_PICKER, &[0, 1])));
-            }
-            scene.capture(
-                &mut renderer,
-                &theme,
-                mouse::Cursor::Unavailable,
-                &format!("{page}-{name}"),
-            );
-        }
+        let mut scene = Scene::new(
+            system_settings_multimodal::view(&app),
+            &mut renderer,
+            Size::new(width, if width == 420 { 1500 } else { 1300 }),
+        );
+        assert_row(&scene, &[1, 0, 0, 0], width, &[1, 0, 0]);
+        let picker = scene.bounds(OCR_PICKER);
+        assert_centered(picker, scene.bounds(&child(OCR_PICKER, &[0, 0])));
+        assert_centered(picker, scene.bounds(&child(OCR_PICKER, &[0, 1])));
+        scene.capture(
+            &mut renderer,
+            &theme,
+            mouse::Cursor::Unavailable,
+            &format!("multimodal-{name}"),
+        );
     }
 }
 
@@ -298,161 +256,20 @@ async fn ui_refresh_11_preserves_values_and_disabled_states() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn ui_refresh_11_draft_messages_keep_route_indices_and_values() {
-    let mut app = fixture();
-    app.desktop_locale = DesktopLocale::English;
-    app.model_routes_settings.routes[1].priority_input.clear();
-    app.query_classification_settings.rules[0].priority_input.clear();
-    let mut renderer = renderer().await;
-    let size = Size::new(640, 1100);
-
-    let mut classification =
-        Scene::new(system_settings_query_classification::view(&app), &mut renderer, size);
-    assert!(matches!(
-        classification.edit(&mut renderer, &child(RULE_PRIORITY, &[1, 0, 0]), "-6").as_slice(),
-        [Message::Settings(SettingsMessage::QueryClassification(
-            QueryClassificationMessage::PriorityChanged(0, value)
-        ))] if value == "-6"
-    ));
-    let enabled = classification.bounds(&[2, 0, 0, 1, 0, 0]).center();
-    assert!(matches!(
-        classification.click(&mut renderer, enabled).as_slice(),
-        [Message::Settings(SettingsMessage::QueryClassification(
-            QueryClassificationMessage::EnabledToggled(false)
-        ))]
-    ));
-
-    let category = classification.bounds(&child(CATEGORY_ROW, &[1, 0, 0]));
-    assert!(classification.click(&mut renderer, category.center()).is_empty());
-    assert!(
-        classification
-            .send(&mut renderer, &[key(Named::End)], mouse::Cursor::Unavailable)
-            .is_empty()
-    );
-    assert!(matches!(
-        classification.send(&mut renderer, &[key(Named::Enter)], mouse::Cursor::Unavailable).as_slice(),
-        [Message::Settings(SettingsMessage::QueryClassification(
-            QueryClassificationMessage::CategoryChanged(0, value)
-        ))] if value == "reasoning"
-    ));
-}
-
-#[derive(Default)]
-struct MenuScroll(Option<(Rectangle, f32)>);
-
-impl Operation for MenuScroll {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-        operate(self);
-    }
-
-    fn scrollable(
-        &mut self,
-        _id: Option<&iced::advanced::widget::Id>,
-        bounds: Rectangle,
-        _content: Rectangle,
-        translation: Vector,
-        _state: &mut dyn Scrollable,
-    ) {
-        self.0 = Some((bounds, translation.y));
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn ui_refresh_11_long_menu_scrolls_and_cancel_does_not_click_through() {
-    let mut app = fixture();
-    app.desktop_locale = DesktopLocale::English;
-    app.model_routes_settings.routes.extend((0..30).map(|index| ModelRoute {
-        pattern: format!("route-{index:02} / {} / 中文路由", "very-long-category-name-".repeat(4)),
-        ..ModelRoute::default()
-    }));
-
-    let mut renderer = renderer().await;
-    let size = Size::new(420, 940);
-    let mut scene =
-        Scene::new(system_settings_query_classification::view(&app), &mut renderer, size);
-    let picker = scene.bounds(&child(CATEGORY_ROW, &[1, 0, 0])).center();
-    assert!(scene.click(&mut renderer, picker).is_empty());
-
-    let mut scroll = MenuScroll::default();
-    scene.ui.operate(&renderer, &mut scroll);
-    let (menu, offset) = scroll.0.expect("open menu scroll area");
-    assert_eq!(offset, 0.0);
-    assert!(menu.x >= 8.0 && menu.y >= 8.0);
-    assert!(menu.x + menu.width <= 412.0 && menu.y + menu.height <= 932.0);
-    for (point, name) in [
-        (Point::new(menu.center().x, menu.y + 18.0), "category-hover-first"),
-        (Point::new(menu.center().x, menu.y + 56.0), "category-hover-second"),
-        (Point::new(2.0, 2.0), "category-pointer-out"),
-    ] {
-        let cursor = mouse::Cursor::Available(point);
-        assert!(
-            scene
-                .send(
-                    &mut renderer,
-                    &[Event::Mouse(mouse::Event::CursorMoved { position: point })],
-                    cursor
-                )
-                .is_empty()
-        );
-        scene.capture(&mut renderer, &Theme::Dark, cursor, name);
-    }
-    let cursor = mouse::Cursor::Available(menu.center());
-    let wheel = Event::Mouse(mouse::Event::WheelScrolled {
-        delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -145.0 },
-    });
-    assert!(scene.send(&mut renderer, &[wheel], cursor).is_empty());
-    scene.ui.operate(&renderer, &mut scroll);
-    assert!(scroll.0.unwrap().1 > 0.0);
-    scene.capture(&mut renderer, &Theme::Dark, cursor, "category-scrolled");
-    assert!(scene.send(&mut renderer, &[key(Named::Escape)], cursor).is_empty());
-
-    assert!(scene.click(&mut renderer, picker).is_empty());
-    let add = scene.bounds(&[0, 2]).center();
-    assert!(scene.click(&mut renderer, add).is_empty(), "dismiss click reached the add button");
-    assert!(matches!(
-        scene.click(&mut renderer, add).as_slice(),
-        [Message::Settings(SettingsMessage::QueryClassification(
-            QueryClassificationMessage::AddRule
-        ))]
-    ));
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn ui_refresh_11_empty_catalog_and_numeric_limits_keep_existing_actions() {
     let mut app = fixture();
     app.desktop_locale = DesktopLocale::English;
-    app.model_routes_settings.routes.clear();
     app.model_settings.providers.clear();
     app.model_settings.loading = true;
     app.multimodal_settings.max_images = 1;
     let mut renderer = renderer().await;
     let size = Size::new(640, 1100);
-    let mut classification =
-        Scene::new(system_settings_query_classification::view(&app), &mut renderer, size);
-    let placeholder = classification.bounds(&child(CATEGORY_ROW, &[1, 0, 0])).center();
-    assert!(classification.click(&mut renderer, placeholder).is_empty());
-    assert!(
-        classification
-            .send(&mut renderer, &[key(Named::Enter)], mouse::Cursor::Unavailable)
-            .is_empty()
-    );
-    let mut scroll = MenuScroll::default();
-    classification.ui.operate(&renderer, &mut scroll);
-    assert!(scroll.0.is_none());
-    classification.capture(
-        &mut renderer,
-        &Theme::Light,
-        mouse::Cursor::Unavailable,
-        "category-no-routes",
-    );
-
     Scene::new(system_settings_multimodal::view(&app), &mut renderer, size).capture(
         &mut renderer,
         &Theme::Light,
         mouse::Cursor::Unavailable,
         "image-model-loading",
     );
-    drop(classification);
     app.model_settings.loading = false;
     app.model_settings.save_error = Some("Fixture catalog unavailable".to_owned().into());
     let mut multimodal = Scene::new(system_settings_multimodal::view(&app), &mut renderer, size);

@@ -52,7 +52,6 @@ fn skill_agent(
             config.workspace_dir.clone(),
             Arc::new(config.clone()),
         ))])
-        .memory(Arc::new(NoneMemory))
         .observer(Arc::new(NoopObserver))
         .security(security)
         .config(config_agent::effective_main_agent_config(&config.agents))

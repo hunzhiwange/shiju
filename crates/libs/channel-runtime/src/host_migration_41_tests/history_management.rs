@@ -12,13 +12,6 @@ fn context_window_overflow_error_detector_matches_known_messages() {
 }
 
 #[test]
-fn memory_context_skip_rules_exclude_history_blobs() {
-    assert!(should_skip_memory_context_entry("telegram_123_history", r#"[{"role":"user"}]"#));
-    assert!(should_skip_memory_context_entry("assistant_resp_legacy", "fabricated memory"));
-    assert!(!should_skip_memory_context_entry("telegram_123_45", "hi"));
-}
-
-#[test]
 fn normalize_cached_channel_turns_merges_consecutive_user_turns() {
     let turns = vec![ChatMessage::user("forwarded content"), ChatMessage::user("summarize this")];
 

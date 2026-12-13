@@ -42,7 +42,6 @@ async fn acp_onboarding_deepagents_desktop_gateway_fixture() {
     crate::config::update_global_for_tenant(&tenant, json!({
         "providers":{"deepagents-window":{"api":endpoint, "env":["OPENAI_API_KEY"],"models":{"gpt-4o":{"status":"active"}}}},
         "default_provider":"deepagents-window","default_model":"deepagents-window/gpt-4o",
-        "memory":{"backend":"none","auto_save":false},
         "acp":{"deepagents":{"command":entry,"args":["--model","openai:gpt-4o","--workspace",workspace],
             "env":{"OPENAI_API_KEY":"local-fixture","OPENAI_BASE_URL":endpoint,"LANGSMITH_TRACING":"false","HOME":workspace}}},
         "agents":{"acp-deepagents":{"enabled":false,"defaults":{
@@ -63,8 +62,6 @@ async fn acp_onboarding_deepagents_desktop_gateway_fixture() {
         ),
         model: "gpt-4o".into(),
         temperature: 0.0,
-        mem: Arc::new(crate::memory::NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(crate::security::pairing::PairingGuard::new(
             true,
             &["deepagents-fixture-token".into()],

@@ -1,3 +1,4 @@
+#[cfg(test)]
 mod constants;
 mod errors;
 mod history;
@@ -5,7 +6,6 @@ pub(crate) mod skills;
 mod timeouts;
 mod tool_loop;
 mod turn;
-
 
 pub use errors::is_tool_iteration_limit_error;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -16,8 +16,6 @@ pub(crate) use turn::agent_turn;
 #[cfg(test)]
 pub(crate) use turn::run_tool_call_loop_with_non_cli_approval_context;
 
-pub use constants::AUTOSAVE_MIN_MESSAGE_CHARS;
-pub use history::autosave_memory_key;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use history::build_native_assistant_history;
 pub use timeouts::{effective_message_timeout_secs, message_timeout_budget_secs};

@@ -2,7 +2,6 @@ use super::*;
 use gateway_types::RATE_LIMIT_WINDOW_SECS;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::{Memory, MemoryCategory, MemoryEntry, NoneMemory};
 use crate::app::agent::observability::traits::{Observer, ObserverEvent, ObserverMetric};
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
@@ -54,68 +53,6 @@ impl Provider for FailingProvider {
 }
 
 #[derive(Default)]
-struct FailingStoreMemory {
-    store_calls: AtomicUsize,
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Memory for FailingStoreMemory {
-    fn name(&self) -> &str {
-        "failing-store"
-    }
-
-    async fn store(
-        &self,
-        _key: &str,
-        _content: &str,
-        _category: MemoryCategory,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        self.store_calls.fetch_add(1, Ordering::SeqCst);
-        anyhow::bail!("memory store unavailable")
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(0)
-    }
-
-    async fn health_check(&self) -> bool {
-        false
-    }
-}
-
-#[derive(Default)]
-struct TrackingMemory {
-    entries: Mutex<Vec<(String, String, MemoryCategory)>>,
-}
-
-#[derive(Default)]
 struct RecordingObserver {
     events: Mutex<Vec<ObserverEvent>>,
     metrics: Mutex<Vec<ObserverMetric>>,
@@ -139,77 +76,21 @@ impl Observer for RecordingObserver {
     }
 }
 
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Memory for TrackingMemory {
-    fn name(&self) -> &str {
-        "tracking"
-    }
-
-    async fn store(
-        &self,
-        key: &str,
-        content: &str,
-        category: MemoryCategory,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        self.entries.lock().push((key.to_string(), content.to_string(), category));
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(self.entries.lock().len())
-    }
-
-    async fn health_check(&self) -> bool {
-        true
-    }
-}
-
 fn peer(ip: &str) -> SocketAddr {
     format!("{ip}:30300").parse().expect("test socket address should parse")
 }
 
 fn state_with(
     provider: Arc<dyn Provider>,
-    mem: Arc<dyn Memory>,
     pairing: PairingGuard,
     webhook_secret_hash: Option<Arc<str>>,
     webhook_rate_limit: u32,
-    auto_save: bool,
 ) -> AppState {
     AppState {
         config: Arc::new(parking_lot::Mutex::new(Config::default())),
         provider,
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem,
-        auto_save,
         pairing: Arc::new(pairing),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, webhook_rate_limit, 100)),
@@ -237,11 +118,9 @@ fn state_with(
 fn basic_state() -> AppState {
     state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     )
 }
 
@@ -352,11 +231,9 @@ fn enforce_idempotency_treats_trimmed_equivalent_keys_as_duplicates() {
 fn enforce_rate_limit_returns_retry_after_after_limit_is_exceeded() {
     let state = state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         1,
-        false,
     );
     let headers = HeaderMap::new();
 
@@ -374,11 +251,9 @@ fn enforce_rate_limit_returns_retry_after_after_limit_is_exceeded() {
 fn enforce_rate_limit_scopes_limits_to_each_peer_address() {
     let state = state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         1,
-        false,
     );
     let headers = HeaderMap::new();
     let first_peer = peer("192.0.2.10");
@@ -411,11 +286,9 @@ fn authorize_webhook_request_requires_valid_bearer_when_pairing_is_enabled() {
     let paired_token = "paired-token".to_string();
     let state = state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(true, std::slice::from_ref(&paired_token)),
         None,
         100,
-        false,
     );
     let mut headers = HeaderMap::new();
 
@@ -433,11 +306,9 @@ fn authorize_webhook_request_requires_valid_bearer_when_pairing_is_enabled() {
 fn authorize_webhook_request_requires_matching_webhook_secret_when_configured() {
     let state = state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         Some(Arc::from(hash_webhook_secret("shared-secret"))),
         100,
-        false,
     );
     let mut headers = HeaderMap::new();
 
@@ -456,11 +327,9 @@ fn authorize_webhook_request_requires_both_credentials_when_both_are_configured(
     let paired_token = "paired-token".to_string();
     let state = state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(true, std::slice::from_ref(&paired_token)),
         Some(Arc::from(hash_webhook_secret("shared-secret"))),
         100,
-        false,
     );
     let mut headers = HeaderMap::new();
     headers.insert("X-Webhook-Secret", HeaderValue::from_static("shared-secret"));
@@ -486,82 +355,13 @@ fn authorize_webhook_request_requires_both_credentials_when_both_are_configured(
 }
 
 #[tokio::test]
-async fn maybe_persist_inbound_message_skips_when_auto_save_is_disabled() {
-    let tracking = Arc::new(TrackingMemory::default());
-    let state = state_with(
-        Arc::new(StaticProvider::default()),
-        tracking.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-        false,
-    );
-
-    maybe_persist_inbound_message(&state, "hello").await;
-
-    assert!(tracking.entries.lock().is_empty());
-}
-
-#[tokio::test]
-async fn maybe_persist_inbound_message_stores_conversation_when_auto_save_is_enabled() {
-    let tracking = Arc::new(TrackingMemory::default());
-    let state = state_with(
-        Arc::new(StaticProvider::default()),
-        tracking.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-        true,
-    );
-
-    maybe_persist_inbound_message(&state, "hello").await;
-
-    let entries = tracking.entries.lock();
-    assert_eq!(entries.len(), 1);
-    assert!(entries[0].0.starts_with("webhook_msg_"));
-    assert_eq!(entries[0].1, "hello");
-    assert_eq!(entries[0].2, MemoryCategory::Conversation);
-}
-
-#[tokio::test]
-async fn handle_webhook_inner_continues_when_auto_save_store_fails() {
-    let provider = Arc::new(StaticProvider::default());
-    let memory = Arc::new(FailingStoreMemory::default());
-    let state = state_with(
-        provider.clone(),
-        memory.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-        true,
-    );
-
-    let (status, body) = payload(
-        handle_webhook_inner(
-            state,
-            peer("127.0.0.1"),
-            HeaderMap::new(),
-            Ok(Json(WebhookBody { message: "hello".to_string() })),
-        )
-        .await,
-    );
-
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["response"], "test-model:hello");
-    assert_eq!(memory.store_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
 async fn handle_webhook_inner_returns_success_payload_for_authorized_loopback_request() {
     let provider = Arc::new(StaticProvider::default());
     let state = state_with(
         provider.clone(),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
 
     let (status, body) = payload(
@@ -585,11 +385,9 @@ async fn handle_webhook_inner_returns_rate_limit_before_provider_call() {
     let provider = Arc::new(StaticProvider::default());
     let state = state_with(
         provider.clone(),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         1,
-        false,
     );
     let headers = HeaderMap::new();
 
@@ -623,11 +421,9 @@ async fn handle_webhook_inner_returns_auth_error_before_provider_call() {
     let provider = Arc::new(StaticProvider::default());
     let state = state_with(
         provider.clone(),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
 
     let (status, body) = payload(
@@ -652,11 +448,9 @@ async fn handle_webhook_inner_returns_bad_request_before_provider_call() {
     let provider = Arc::new(StaticProvider::default());
     let state = state_with(
         provider.clone(),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
     let request = Request::builder()
         .header(header::CONTENT_TYPE, "application/json")
@@ -677,11 +471,9 @@ async fn handle_webhook_inner_returns_duplicate_without_second_provider_call() {
     let provider = Arc::new(StaticProvider::default());
     let state = state_with(
         provider.clone(),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
     let mut headers = HeaderMap::new();
     headers.insert("X-Idempotency-Key", HeaderValue::from_static("same-request"));
@@ -715,11 +507,9 @@ async fn handle_webhook_inner_returns_duplicate_without_second_provider_call() {
 async fn handle_webhook_inner_returns_provider_error_without_leaking_details() {
     let state = state_with(
         Arc::new(FailingProvider),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
 
     let (status, body) = payload(
@@ -741,11 +531,9 @@ async fn handle_webhook_inner_records_success_telemetry() {
     let observer = Arc::new(RecordingObserver::default());
     let mut state = state_with(
         Arc::new(StaticProvider::default()),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
     state.config.lock().default_provider = Some("configured-provider".to_string());
     state.observer = observer.clone();
@@ -796,11 +584,9 @@ async fn handle_webhook_inner_records_error_telemetry_with_unknown_provider() {
     let observer = Arc::new(RecordingObserver::default());
     let mut state = state_with(
         Arc::new(FailingProvider),
-        Arc::new(NoneMemory::new()),
         PairingGuard::new(false, &[]),
         None,
         100,
-        false,
     );
     state.config.lock().default_provider = None;
     state.observer = observer.clone();

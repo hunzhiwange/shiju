@@ -1,7 +1,6 @@
 use super::*;
 use agent_approval::{ApprovalManager, ApprovalResponse};
-use agent_config::runtime_schema::{AutonomyConfig, AutonomyLevel, ReliabilityConfig};
-use agent_memory::NoneMemory;
+use agent_config::runtime_schema::{AutonomyConfig, AutonomyLevel};
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use agent_providers::ProviderRuntimeOptions;
@@ -86,21 +85,17 @@ fn context_with_runtime_config(
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::new(StaticProvider),
         default_provider: Arc::new("default-provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: boxed_tools(tool_names),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("default-model".to_string()),
         temperature: 0.2,
-        auto_save_memory: false,
         max_iterations: 4,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(ReliabilityConfig::default()),
         provider_runtime_options: ProviderRuntimeOptions {
             vibewindow_dir,
             ..ProviderRuntimeOptions::default()
@@ -109,8 +104,6 @@ fn context_with_runtime_config(
         message_timeout_secs: 30,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&approval_config(auto_approve))),
     }
 }

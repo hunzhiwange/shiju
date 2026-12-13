@@ -1750,10 +1750,6 @@ async fn start_chat_producer<H: StreamHost>(
         return Err(ApiError::bad_request("Harn continuation requires a new user message"));
     }
     let approval_manager = H::approval_manager().await;
-    let reliability = H::project_config(&tenant, Path::new(&dir))
-        .await
-        .map_err(|error| ApiError::bad_request(error.to_string()))?
-        .reliability;
 
     let root_dir = dir;
     let project_context = instance::Context {
@@ -1942,7 +1938,6 @@ async fn start_chat_producer<H: StreamHost>(
                     query: query.clone(),
                     root: root_dir.clone(),
                     model: model.clone(),
-                    reliability: reliability.clone(),
                     options: options.clone(),
                     background_acp,
                     approval_reply_target,

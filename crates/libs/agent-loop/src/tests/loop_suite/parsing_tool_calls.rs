@@ -87,12 +87,12 @@ fn parse_tool_calls_handles_openai_format_multiple_calls() {
 
 #[test]
 fn parse_tool_calls_openai_format_without_content() {
-    let response = r#"{"tool_calls": [{"type": "function", "function": {"name": "memory_recall", "arguments": "{}"}}]}"#;
+    let response = r#"{"tool_calls": [{"type": "function", "function": {"name": "codesearch", "arguments": "{}"}}]}"#;
 
     let (text, calls) = parse_tool_calls(response);
     assert!(text.is_empty());
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].name, "memory_recall");
+    assert_eq!(calls[0].name, "codesearch");
 }
 
 #[test]
@@ -223,31 +223,31 @@ fn parse_tool_calls_handles_tool_call_function_style_arguments() {
 #[test]
 fn parse_tool_calls_handles_xml_nested_tool_payload() {
     let response = r#"<tool_call>
-<memory_recall>
+<codesearch>
 <query>project roadmap</query>
-</memory_recall>
+</codesearch>
 </tool_call>"#;
 
     let (text, calls) = parse_tool_calls(response);
     assert!(text.is_empty());
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].name, "memory_recall");
+    assert_eq!(calls[0].name, "codesearch");
     assert_eq!(calls[0].arguments.get("query").unwrap().as_str().unwrap(), "project roadmap");
 }
 
 #[test]
 fn parse_tool_calls_ignores_xml_thinking_wrapper() {
     let response = r#"<tool_call>
-<thinking>Need to inspect memory first</thinking>
-<memory_recall>
+<thinking>Need to search code first</thinking>
+<codesearch>
 <query>recent deploy notes</query>
-</memory_recall>
+</codesearch>
 </tool_call>"#;
 
     let (text, calls) = parse_tool_calls(response);
     assert!(text.is_empty());
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].name, "memory_recall");
+    assert_eq!(calls[0].name, "codesearch");
     assert_eq!(calls[0].arguments.get("query").unwrap().as_str().unwrap(), "recent deploy notes");
 }
 

@@ -264,7 +264,7 @@ fn request_tool_list_keeps_registered_builtins_without_expanding_custom_tools() 
             json!({"type": "object"}),
         ),
         tools::ToolSpec::new(
-            "memory_store",
+            "cron_add",
             "Store memory",
             json!({"type": "object"}),
         ),
@@ -288,7 +288,7 @@ fn request_tool_list_keeps_registered_builtins_without_expanding_custom_tools() 
 #[test]
 fn request_filter_keeps_shell_lifecycle_but_does_not_restore_optional_tools() {
     let ids =
-        ["bash", "bash_wait", "bash_cancel", "pdf_read", "memory_store", "Browser", "AgentTool"];
+        ["bash", "bash_wait", "bash_cancel", "pdf_read", "cron_add", "Browser", "AgentTool"];
     let specs = ids
         .iter()
         .map(|id| tools::ToolSpec::new(*id, "test", json!({"type":"object"})))
@@ -301,7 +301,7 @@ fn request_filter_keeps_shell_lifecycle_but_does_not_restore_optional_tools() {
     let selected =
         allowed_tool_ids_for_request_from_specs(&specs, &json!({"allowed_tools":["pdf_read"]}));
     assert!(selected.contains("pdf_read"));
-    assert!(!selected.contains("memory_store"));
+    assert!(!selected.contains("cron_add"));
 }
 
 #[test]
@@ -325,14 +325,14 @@ fn builtin_search_and_batch_respect_each_explicit_request_filter() {
 #[test]
 fn workflow_search_requires_a_request_grant_and_permission() {
     use super::workflow_allowed_tool_ids;
-    let mut deferred = tools::ToolSpec::new("memory_recall", "Recall", json!({}));
+    let mut deferred = tools::ToolSpec::new("cron_list", "List scheduled jobs", json!({}));
     deferred.exposure = vw_api_tools::ToolExposure::Deferred;
     let specs = [tools::ToolSpec::new("tool_search", "Search", json!({})), deferred];
-    let handoff = json!({"tool_ids": ["memory_recall"]});
+    let handoff = json!({"tool_ids": ["cron_list"]});
     for (options, permitted, expected) in [
         (json!({}), true, true),
-        (json!({"allowed_tools":["memory_recall", "tool_search"]}), true, true),
-        (json!({"allowed_tools":["memory_recall"]}), true, false),
+        (json!({"allowed_tools":["cron_list", "tool_search"]}), true, true),
+        (json!({"allowed_tools":["cron_list"]}), true, false),
         (json!({}), false, false),
     ] {
         let allowed = workflow_allowed_tool_ids(&specs, &options, &handoff, |spec| {
@@ -340,6 +340,6 @@ fn workflow_search_requires_a_request_grant_and_permission() {
         })
         .unwrap();
         assert_eq!(allowed.contains("tool_search"), expected);
-        assert!(allowed.contains("memory_recall"));
+        assert!(allowed.contains("cron_list"));
     }
 }

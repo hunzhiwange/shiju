@@ -1,7 +1,6 @@
 use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
 use config_automation::{CronConfig, SchedulerConfig};
-use config_reliability::ReliabilityConfig;
 use iced::Task;
 use std::collections::{BTreeMap, HashMap};
 use config_skills::SkillsConfig;
@@ -10,9 +9,8 @@ use vw_config_types::{
     channels::ChannelsConfig,
     config::{AcpAgentConfig, Config},
     gateway::{GatewayConfig, TunnelConfig},
-    memory::{MemoryConfig, StorageConfig},
     proxy::ProxyConfig,
-    routing::{EmbeddingRouteConfig, ModelRouteConfig, QueryClassificationConfig},
+    routing::EmbeddingRouteConfig,
     security::{AutonomyConfig, IdentityConfig, SecurityConfig},
     tools::{BrowserConfig, HttpRequestConfig, MultimodalConfig, WebSearchConfig},
 };
@@ -480,12 +478,6 @@ pub fn load_cron_config(&self) -> CronConfig {
 pub fn load_scheduler_config(&self) -> SchedulerConfig {
     self.load_agent_config_via_gateway().scheduler
 }
-pub fn load_reliability_config(&self) -> ReliabilityConfig {
-    self.load_agent_config_via_gateway().reliability
-}
-pub fn load_memory_config(&self) -> MemoryConfig {
-    self.load_agent_config_via_gateway().memory
-}
 pub fn load_security_config(&self) -> SecurityConfig {
     self.load_agent_config_via_gateway().security
 }
@@ -494,9 +486,6 @@ pub fn load_channels_config(&self) -> ChannelsConfig {
 }
 pub fn load_observability_config(&self) -> ObservabilityConfig {
     self.load_agent_config_via_gateway().observability
-}
-pub fn load_storage_config(&self) -> StorageConfig {
-    self.load_agent_config_via_gateway().storage
 }
 pub fn load_proxy_config(&self) -> ProxyConfig {
     self.load_agent_config_via_gateway().proxy
@@ -560,14 +549,6 @@ pub fn update_gateway_config(&self, update: impl FnOnce(&mut GatewayConfig)) {
         self.patch_agent_config(&["gateway"], value);
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
-pub fn load_model_routes_config(&self) -> Vec<ModelRouteConfig> {
-    self.load_agent_config_via_gateway().model_routes
-}
-#[cfg(not(target_arch = "wasm32"))]
-pub fn load_query_classification_config(&self) -> QueryClassificationConfig {
-    self.load_agent_config_via_gateway().query_classification
-}
 #[cfg(target_arch = "wasm32")]
 pub fn load_tunnel_config(&self) -> TunnelConfig {
     TunnelConfig::default()
@@ -606,14 +587,6 @@ pub fn load_full_agent_config_result(&self) -> Result<Config, String> {
 }
 #[cfg(target_arch = "wasm32")]
 pub fn update_gateway_config(&self, _update: impl FnOnce(&mut GatewayConfig)) {}
-#[cfg(target_arch = "wasm32")]
-pub fn load_model_routes_config(&self) -> Vec<ModelRouteConfig> {
-    Vec::new()
-}
-#[cfg(target_arch = "wasm32")]
-pub fn load_query_classification_config(&self) -> QueryClassificationConfig {
-    QueryClassificationConfig::default()
-}
 #[cfg(target_arch = "wasm32")]
 pub fn update_delegate_agents_config(&self,
     _update: impl FnOnce(&mut HashMap<String, DelegateAgentConfig>),
@@ -665,44 +638,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
             }
             #[cfg(target_arch = "wasm32")]
             pub fn update_scheduler_config(&self, _update: impl FnOnce(&mut SchedulerConfig)) {}
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_reliability_config_result(&self, update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.reliability;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["reliability"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_reliability_config(&self, update: impl FnOnce(&mut ReliabilityConfig)) {
-                if let Err(err) = self.update_reliability_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_reliability_config_result(&self, _update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_reliability_config(&self, _update: impl FnOnce(&mut ReliabilityConfig)) {}
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_memory_config_result(&self, update: impl FnOnce(&mut MemoryConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.memory;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["memory"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_memory_config(&self, update: impl FnOnce(&mut MemoryConfig)) {
-                if let Err(err) = self.update_memory_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_memory_config_result(&self, _update: impl FnOnce(&mut MemoryConfig)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_memory_config(&self, _update: impl FnOnce(&mut MemoryConfig)) {}
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_security_config_result(&self, update: impl FnOnce(&mut SecurityConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_result()?.security;
@@ -759,25 +694,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
             }
             #[cfg(target_arch = "wasm32")]
             pub fn update_observability_config(&self, _update: impl FnOnce(&mut ObservabilityConfig)) {}
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_storage_config_result(&self, update: impl FnOnce(&mut StorageConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.storage;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["storage"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_storage_config(&self, update: impl FnOnce(&mut StorageConfig)) {
-                if let Err(err) = self.update_storage_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_storage_config_result(&self, _update: impl FnOnce(&mut StorageConfig)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_storage_config(&self, _update: impl FnOnce(&mut StorageConfig)) {}
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_proxy_config_result(&self, update: impl FnOnce(&mut ProxyConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_result()?.proxy;
@@ -931,25 +847,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
             #[cfg(target_arch = "wasm32")]
             pub fn update_skills_config(&self, _update: impl FnOnce(&mut SkillsConfig)) {}
             #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_model_routes_config_result(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.model_routes;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["model_routes"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_model_routes_config(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>)) {
-                if let Err(err) = self.update_model_routes_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_model_routes_config_result(&self, _update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_model_routes_config(&self, _update: impl FnOnce(&mut Vec<ModelRouteConfig>)) {}
-            #[cfg(not(target_arch = "wasm32"))]
             pub fn update_embedding_routes_config_result(&self, update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_result()?.embedding_routes;
                 update(&mut cfg);
@@ -968,25 +865,6 @@ pub fn update_main_agent_overrides_from_delegate_agents(&self) {}
             }
             #[cfg(target_arch = "wasm32")]
             pub fn update_embedding_routes_config(&self, _update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) {}
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_query_classification_config_result(&self, update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_result()?.query_classification;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_agent_config_result(&["query_classification"], value)
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_query_classification_config(&self, update: impl FnOnce(&mut QueryClassificationConfig)) {
-                if let Err(err) = self.update_query_classification_config_result(update) {
-                    tracing::warn!(target: "vw_desktop", error = %err, "failed to update agent config via gateway");
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_query_classification_config_result(&self, _update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> {
-                Ok(())
-            }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_query_classification_config(&self, _update: impl FnOnce(&mut QueryClassificationConfig)) {}
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_autonomy_config_result(&self, update: impl FnOnce(&mut AutonomyConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_result()?.autonomy;
@@ -1018,18 +896,6 @@ pub async fn update_scheduler_config_result_async(&self, update: impl FnOnce(&mu
                 let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
                 self.patch_full_agent_config_async(serde_json::json!({ ["scheduler"][0]: value })).await
             }
-pub async fn update_reliability_config_result_async(&self, update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.reliability;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["reliability"][0]: value })).await
-            }
-pub async fn update_memory_config_result_async(&self, update: impl FnOnce(&mut MemoryConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.memory;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["memory"][0]: value })).await
-            }
 pub async fn update_security_config_result_async(&self, update: impl FnOnce(&mut SecurityConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_async().await?.security;
                 update(&mut cfg);
@@ -1046,12 +912,6 @@ pub async fn update_observability_config_result_async(&self, update: impl FnOnce
                 update(&mut cfg);
                 let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
                 self.patch_full_agent_config_async(serde_json::json!({ ["observability"][0]: value })).await
-            }
-pub async fn update_storage_config_result_async(&self, update: impl FnOnce(&mut StorageConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.storage;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["storage"][0]: value })).await
             }
 pub async fn update_proxy_config_result_async(&self, update: impl FnOnce(&mut ProxyConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_async().await?.proxy;
@@ -1101,23 +961,11 @@ pub async fn update_skills_config_result_async(&self, update: impl FnOnce(&mut S
                 let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
                 self.patch_full_agent_config_async(serde_json::json!({ ["skills"][0]: value })).await
             }
-pub async fn update_model_routes_config_result_async(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.model_routes;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["model_routes"][0]: value })).await
-            }
 pub async fn update_embedding_routes_config_result_async(&self, update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_async().await?.embedding_routes;
                 update(&mut cfg);
                 let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
                 self.patch_full_agent_config_async(serde_json::json!({ ["embedding_routes"][0]: value })).await
-            }
-pub async fn update_query_classification_config_result_async(&self, update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> {
-                let mut cfg = self.load_full_agent_config_async().await?.query_classification;
-                update(&mut cfg);
-                let value = serde_json::to_value(cfg).map_err(|err| err.to_string())?;
-                self.patch_full_agent_config_async(serde_json::json!({ ["query_classification"][0]: value })).await
             }
 pub async fn update_autonomy_config_result_async(&self, update: impl FnOnce(&mut AutonomyConfig)) -> Result<(), String> {
                 let mut cfg = self.load_full_agent_config_async().await?.autonomy;
@@ -1135,16 +983,6 @@ let access = self.clone();
 
                 spawn_gateway_task(["scheduler"][0], async move { access.update_scheduler_config_result_async(update).await })
             }
-pub fn update_reliability_config_async(&self, update: impl FnOnce(&mut ReliabilityConfig) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["reliability"][0], async move { access.update_reliability_config_result_async(update).await })
-            }
-pub fn update_memory_config_async(&self, update: impl FnOnce(&mut MemoryConfig) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["memory"][0], async move { access.update_memory_config_result_async(update).await })
-            }
 pub fn update_security_config_async(&self, update: impl FnOnce(&mut SecurityConfig) + Send + 'static) -> Task<ConfigSaved> {
 let access = self.clone();
 
@@ -1159,11 +997,6 @@ pub fn update_observability_config_async(&self, update: impl FnOnce(&mut Observa
 let access = self.clone();
 
                 spawn_gateway_task(["observability"][0], async move { access.update_observability_config_result_async(update).await })
-            }
-pub fn update_storage_config_async(&self, update: impl FnOnce(&mut StorageConfig) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["storage"][0], async move { access.update_storage_config_result_async(update).await })
             }
 pub fn update_proxy_config_async(&self, update: impl FnOnce(&mut ProxyConfig) + Send + 'static) -> Task<ConfigSaved> {
 let access = self.clone();
@@ -1205,20 +1038,10 @@ let access = self.clone();
 
                 spawn_gateway_task(["skills"][0], async move { access.update_skills_config_result_async(update).await })
             }
-pub fn update_model_routes_config_async(&self, update: impl FnOnce(&mut Vec<ModelRouteConfig>) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["model_routes"][0], async move { access.update_model_routes_config_result_async(update).await })
-            }
 pub fn update_embedding_routes_config_async(&self, update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>) + Send + 'static) -> Task<ConfigSaved> {
 let access = self.clone();
 
                 spawn_gateway_task(["embedding_routes"][0], async move { access.update_embedding_routes_config_result_async(update).await })
-            }
-pub fn update_query_classification_config_async(&self, update: impl FnOnce(&mut QueryClassificationConfig) + Send + 'static) -> Task<ConfigSaved> {
-let access = self.clone();
-
-                spawn_gateway_task(["query_classification"][0], async move { access.update_query_classification_config_result_async(update).await })
             }
 pub fn update_autonomy_config_async(&self, update: impl FnOnce(&mut AutonomyConfig) + Send + 'static) -> Task<ConfigSaved> {
 let access = self.clone();

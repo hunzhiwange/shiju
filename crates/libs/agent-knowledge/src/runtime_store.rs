@@ -5,8 +5,8 @@ use vw_api_transport::TenantScope;
 use crate::store::SqliteKnowledgeStore;
 
 pub fn knowledge_store_from_config(config: Config, home: &std::path::Path, tenant: TenantScope) -> Result<SqliteKnowledgeStore, ApiError> {
-    let (embedder, resolved_embedding) = agent_memory::create_embedding_provider_with_routes(
-        &config.memory,
+    let (embedder, resolved_embedding) = crate::create_embedding_provider_with_routes(
+        &config.knowledge,
         &config.embedding_routes,
         config.api_key.as_deref(),
     );
@@ -19,8 +19,8 @@ pub fn knowledge_store_from_config(config: Config, home: &std::path::Path, tenan
         tenant,
         embedder,
         embedding_model,
-        config.memory.vector_weight as f32,
-        config.memory.keyword_weight as f32,
-        config.memory.embedding_cache_size,
+        config.knowledge.vector_weight as f32,
+        config.knowledge.keyword_weight as f32,
+        config.knowledge.embedding_cache_size,
     )
 }

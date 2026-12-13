@@ -3,7 +3,6 @@ type AppState = gateway_types::AppState<(), (), ()>;
 use agent_config::runtime::Config;
 use agent_config::runtime_schema::WebhookConfig;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
-use agent_memory::NoneMemory;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
 use axum::body::to_bytes;
@@ -41,8 +40,6 @@ pub(super) fn state(require_pairing: bool, paired_tokens: &[&str]) -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.25,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, &paired_tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -82,7 +79,6 @@ async fn handle_api_status_returns_runtime_status_when_authorized() {
     assert_eq!(body["temperature"], 0.25);
     assert_eq!(body["gateway_port"], 49123);
     assert_eq!(body["locale"], "en");
-    assert_eq!(body["memory_backend"], "none");
     assert_eq!(body["auth_enabled"], false);
     assert_eq!(body["active_skeys"], 0);
     assert!(body["channels"].is_object());

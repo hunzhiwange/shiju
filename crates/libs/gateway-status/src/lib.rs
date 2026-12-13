@@ -39,7 +39,6 @@ pub async fn handle_api_status<S, C, H>(
         "uptime_seconds": health.uptime_seconds,
         "gateway_port": config.gateway.port,
         "locale": "en",
-        "memory_backend": state.mem.name(),
         "auth_enabled": state.pairing.auth_enabled(),
         "active_skeys": state.pairing.active_skey_count(),
         "channels": channels,

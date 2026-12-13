@@ -2,10 +2,8 @@ use super::chat::sanitize_gateway_response;
 use gateway_types::state::{AppState, GatewayChannels};
 pub type WebhookState<S, R, H> = AppState<S, GatewayChannels<R>, H>;
 pub type WebhookChat<S, R, H> = for<'a> fn(&'a WebhookState<S, R, H>, &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<String>> + Send + 'a>>;
-use super::util::webhook_memory_key;
 use gateway_types::{RATE_LIMIT_WINDOW_SECS, WebhookBody};
 use super::util::{client_key_from_request, hash_webhook_secret};
-use memory_types::memory::MemoryCategory;
 use agent_providers as providers;
 use gateway_pairing::pairing::constant_time_eq;
 use axum::{
@@ -129,7 +127,6 @@ pub async fn handle_webhook_inner<S, R: Clone, H>(
         return response;
     }
 
-    maybe_persist_inbound_message(&state, &webhook_body.message).await;
 
     let telemetry = WebhookTelemetry::start(&state);
 
@@ -283,13 +280,4 @@ pub fn extract_webhook_secret_header_hash(headers: &HeaderMap) -> Option<String>
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(hash_webhook_secret)
-}
-
-pub async fn maybe_persist_inbound_message<S, R: Clone, H>(state: &WebhookState<S, R, H>, message: &str) {
-    if !state.auto_save {
-        return;
-    }
-
-    let key = webhook_memory_key();
-    let _ = state.mem.store(&key, message, MemoryCategory::Conversation, None).await;
 }

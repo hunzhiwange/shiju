@@ -55,8 +55,8 @@ fn context_does_not_override_hidden_or_client_tools() {
 fn denied_search_falls_back_only_to_available_tools() {
     let turn = TurnToolExposure { search_denied: true, delegated: true, ..Default::default() };
     assert_eq!(
-        first(turn, &["tool_search", "memory_recall", "manage_task_board"]),
-        ["memory_recall"]
+        first(turn, &["tool_search", "cron_list", "manage_task_board"]),
+        ["cron_list"]
     );
 }
 
@@ -182,7 +182,7 @@ fn butler_keeps_configuration_and_scheduling_but_can_discover_code_tools() {
 
 #[test]
 fn role_priorities_respect_missing_search_and_current_media_requests() {
-    let ids = ["media_submit", "media_status", "tool_search", "memory_recall"];
+    let ids = ["media_submit", "media_status", "tool_search", "cron_list"];
     assert_eq!(
         first(role("main").with_media_operation(true), &ids),
         ["media_status", "media_submit", "tool_search"]

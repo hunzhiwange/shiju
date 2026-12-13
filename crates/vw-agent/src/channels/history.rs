@@ -1,9 +1,5 @@
 use super::*;
 
-pub(crate) fn conversation_memory_key(msg: &traits::ChannelMessage) -> String {
-    channel_support::history::conversation_memory_key(msg, crate::session::ui_store::current_tenant_scope())
-}
-
 pub(crate) fn conversation_history_key(msg: &traits::ChannelMessage) -> String {
     channel_support::history::conversation_history_key(msg, crate::session::ui_store::current_tenant_scope())
 }

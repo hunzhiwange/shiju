@@ -34,13 +34,13 @@ fn can_act_full_true() {
 #[test]
 fn enforce_tool_operation_read_allowed_in_readonly_mode() {
     let p = readonly_policy();
-    assert!(p.enforce_tool_operation(ToolOperation::Read, "memory_recall").is_ok());
+    assert!(p.enforce_tool_operation(ToolOperation::Read, "cron_list").is_ok());
 }
 
 #[test]
 fn enforce_tool_operation_act_blocked_in_readonly_mode() {
     let p = readonly_policy();
-    let err = p.enforce_tool_operation(ToolOperation::Act, "memory_store").unwrap_err();
+    let err = p.enforce_tool_operation(ToolOperation::Act, "cron_add").unwrap_err();
     assert!(err.contains("read-only mode"));
 }
 

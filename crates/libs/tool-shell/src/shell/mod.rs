@@ -9,7 +9,6 @@ use tool_context::host::ContextHost;
 use std::marker::PhantomData;
 use tool_types::{Tool, ToolResult, ToolSpec};
 use runtime_types::RuntimeAdapter;
-use syscall_anomaly::SyscallAnomalyDetector;
 use agent_security::{SecurityPolicy, ShellRedirectPolicy};
 use crate::shell::ast::parse_command;
 use crate::shell::compound::semantics::{ExitInterpretation, ExitSemantics};
@@ -55,7 +54,6 @@ pub struct ShellTool<H: ContextHost> {
     docker_sandbox: Option<Arc<agent_runtime::DockerRuntime>>,
     security: Arc<SecurityPolicy>,
     runtime: Arc<dyn RuntimeAdapter>,
-    syscall_detector: Option<Arc<SyscallAnomalyDetector>>,
     #[cfg(not(target_arch = "wasm32"))]
     tenant: String,
 }
@@ -107,20 +105,11 @@ impl<H: ContextHost> ShellTool<H> {
     }
 
     pub fn new(security: Arc<SecurityPolicy>, runtime: Arc<dyn RuntimeAdapter>) -> Self {
-        Self::new_with_syscall_detector(security, runtime, None)
-    }
-
-    pub fn new_with_syscall_detector(
-        security: Arc<SecurityPolicy>,
-        runtime: Arc<dyn RuntimeAdapter>,
-        syscall_detector: Option<Arc<SyscallAnomalyDetector>>,
-    ) -> Self {
         Self {
             host: PhantomData,
             docker_sandbox: None,
             security,
             runtime,
-            syscall_detector,
             #[cfg(not(target_arch = "wasm32"))]
             tenant: session_tools::trusted_tenant::<H>(),
         }

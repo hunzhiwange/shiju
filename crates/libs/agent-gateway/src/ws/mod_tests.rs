@@ -1,7 +1,6 @@
 use super::*;
 
 use crate::app::agent::config::Config;
-use crate::app::agent::memory::NoneMemory;
 use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::tools::{Tool, ToolResult};
@@ -124,8 +123,6 @@ fn authenticated_state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(true, &["paired-token".to_string()])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(super::super::GatewayRateLimiter::new(100, 100, 100)),

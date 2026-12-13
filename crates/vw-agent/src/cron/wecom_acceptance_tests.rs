@@ -1,7 +1,6 @@
 use super::*;
 use agent_config::runtime::Config;
 use crate::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
-use crate::memory::NoneMemory;
 use model_types::Provider;
 use crate::security::pairing::PairingGuard;
 use axum::{
@@ -37,8 +36,6 @@ fn state_with_config(config: Arc<parking_lot::Mutex<Config>>, require_pairing: b
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

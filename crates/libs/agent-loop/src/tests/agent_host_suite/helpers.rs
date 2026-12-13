@@ -1,7 +1,5 @@
 use crate::app::agent::agent::agent::Agent;
 use crate::app::agent::agent::dispatcher::{ToolDispatcher, ToolExecutionResult};
-use crate::app::agent::config::MemoryConfig;
-use crate::app::agent::memory::{self, Memory};
 use crate::app::agent::observability::{NoopObserver, Observer};
 use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::tools::{Tool, ToolResult};
@@ -193,18 +191,6 @@ impl Tool for CountingTool {
     }
 }
 
-pub(super) fn make_memory() -> Arc<dyn Memory> {
-    let cfg = MemoryConfig { backend: "none".into(), ..MemoryConfig::default() };
-    Arc::from(memory::create_memory(&cfg, &std::env::temp_dir(), None).unwrap())
-}
-
-pub(super) fn make_sqlite_memory() -> (Arc<dyn Memory>, tempfile::TempDir) {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let cfg = MemoryConfig { backend: "sqlite".into(), ..MemoryConfig::default() };
-    let mem = Arc::from(memory::create_memory(&cfg, tmp.path(), None).unwrap());
-    (mem, tmp)
-}
-
 pub(super) fn make_observer() -> Arc<dyn Observer> {
     Arc::from(NoopObserver {})
 }
@@ -217,26 +203,8 @@ pub(super) fn build_agent_with(
     Agent::builder()
         .provider(provider)
         .tools(tools)
-        .memory(make_memory())
         .observer(make_observer())
         .workspace_dir(std::env::temp_dir())
-        .build()
-        .unwrap()
-}
-
-pub(super) fn build_agent_with_memory(
-    provider: Box<dyn Provider>,
-    tools: Vec<Box<dyn Tool>>,
-    mem: Arc<dyn Memory>,
-    auto_save: bool,
-) -> Agent {
-    Agent::builder()
-        .provider(provider)
-        .tools(tools)
-        .memory(mem)
-        .observer(make_observer())
-        .workspace_dir(std::env::temp_dir())
-        .auto_save(auto_save)
         .build()
         .unwrap()
 }
@@ -249,7 +217,6 @@ pub(super) fn build_agent_with_config(
     Agent::builder()
         .provider(provider)
         .tools(tools)
-        .memory(make_memory())
         .observer(make_observer())
         .workspace_dir(std::env::temp_dir())
         .config(config)

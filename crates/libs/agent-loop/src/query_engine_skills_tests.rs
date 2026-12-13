@@ -13,7 +13,6 @@ fn fixture_config(workspace: &std::path::Path) -> Config {
     let mut config = Config::default();
     config.workspace_dir = workspace.to_path_buf();
     config.config_path = workspace.join("config.toml");
-    config.memory.backend = "none".into();
     config.default_provider = Some("model-recovery".into());
     config.default_model = Some("model-recovery/original".into());
     config.agents.insert(

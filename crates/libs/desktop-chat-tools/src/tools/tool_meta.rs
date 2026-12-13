@@ -50,7 +50,6 @@ pub fn tool_emoji(tool_name: &str) -> &'static str {
         "todowrite" | "todoread" => "✅",
         "schedule" | "cron_add" | "cron_list" | "cron_preview" | "cron_run" | "cron_runs"
         | "cron_update" | "cron_remove" => "⏰",
-        "memory_store" | "memory_recall" | "memory_forget" => "🧠",
         "git_operations" | "git_diff" => "🔀",
         "view_image" => "🖼️",
         "get_errors" => "🧪",
@@ -100,7 +99,6 @@ pub fn tool_icon(tool_name: &str) -> Icon {
         | "cron_update" | "cron_remove" => {
             Icon::Clock
         }
-        "memory_store" | "memory_recall" | "memory_forget" => Icon::Box,
         "git_operations" | "git_diff" | "get_changed_files" => Icon::GitBranch,
         "view_image" => Icon::Image,
         "workflow_node" => Icon::Grid1x2,

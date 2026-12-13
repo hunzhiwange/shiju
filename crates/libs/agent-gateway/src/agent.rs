@@ -3,7 +3,6 @@ use gateway_types::RATE_LIMIT_WINDOW_SECS;
 use gateway_types::AppState;
 use gateway_types::AgentBody;
 
-use memory_types::memory::MemoryCategory;
 use axum::{
     extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode},
@@ -56,11 +55,6 @@ pub async fn handle_agent<S, C, H, Host: AgentHost<S, C, H>>(
         return (StatusCode::BAD_REQUEST, Json(err)).into_response();
     }
 
-    let key = format!("webhook_msg_{}", uuid::Uuid::new_v4());
-    if state.auto_save {
-        let _ = state.mem.store(&key, message, MemoryCategory::Conversation, None).await;
-    }
-
     let provider_label =
         state.config.lock().default_provider.clone().unwrap_or_else(|| "unknown".to_string());
     let model_label = state.model.clone();
@@ -76,6 +70,7 @@ pub async fn handle_agent<S, C, H, Host: AgentHost<S, C, H>>(
         messages_count: 1,
     });
 
+    let key = format!("webhook_msg_{}", uuid::Uuid::new_v4());
     let response = match Host::run_agent_chat(&state, message, &key).await {
         Ok(response) => {
             let safe = Host::sanitize_gateway_response(&response, state.tools_registry_exec.as_ref());

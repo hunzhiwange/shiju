@@ -244,14 +244,6 @@ impl App {
 
             provider_settings: super::state::ProviderSettingsState::default(),
             model_settings: super::state::ModelSettingsState::default(),
-            embedding_routes_settings: settings::build_embedding_routes_settings(
-                &full_agent_cfg,
-                &gateway_cfg_result,
-            ),
-            model_routes_settings: settings::build_model_routes_settings(&full_agent_cfg),
-            query_classification_settings: settings::build_query_classification_settings(
-                &full_agent_cfg,
-            ),
 
             cron_settings: settings::build_cron_settings(&full_agent_cfg),
 
@@ -291,11 +283,9 @@ impl App {
 
             cost_settings: super::state::CostSettingsState::default(),
 
-            memory_settings: settings::build_memory_settings(&full_agent_cfg),
 
             channels_settings,
 
-            reliability_settings: settings::build_reliability_settings(&full_agent_cfg),
 
             multimodal_settings: build_multimodal_settings(&full_agent_cfg),
 
@@ -307,7 +297,6 @@ impl App {
 
             observability_settings: settings::build_observability_settings(&full_agent_cfg),
 
-            storage_settings: settings::build_storage_settings(&full_agent_cfg),
 
             proxy_settings: settings::build_proxy_settings(&full_agent_cfg),
 

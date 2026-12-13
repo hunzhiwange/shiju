@@ -50,7 +50,6 @@ pub struct ChannelRuntimeDefaults {
     pub temperature: f64,
     pub api_key: Option<String>,
     pub api_url: Option<String>,
-    pub reliability: agent_config::runtime_schema::ReliabilityConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +83,6 @@ pub fn runtime_defaults_from_config(config: &Config) -> ChannelRuntimeDefaults {
         temperature: config.default_temperature,
         api_key: config.api_key.clone(),
         api_url: config.api_url.clone(),
-        reliability: config.reliability.clone(),
     }
 }
 
@@ -190,7 +188,6 @@ pub fn runtime_defaults_snapshot(ctx: &ChannelRuntimeContext) -> ChannelRuntimeD
         temperature: ctx.temperature,
         api_key: ctx.api_key.clone(),
         api_url: ctx.api_url.clone(),
-        reliability: (*ctx.reliability).clone(),
     }
 }
 
@@ -206,8 +203,6 @@ pub const NON_CLI_EXCLUDED_TOOLS: &[&str] = &[
     "cron_remove",
     "cron_update",
     "cron_run",
-    "memory_store",
-    "memory_forget",
     "delegate",
     "screenshot",
 ];
@@ -234,11 +229,10 @@ pub async fn maybe_apply_runtime_config_update(ctx: &ChannelRuntimeContext) -> R
         load_runtime_defaults_from_config_file(&config_path).await?;
 
     let next_default_provider =
-        agent_providers::create_resilient_provider_with_options(
+        agent_providers::create_provider_with_url_and_options(
             &next_defaults.default_provider,
             next_defaults.api_key.as_deref(),
             next_defaults.api_url.as_deref(),
-            &next_defaults.reliability,
             &ctx.provider_runtime_options,
         )?;
     let next_default_provider: Arc<dyn Provider> = Arc::from(next_default_provider);

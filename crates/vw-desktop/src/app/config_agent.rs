@@ -2,7 +2,6 @@ use crate::app::Message;
 use config_observability::ObservabilityConfig;
 use config_hooks::HooksConfig;
 use config_automation::{CronConfig, SchedulerConfig};
-use config_reliability::ReliabilityConfig;
 use iced::Task;
 use std::collections::HashMap;
 use config_skills::SkillsConfig;
@@ -11,9 +10,8 @@ use vw_config_types::{
     channels::ChannelsConfig,
     config::{AcpAgentConfig, Config},
     gateway::{GatewayConfig, TunnelConfig},
-    memory::{MemoryConfig, StorageConfig},
     proxy::ProxyConfig,
-    routing::{EmbeddingRouteConfig, ModelRouteConfig, QueryClassificationConfig},
+    routing::EmbeddingRouteConfig,
     security::{AutonomyConfig, IdentityConfig, SecurityConfig},
     tools::{BrowserConfig, HttpRequestConfig, MultimodalConfig, WebSearchConfig},
 };
@@ -65,12 +63,9 @@ pub async fn remove_global_provider_via_gateway(provider_id: &str) -> Result<(),
 pub fn load_gateway_config() -> GatewayConfig { access().load_gateway_config() }
 pub fn load_cron_config() -> CronConfig { access().load_cron_config() }
 pub fn load_scheduler_config() -> SchedulerConfig { access().load_scheduler_config() }
-pub fn load_reliability_config() -> ReliabilityConfig { access().load_reliability_config() }
-pub fn load_memory_config() -> MemoryConfig { access().load_memory_config() }
 pub fn load_security_config() -> SecurityConfig { access().load_security_config() }
 pub fn load_channels_config() -> ChannelsConfig { access().load_channels_config() }
 pub fn load_observability_config() -> ObservabilityConfig { access().load_observability_config() }
-pub fn load_storage_config() -> StorageConfig { access().load_storage_config() }
 pub fn load_proxy_config() -> ProxyConfig { access().load_proxy_config() }
 pub fn load_browser_config() -> BrowserConfig { access().load_browser_config() }
 pub fn load_http_request_config() -> HttpRequestConfig { access().load_http_request_config() }
@@ -96,10 +91,6 @@ pub fn load_full_agent_config() -> Config { access().load_full_agent_config() }
 pub fn load_full_agent_config_result() -> Result<Config, String> { access().load_full_agent_config_result() }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn update_gateway_config(update: impl FnOnce(&mut GatewayConfig)) { access().update_gateway_config(update) }
-#[cfg(not(target_arch = "wasm32"))]
-pub fn load_model_routes_config() -> Vec<ModelRouteConfig> { access().load_model_routes_config() }
-#[cfg(not(target_arch = "wasm32"))]
-pub fn load_query_classification_config() -> QueryClassificationConfig { access().load_query_classification_config() }
 #[cfg(target_arch = "wasm32")]
 pub fn load_tunnel_config() -> TunnelConfig { access().load_tunnel_config() }
 #[cfg(target_arch = "wasm32")]
@@ -120,10 +111,6 @@ pub fn load_full_agent_config() -> Config { access().load_full_agent_config() }
 pub fn load_full_agent_config_result() -> Result<Config, String> { access().load_full_agent_config_result() }
 #[cfg(target_arch = "wasm32")]
 pub fn update_gateway_config(_update: impl FnOnce(&mut GatewayConfig)) { access().update_gateway_config(_update) }
-#[cfg(target_arch = "wasm32")]
-pub fn load_model_routes_config() -> Vec<ModelRouteConfig> { access().load_model_routes_config() }
-#[cfg(target_arch = "wasm32")]
-pub fn load_query_classification_config() -> QueryClassificationConfig { access().load_query_classification_config() }
 #[cfg(target_arch = "wasm32")]
 pub fn update_delegate_agents_config(
     _update: impl FnOnce(&mut HashMap<String, DelegateAgentConfig>),
@@ -151,22 +138,6 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             #[cfg(target_arch = "wasm32")]
             pub fn update_scheduler_config(_update: impl FnOnce(&mut SchedulerConfig)) { access().update_scheduler_config(_update) }
             #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_reliability_config_result(update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> { access().update_reliability_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_reliability_config(update: impl FnOnce(&mut ReliabilityConfig)) { access().update_reliability_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_reliability_config_result(_update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> { access().update_reliability_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_reliability_config(_update: impl FnOnce(&mut ReliabilityConfig)) { access().update_reliability_config(_update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_memory_config_result(update: impl FnOnce(&mut MemoryConfig)) -> Result<(), String> { access().update_memory_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_memory_config(update: impl FnOnce(&mut MemoryConfig)) { access().update_memory_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_memory_config_result(_update: impl FnOnce(&mut MemoryConfig)) -> Result<(), String> { access().update_memory_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_memory_config(_update: impl FnOnce(&mut MemoryConfig)) { access().update_memory_config(_update) }
-            #[cfg(not(target_arch = "wasm32"))]
             pub fn update_security_config_result(update: impl FnOnce(&mut SecurityConfig)) -> Result<(), String> { access().update_security_config_result(update) }
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_security_config(update: impl FnOnce(&mut SecurityConfig)) { access().update_security_config(update) }
@@ -190,14 +161,6 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             pub fn update_observability_config_result(_update: impl FnOnce(&mut ObservabilityConfig)) -> Result<(), String> { access().update_observability_config_result(_update) }
             #[cfg(target_arch = "wasm32")]
             pub fn update_observability_config(_update: impl FnOnce(&mut ObservabilityConfig)) { access().update_observability_config(_update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_storage_config_result(update: impl FnOnce(&mut StorageConfig)) -> Result<(), String> { access().update_storage_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_storage_config(update: impl FnOnce(&mut StorageConfig)) { access().update_storage_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_storage_config_result(_update: impl FnOnce(&mut StorageConfig)) -> Result<(), String> { access().update_storage_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_storage_config(_update: impl FnOnce(&mut StorageConfig)) { access().update_storage_config(_update) }
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_proxy_config_result(update: impl FnOnce(&mut ProxyConfig)) -> Result<(), String> { access().update_proxy_config_result(update) }
             #[cfg(not(target_arch = "wasm32"))]
@@ -263,14 +226,6 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             #[cfg(target_arch = "wasm32")]
             pub fn update_skills_config(_update: impl FnOnce(&mut SkillsConfig)) { access().update_skills_config(_update) }
             #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_model_routes_config_result(update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> { access().update_model_routes_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_model_routes_config(update: impl FnOnce(&mut Vec<ModelRouteConfig>)) { access().update_model_routes_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_model_routes_config_result(_update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> { access().update_model_routes_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_model_routes_config(_update: impl FnOnce(&mut Vec<ModelRouteConfig>)) { access().update_model_routes_config(_update) }
-            #[cfg(not(target_arch = "wasm32"))]
             pub fn update_embedding_routes_config_result(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> { access().update_embedding_routes_config_result(update) }
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_embedding_routes_config(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) { access().update_embedding_routes_config(update) }
@@ -278,14 +233,6 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             pub fn update_embedding_routes_config_result(_update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> { access().update_embedding_routes_config_result(_update) }
             #[cfg(target_arch = "wasm32")]
             pub fn update_embedding_routes_config(_update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) { access().update_embedding_routes_config(_update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_query_classification_config_result(update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> { access().update_query_classification_config_result(update) }
-            #[cfg(not(target_arch = "wasm32"))]
-            pub fn update_query_classification_config(update: impl FnOnce(&mut QueryClassificationConfig)) { access().update_query_classification_config(update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_query_classification_config_result(_update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> { access().update_query_classification_config_result(_update) }
-            #[cfg(target_arch = "wasm32")]
-            pub fn update_query_classification_config(_update: impl FnOnce(&mut QueryClassificationConfig)) { access().update_query_classification_config(_update) }
             #[cfg(not(target_arch = "wasm32"))]
             pub fn update_autonomy_config_result(update: impl FnOnce(&mut AutonomyConfig)) -> Result<(), String> { access().update_autonomy_config_result(update) }
             #[cfg(not(target_arch = "wasm32"))]
@@ -296,12 +243,9 @@ pub fn update_main_agent_overrides_from_delegate_agents() { access().update_main
             pub fn update_autonomy_config(_update: impl FnOnce(&mut AutonomyConfig)) { access().update_autonomy_config(_update) }
 pub async fn update_cron_config_result_async(update: impl FnOnce(&mut CronConfig)) -> Result<(), String> { access().update_cron_config_result_async(update).await }
 pub async fn update_scheduler_config_result_async(update: impl FnOnce(&mut SchedulerConfig)) -> Result<(), String> { access().update_scheduler_config_result_async(update).await }
-pub async fn update_reliability_config_result_async(update: impl FnOnce(&mut ReliabilityConfig)) -> Result<(), String> { access().update_reliability_config_result_async(update).await }
-pub async fn update_memory_config_result_async(update: impl FnOnce(&mut MemoryConfig)) -> Result<(), String> { access().update_memory_config_result_async(update).await }
 pub async fn update_security_config_result_async(update: impl FnOnce(&mut SecurityConfig)) -> Result<(), String> { access().update_security_config_result_async(update).await }
 pub async fn update_channels_config_result_async(update: impl FnOnce(&mut ChannelsConfig)) -> Result<(), String> { access().update_channels_config_result_async(update).await }
 pub async fn update_observability_config_result_async(update: impl FnOnce(&mut ObservabilityConfig)) -> Result<(), String> { access().update_observability_config_result_async(update).await }
-pub async fn update_storage_config_result_async(update: impl FnOnce(&mut StorageConfig)) -> Result<(), String> { access().update_storage_config_result_async(update).await }
 pub async fn update_proxy_config_result_async(update: impl FnOnce(&mut ProxyConfig)) -> Result<(), String> { access().update_proxy_config_result_async(update).await }
 pub async fn update_browser_config_result_async(update: impl FnOnce(&mut BrowserConfig)) -> Result<(), String> { access().update_browser_config_result_async(update).await }
 pub async fn update_http_request_config_result_async(update: impl FnOnce(&mut HttpRequestConfig)) -> Result<(), String> { access().update_http_request_config_result_async(update).await }
@@ -310,18 +254,13 @@ pub async fn update_web_search_config_result_async(update: impl FnOnce(&mut WebS
 pub async fn update_tunnel_config_result_async(update: impl FnOnce(&mut TunnelConfig)) -> Result<(), String> { access().update_tunnel_config_result_async(update).await }
 pub async fn update_hooks_config_result_async(update: impl FnOnce(&mut HooksConfig)) -> Result<(), String> { access().update_hooks_config_result_async(update).await }
 pub async fn update_skills_config_result_async(update: impl FnOnce(&mut SkillsConfig)) -> Result<(), String> { access().update_skills_config_result_async(update).await }
-pub async fn update_model_routes_config_result_async(update: impl FnOnce(&mut Vec<ModelRouteConfig>)) -> Result<(), String> { access().update_model_routes_config_result_async(update).await }
 pub async fn update_embedding_routes_config_result_async(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>)) -> Result<(), String> { access().update_embedding_routes_config_result_async(update).await }
-pub async fn update_query_classification_config_result_async(update: impl FnOnce(&mut QueryClassificationConfig)) -> Result<(), String> { access().update_query_classification_config_result_async(update).await }
 pub async fn update_autonomy_config_result_async(update: impl FnOnce(&mut AutonomyConfig)) -> Result<(), String> { access().update_autonomy_config_result_async(update).await }
 pub fn update_cron_config_async(update: impl FnOnce(&mut CronConfig) + Send + 'static) -> Task<Message> { access().update_cron_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_scheduler_config_async(update: impl FnOnce(&mut SchedulerConfig) + Send + 'static) -> Task<Message> { access().update_scheduler_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
-pub fn update_reliability_config_async(update: impl FnOnce(&mut ReliabilityConfig) + Send + 'static) -> Task<Message> { access().update_reliability_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
-pub fn update_memory_config_async(update: impl FnOnce(&mut MemoryConfig) + Send + 'static) -> Task<Message> { access().update_memory_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_security_config_async(update: impl FnOnce(&mut SecurityConfig) + Send + 'static) -> Task<Message> { access().update_security_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_channels_config_async(update: impl FnOnce(&mut ChannelsConfig) + Send + 'static) -> Task<Message> { access().update_channels_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_observability_config_async(update: impl FnOnce(&mut ObservabilityConfig) + Send + 'static) -> Task<Message> { access().update_observability_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
-pub fn update_storage_config_async(update: impl FnOnce(&mut StorageConfig) + Send + 'static) -> Task<Message> { access().update_storage_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_proxy_config_async(update: impl FnOnce(&mut ProxyConfig) + Send + 'static) -> Task<Message> { access().update_proxy_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_browser_config_async(update: impl FnOnce(&mut BrowserConfig) + Send + 'static) -> Task<Message> { access().update_browser_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_http_request_config_async(update: impl FnOnce(&mut HttpRequestConfig) + Send + 'static) -> Task<Message> { access().update_http_request_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
@@ -330,9 +269,7 @@ pub fn update_web_search_config_async(update: impl FnOnce(&mut WebSearchConfig) 
 pub fn update_tunnel_config_async(update: impl FnOnce(&mut TunnelConfig) + Send + 'static) -> Task<Message> { access().update_tunnel_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_hooks_config_async(update: impl FnOnce(&mut HooksConfig) + Send + 'static) -> Task<Message> { access().update_hooks_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_skills_config_async(update: impl FnOnce(&mut SkillsConfig) + Send + 'static) -> Task<Message> { access().update_skills_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
-pub fn update_model_routes_config_async(update: impl FnOnce(&mut Vec<ModelRouteConfig>) + Send + 'static) -> Task<Message> { access().update_model_routes_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_embedding_routes_config_async(update: impl FnOnce(&mut Vec<EmbeddingRouteConfig>) + Send + 'static) -> Task<Message> { access().update_embedding_routes_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
-pub fn update_query_classification_config_async(update: impl FnOnce(&mut QueryClassificationConfig) + Send + 'static) -> Task<Message> { access().update_query_classification_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_autonomy_config_async(update: impl FnOnce(&mut AutonomyConfig) + Send + 'static) -> Task<Message> { access().update_autonomy_config_async(update).map(|message| crate::app::Message::Settings(crate::app::message::SettingsMessage::AgentConfigSaved { tag: message.tag, result: message.result })) }
 pub fn update_gateway_config_async(
     update: impl FnOnce(&mut GatewayConfig) + Send + 'static,

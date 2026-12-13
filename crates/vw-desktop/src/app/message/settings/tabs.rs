@@ -10,7 +10,7 @@ use iced::Task;
 use super::messages::{
     AcpMessage, AgentConfigTabMessage, AgentsMessage, BrowserMessage, ChannelsMessage,
     GatewayMessage, GeneralSettingsMessage, HooksMessage, HttpRequestMessage, McpMessage,
-    MemoryMessage, ModelConfigTabMessage, ModelRoutesMessage, SettingsMessage,
+    ModelConfigTabMessage, SettingsMessage,
     WebSearchMessage,
 };
 use super::models::models_refresh_task;
@@ -196,9 +196,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 Task::done(Message::Settings(SettingsMessage::HttpRequest(
                     HttpRequestMessage::Refresh,
                 )))
-            } else if tab == SystemTab::Memory {
-                app.memory_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::Memory(MemoryMessage::Refresh)))
             } else if tab == SystemTab::Gateway {
                 app.gateway_settings.save_error = None;
                 Task::done(Message::Settings(SettingsMessage::Gateway(GatewayMessage::Refresh)))
@@ -260,10 +257,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app,
                     SettingsMessage::AgentConfigTab(AgentConfigTabMessage::Selected(tab)),
                 ),
-                SystemSettingsSearchTarget::Memory(tab) => super::memory::update(
-                    app,
-                    SettingsMessage::Memory(MemoryMessage::TabSelected(tab)),
-                ),
                 SystemSettingsSearchTarget::Autonomy(tab) => {
                     super::autonomy::update(app, SettingsMessage::AutonomyTabSelected(tab))
                 }
@@ -298,10 +291,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app.model_settings.save_error = None;
                     models_refresh_task(app)
                 }
-                crate::app::state::ModelConfigTab::ModelRoutes
-                | crate::app::state::ModelConfigTab::QueryClassification => Task::done(
-                    Message::Settings(SettingsMessage::ModelRoutes(ModelRoutesMessage::Refresh)),
-                ),
                 crate::app::state::ModelConfigTab::Multimodal => {
                     app.multimodal_settings.save_error = None;
                     app.model_settings.save_error = None;
@@ -330,7 +319,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.agents_settings.active_config_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
             match tab {
-                crate::app::state::AgentConfigTab::Reliability => Task::none(),
                 crate::app::state::AgentConfigTab::DialogueFlow => {
                     Task::done(Message::Settings(SettingsMessage::DialogueFlowPermissionRefresh))
                 }

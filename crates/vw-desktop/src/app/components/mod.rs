@@ -101,7 +101,6 @@ pub mod system_settings_quick_messages;
 
 pub mod system_settings_editor;
 
-pub mod system_settings_embedding_routes;
 
 pub mod system_settings_general;
 
@@ -113,13 +112,10 @@ pub mod system_settings_hooks;
 
 pub mod system_settings_models;
 
-pub mod system_settings_model_routes;
 
-pub mod system_settings_query_classification;
 
 pub mod system_settings_observability;
 
-pub mod system_settings_storage;
 
 pub mod system_settings_projects;
 
@@ -129,9 +125,7 @@ pub mod system_settings_proxy;
 
 pub mod system_settings_tunnel;
 
-pub mod system_settings_memory;
 
-pub mod system_settings_reliability;
 
 pub mod system_settings_multimodal;
 

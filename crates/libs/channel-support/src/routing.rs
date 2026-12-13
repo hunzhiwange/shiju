@@ -86,35 +86,6 @@ pub fn default_route_selection(defaults: crate::config::ChannelRuntimeDefaults) 
     }
 }
 
-pub fn classify_message_route(
-    query_classification: &config_routing::QueryClassificationConfig,
-    model_routes: &[config_routing::ModelRouteConfig],
-    message: &str,
-) -> Option<ChannelRouteSelection> {
-    let decision = model_selection::classifier::classify_with_decision(
-        query_classification,
-        message,
-    )?;
-
-    let route = model_routes.iter().find(|r| r.hint == decision.hint)?;
-
-    tracing::info!(
-        target: "query_classification",
-        hint = %decision.hint,
-        model = %route.model,
-        rule_priority = decision.priority,
-        message_length = message.len(),
-        "Classified message route"
-    );
-
-    Some(ChannelRouteSelection {
-        provider: route.provider.clone(),
-        model: route.model.clone(),
-        reasoning_effort: None,
-        task_mode_enabled: false,
-    })
-}
-
 pub fn set_route_selection(
     route_overrides: &std::sync::Mutex<std::collections::HashMap<String, ChannelRouteSelection>>,
     default_route: ChannelRouteSelection,

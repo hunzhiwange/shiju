@@ -106,6 +106,14 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
             save_security_settings(state)
         }
 
+        Message::SecurityPolicyExpanded(expanded) => {
+            state.policy_expanded = expanded;
+            false
+        }
+        Message::SecurityValidatorsExpanded(expanded) => {
+            state.validators_expanded = expanded;
+            false
+        }
         Message::SecurityTabSelected(tab) => {
             state.active_tab = tab;
             false
@@ -177,46 +185,6 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
 
         Message::SecurityAuditSignEventsToggled(v) => {
             state.audit_sign_events = v;
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyEnabledToggled(v) => {
-            state.syscall_anomaly_enabled = v;
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyStrictModeToggled(v) => {
-            state.syscall_anomaly_strict_mode = v;
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(v) => {
-            state.syscall_anomaly_alert_on_unknown_syscall = v;
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(v) => {
-            state.syscall_anomaly_max_denied_events_per_minute = v.clamp(1, 10_000);
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(v) => {
-            state.syscall_anomaly_max_total_events_per_minute = v.clamp(1, 100_000);
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(v) => {
-            state.syscall_anomaly_max_alerts_per_minute = v.clamp(1, 10_000);
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyAlertCooldownSecsChanged(v) => {
-            state.syscall_anomaly_alert_cooldown_secs = v.clamp(1, 3600);
-            save_security_settings(state)
-        }
-
-        Message::SecuritySyscallAnomalyLogPathChanged(v) => {
-            state.syscall_anomaly_log_path = v;
             save_security_settings(state)
         }
 

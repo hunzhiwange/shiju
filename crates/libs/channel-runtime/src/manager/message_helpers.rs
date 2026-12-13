@@ -59,62 +59,15 @@ pub async fn notify_provider_init_failure(
     }
 }
 
-pub async fn maybe_auto_save_message(
-    ctx: &ChannelRuntimeContext,
-    msg: &traits::ChannelMessage,
-) {
-    if ctx.auto_save_memory && msg.content.chars().count() >= AUTOSAVE_MIN_MESSAGE_CHARS {
-        let scope_key = ctx.message_snapshot.as_ref().map(|snapshot| snapshot.scope.key());
-        let autosave_key = match scope_key.as_deref() {
-            Some(scope) => {
-                serde_json::to_string(&(scope, &msg.id)).expect("serializable memory identity")
-            }
-            None => channel_support::history::conversation_memory_key(msg, channel_chat_scope(ctx, msg).tenant),
-        };
-        let _ = ctx
-            .memory
-            .store(&autosave_key, &msg.content, MemoryCategory::Conversation, scope_key.as_deref())
-            .await;
-    }
-}
-
-pub fn has_prior_history(ctx: &ChannelRuntimeContext, history_key: &str) -> bool {
-    ctx.conversation_histories
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(history_key)
-        .is_some_and(|turns| !turns.is_empty())
-}
-
-pub async fn load_prior_turns(
+pub fn load_prior_turns(
     ctx: &ChannelRuntimeContext,
     history_key: &str,
-    user_turn_content: &str,
-    had_prior_history: bool,
 ) -> Vec<ChatMessage> {
-    let prior_turns_raw = ctx
+    ctx
         .conversation_histories
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(history_key)
         .cloned()
-        .unwrap_or_default();
-
-    let mut prior_turns = prior_turns_raw;
-
-    if !had_prior_history {
-        let memory_context = build_memory_context(
-            ctx.memory.as_ref(),
-            user_turn_content,
-            ctx.min_relevance_score,
-            ctx.message_snapshot.as_ref().map(|_| history_key),
-        )
-        .await;
-        if let Some(last_turn) = prior_turns.last_mut()
-            && last_turn.role == "user" && !memory_context.is_empty() {
-                last_turn.content = format!("{memory_context}{user_turn_content}");
-            }
-    }
-
-    prior_turns
+        .unwrap_or_default()
 }

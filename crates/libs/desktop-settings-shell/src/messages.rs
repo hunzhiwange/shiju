@@ -6,7 +6,6 @@ use desktop_settings_agents::dialogue_flow_message::{
 use desktop_settings_cron::state::{
     CronAddJobType, CronAddScheduleKind, CronEditorPickerAction, CronEditorTab, CronFrequency, CronListFilter, CronSettingsTab,
 };
-pub use desktop_settings_providers::embedding_view_message::EmbeddingRoutesMessage;
 use desktop_settings_providers::provider_state::{
     CustomProviderModelFilter, CustomProviderTab, ModelCatalogEntry,
 };
@@ -22,9 +21,7 @@ use iced::widget::text_editor;
 
 pub use desktop_settings_security::security_message::{BashPolicyCheck, BashValidatorCheck};
 
-pub use desktop_settings_providers::settings_message::ModelRoutesMessage;
 
-pub use desktop_settings_memory::messages::StorageMessage;
 
 pub use desktop_settings_providers::settings_message::ModelConfigTabMessage;
 
@@ -34,7 +31,6 @@ pub use desktop_settings_network::messages::BrowserMessage;
 
 pub use desktop_settings_network::messages::WebSearchMessage;
 
-pub use desktop_settings_memory::messages::MemoryMessage;
 
 pub use desktop_settings_network::messages::HttpRequestMessage;
 
@@ -83,15 +79,10 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SystemHelpClose,
     ToggleSettingsSidebar,
     General(GeneralSettingsMessage),
-    EmbeddingRoutes(EmbeddingRoutesMessage),
     Hooks(HooksMessage),
-    Storage(StorageMessage),
-    ModelRoutes(ModelRoutesMessage),
-    QueryClassification(QueryClassificationMessage),
     Browser(BrowserMessage),
     WebSearch(WebSearchMessage),
     HttpRequest(HttpRequestMessage),
-    Memory(MemoryMessage),
     Channels(ChannelsMessage),
     Multimodal(MultimodalMessage),
     Acp(AcpMessage),
@@ -391,18 +382,11 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SchedulerSave,
     SchedulerHelpOpen,
     SchedulerHelpClose,
-    ReliabilityProviderRetriesChanged(u32),
-    ReliabilityProviderBackoffMsChanged(u64),
-    ReliabilityChannelInitialBackoffSecsChanged(u64),
-    ReliabilityChannelMaxBackoffSecsChanged(u64),
-    ReliabilitySchedulerPollSecsChanged(u64),
-    ReliabilitySchedulerRetriesChanged(u32),
-    ReliabilitySave,
-    ReliabilityHelpOpen,
-    ReliabilityHelpClose,
     SecurityBashSecurityEnabledToggled(bool),
     SecurityBashPolicyCheckToggled(BashPolicyCheck, bool),
     SecurityBashValidatorCheckToggled(BashValidatorCheck, bool),
+    SecurityPolicyExpanded(bool),
+    SecurityValidatorsExpanded(bool),
     SecurityTabSelected(SecuritySettingsTab),
     SecurityListDraftChanged(SecurityListKind, String),
     SecurityListAdd(SecurityListKind),
@@ -423,18 +407,12 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SecurityAuditLogPathChanged(String),
     SecurityAuditMaxSizeMbChanged(u32),
     SecurityAuditSignEventsToggled(bool),
-    SecuritySyscallAnomalyEnabledToggled(bool),
-    SecuritySyscallAnomalyStrictModeToggled(bool),
-    SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(bool),
-    SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(u32),
-    SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(u32),
-    SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(u32),
-    SecuritySyscallAnomalyAlertCooldownSecsChanged(u64),
-    SecuritySyscallAnomalyLogPathChanged(String),
     SecuritySave,
     SecurityHelpOpen,
     SecurityHelpClose,
     AutonomyTabSelected(AutonomySettingsTab),
+    AutonomyToolQueryChanged(String),
+    AutonomyToolApprovalChanged(String, desktop_settings_security::app_init::state::ToolApproval),
     AutonomyLevelChanged(AutonomyLevel),
     AutonomyWorkspaceOnlyToggled(bool),
     AutonomyListDraftChanged(AutonomyListKind, String),
@@ -451,8 +429,6 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     AutonomyHelpOpen,
     AutonomyHelpClose,
     ObservabilityBackendChanged(String),
-    ObservabilityOtelEndpointChanged(String),
-    ObservabilityOtelServiceNameChanged(String),
     ObservabilityRuntimeTraceModeChanged(String),
     ObservabilityRuntimeTracePathChanged(String),
     ObservabilityRuntimeTraceMaxEntriesChanged(u32),
@@ -511,7 +487,7 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
 }
 
 pub use desktop_settings_runtime::messages::{
-    HooksMessage, MultimodalMessage, QueryClassificationMessage,
+    HooksMessage, MultimodalMessage,
 };
 
 mod routes;

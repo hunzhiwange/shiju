@@ -1,9 +1,5 @@
 use super::*;
 
-pub fn request_provider_retry_policy<H: RunnerHost>(req: &Request<H>) -> (u32, u64) {
-    (req.reliability.provider_retries, req.reliability.provider_backoff_ms)
-}
-
 pub fn request_full_access_enabled(options: &Value) -> bool {
     options.get("full_access").and_then(Value::as_bool).unwrap_or(false)
 }

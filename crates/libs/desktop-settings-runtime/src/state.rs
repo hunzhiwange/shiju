@@ -33,32 +33,6 @@ impl Default for HooksSettingsState {
 }
 
 #[derive(Debug, Clone)]
-pub struct ReliabilitySettingsState {
-    pub provider_retries: u32,
-    pub provider_backoff_ms: u64,
-    pub channel_initial_backoff_secs: u64,
-    pub channel_max_backoff_secs: u64,
-    pub scheduler_poll_secs: u64,
-    pub scheduler_retries: u32,
-    pub show_help_modal: bool,
-    pub save_error: Option<String>,
-}
-impl Default for ReliabilitySettingsState {
-    fn default() -> Self {
-        Self {
-            provider_retries: 2,
-            provider_backoff_ms: 500,
-            channel_initial_backoff_secs: 2,
-            channel_max_backoff_secs: 60,
-            scheduler_poll_secs: 15,
-            scheduler_retries: 2,
-            show_help_modal: false,
-            save_error: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 pub struct MultimodalSettingsState {
     pub max_images: u32,
     pub max_image_size_mb: u32,
@@ -66,6 +40,8 @@ pub struct MultimodalSettingsState {
     pub ocr_enabled: bool,
     pub model_supports_images: bool,
     pub ocr_model: String,
+    pub embedding_model: String,
+    pub embedding_models: Option<Result<Vec<String>, String>>,
     pub media_models: config_tools::MediaModelDefaults,
     pub media_catalog: Option<Result<vw_api_media::MediaModels, &'static str>>,
     pub media_catalog_request: u64,
@@ -81,6 +57,8 @@ impl Default for MultimodalSettingsState {
             ocr_enabled: config_tools::MultimodalOcrConfig::default().enabled,
             model_supports_images: true,
             ocr_model: String::new(),
+            embedding_model: String::new(),
+            embedding_models: None,
             media_models: Default::default(),
             media_catalog: None,
             media_catalog_request: 0,
@@ -93,8 +71,6 @@ impl Default for MultimodalSettingsState {
 #[derive(Debug, Clone)]
 pub struct ObservabilitySettingsState {
     pub backend: String,
-    pub otel_endpoint_input: String,
-    pub otel_service_name_input: String,
     pub runtime_trace_mode: String,
     pub runtime_trace_path_input: String,
     pub runtime_trace_max_entries: u32,
@@ -105,8 +81,6 @@ impl Default for ObservabilitySettingsState {
     fn default() -> Self {
         Self {
             backend: "none".to_string(),
-            otel_endpoint_input: String::new(),
-            otel_service_name_input: String::new(),
             runtime_trace_mode: "none".to_string(),
             runtime_trace_path_input: "state/runtime-trace.jsonl".to_string(),
             runtime_trace_max_entries: 200,
@@ -114,26 +88,6 @@ impl Default for ObservabilitySettingsState {
             save_error: None,
         }
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct QueryClassificationRuleInput {
-    pub pattern: String,
-    pub category: String,
-    pub priority_input: String,
-}
-impl Default for QueryClassificationRuleInput {
-    fn default() -> Self {
-        Self { pattern: String::new(), category: String::new(), priority_input: "0".to_string() }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct QueryClassificationSettingsState {
-    pub enabled: bool,
-    pub rules: Vec<QueryClassificationRuleInput>,
-    pub save_error: Option<String>,
-    pub save_error_translation: Option<desktop_i18n::format::Message>,
 }
 
 #[derive(Debug, Clone, Default)]

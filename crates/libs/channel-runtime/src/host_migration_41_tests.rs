@@ -2,7 +2,6 @@ use crate::manager::runtime_command::{parse_runtime_command, ChannelRuntimeComma
 use crate::manager::health::classify_health_result;
 use crate::manager::errors::is_context_window_overflow_error;
 use crate::ChannelHealthState;
-use channel_support::prompt::should_skip_memory_context_entry;
 use model_types::ChatMessage;
 use tool_types::{Tool, ToolResult};
 use std::time::Duration;

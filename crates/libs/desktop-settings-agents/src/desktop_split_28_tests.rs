@@ -936,7 +936,6 @@ fn add_agent_defaults_exclude_scheduled_tasks() {
         "schedule".to_string(),
         "cron_list".to_string(),
         "pdf_read".to_string(),
-        "memory_recall".to_string(),
         "Config".to_string(),
         "screenshot".to_string(),
         "image_asset_read".to_string(),
@@ -953,7 +952,6 @@ fn add_agent_defaults_exclude_scheduled_tasks() {
             "bash",
             "create_thread",
             "image_asset_read",
-            "memory_recall",
             "pdf_read",
             "read",
             "screenshot"
@@ -1062,10 +1060,10 @@ fn successful_catalog_refresh_preserves_unsaved_config_error() {
 #[test]
 fn optional_tools_can_be_cancelled_and_remain_cancelled_after_reload() {
     let mut app = test_app();
-    let ids = ["bash", "bash_wait", "bash_cancel", "pdf_read", "memory_store", "AgentTool"];
+    let ids = ["bash", "bash_wait", "bash_cancel", "pdf_read", "AgentTool"];
     app.available_tools = ids.iter().map(|id| (*id).to_string()).collect();
     entry_mut(&mut app, "main").allowed_tools = app.available_tools.clone();
-    for id in ["pdf_read", "memory_store", "AgentTool", "bash_wait", "bash_cancel"] {
+    for id in ["pdf_read", "AgentTool", "bash_wait", "bash_cancel"] {
         let _ = update(
             &mut app,
             SettingsMessage::Agents(AgentsMessage::AllowedToolToggled(

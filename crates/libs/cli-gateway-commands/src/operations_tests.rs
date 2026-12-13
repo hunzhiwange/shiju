@@ -16,7 +16,7 @@ use crate::test_cli::Cli;
 const CREDENTIAL_SENTINEL: &str = "operations-credential-sentinel-74bd";
 
 #[tokio::test(flavor = "current_thread")]
-async fn api_operations_commands_cover_cron_integrations_memory_and_doctor() {
+async fn api_operations_commands_cover_cron_integrations_and_doctor() {
     let responses = vec![
         (200, json!({"jobs": []})),
         (200, json!({"runs": []})),
@@ -26,9 +26,6 @@ async fn api_operations_commands_cover_cron_integrations_memory_and_doctor() {
         (200, json!({"integrations": []})),
         (200, json!({"revision": "r1", "integrations": []})),
         (200, json!({"status": "ok", "revision": "r2"})),
-        (200, json!({"entries": []})),
-        (200, json!({"status": "ok"})),
-        (200, json!({"status": "ok", "deleted": true})),
         (200, json!({"results": [], "summary": {"ok": 0, "warnings": 0, "errors": 0}})),
         (200, json!({"results": [], "summary": {"ok": 0, "warnings": 0, "errors": 0}})),
     ];
@@ -52,7 +49,6 @@ async fn api_operations_commands_cover_cron_integrations_memory_and_doctor() {
     for command in [
         vec!["operations", "cron", "delete", "job /one"],
         vec!["operations", "integrations", "credentials", "slack /team", "--input", "-"],
-        vec!["operations", "memory", "delete", "memory /one"],
     ] {
         let error = run_command(&common, &command, br#"{"fields":{"token":"secret"}}"#)
             .await
@@ -126,27 +122,6 @@ async fn api_operations_commands_cover_cron_integrations_memory_and_doctor() {
             "PUT",
             "/v1/integrations/slack%20%2Fteam/credentials",
             json!({"revision": "r1", "fields": {"token": CREDENTIAL_SENTINEL}}),
-        ),
-        Case::new(
-            &["operations", "memory", "query", "--query", "find this"],
-            b"",
-            "GET",
-            "/v1/memory?query=find+this",
-            Value::Null,
-        ),
-        Case::new(
-            &["operations", "memory", "store", "--input", "-"],
-            br#"{"key":"memory-one","content":"remember this","category":"core"}"#,
-            "POST",
-            "/v1/memory",
-            json!({"key": "memory-one", "content": "remember this", "category": "core"}),
-        ),
-        Case::new(
-            &["--yes", "operations", "memory", "delete", "memory /one"],
-            b"",
-            "DELETE",
-            "/v1/memory/memory%20%2Fone",
-            Value::Null,
         ),
         Case::new(
             &["operations", "doctor", "get"],

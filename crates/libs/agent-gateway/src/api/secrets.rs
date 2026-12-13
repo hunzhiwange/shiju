@@ -64,7 +64,6 @@ pub fn mask_sensitive_fields(config: &Config) -> Config {
     mask_optional_secret(&mut masked.web_search.api_key);
     mask_optional_secret(&mut masked.web_search.brave_api_key);
 
-    mask_optional_secret(&mut masked.storage.provider.config.db_url);
 
     if let Some(cloudflare) = masked.tunnel.cloudflare.as_mut() {
         mask_required_secret(&mut cloudflare.token);
@@ -141,11 +140,6 @@ fn restore_masked_sensitive_fields(incoming: &mut Config, current: &Config) {
     restore_optional_secret(
         &mut incoming.web_search.brave_api_key,
         &current.web_search.brave_api_key,
-    );
-
-    restore_optional_secret(
-        &mut incoming.storage.provider.config.db_url,
-        &current.storage.provider.config.db_url,
     );
 
     if let (Some(incoming_tunnel), Some(current_tunnel)) =

@@ -1,7 +1,6 @@
 use super::*;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
-use crate::app::agent::memory::NoneMemory;
 use crate::app::agent::observability::NoopObserver;
 use model_types::Provider;
 use std::collections::HashMap;
@@ -34,28 +33,22 @@ fn context(workspace_dir: PathBuf) -> ChannelRuntimeContext {
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::clone(&provider),
         default_provider: Arc::new("provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: false,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(crate::app::agent::config::ReliabilityConfig::default()),
         provider_runtime_options: crate::app::agent::providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(workspace_dir),
         message_timeout_secs: 30,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
-        query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -92,21 +85,6 @@ fn channel_session_options_enable_full_access() {
     let options = channel_session_options(&route, true);
 
     assert_eq!(options.get("full_access").and_then(serde_json::Value::as_bool), Some(true));
-}
-
-#[test]
-fn channel_request_uses_runtime_reliability_snapshot() {
-    let workspace = tempfile::tempdir().expect("workspace temp dir");
-    let mut ctx = context(workspace.path().to_path_buf());
-    ctx.reliability = Arc::new(crate::app::agent::config::ReliabilityConfig {
-        provider_retries: 8,
-        provider_backoff_ms: 1_750,
-        ..Default::default()
-    });
-
-    let reliability = channel_request_reliability(&ctx);
-    assert_eq!(reliability.provider_retries, 8);
-    assert_eq!(reliability.provider_backoff_ms, 1_750);
 }
 
 async fn cleanup_sender_session(ctx: &ChannelRuntimeContext, msg: &traits::ChannelMessage) {

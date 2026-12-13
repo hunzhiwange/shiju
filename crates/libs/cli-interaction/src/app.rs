@@ -48,7 +48,7 @@ use super::commands::{
 };
 use super::controller::{TuiController, TuiControllerCommand, TuiOverlayCommand};
 use cli_interaction_model::background_task::{TaskControlAction, TaskDetailView};
-use cli_interaction_model::integration::{IntegrationItem, IntegrationKind};
+use cli_interaction_model::integration::IntegrationKind;
 use cli_interaction_model::permission::{PermissionDecision, PermissionQueue, PermissionRequest};
 use cli_interaction_model::settings_panel::{SettingKey, SettingsPanel, SettingsValues};
 use cli_interaction_model::{
@@ -69,8 +69,8 @@ use cli_gateway_capabilities::hooks::{
     load_hook_catalog_blocking, mutate_hook_and_refresh_blocking,
 };
 use cli_gateway_capabilities::integrations::{
-    MemoryMutation, delete_integration_blocking, load_integrations_blocking,
-    mutate_memory_and_refresh_blocking, query_memory_blocking, set_integration_enabled_blocking,
+    delete_integration_blocking, load_integrations_blocking,
+    set_integration_enabled_blocking,
 };
 use cli_gateway_transport::interaction::InteractionSnapshot;
 use cli_gateway_automation::orchestration::{
@@ -235,20 +235,6 @@ enum HostMessage {
         trusted: bool,
         result: Result<HookMutationRefresh, String>,
     },
-    MemorySearchFinished {
-        generation: u64,
-        directory: PathBuf,
-        query: Option<String>,
-        result: Result<Vec<IntegrationItem>, String>,
-    },
-    MemoryMutationFinished {
-        generation: u64,
-        directory: PathBuf,
-        query: Option<String>,
-        action: &'static str,
-        key: String,
-        result: Result<Vec<IntegrationItem>, String>,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,10 +265,6 @@ pub(crate) struct ActiveRunner {
     task_detail_generation: u64,
     workspace_files_generation: u64,
     hooks_generation: u64,
-    memory_generation: u64,
-    memory_mutation_generation: Option<u64>,
-    memory_snapshot_directory: Option<PathBuf>,
-    memory_snapshot_query: Option<String>,
     hook_catalog_directory: Option<PathBuf>,
     hook_catalog: Option<HookCatalogView>,
     hook_mutation: Option<ActiveHookMutation>,
@@ -367,8 +349,6 @@ use workers::spawn_workspace_file_read;
 use workers::spawn_hook_catalog;
 use workers::spawn_hook_audit;
 use workers::spawn_hook_mutation;
-use workers::spawn_memory_search;
-use workers::spawn_memory_mutation;
 use workers::spawn_plan_run;
 use workers::spawn_workflow_run;
 use workers::spawn_stop;

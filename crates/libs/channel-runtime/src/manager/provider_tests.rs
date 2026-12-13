@@ -1,7 +1,6 @@
 use super::*;
 use agent_approval::ApprovalManager;
 use agent_config::runtime_schema::AutonomyConfig;
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use tool_types::{Tool, ToolResult, ToolSpec};
@@ -62,28 +61,22 @@ fn context(default_provider: &str) -> ChannelRuntimeContext {
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::clone(&provider),
         default_provider: Arc::new(default_provider.to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: false,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: Some("https://ctx.example.test".to_string()),
-        reliability: Arc::new(agent_config::runtime_schema::ReliabilityConfig::default()),
         provider_runtime_options: agent_providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -106,7 +99,7 @@ fn filtered_tool_specs_for_runtime_excludes_exact_id_matches_only() {
     let tools: Vec<Box<dyn Tool>> = vec![
         Box::new(TestTool { id: "shell" }),
         Box::new(TestTool { id: "shell_extra" }),
-        Box::new(TestTool { id: "memory_recall" }),
+        Box::new(TestTool { id: "cron_list" }),
     ];
     let excluded = vec!["shell".to_string(), "missing".to_string()];
 
@@ -114,7 +107,7 @@ fn filtered_tool_specs_for_runtime_excludes_exact_id_matches_only() {
 
     assert_eq!(
         specs.iter().map(|spec| spec.id.as_str()).collect::<Vec<_>>(),
-        ["shell_extra", "memory_recall"]
+        ["shell_extra", "cron_list"]
     );
 }
 
@@ -187,12 +180,11 @@ async fn get_or_create_provider_concurrent_initialization_reuses_cached_instance
 }
 
 #[tokio::test]
-async fn create_resilient_provider_nonblocking_returns_provider_for_supported_provider() {
-    let provider = create_resilient_provider_nonblocking(
+async fn create_provider_nonblocking_returns_provider_for_supported_provider() {
+    let provider = create_provider_nonblocking(
         "openai",
         Some("key".to_string()),
         Some("https://example.test".to_string()),
-        agent_config::runtime_schema::ReliabilityConfig::default(),
         agent_providers::ProviderRuntimeOptions::default(),
     )
     .await
@@ -202,54 +194,16 @@ async fn create_resilient_provider_nonblocking_returns_provider_for_supported_pr
 }
 
 #[tokio::test]
-async fn create_resilient_provider_nonblocking_returns_error_for_unknown_provider() {
-    let err = match create_resilient_provider_nonblocking(
+async fn create_provider_nonblocking_returns_error_for_unknown_provider() {
+    let err = match create_provider_nonblocking(
         "__definitely_missing_provider__",
         None,
         None,
-        agent_config::runtime_schema::ReliabilityConfig::default(),
         agent_providers::ProviderRuntimeOptions::default(),
     )
     .await
     {
         Ok(_) => panic!("unknown provider should fail"),
-        Err(error) => error,
-    };
-
-    assert!(!err.to_string().is_empty());
-}
-
-#[tokio::test]
-async fn create_routed_provider_nonblocking_returns_provider_for_supported_provider() {
-    let provider = create_routed_provider_nonblocking(
-        "openai",
-        None,
-        None,
-        agent_config::runtime_schema::ReliabilityConfig::default(),
-        Vec::new(),
-        "gpt".to_string(),
-        agent_providers::ProviderRuntimeOptions::default(),
-    )
-    .await
-    .unwrap();
-
-    assert!(!provider.supports_native_tools());
-}
-
-#[tokio::test]
-async fn create_routed_provider_nonblocking_returns_error_for_unknown_provider() {
-    let err = match create_routed_provider_nonblocking(
-        "__definitely_missing_provider__",
-        None,
-        None,
-        agent_config::runtime_schema::ReliabilityConfig::default(),
-        Vec::new(),
-        "model".to_string(),
-        agent_providers::ProviderRuntimeOptions::default(),
-    )
-    .await
-    {
-        Ok(_) => panic!("unknown routed provider should fail"),
         Err(error) => error,
     };
 

@@ -88,7 +88,6 @@ const DIALOGUE_FLOW_HELP: &str = r#"对话流配置说明
 
 - 对话流：设置时间线中的推理摘要和工具详情默认展开方式。
 - 运行时：配置执行环境、隔离和工作区挂载。
-- 可靠性：配置提供商重试、通道重连和调度重试。
 - 快捷消息：管理聊天输入区的快捷操作。
 "#;
 
@@ -111,32 +110,6 @@ const CHANNELS_HELP: &str = r#"通道配置说明
 - 敏感 token 修改后，优先做一次真实消息链路验证。
 "#;
 
-const MEMORY_HELP: &str = r#"记忆系统说明
-
-一、作用
-- 本页控制记忆后端、保留策略、缓存、快照以及 embedding 检索参数。
-- 它直接影响长期记忆质量、磁盘占用和检索效果。
-
-二、主要区域
-1) 基础行为
-- 控制自动保存、卫生清理、响应缓存、快照与自动恢复。
-2) 保留与缓存
-- 管理归档/清理天数、SQLite 超时、缓存容量。
-3) 嵌入与检索
-- 配置 embedding provider、模型、维度和混合检索权重。
-- 嵌入模型支持 hint:模式名 格式引用"嵌入路由"中定义的路由规则。
-4) 嵌入路由
-- 按匹配模式配置不同场景的 embedding provider、模型、维度与 API Key。
-- 在“嵌入与检索”中填写 hint:模式名 即可引用相应路由。
-5) 记忆存储
-- 配置 PostgreSQL 或 SQLite 记忆后端及远程数据库连接参数。
-- Schema、数据表、连接超时和 TLS 主要用于远程 SQL 存储。
-
-三、建议
-- embedding 维度与向量库索引必须保持一致。
-- 先确定保留天数，再逐步调缓存容量，避免无意义的存储膨胀。
-- 需要按场景使用不同嵌入模型时，先在"嵌入路由"中定义路由，再在此处用 hint:模式名 引用。
-"#;
 
 const TUNNEL_HELP: &str = r#"隧道配置说明
 
@@ -278,7 +251,6 @@ fn help_content(tab: SystemTab) -> Option<(&'static str, &'static str)> {
         SystemTab::Models => Some(("模型设置帮助", MODELS_HELP)),
         SystemTab::Agents => Some(("对话流配置帮助", DIALOGUE_FLOW_HELP)),
         SystemTab::Channels => Some(("通道配置帮助", CHANNELS_HELP)),
-        SystemTab::Memory => Some(("记忆系统帮助", MEMORY_HELP)),
         SystemTab::Tunnel => Some(("隧道配置帮助", TUNNEL_HELP)),
         SystemTab::Hooks => Some(("钩子配置帮助", HOOKS_HELP)),
         SystemTab::WebSearch => Some(("网页搜索帮助", WEB_SEARCH_HELP)),

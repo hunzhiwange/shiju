@@ -187,25 +187,6 @@ mod cases {
     }
 
     #[test]
-    fn config_validation_warns_empty_model_route() {
-        let config = Config {
-            model_routes: vec![agent_config::runtime::ModelRouteConfig {
-                hint: "fast".into(),
-                provider: "groq".into(),
-                model: String::new(),
-                max_tokens: None,
-                api_key: None,
-            }],
-            ..Config::default()
-        };
-        let mut items = Vec::new();
-        check_config_semantics(&config, &mut items);
-        let route_item = items.iter().find(|i| i.message.contains("empty model"));
-        assert!(route_item.is_some());
-        assert_eq!(route_item.unwrap().severity, Severity::Warn);
-    }
-
-    #[test]
     fn config_validation_warns_empty_embedding_route_model() {
         let config = Config {
             embedding_routes: vec![agent_config::runtime::EmbeddingRouteConfig {
@@ -251,7 +232,7 @@ mod cases {
     #[test]
     fn config_validation_warns_missing_embedding_hint_target() {
         let mut config = Config::default();
-        config.memory.embedding_model = "hint:semantic".into();
+        config.knowledge.embedding_model = "hint:semantic".into();
 
         let mut items = Vec::new();
         check_config_semantics(&config, &mut items);

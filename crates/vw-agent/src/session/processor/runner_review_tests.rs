@@ -18,7 +18,6 @@ fn assert_review_preflight_blocks_model_discovery(backend: &str, name: &str) {
         query: "read the selected service".into(),
         root: None,
         model: Some("fixture/fixture".into()),
-        reliability: Default::default(),
         options: json!({
             "agent": format!("fixture-{backend}"),
             "acp_agent": backend,

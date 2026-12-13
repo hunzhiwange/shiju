@@ -594,7 +594,6 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
     for id in [
         "pdf_read",
         "AgentTool",
-        "memory_store",
         "bash_wait",
         "bash_cancel",
         "file_edit",
@@ -607,7 +606,7 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
     assert!(!main.allowed_tools.iter().any(|tool| tool == "schedule" || tool == "exec_command"));
     let mut selected = main;
     selected.allowed_tools.retain(|tool| {
-        !["pdf_read", "AgentTool", "memory_store", "computer_control"].contains(&tool.as_str())
+        !["pdf_read", "AgentTool", "computer_control"].contains(&tool.as_str())
     });
     let persisted = serde_json::to_value(&selected).unwrap();
     let restored = serde_json::from_value(persisted).unwrap();

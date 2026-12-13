@@ -220,7 +220,6 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
             total_usage,
             on_event,
             tool_state,
-            &req.reliability,
         );
     tracing::debug!(
         target: "vw_agent",

@@ -3,15 +3,12 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 
 fn make_state_no_pairing() -> AppState {
     let provider: Arc<dyn Provider> = Arc::new(MockProvider::default());
-    let memory: Arc<dyn Memory> = Arc::new(MockMemory);
 
     AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider,
         model: "test-model".into(),
         temperature: 0.0,
-        mem: memory,
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -30,15 +27,12 @@ fn make_state_no_pairing() -> AppState {
 
 fn make_state_with_pairing(token: &str) -> AppState {
     let provider: Arc<dyn Provider> = Arc::new(MockProvider::default());
-    let memory: Arc<dyn Memory> = Arc::new(MockMemory);
 
     AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider,
         model: "test-model".into(),
         temperature: 0.0,
-        mem: memory,
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(true, std::slice::from_ref(&token.to_string()))),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

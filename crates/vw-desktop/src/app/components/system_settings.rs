@@ -56,14 +56,9 @@ pub(super) fn system_tab_matches_query(tab: SystemTab, query: &str) -> bool {
         SystemTab::Channels => {
             descriptors_match(&super::system_settings_channels::channel_tab_descriptors(), &needle)
         }
-        SystemTab::Memory => {
-            descriptors_match(super::system_settings_memory::MEMORY_TABS, &needle)
-        }
-        SystemTab::Autonomy => {
-            descriptors_match(super::system_settings_autonomy::AUTONOMY_TABS, &needle)
-        }
         SystemTab::Security => {
             descriptors_match(super::system_settings_security::SECURITY_TABS, &needle)
+                || descriptors_match(super::system_settings_autonomy::AUTONOMY_TABS, &needle)
         }
         SystemTab::Gateway => {
             descriptors_match(super::system_settings_gateway::GATEWAY_TABS, &needle)
@@ -88,13 +83,7 @@ pub(super) fn active_tab_help_modal_open(app: &App, active_tab: SystemTab) -> bo
         app.navigation_panels.system_settings_help_tab,
         active_tab,
     ) || match active_tab {
-        SystemTab::Agents => match app.agents_settings.active_config_tab {
-            crate::app::state::AgentConfigTab::Reliability => {
-                app.reliability_settings.show_help_modal
-            }
-            _ => false,
-        },
-        SystemTab::Autonomy => app.autonomy_settings.show_help_modal,
+        SystemTab::Security if app.navigation_panels.security_autonomy_active => app.autonomy_settings.show_help_modal,
         SystemTab::Security => app.security_settings.show_help_modal,
         SystemTab::Gateway => app.gateway_settings.show_help_modal,
         SystemTab::Observability => app.observability_settings.show_help_modal,
@@ -109,20 +98,9 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         SystemTab::Models => {
             crate::app::components::system_settings_models::active_tab_save_error(app)
         }
-        SystemTab::Agents => match app.agents_settings.active_config_tab {
-            crate::app::state::AgentConfigTab::Reliability => {
-                app.reliability_settings.save_error.as_deref()
-            }
-            _ => None,
-        },
+        SystemTab::Agents => None,
         SystemTab::Channels => app.channels_settings.save_error.as_deref(),
-        SystemTab::Memory => match app.memory_settings.active_tab {
-            crate::app::state::MemorySettingsTab::Storage => {
-                app.storage_settings.save_error.as_deref()
-            }
-            _ => app.memory_settings.save_error.as_deref(),
-        },
-        SystemTab::Autonomy => app.autonomy_settings.save_error.as_deref(),
+        SystemTab::Security if app.navigation_panels.security_autonomy_active => app.autonomy_settings.save_error.as_deref(),
         SystemTab::Security => app.security_settings.save_error.as_deref(),
         SystemTab::Gateway => app.gateway_settings.save_error.as_deref(),
         SystemTab::Observability => app.observability_settings.save_error.as_deref(),
@@ -181,8 +159,6 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         SystemTab::Models => crate::app::components::system_settings_models::view(app),
         SystemTab::Agents => crate::app::components::system_settings_agents::view(app),
         SystemTab::Channels => crate::app::components::system_settings_channels::view(app),
-        SystemTab::Memory => crate::app::components::system_settings_memory::view(app),
-        SystemTab::Autonomy => crate::app::components::system_settings_autonomy::view(app),
         SystemTab::Security => crate::app::components::system_settings_security::view(app),
         SystemTab::Gateway => crate::app::components::system_settings_gateway::view(app),
         SystemTab::Observability => {
@@ -296,8 +272,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let editing_theme = themes_active && app.themes_settings.mode == ThemesSettingsMode::Edit;
     let select_focus_available = app.navigation_panels.system_settings_help_tab.is_none()
         && (active_tab == SystemTab::Editor
-            || (active_tab == SystemTab::Autonomy && !app.autonomy_settings.show_help_modal)
-            || (active_tab == SystemTab::Security && !app.security_settings.show_help_modal)
+            || (active_tab == SystemTab::Security && !active_tab_help_modal_open(app, active_tab))
             || (active_tab == SystemTab::Observability
                 && !app.observability_settings.show_help_modal)
             || (active_tab == SystemTab::General
@@ -342,15 +317,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
             crate::app::state::AgentConfigTab::Acp => {
                 super::system_settings_acp::cli::overlay(app, dialog)
             }
-            crate::app::state::AgentConfigTab::Reliability => {
-                crate::app::components::system_settings_reliability::view_overlays(app, dialog)
-            }
             _ => dialog,
         };
-    }
-
-    if app.navigation_panels.system_settings_tab == SystemTab::Autonomy {
-        dialog = crate::app::components::system_settings_autonomy::view_overlays(app, dialog);
     }
 
     if app.navigation_panels.system_settings_tab == SystemTab::Security {

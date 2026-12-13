@@ -12,7 +12,7 @@ mod cases {
     fn supervised_config() -> AutonomyConfig {
         AutonomyConfig {
             level: AutonomyLevel::Supervised,
-            auto_approve: vec!["file_read".into(), "memory_recall".into()],
+            auto_approve: vec!["file_read".into(), "cron_list".into()],
             always_ask: vec!["shell".into()],
             ..AutonomyConfig::default()
         }
@@ -26,7 +26,7 @@ mod cases {
     fn auto_approve_tools_skip_prompt() {
         let mgr = ApprovalManager::from_config(&supervised_config());
         assert!(!mgr.needs_approval("file_read"));
-        assert!(!mgr.needs_approval("memory_recall"));
+        assert!(!mgr.needs_approval("cron_list"));
     }
 
     #[test]

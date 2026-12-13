@@ -3,7 +3,7 @@ use super::config_checks::{
     check_config_semantics, embedding_provider_validation_error, provider_validation_error,
 };
 use agent_config::runtime::{
-    Config, DelegateAgentConfig, EmbeddingRouteConfig, ModelRouteConfig,
+    Config, DelegateAgentConfig, EmbeddingRouteConfig,
 };
 use std::path::PathBuf;
 
@@ -110,36 +110,6 @@ fn ollama_provider_does_not_warn_about_missing_api_key() {
 }
 
 #[test]
-fn config_semantics_reports_model_route_hint_provider_and_model_issues() {
-    let config = Config {
-        model_routes: vec![ModelRouteConfig {
-            hint: String::new(),
-            provider: "provider-that-does-not-exist".into(),
-            model: String::new(),
-            max_tokens: None,
-            api_key: None,
-        }],
-        ..Config::default()
-    };
-    let mut items = Vec::new();
-
-    check_config_semantics(&config, &mut items);
-
-    assert!(items.iter().any(
-        |item| item.severity == Severity::Warn && item.message == "model route with empty hint"
-    ));
-    assert!(
-        items.iter().any(|item| item.severity == Severity::Warn
-            && item.message.contains("uses invalid provider"))
-    );
-    assert!(
-        items
-            .iter()
-            .any(|item| item.severity == Severity::Warn && item.message.contains("has empty model"))
-    );
-}
-
-#[test]
 fn config_semantics_reports_invalid_default_provider() {
     let config = Config {
         default_provider: Some("provider-that-does-not-exist".into()),
@@ -167,7 +137,7 @@ fn config_semantics_reports_embedding_route_dimensions_and_missing_hint() {
         }],
         ..Config::default()
     };
-    config.memory.embedding_model = "hint:missing".into();
+    config.knowledge.embedding_model = "hint:missing".into();
     let mut items = Vec::new();
 
     check_config_semantics(&config, &mut items);
@@ -176,7 +146,7 @@ fn config_semantics_reports_embedding_route_dimensions_and_missing_hint() {
     assert!(
         items
             .iter()
-            .any(|item| item.message.contains("memory.embedding_model uses hint \"missing\""))
+            .any(|item| item.message.contains("knowledge.embedding_model uses hint \"missing\""))
     );
 }
 
@@ -215,7 +185,7 @@ fn config_semantics_accepts_matching_embedding_hint() {
         }],
         ..Config::default()
     };
-    config.memory.embedding_model = "hint:semantic".into();
+    config.knowledge.embedding_model = "hint:semantic".into();
     let mut items = Vec::new();
 
     check_config_semantics(&config, &mut items);
@@ -230,7 +200,7 @@ fn config_semantics_accepts_matching_embedding_hint() {
 #[test]
 fn config_semantics_ignores_blank_embedding_hint_reference() {
     let mut config = Config::default();
-    config.memory.embedding_model = "hint:   ".into();
+    config.knowledge.embedding_model = "hint:   ".into();
     let mut items = Vec::new();
 
     check_config_semantics(&config, &mut items);

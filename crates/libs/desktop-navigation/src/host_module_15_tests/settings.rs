@@ -51,7 +51,7 @@ fn opening_system_settings_tab_closes_transient_popovers() {
 
     let mut app = PanelFixture::default();
     app.navigation_panels.show_system_settings = false;
-    app.navigation_panels.system_settings_help_tab = Some(SystemTab::Memory);
+    app.navigation_panels.system_settings_help_tab = Some(SystemTab::Security);
     app.navigation_panels.active_menu = Some(MenuType::Help);
     app.popover_visibility.model = true;
     app.popover_visibility.mode = true;

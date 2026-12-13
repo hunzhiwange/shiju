@@ -1,6 +1,5 @@
 pub mod approval;
 
-pub use agent_loop::context;
 
 pub mod core;
 
@@ -30,7 +29,7 @@ pub(crate) use core::tools_to_openai_format;
 
 #[cfg(test)]
 pub(crate) use core::{
-    DEFAULT_MAX_HISTORY_MESSAGES, DEFAULT_MAX_ITERATIONS, autosave_memory_key,
+    DEFAULT_MAX_HISTORY_MESSAGES, DEFAULT_MAX_ITERATIONS,
     build_native_assistant_history, looks_like_unverified_action_completion_without_tool_call,
 };
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
@@ -59,9 +58,6 @@ pub(crate) use utils::scrub_credentials;
 
 #[cfg(test)]
 pub(crate) use history::{apply_compaction_summary, build_compaction_transcript, trim_history};
-
-#[cfg(test)]
-pub(crate) use context::build_context;
 
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use approval::NonCliApprovalContext;

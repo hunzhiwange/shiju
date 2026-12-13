@@ -130,12 +130,6 @@ impl StreamHost for Host {
     async fn config() -> anyhow::Result<config_aggregate::Config> {
         Ok(crate::config::get_current().await?)
     }
-    async fn project_config(
-        tenant: &TenantScope,
-        path: &Path,
-    ) -> anyhow::Result<config_aggregate::Config> {
-        Ok(crate::config::get_project_for_tenant(tenant, path).await?)
-    }
     #[cfg(not(target_arch = "wasm32"))]
     async fn repair_native_media_model(
         locked: Option<&str>,

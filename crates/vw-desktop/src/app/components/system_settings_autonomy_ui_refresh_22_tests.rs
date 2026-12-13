@@ -153,6 +153,7 @@ async fn ui_refresh_22_host_security_viewport() {
     app.general_settings.desktop_locale = DesktopLocale::English;
     app.navigation_panels.show_system_settings = true;
     app.navigation_panels.system_settings_tab = SystemTab::Security;
+    app.navigation_panels.security_autonomy_active = false;
     app.security_settings.active_tab = SecuritySettingsTab::SandboxAndResources;
     app.security_settings.sandbox_enabled = false;
     snapshot(
@@ -166,7 +167,7 @@ async fn ui_refresh_22_host_security_viewport() {
     let positions = geometry(&mut narrow, &renderer);
     positions.label("Docker");
     drop(narrow);
-    app.navigation_panels.system_settings_tab = SystemTab::Autonomy;
+    app.navigation_panels.security_autonomy_active = true;
     app.autonomy_settings.active_tab = AutonomySettingsTab::Permissions;
     snapshot(
         system_settings::view(&app),

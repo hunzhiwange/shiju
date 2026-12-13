@@ -15,12 +15,12 @@ pub const SUPPORTED_PROXY_SERVICE_KEYS: &[&str] = &[
     "channel.qq",
     "tool.browser",
     "tool.http_request",
-    "memory.embeddings",
+    "knowledge.embeddings",
     "tunnel.custom",
 ];
 
 pub const SUPPORTED_PROXY_SERVICE_SELECTORS: &[&str] =
-    &["provider.*", "channel.*", "tool.*", "memory.*", "tunnel.*"];
+    &["provider.*", "channel.*", "tool.*", "knowledge.*", "tunnel.*"];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]

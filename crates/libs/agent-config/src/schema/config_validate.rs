@@ -98,44 +98,6 @@ pub fn validate_config(config: &Config) -> Result<()> {
             );
         }
     }
-    if config.security.syscall_anomaly.max_denied_events_per_minute == 0 {
-        anyhow::bail!(
-            "security.syscall_anomaly.max_denied_events_per_minute must be greater than 0"
-        );
-    }
-    if config.security.syscall_anomaly.max_total_events_per_minute == 0 {
-        anyhow::bail!(
-            "security.syscall_anomaly.max_total_events_per_minute must be greater than 0"
-        );
-    }
-    if config.security.syscall_anomaly.max_denied_events_per_minute
-        > config.security.syscall_anomaly.max_total_events_per_minute
-    {
-        anyhow::bail!(
-            "security.syscall_anomaly.max_denied_events_per_minute must be less than or equal to security.syscall_anomaly.max_total_events_per_minute"
-        );
-    }
-    if config.security.syscall_anomaly.max_alerts_per_minute == 0 {
-        anyhow::bail!("security.syscall_anomaly.max_alerts_per_minute must be greater than 0");
-    }
-    if config.security.syscall_anomaly.alert_cooldown_secs == 0 {
-        anyhow::bail!("security.syscall_anomaly.alert_cooldown_secs must be greater than 0");
-    }
-    if config.security.syscall_anomaly.log_path.trim().is_empty() {
-        anyhow::bail!("security.syscall_anomaly.log_path must not be empty");
-    }
-    for (i, syscall_name) in config.security.syscall_anomaly.baseline_syscalls.iter().enumerate() {
-        let normalized = syscall_name.trim();
-        if normalized.is_empty() {
-            anyhow::bail!("security.syscall_anomaly.baseline_syscalls[{i}] must not be empty");
-        }
-        if !normalized.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '#') {
-            anyhow::bail!(
-                "security.syscall_anomaly.baseline_syscalls[{i}] contains invalid characters: {normalized}"
-            );
-        }
-    }
-
     if config.scheduler.max_concurrent == 0 {
         anyhow::bail!("scheduler.max_concurrent must be greater than 0");
     }
@@ -151,21 +113,6 @@ pub fn validate_config(config: &Config) -> Result<()> {
     for (i, source) in config.plugins.sources.iter().enumerate() {
         if source.trim().is_empty() {
             anyhow::bail!("plugins.sources[{i}] must not be empty");
-        }
-    }
-
-    for (i, route) in config.model_routes.iter().enumerate() {
-        if route.hint.trim().is_empty() {
-            anyhow::bail!("model_routes[{i}].hint must not be empty");
-        }
-        if route.provider.trim().is_empty() {
-            anyhow::bail!("model_routes[{i}].provider must not be empty");
-        }
-        if route.model.trim().is_empty() {
-            anyhow::bail!("model_routes[{i}].model must not be empty");
-        }
-        if route.max_tokens == Some(0) {
-            anyhow::bail!("model_routes[{i}].max_tokens must be greater than 0");
         }
     }
 

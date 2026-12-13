@@ -60,10 +60,6 @@ impl ActiveRunner {
             task_detail_generation: 0,
             workspace_files_generation: 0,
             hooks_generation: 0,
-            memory_generation: 0,
-            memory_mutation_generation: None,
-            memory_snapshot_directory: None,
-            memory_snapshot_query: None,
             hook_catalog_directory: None,
             hook_catalog: None,
             hook_mutation: None,
@@ -235,8 +231,4 @@ impl ActiveRunner {
         self.hook_mutation.is_some()
     }
 
-    #[cfg(test)]
-    pub(crate) fn memory_mutation_in_flight(&self) -> bool {
-        self.memory_mutation_generation.is_some()
-    }
 }

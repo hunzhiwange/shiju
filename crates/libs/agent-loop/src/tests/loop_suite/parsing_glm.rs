@@ -174,9 +174,9 @@ fn parse_glm_shortened_body_browser_open_maps_to_shell_command() {
 }
 
 #[test]
-fn parse_glm_shortened_body_memory_recall() {
-    let call = parse_glm_shortened_body("memory_recall>recent meetings").unwrap();
-    assert_eq!(call.name, "memory_recall");
+fn parse_glm_shortened_body_codesearch() {
+    let call = parse_glm_shortened_body("codesearch>recent meetings").unwrap();
+    assert_eq!(call.name, "codesearch");
     assert_eq!(call.arguments["query"], "recent meetings");
 }
 

@@ -1,19 +1,6 @@
 use super::*;
 
 #[test]
-fn memory_store_body_requires_key_and_content() {
-    let body: MemoryStoreBody = serde_json::from_value(serde_json::json!({
-        "key": "theme",
-        "content": "dark",
-        "category": "prefs"
-    }))
-    .expect("valid body");
-
-    assert_eq!(body.key, "theme");
-    assert_eq!(body.category.as_deref(), Some("prefs"));
-}
-
-#[test]
 fn integration_settings_payload_serializes_integrations() {
     let payload = IntegrationSettingsPayload {
         revision: "1".to_string(),

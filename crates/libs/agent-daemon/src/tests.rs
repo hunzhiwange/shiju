@@ -97,7 +97,7 @@ mod cases {
 
     #[tokio::test]
     async fn supervisor_marks_error_and_restart_on_failure() {
-        let handle = spawn_component_supervisor("daemon-test-fail", 1, 1, || async {
+        let handle = spawn_component_supervisor("daemon-test-fail", || async {
             anyhow::bail!("boom")
         });
 
@@ -114,7 +114,7 @@ mod cases {
 
     #[tokio::test]
     async fn supervisor_marks_unexpected_exit_as_error() {
-        let handle = spawn_component_supervisor("daemon-test-exit", 1, 1, || async { Ok(()) });
+        let handle = spawn_component_supervisor("daemon-test-exit", || async { Ok(()) });
 
         tokio::time::sleep(Duration::from_millis(50)).await;
         handle.abort();
@@ -291,7 +291,7 @@ mod cases {
     #[tokio::test]
     async fn gateway_supervisor_stops_on_non_retryable_addr_in_use() {
         let component = "gateway";
-        let handle = spawn_component_supervisor(component, 1, 1, || async {
+        let handle = spawn_component_supervisor(component, || async {
             Err(anyhow::Error::new(std::io::Error::new(ErrorKind::AddrInUse, "already listening")))
         });
 

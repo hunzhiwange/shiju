@@ -13,7 +13,6 @@ fn observability_changes_schedule_persistence_tasks() {
 
     for message in [
         SettingsMessage::ObservabilityBackendChanged("log".to_string()),
-        SettingsMessage::ObservabilityOtelEndpointChanged(String::new()),
         SettingsMessage::ObservabilityRuntimeTracePathChanged(String::new()),
     ] {
         let task = update(&mut app, message);

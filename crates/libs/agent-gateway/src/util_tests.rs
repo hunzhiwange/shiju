@@ -2,39 +2,6 @@ use super::*;
 use axum::http::{HeaderMap, HeaderValue};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-fn channel_message() -> channel_types::ChannelMessage {
-    channel_types::ChannelMessage {
-        instance_id: "default".to_string(),
-        id: "msg-123".to_string(),
-        sender: "user-456".to_string(),
-        reply_target: "room-789".to_string(),
-        content: "hello".to_string(),
-        channel: "test".to_string(),
-        timestamp: 1_700_000_000,
-        thread_ts: Some("thread-1".to_string()),
-    }
-}
-
-#[test]
-fn webhook_memory_key_uses_expected_prefix_and_unique_uuid() {
-    let first = webhook_memory_key();
-    let second = webhook_memory_key();
-
-    assert!(first.starts_with("webhook_msg_"));
-    assert!(second.starts_with("webhook_msg_"));
-    assert_ne!(first, second);
-
-    let uuid = first.strip_prefix("webhook_msg_").expect("prefix should be present");
-    assert!(uuid::Uuid::parse_str(uuid).is_ok());
-}
-
-#[test]
-fn channel_memory_keys_include_channel_prefix_sender_and_message_id() {
-    let msg = channel_message();
-
-    assert_eq!(qq_memory_key(&msg), "qq_user-456_msg-123");
-}
-
 #[test]
 fn hash_webhook_secret_returns_stable_sha256_hex() {
     assert_eq!(

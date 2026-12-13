@@ -111,11 +111,6 @@ fn request<H: AcceptanceHost>(workspace: &Path) -> Request<H> {
         abort_token: None,
         session_tools: Default::default(),
         session_skills: Default::default(),
-        reliability: agent_config::runtime::ReliabilityConfig {
-            provider_retries: 0,
-            provider_backoff_ms: 0,
-            ..Default::default()
-        },
     }
 }
 

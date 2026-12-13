@@ -90,7 +90,6 @@ fn command_family(route: &GatewayRouteEntry) -> Option<&'static str> {
     }
     if path.starts_with("/v1/cron")
         || path.starts_with("/v1/integrations")
-        || path.starts_with("/v1/memory")
         || path == "/v1/doctor"
     {
         return Some("operations");

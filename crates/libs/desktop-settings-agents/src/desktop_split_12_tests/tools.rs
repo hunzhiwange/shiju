@@ -14,7 +14,7 @@ fn tools_view_distinguishes_empty_and_all_grouped_tool_lists() {
     assert!(empty_tree.children[1].children.is_empty());
 
     app.available_tools =
-        ["read", "grep", "bash", "web_search", "AgentTool", "memory_store", "custom_tool"]
+        ["read", "grep", "bash", "web_search", "AgentTool", "custom_tool"]
             .map(str::to_string)
             .to_vec();
     entry.allowed_tools = vec!["read".to_string(), "custom_tool".to_string()];
@@ -171,7 +171,7 @@ fn shell_companions_are_builtin_and_optional_capabilities_can_be_cancelled() {
             crate::tools::ToolGroup::Execute | crate::tools::ToolGroup::Files
         ));
     }
-    for id in ["pdf_read", "AgentTool", "create_thread", "memory_store", "browser"] {
+    for id in ["pdf_read", "AgentTool", "create_thread", "browser"] {
         assert!(!crate::tools::tool_card_is_locked(id));
         assert!(
             crate::tools::tool_card_press_message("main".into(), id.into(), true, false).is_some()

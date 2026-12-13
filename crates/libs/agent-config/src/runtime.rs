@@ -406,15 +406,7 @@ tokio::task_local! {
     pub static GLOBAL_CONFIG_PATCH_READ_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
 }
 
-pub async fn update_global_for_tenant(tenant: &TenantScope, patch: Value) -> Result<(), Error> {
-    update_global_for_tenant_checked(tenant, patch, async |_, _| Ok(())).await
-}
-
-pub async fn update_global_for_tenant_checked(
-    tenant: &TenantScope,
-    mut patch: Value,
-    check: impl AsyncFn(&Config, &Config) -> Result<(), Error>,
-) -> Result<(), Error> {
+pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) -> Result<(), Error> {
     if !patch.is_object() {
         return Err(Error::Invalid("config patch must be a JSON object".to_string()));
     }
@@ -448,7 +440,6 @@ pub async fn update_global_for_tenant_checked(
             let (mut current, expected) = snapshot;
             current.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
             let next = merge_global_config_patch(&current, patch.clone())?;
-            check(&current, &next).await?;
             let payload = schema::encode_config_for_storage(&next)
                 .map_err(|error| Error::Invalid(error.to_string()))?;
             let store = source.store.clone();
@@ -480,7 +471,6 @@ pub async fn update_global_for_tenant_checked(
     {
         let current = get_global_for_tenant(tenant).await?;
         let mut next = merge_global_config_patch(&current, patch)?;
-        check(&current, &next).await?;
         if let Some(skeys) = gateway_skeys {
             replace_gateway_skeys_for_tenant(tenant, &skeys).await?;
             next.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;

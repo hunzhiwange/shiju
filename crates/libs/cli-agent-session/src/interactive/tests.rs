@@ -1,6 +1,5 @@
 use super::run_interactive;
 use vw_agent::config::Config;
-use vw_agent::memory::NoneMemory;
 use vw_agent::observability::NoopObserver;
 use model_types::Provider;
 use std::sync::Arc;
@@ -27,7 +26,6 @@ impl Provider for StaticProvider {
 fn setup(provider_name: &str) -> CliSetup {
     CliSetup {
         observer: Arc::new(NoopObserver),
-        mem: Arc::new(NoneMemory::new()),
         provider: Box::new(StaticProvider),
         tools_registry: Vec::new(),
         provider_name: provider_name.to_string(),

@@ -25,31 +25,6 @@ impl GatewayInteractionClient {
         .await
     }
 
-    pub async fn memory_query_get(
-        &self,
-        query: Option<&str>,
-        category: Option<&str>,
-    ) -> Result<Value, String> {
-        let mut params = Vec::new();
-        if let Some(query) = non_empty_optional(query, "memory query")? {
-            params.push(("query".to_string(), query.to_string()));
-        }
-        if let Some(category) = non_empty_optional(category, "memory category")? {
-            params.push(("category".to_string(), category.to_string()));
-        }
-        self.transport.get_json("/v1/memory", &params).await
-    }
-
-    pub async fn memory_store(&self, body: &Value) -> Result<Value, String> {
-        self.transport.post_json("/v1/memory", &[], body).await
-    }
-
-    pub async fn memory_delete(&self, key: &str) -> Result<Value, String> {
-        let key = required_path_value(key, "memory key")?;
-        self.transport.delete_json(&format!("/v1/memory/{}", encode_path_segment(key)), &[], &Value::Null)
-            .await
-    }
-
     pub async fn doctor_get(&self) -> Result<Value, String> {
         self.transport.get_json("/v1/doctor", &[]).await
     }
@@ -57,10 +32,6 @@ impl GatewayInteractionClient {
     pub async fn doctor_post(&self) -> Result<Value, String> {
         self.transport.post_json("/v1/doctor", &[], &json!({})).await
     }
-}
-
-fn non_empty_optional<'a>(value: Option<&'a str>, label: &str) -> Result<Option<&'a str>, String> {
-    value.map(|value| required_path_value(value, label)).transpose()
 }
 
 fn required_path_value<'a>(value: &'a str, label: &str) -> Result<&'a str, String> {

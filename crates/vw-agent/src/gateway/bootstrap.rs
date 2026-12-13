@@ -4,7 +4,6 @@ use super::{
     webhook, ws,
 };
 use crate::app::agent::config::{self, Config};
-use crate::app::agent::memory::{self, Memory};
 use crate::app::agent::runtime as agent_runtime;
 use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::traits::ToolSpec;
@@ -64,37 +63,6 @@ pub(crate) async fn run_gateway_until(
     };
     workbench.shutdown().await;
     result
-}
-
-async fn initialize_gateway_memory(config: &Config) -> Arc<dyn Memory> {
-    let memory_config = config.memory.clone();
-    let storage_config = config.storage.provider.config.clone();
-    let workspace_dir = config.workspace_dir.clone();
-    let api_key = config.api_key.clone();
-    let initialize_memory = tokio::task::spawn_blocking(move || {
-        memory::create_memory_with_storage(
-            &memory_config,
-            Some(&storage_config),
-            &workspace_dir,
-            api_key.as_deref(),
-        )
-    });
-    match tokio::time::timeout(memory::MEMORY_INITIALIZATION_TIMEOUT, initialize_memory).await {
-        Ok(Ok(Ok(memory))) => {
-            agent_health::mark_component_ok("memory");
-            Arc::from(memory)
-        }
-        result => {
-            let message = if result.is_err() {
-                "Memory initialization timed out. Check the memory storage settings."
-            } else {
-                "Memory initialization failed. Check the memory storage settings."
-            };
-            tracing::warn!("{message}");
-            agent_health::mark_component_error("memory", message);
-            Arc::new(memory::NoneMemory::new())
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -174,7 +142,6 @@ async fn serve_gateway(
     let provider = gateway_provider(&config);
     let model = config.default_model.clone().unwrap_or_else(|| "anthropic/claude-sonnet-4".into());
     let temperature = config.default_temperature;
-    let mem = initialize_gateway_memory(&config).await;
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
         agent_runtime::create_runtime(&config.security.sandbox);
     let security = Arc::new(SecurityPolicy::from_configs(
@@ -191,7 +158,6 @@ async fn serve_gateway(
         Arc::new(config.clone()),
         &security,
         runtime,
-        Arc::clone(&mem),
         &config.browser,
         &config.http_request,
         &config.web_fetch,
@@ -254,8 +220,6 @@ async fn serve_gateway(
         provider,
         model,
         temperature,
-        mem,
-        auto_save: config.memory.auto_save,
         pairing,
         trust_forwarded_headers: config.gateway.trust_forwarded_headers,
         rate_limiter,
@@ -432,9 +396,6 @@ pub(super) fn client_router(
             put(api::handle_api_integration_credentials_put),
         )
         .route("/v1/doctor", get(api::handle_api_doctor).post(api::handle_api_doctor))
-        .route("/v1/memory", get(api::handle_api_memory_list))
-        .route("/v1/memory", post(api::handle_api_memory_store))
-        .route("/v1/memory/{key}", delete(api::handle_api_memory_delete))
         .route("/v1/api-health", get(api::handle_api_health))
         .nest("/v1/dashboard", dashboard_config_route)
         .layer(from_fn(middleware::tenant_scope_middleware));

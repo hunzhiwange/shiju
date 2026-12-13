@@ -18,9 +18,6 @@ pub fn construct_domain_tool<H>(tool: &ToolConstruction, context: &ConstructionC
 where H: tool_files::FileToolHost<SecurityPolicy = agent_security::SecurityPolicy> {
  let result: Arc<dyn Tool> = match tool {
 #[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ShellTool => { let security = context.security;
-let runtime = context.runtime;
- Arc::new(ShellTool::<H>::new(security.clone(), runtime.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::BashWaitTool => { let security = context.security;
  Arc::new(BashWaitTool::<H>::new(security.clone())) },
@@ -28,11 +25,10 @@ ToolConstruction::BashWaitTool => { let security = context.security;
 ToolConstruction::BashCancelTool => { let security = context.security;
  Arc::new(BashCancelTool::<H>::new(security.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ShellToolWithSyscallDetector => {
-    let mut shell = ShellTool::<H>::new_with_syscall_detector(
+ToolConstruction::ShellTool => {
+    let mut shell = ShellTool::<H>::new(
         context.security.clone(),
         context.runtime.clone(),
-        Some(context.syscall_detector.expect("syscall detector").clone()),
     );
     if let Some(config) = context.root_config.filter(|c| c.security.sandbox.enabled) {
         let docker = config.security.sandbox.docker.clone();
@@ -114,14 +110,6 @@ let root_config = context.root_config.expect("root config");
                 root_config.web_search.timeout_secs,
                 root_config.web_search.user_agent.clone(),
             )) },
-ToolConstruction::MemoryStoreTool => { let security = context.security;
-let memory = context.memory.expect("full factory memory");
- Arc::new(tool_memory::MemoryStoreTool::new(memory.clone(), security.clone())) },
-ToolConstruction::MemoryRecallTool => { let memory = context.memory.expect("full factory memory");
- Arc::new(tool_memory::MemoryRecallTool::new(memory.clone())) },
-ToolConstruction::MemoryForgetTool => { let security = context.security;
-let memory = context.memory.expect("full factory memory");
- Arc::new(tool_memory::MemoryForgetTool::new(memory.clone(), security.clone())) },
 
 ToolConstruction::ConfigTool => { let security = context.security;
 let config = context.config.expect("full factory config");

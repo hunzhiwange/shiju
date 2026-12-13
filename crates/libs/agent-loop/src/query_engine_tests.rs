@@ -2,7 +2,6 @@ use super::*;
 type QueryEngine = super::QueryEngine<crate::agent::loop_::core::skills::NativeCoreSkillHost>;
 
 use crate::app::agent::config::Config;
-use crate::app::agent::memory::{Memory, MemoryCategory, MemoryEntry};
 use crate::app::agent::observability::{NoopObserver, Observer, ObserverEvent};
 use model_types::TokenUsage;
 use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
@@ -13,79 +12,6 @@ use std::any::Any;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-
-#[derive(Default)]
-struct FakeMemory {
-    entries: Vec<MemoryEntry>,
-}
-
-impl FakeMemory {
-    fn with_entries(entries: Vec<MemoryEntry>) -> Self {
-        Self { entries }
-    }
-}
-
-fn memory_entry(key: &str, content: &str, score: Option<f64>) -> MemoryEntry {
-    MemoryEntry {
-        id: key.to_string(),
-        key: key.to_string(),
-        content: content.to_string(),
-        category: MemoryCategory::Core,
-        timestamp: "now".to_string(),
-        session_id: None,
-        score,
-    }
-}
-
-#[async_trait::async_trait]
-impl Memory for FakeMemory {
-    fn name(&self) -> &str {
-        "fake"
-    }
-
-    async fn store(
-        &self,
-        _key: &str,
-        _content: &str,
-        _category: MemoryCategory,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        _query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(self.entries.clone())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(0)
-    }
-
-    async fn health_check(&self) -> bool {
-        true
-    }
-}
 
 enum ProviderStep {
     Response(ChatResponse),
@@ -264,7 +190,7 @@ fn command_logger_runtime(enabled: bool) -> crate::app::agent::hooks::HookRuntim
     crate::app::agent::hooks::build_hook_runtime(&config).expect("hook runtime")
 }
 
-fn test_engine(provider: ScriptedProvider, memory: Arc<dyn Memory>) -> QueryEngine {
+fn test_engine(provider: ScriptedProvider) -> QueryEngine {
     QueryEngine {
         session_id: format!("query-engine-{}", uuid::Uuid::new_v4()),
         history: Vec::new(),
@@ -272,14 +198,12 @@ fn test_engine(provider: ScriptedProvider, memory: Arc<dyn Memory>) -> QueryEngi
         tools_registry: Vec::new(),
         observer: Arc::new(RecordingObserver::new(Arc::new(NoopObserver))),
         provider: Arc::new(provider),
-        memory,
         provider_name: "scripted".to_string(),
         model_name: "model-a".to_string(),
         default_temperature: 0.25,
         multimodal_config: crate::app::agent::config::MultimodalConfig::default(),
         max_iterations: 2,
         max_history_messages: 10,
-        min_memory_relevance_score: 0.5,
         turn_count: 0,
         timezone: runtime_time::zones::SHANGHAI,
         hook_runtime: None,
@@ -349,7 +273,7 @@ async fn codex_discovery_core_query_engine_loads_and_resets_tools_between_user_t
         ProviderStep::Response(chat_text("second final", None)),
     ]);
     let handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(crate::memory::NoneMemory));
+    let mut engine = test_engine(provider);
     engine.max_iterations = 4;
     engine.tools_registry.push(Box::new(DiscoveryReadTool(file)));
     let catalog = crate::tools::discovery::ToolDiscoveryCatalog::new(
@@ -384,7 +308,7 @@ async fn query_engine_no_turn_replay_for_provider_replay_guard_or_abort() {
             ProviderStep::Error(error),
             ProviderStep::Response(chat_text("unexpected retry", None)),
         ]);
-        let mut engine = test_engine(provider.clone(), Arc::new(FakeMemory::default()));
+        let mut engine = test_engine(provider.clone());
 
         let result = engine.submit_message("latest").await;
 
@@ -400,7 +324,7 @@ async fn query_engine_skips_disabled_hooks() {
         ProviderStep::Response(chat_tool_call("disabled-tool")),
         ProviderStep::Response(chat_text("disabled", None)),
     ]);
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.tools_registry = vec![Box::new(HookProbeTool::default())];
     engine.hook_runtime = Some(disabled.shared());
 
@@ -415,7 +339,7 @@ async fn agent_and_query_engine_use_ephemeral_query_engine_context_each_turn() {
         ProviderStep::Response(chat_text("second", None)),
     ]);
     let provider_handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
 
     engine.submit_message("one").await.expect("first turn should succeed");
     engine.submit_message("two").await.expect("second turn should succeed");
@@ -442,7 +366,7 @@ async fn agent_and_query_engine_preserve_history_with_ephemeral_context_each_tur
         ProviderStep::Response(chat_text("second", None)),
     ]);
     let provider_handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.max_history_messages = 1;
 
     engine.submit_message("one").await.expect("first turn should succeed");
@@ -599,7 +523,7 @@ fn recording_observer_saturates_oversized_token_counts() {
 #[test]
 fn session_state_counts_non_system_messages_and_remaining_budget() {
     let provider = ScriptedProvider::default();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.history = vec![
         ChatMessage::system("system"),
         ChatMessage::user("one"),
@@ -630,7 +554,7 @@ fn session_state_counts_non_system_messages_and_remaining_budget() {
 #[test]
 fn snapshot_replace_and_restore_round_trip_history_turns_and_usage() {
     let provider = ScriptedProvider::default();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.history.push(ChatMessage::user("original"));
     engine.turn_count = 2;
     engine.observer.replace_usage(QueryEngineUsage {
@@ -666,12 +590,7 @@ async fn submit_message_success_enriches_history_and_records_usage() {
         Some(usage),
     ))]);
     let provider_handle = provider.clone();
-    let memory = Arc::new(FakeMemory::with_entries(vec![memory_entry(
-        "style",
-        "prefer concise replies",
-        Some(0.9),
-    )]));
-    let mut engine = test_engine(provider, memory);
+    let mut engine = test_engine(provider);
 
     let result = engine.submit_message("hello").await.expect("submit should succeed");
 
@@ -680,8 +599,6 @@ async fn submit_message_success_enriches_history_and_records_usage() {
     let history = engine.history_snapshot();
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].role, "user");
-    assert!(history[0].content.contains("[Memory context]"));
-    assert!(history[0].content.contains("prefer concise replies"));
     assert!(history[0].content.ends_with("] hello"));
     assert_eq!(history[1].role, "assistant");
     assert_eq!(history[1].content, "final answer");
@@ -702,11 +619,11 @@ async fn submit_message_success_enriches_history_and_records_usage() {
 }
 
 #[tokio::test]
-async fn submit_message_without_memory_context_uses_timestamp_prefix() {
+async fn submit_message_uses_timestamp_prefix() {
     let provider =
         ScriptedProvider::with_steps(vec![ProviderStep::Response(chat_text("final answer", None))]);
     let provider_handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
 
     let result = engine.submit_message("plain request").await.expect("submit should succeed");
 
@@ -723,7 +640,7 @@ async fn submit_message_timestamp_uses_configured_timezone() {
     let provider =
         ScriptedProvider::with_steps(vec![ProviderStep::Response(chat_text("final answer", None))]);
     let provider_handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.timezone = runtime_time::zones::SHANGHAI;
 
     engine.submit_message("plain request").await.expect("submit should succeed");
@@ -753,7 +670,7 @@ async fn submit_message_success_preserves_history_after_turn() {
     let provider =
         ScriptedProvider::with_steps(vec![ProviderStep::Response(chat_text("new answer", None))]);
     let provider_handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.max_history_messages = 1;
     engine.history = vec![
         ChatMessage::system("system"),
@@ -790,7 +707,7 @@ async fn submit_message_success_preserves_history_after_turn() {
 #[tokio::test]
 async fn query_engine_failed_turn_history_rolls_back_on_first_step_error() {
     let provider = ScriptedProvider::with_steps(vec![ProviderStep::Error("boom")]);
-    let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider);
     engine.history.push(ChatMessage::assistant("previous"));
     let before = engine.history_snapshot();
 
@@ -814,7 +731,7 @@ async fn query_engine_failed_turn_history_omits_rejected_tool_call() {
         ProviderStep::Response(chat_text("next answer", None)),
     ]);
     let handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(crate::memory::NoneMemory));
+    let mut engine = test_engine(provider);
     let tool = HookProbeTool::default();
     let executions = tool.executions.clone();
     engine.tools_registry.push(Box::new(tool));
@@ -838,7 +755,7 @@ async fn query_engine_failed_turn_history_keeps_confirmed_tool_pair_in_next_requ
         ProviderStep::Response(chat_text("next answer", None)),
     ]);
     let handle = provider.clone();
-    let mut engine = test_engine(provider, Arc::new(crate::memory::NoneMemory));
+    let mut engine = test_engine(provider);
     engine.max_iterations = 3;
     let tool = HookProbeTool::default();
     let executions = tool.executions.clone();
@@ -886,7 +803,7 @@ async fn query_engine_failed_turn_history_keeps_confirmed_tool_pair_in_next_requ
 #[tokio::test]
 async fn query_engine_returns_provider_overflow_without_retry() {
     let provider = ScriptedProvider::with_steps(vec![ProviderStep::Error("prompt too long")]);
-    let mut engine = test_engine(provider.clone(), Arc::new(FakeMemory::default()));
+    let mut engine = test_engine(provider.clone());
     engine.request_system_prompt = "fixed instruction ".repeat(840);
 
     assert_eq!(
@@ -957,7 +874,7 @@ async fn agcollab_channel_request_contains_only_enabled_team_runtime() {
         let provider =
             ScriptedProvider::with_steps(vec![ProviderStep::Response(chat_text("done", None))]);
         let handle = provider.clone();
-        let mut engine = test_engine(provider, Arc::new(FakeMemory::default()));
+        let mut engine = test_engine(provider);
         if enabled {
             engine.tools_registry.push(Box::new(crate::tools::agent_tool::AgentTool::new(
                 Default::default(),

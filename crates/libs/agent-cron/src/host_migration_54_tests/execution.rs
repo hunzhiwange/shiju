@@ -19,8 +19,6 @@ async fn run_job_command_uses_job_project_path_as_working_directory() {
 async fn execute_job_with_retry_recovers_after_first_failure() {
     let tmp = TempDir::new().unwrap();
     let mut config = test_config(&tmp).await;
-    config.reliability.scheduler_retries = 1;
-    config.reliability.provider_backoff_ms = 1;
     config.autonomy.allowed_commands = vec!["sh".into()];
     let security = SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir);
 
@@ -40,9 +38,7 @@ async fn execute_job_with_retry_recovers_after_first_failure() {
 #[tokio::test]
 async fn execute_job_with_retry_exhausts_attempts() {
     let tmp = TempDir::new().unwrap();
-    let mut config = test_config(&tmp).await;
-    config.reliability.scheduler_retries = 1;
-    config.reliability.provider_backoff_ms = 1;
+    let config = test_config(&tmp).await;
     let security = SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir);
 
     let job = test_job("ls always_missing_for_retry_test");

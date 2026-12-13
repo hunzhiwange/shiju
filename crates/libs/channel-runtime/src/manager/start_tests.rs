@@ -137,26 +137,6 @@ fn channel_tool_descriptions_include_browser_open_when_not_disabled() {
 }
 
 #[test]
-fn listener_backoff_uses_runtime_defaults() {
-    let mut config = Config::default();
-    config.reliability.channel_initial_backoff_secs = 0;
-    config.reliability.channel_max_backoff_secs = 0;
-
-    assert_eq!(
-        channel_listener_backoff_secs(&config),
-        (DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS, DEFAULT_CHANNEL_MAX_BACKOFF_SECS)
-    );
-
-    config.reliability.channel_initial_backoff_secs = DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS + 7;
-    config.reliability.channel_max_backoff_secs = DEFAULT_CHANNEL_MAX_BACKOFF_SECS + 9;
-
-    assert_eq!(
-        channel_listener_backoff_secs(&config),
-        (DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS + 7, DEFAULT_CHANNEL_MAX_BACKOFF_SECS + 9)
-    );
-}
-
-#[test]
 fn channels_by_name_and_provider_cache_seed_clone_shared_handles() {
     let alpha: Arc<dyn Channel> = Arc::new(NamedChannel("alpha"));
     let beta: Arc<dyn Channel> = Arc::new(NamedChannel("beta"));

@@ -107,7 +107,7 @@ fn opening_model_detail_selects_models_and_closes_transient_popovers() {
     app.popover_visibility.mode = true;
     app.popover_visibility.file = true;
     app.popover_visibility.usage = true;
-    app.model_settings.active_tab = ModelConfigTab::QueryClassification;
+    app.model_settings.active_tab = ModelConfigTab::Multimodal;
 
     let _ = super::update(
         &mut app,

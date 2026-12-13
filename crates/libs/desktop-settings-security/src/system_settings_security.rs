@@ -18,22 +18,63 @@ use controls::*;
 pub use controls::SECURITY_TABS;
 
 pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
+    let tabs = settings_tab_row(tab_buttons(app, true)).wrap();
+    column![tabs].extend(content(app))
+        .push_maybe((app.security_settings.active_tab == SecuritySettingsTab::Bash).then(|| advanced_checks(app)))
+        .spacing(16).width(Length::Fill).into()
+}
+
+pub fn tab_buttons<'a>(app: &SecurityView<'a>, active: bool) -> Vec<Element<'a, Message>> {
     let locale = app.desktop_locale;
-    let s = &app.security_settings;
-    let bash_security_row = bool_row(
-        security_text(locale, "Bash 安全检查"),
-        security_text(locale, "完全访问始终绕过 Bash 安全检查。"),
-        s.bash.enabled,
-        security_text(locale, "开启"),
-        Message::SecurityBashSecurityEnabledToggled,
-    );
+    let s = app.security_settings;
+    SECURITY_TABS.iter().map(|descriptor| {
+        let label = security_tab_label(locale, descriptor.tab);
+        settings_tab_button_with_active_help(
+            label,
+            active && s.active_tab == descriptor.tab,
+            Message::SecurityTabSelected(descriptor.tab),
+            || {
+                let i18n = desktop_i18n::I18n::new(locale);
+                let summary = (app.help_text)(
+                    label,
+                    security_text(locale, "配置沙箱、资源限制、审计与安全门控策略。").into(),
+                    Some(app.app_theme.palette().text),
+                    i18n,
+                );
+                settings_help_with_details(summary, i18n, Message::SecurityHelpOpen)
+            },
+        )
+        .into()
+    }).collect()
+}
+
+fn switch_row<'a>(
+    app: &SecurityView<'_>,
+    title: &'static str,
+    help: &'static str,
+    hint: &'static str,
+    toggle: Checkbox<'a, Message>,
+) -> Element<'a, Message> {
+    let label = settings_hover_help_label(app, title, settings_field_label(title), help).wrap();
+    let mut labels = column![label].spacing(6).width(Length::Fill);
+    if !hint.is_empty() {
+        labels = labels.push(iced::widget::text(hint).size(13).style(settings_muted_text_style));
+    }
+    settings_flexible_row_with_label(labels, CONTROL_WIDTH, toggle).into()
+}
+
+pub fn advanced_checks<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
+    let locale = app.desktop_locale;
+    let s = app.security_settings;
     use crate::security_message::{BashPolicyCheck as P, BashValidatorCheck as V};
     let policy_active = s.bash.enabled;
     let policy_items_active = policy_active && s.bash.policy.enabled;
     let validator_active = s.bash.enabled;
     let validator_items_active = validator_active && s.bash.validators.enabled;
-    let policy_group_row = field_row(
+    let policy_group_row = switch_row(
+        app,
         security_text(locale, "策略检查"),
+        security_text(locale, "执行前检查命令权限、路径、风险和重定向。例如 git push 属于中风险，监督模式开启中风险审批时需要批准。关闭本组会停用下列策略。"),
         if policy_items_active {
             ""
         } else {
@@ -43,7 +84,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
             Message::SecurityBashPolicyCheckToggled(P::Enabled, v)
         }),
     );
-    let policy_rows = column![
+    let policy_rows = || column![
         policy_group_row,
         settings_divider(),
         bash_bool_row(
@@ -101,8 +142,10 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         ),
     ]
     .spacing(0);
-    let validator_group_row = field_row(
+    let validator_group_row = switch_row(
+        app,
         security_text(locale, "Shell 语法检测"),
+        security_text(locale, "逐项检查命令文本。例如花括号扩展检查会阻止 echo {a,b}。阻断会停止执行，警告提示风险，同一命令可能触发多项检查。"),
         if validator_items_active {
             ""
         } else {
@@ -124,7 +167,7 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
             )
         };
     }
-    let validator_rows = column![
+    let validator_rows = || column![
         validator_group_row,
         settings_divider(),
         validator_row!(
@@ -265,6 +308,43 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         ),
     ]
     .spacing(0);
+    let disclosure = |label: &'static str, expanded: bool, message| {
+        let action = security_text(locale, if expanded { "收起" } else { "展开" });
+        iced::widget::button(
+            row![iced::widget::text(label).width(Length::Fill), iced::widget::text(action).size(13)]
+                .align_y(iced::Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([10, 14])
+        .style(rounded_action_btn_style)
+        .on_press(message)
+    };
+    column![disclosure(
+        security_text(locale, "高级策略检查"),
+        s.policy_expanded,
+        Message::SecurityPolicyExpanded(!s.policy_expanded),
+    )]
+    .push_maybe(s.policy_expanded.then(|| settings_group_card(policy_rows())))
+    .push(disclosure(
+        security_text(locale, "Shell 语法检测"),
+        s.validators_expanded,
+        Message::SecurityValidatorsExpanded(!s.validators_expanded),
+    ))
+    .push_maybe(s.validators_expanded.then(|| settings_group_card(validator_rows())))
+    .spacing(16)
+    .into()
+}
+
+pub fn content<'a>(app: &SecurityView<'a>) -> Vec<Element<'a, Message>> {
+    let locale = app.desktop_locale;
+    let s = &app.security_settings;
+    let bash_security_row = switch_row(
+        app,
+        security_text(locale, "Bash 安全检查"),
+        security_text(locale, "执行 Shell 工具前，只有总开关、分组和单项都开启的检查才生效。普通命令如 pwd 可通过检查。完全访问会绕过这些检查，关闭父级会保留子项设置。"),
+        security_text(locale, "完全访问始终绕过 Bash 安全检查。"),
+        bash_checkbox(locale, s.bash.enabled, true, Message::SecurityBashSecurityEnabledToggled),
+    );
     let sandbox_enabled_row = bool_row(
         "Docker",
         "",
@@ -273,12 +353,15 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         Message::SecuritySandboxEnabledChanged,
     );
 
-    let audit_enabled_row = bool_row(
+    let audit_enabled_row = switch_row(
+        app,
         security_text(locale, "审计日志"),
+        security_text(locale, "记录并限制安全事件日志。"),
         security_text(locale, "记录安全相关动作和事件。"),
-        s.audit_enabled,
-        security_text(locale, "开启"),
-        Message::SecurityAuditEnabledToggled,
+        checkbox(s.audit_enabled)
+            .label(security_text(locale, "开启"))
+            .on_toggle(Message::SecurityAuditEnabledToggled)
+            .style(settings_checkbox_style),
     );
 
     let audit_log_path_row = text_row(
@@ -311,151 +394,8 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
         Message::SecurityAuditSignEventsToggled,
     );
 
-    let syscall_enabled_row = bool_row(
-        security_text(locale, "系统调用异常检测"),
-        security_text(locale, "启用系统调用层面的异常行为检测。"),
-        s.syscall_anomaly_enabled,
-        security_text(locale, "开启"),
-        Message::SecuritySyscallAnomalyEnabledToggled,
-    );
-
-    let syscall_strict_row = bool_row(
-        security_text(locale, "严格模式"),
-        security_text(locale, "使用更严格的异常检测规则。"),
-        s.syscall_anomaly_strict_mode,
-        security_text(locale, "开启"),
-        Message::SecuritySyscallAnomalyStrictModeToggled,
-    );
-
-    let syscall_alert_unknown_row = bool_row(
-        security_text(locale, "未知系统调用告警"),
-        security_text(locale, "遇到未知系统调用时立即告警。"),
-        s.syscall_anomaly_alert_on_unknown_syscall,
-        security_text(locale, "开启"),
-        |v| {
-            Message::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(v)
-        },
-    );
-
-    let denied_row = slider_row(
-        app,
-        security_text(locale, "每分钟拒绝阈值"),
-        security_text(locale, "单位时间内拒绝事件的上限。"),
-        slider(1.0..=10_000.0, s.syscall_anomaly_max_denied_events_per_minute as f32, |v: f32| {
-            Message::SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(
-                    v.round() as u32,
-                )
-        })
-        .width(Length::Fill),
-        s.syscall_anomaly_max_denied_events_per_minute,
-    );
-
-    let total_row = slider_row(
-        app,
-        security_text(locale, "每分钟总事件阈值"),
-        security_text(locale, "单位时间内允许的系统调用事件总数。"),
-        slider(1.0..=100_000.0, s.syscall_anomaly_max_total_events_per_minute as f32, |v: f32| {
-            Message::SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(
-                    v.round() as u32,
-                )
-        })
-        .width(Length::Fill),
-        s.syscall_anomaly_max_total_events_per_minute,
-    );
-
-    let alerts_row = slider_row(
-        app,
-        security_text(locale, "每分钟告警阈值"),
-        security_text(locale, "限制单位时间内的告警触发数量。"),
-        slider(1.0..=10_000.0, s.syscall_anomaly_max_alerts_per_minute as f32, |v: f32| {
-            Message::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(
-                    v.round() as u32,
-                )
-        })
-        .width(Length::Fill),
-        s.syscall_anomaly_max_alerts_per_minute,
-    );
-
-    let cooldown_row = slider_row(
-        app,
-        security_text(locale, "告警冷却"),
-        security_text(locale, "两次告警之间的最小间隔。"),
-        slider(1.0..=3600.0, s.syscall_anomaly_alert_cooldown_secs as f32, |v: f32| {
-            Message::SecuritySyscallAnomalyAlertCooldownSecsChanged(
-                    v.round() as u64
-                )
-        })
-        .width(Length::Fill),
-        format!("{} s", s.syscall_anomaly_alert_cooldown_secs),
-    );
-
-    let syscall_log_path_row = text_row(
-        app,
-        security_text(locale, "系统调用日志路径"),
-        security_text(locale, "指定系统调用异常日志的写入位置。"),
-        "syscall-anomalies.log",
-        &s.syscall_anomaly_log_path,
-        Message::SecuritySyscallAnomalyLogPathChanged,
-    );
-
-    let baseline_syscalls_row = list_editor(
-        app,
-        SecurityListKind::SyscallAnomalyBaselineSyscalls,
-        security_text(locale, "系统调用基线"),
-        security_text(locale, "允许的系统调用白名单基线，每次添加一个。"),
-        security_text(locale, "例如 openat"),
-        &s.syscall_anomaly_baseline_syscalls,
-        s.list_editor.draft(SecurityListKind::SyscallAnomalyBaselineSyscalls),
-        s.list_editor.pending_remove_index(SecurityListKind::SyscallAnomalyBaselineSyscalls),
-    );
-
-    let tabs = settings_tab_row(SECURITY_TABS.iter().map(|descriptor| {
-        let label = security_tab_label(locale, descriptor.tab);
-        settings_tab_button_with_active_help(
-            label,
-            s.active_tab == descriptor.tab,
-            Message::SecurityTabSelected(descriptor.tab),
-            || {
-                let i18n = desktop_i18n::I18n::new(locale);
-                let summary = (app.help_text)(
-                    label,
-                    security_text(locale, "配置沙箱、资源限制、审计与安全门控策略。").into(),
-                    Some(app.app_theme.palette().text),
-                    i18n,
-                );
-                settings_help_with_details(summary, i18n, Message::SecurityHelpOpen)
-            },
-        )
-        .into()
-    }))
-    .wrap();
-
     let content: Element<'_, Message> = match s.active_tab {
-        SecuritySettingsTab::Bash => column![
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "Bash 安全检查"),
-                security_text(
-                    locale,
-                    "执行 Shell 工具前，只有总开关、分组和单项都开启的检查才生效。普通命令如 pwd 可通过检查。完全访问会绕过这些检查，关闭父级会保留子项设置。"
-                )
-            ),
-            settings_group_card(bash_security_row),
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "策略检查"),
-                security_text(locale, "执行前检查命令权限、路径、风险和重定向。例如 git push 属于中风险，监督模式开启中风险审批时需要批准。关闭本组会停用下列策略。")
-            ),
-            settings_group_card(policy_rows),
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "Shell 语法检测"),
-                security_text(locale, "逐项检查命令文本。例如花括号扩展检查会阻止 echo {a,b}。阻断会停止执行，警告提示风险，同一命令可能触发多项检查。")
-            ),
-            settings_group_card(validator_rows),
-        ]
-        .spacing(16)
-        .into(),
+        SecuritySettingsTab::Bash => settings_group_card(bash_security_row).into(),
         SecuritySettingsTab::SandboxAndResources => {
             let mut section = column![
                 settings_group_heading_with_help(
@@ -504,71 +444,27 @@ pub fn view<'a>(app: &SecurityView<'a>) -> Element<'a, Message> {
             }
             section.into()
         }
-        SecuritySettingsTab::Audit => column![
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "审计日志"),
-                security_text(locale, "记录并限制安全事件日志。")
-            ),
-            settings_group_card(
-                column![
-                    audit_enabled_row,
-                    settings_divider(),
-                    audit_log_path_row,
-                    settings_divider(),
-                    audit_size_row,
-                    settings_divider(),
-                    audit_sign_row,
-                ]
-                .spacing(0)
-            ),
-        ]
-        .spacing(16)
-        .into(),
-        SecuritySettingsTab::Syscall => column![
-            settings_group_heading_with_help(
-                app,
-                security_text(locale, "系统调用异常检测"),
-                security_text(locale, "监控系统调用行为并限制告警节奏。")
-            ),
-            settings_group_card(
-                column![
-                    syscall_enabled_row,
-                    settings_divider(),
-                    syscall_strict_row,
-                    settings_divider(),
-                    syscall_alert_unknown_row,
-                    settings_divider(),
-                    denied_row,
-                    settings_divider(),
-                    total_row,
-                    settings_divider(),
-                    alerts_row,
-                    settings_divider(),
-                    cooldown_row,
-                    settings_divider(),
-                    syscall_log_path_row,
-                    settings_divider(),
-                    baseline_syscalls_row,
-                ]
-                .spacing(0)
-            ),
-        ]
-        .spacing(16)
-        .into(),
+        SecuritySettingsTab::Audit => settings_group_card(column![
+            audit_enabled_row,
+            settings_divider(),
+            audit_log_path_row,
+            settings_divider(),
+            audit_size_row,
+            settings_divider(),
+            audit_sign_row,
+        ]).into(),
     };
 
-    let mut col = column![tabs]
-    .spacing(16)
-    .width(Length::Fill);
+    let mut rows = Vec::with_capacity(2);
 
     if let Some(error) = s.save_error.as_deref() {
-        col = col.push(settings_error_banner(
+        rows.push(settings_error_banner(
             desktop_i18n::settings_runtime::validation_error(locale, error),
         ));
     }
 
-    col.push(content).into()
+    rows.push(content);
+    rows
 }
 
 pub fn view_overlays<'a>(app: &SecurityView<'a>, dialog: Element<'a, Message>) -> Element<'a, Message> { host_overlays(app, dialog, |message| message) }
@@ -599,7 +495,6 @@ pub fn security_tab_label(locale: DesktopLocale, tab: SecuritySettingsTab) -> &'
     match tab {
         SecuritySettingsTab::Bash => security_text(locale, "命令安全"),
         SecuritySettingsTab::SandboxAndResources => security_text(locale, "沙箱与资源"),
-        SecuritySettingsTab::Audit => security_text(locale, "审计"),
-        SecuritySettingsTab::Syscall => security_text(locale, "系统调用"),
+        SecuritySettingsTab::Audit => security_text(locale, "审计日志"),
     }
 }

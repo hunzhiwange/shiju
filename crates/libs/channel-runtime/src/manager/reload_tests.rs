@@ -97,8 +97,6 @@ async fn wecom_runtime_manager_stop_and_drop_release_authenticated_connection() 
         listeners.handles.push(spawn_supervised_listener(
             ConfiguredChannel::new("WeCom", Arc::new(channel)),
             tx,
-            1,
-            1,
         ));
         let (stream, _) =
             tokio::time::timeout(Duration::from_secs(2), socket.accept()).await.unwrap().unwrap();

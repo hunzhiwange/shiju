@@ -139,27 +139,6 @@ pub fn apply_env_overrides(config: &mut Config, host: &EnvironmentHost) {
         config.web_search.timeout_secs = timeout_secs;
     }
 
-    if let Ok(provider) = std::env::var("VIBEWINDOW_STORAGE_PROVIDER") {
-        let provider = provider.trim();
-        if !provider.is_empty() {
-            config.storage.provider.config.provider = provider.to_string();
-        }
-    }
-
-    if let Ok(db_url) = std::env::var("VIBEWINDOW_STORAGE_DB_URL") {
-        let db_url = db_url.trim();
-        if !db_url.is_empty() {
-            config.storage.provider.config.db_url = Some(db_url.to_string());
-        }
-    }
-
-    if let Ok(timeout_secs) = std::env::var("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS")
-        && let Ok(timeout_secs) = timeout_secs.parse::<u64>()
-            && timeout_secs > 0
-    {
-        config.storage.provider.config.connect_timeout_secs = Some(timeout_secs);
-    }
-
     let explicit_proxy_enabled =
         std::env::var("VIBEWINDOW_PROXY_ENABLED").ok().as_deref().and_then(host.parse_proxy_enabled);
     if let Some(enabled) = explicit_proxy_enabled {

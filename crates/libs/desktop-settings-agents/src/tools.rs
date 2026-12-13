@@ -151,6 +151,9 @@ pub fn tool_group_order() -> [ToolGroup; 7] {
 pub fn tool_preset_meta() -> [ToolPresetMeta; 5] {
     [
         ToolPresetMeta {
+            key: "full", label: "全部", description: "全部可见工具"
+        },
+        ToolPresetMeta {
             key: "minimal", label: "最小", description: "只读分析"
         },
         ToolPresetMeta {
@@ -165,9 +168,6 @@ pub fn tool_preset_meta() -> [ToolPresetMeta; 5] {
         },
         ToolPresetMeta {
             key: "collab", label: "协作", description: "委托与调度"
-        },
-        ToolPresetMeta {
-            key: "full", label: "全部", description: "全部可见工具"
         },
     ]
 }

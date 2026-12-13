@@ -146,11 +146,11 @@ fn tool_group_metadata_and_order_are_exact() {
 #[test]
 fn tool_preset_metadata_is_exact_and_ordered() {
     let expected = [
+        ("full", "全部", "全部可见工具"),
         ("minimal", "最小", "只读分析"),
         ("coding", "编码", "文件读写与命令执行"),
         ("research", "研究", "网页浏览与搜索"),
         ("collab", "协作", "委托与调度"),
-        ("full", "全部", "全部可见工具"),
     ];
 
     for (meta, (key, label, description)) in tool_preset_meta().into_iter().zip(expected) {

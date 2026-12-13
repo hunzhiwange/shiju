@@ -42,10 +42,10 @@ static RUNNING_RING_ICONS: LazyLock<[svg::Handle; RUNNING_RING_FRAMES]> = LazyLo
     })
 });
 const PIN: &[u8] =
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../assets/icons/bootstrap/pin.svg"));
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../assets/icons/bootstrap/pin-angle.svg"));
 const PINNED: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../assets/icons/bootstrap/pin-fill.svg"
+    "/../../../assets/icons/bootstrap/pin-angle-fill.svg"
 ));
 const ARCHIVE: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -177,12 +177,17 @@ fn status_icon(id: &str, status: SessionRowStatus, frame: usize) -> Element<'sta
     container(indicator).width(status.indicator_width()).align_x(Alignment::End).into()
 }
 
-fn action(icon: &'static [u8], label: &str, message: Message) -> Element<'static, Message> {
+fn action(
+    icon: &'static [u8],
+    size: f32,
+    label: &str,
+    message: Message,
+) -> Element<'static, Message> {
     let button = button(
         container(
             svg(svg::Handle::from_memory(icon))
-                .width(13)
-                .height(13)
+                .width(size)
+                .height(size)
                 .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) }),
         )
         .center(ACTION_SIZE),
@@ -359,11 +364,13 @@ pub(crate) fn session_row_with_project_icon(
     let actions = row![
         action(
             if pinned { PINNED } else { PIN },
+            15.0,
             i18n.__(if pinned { "取消置顶" } else { "置顶" }),
             pin_message
         ),
         action(
             ARCHIVE,
+            13.0,
             i18n.__("归档"),
             Message::Project(ProjectMessage::SessionArchivePressed(id.to_owned()))
         ),

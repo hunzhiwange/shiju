@@ -1,21 +1,20 @@
 use std::cell::RefCell;
+use std::sync::LazyLock;
 
 use iced::widget::svg;
 use iced::widget::{Space, container, row, text};
-use iced::{Alignment, Color, Element, Length, Theme};
+use iced::{Alignment, Element, Length, Theme};
 use serde_json::Value;
 
 use crate::tool_presentation::{ToolVisual, ToolVisualState, tool_inline_summary_unbounded, tool_verb, tool_visual_state};
 use desktop_chat_tools::tools::tool_parse::{tool_input, tool_name_from_raw, tool_status};
 use desktop_ui_controls::status_animation::activity_spinner;
 use session_ui_types::{ChatMessage, ChatRole, TokenUsage};
-use crate::presentation::{bold_font, chat_secondary_subtle_text_color, icon_svg, truncate_chars};
+use crate::presentation::{chat_secondary_subtle_text_color, icon_svg, truncate_chars};
 
 pub const COMPACT_ACTIVITY_SLOT_SIZE: f32 = 18.0;
 pub const COMPACT_ACTIVITY_ICON_SIZE: f32 = 14.0;
 pub const COMPACT_ACTIVITY_TEXT_SIZE: f32 = 12.0;
-
-const THINK_PULSE_ACCENT: Color = Color::from_rgb(0.235, 0.510, 0.961);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatGlobalStatus {
@@ -120,7 +119,6 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
         let height = if is_requesting { GLOBAL_STATUS_HEIGHT } else { 0.0 };
         return Space::new().height(Length::Fixed(height)).into();
     };
-    let is_thinking = status.is_thinking;
     let i18n = desktop_i18n::I18n::new(locale);
     let action = match status.verb {
         Some(verb) => i18n
@@ -129,11 +127,7 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
         None => i18n.__(status.action_source).to_string(),
     };
 
-    let activity_icon = if is_thinking {
-        think_pulse_indicator(frame)
-    } else {
-        compact_activity_indicator(status.visual, frame)
-    };
+    let activity_icon = activity_indicator(status.visual, status.is_thinking, frame);
 
     let detail = status
         .summary_source
@@ -161,6 +155,9 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
     let meta_view = container(
         text(meta_text)
             .size(COMPACT_ACTIVITY_TEXT_SIZE)
+            .height(COMPACT_ACTIVITY_SLOT_SIZE)
+            .line_height(iced::widget::text::LineHeight::Absolute(iced::Pixels(COMPACT_ACTIVITY_SLOT_SIZE)))
+            .align_y(Alignment::Center)
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::None)
             .style(|theme: &Theme| iced::widget::text::Style {
@@ -173,7 +170,7 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
     let line = row![activity_icon, meta_view]
         .spacing(5)
         .width(Length::Fill)
-        .height(Length::Fixed(THINK_PULSE_MAX_SIZE))
+        .height(Length::Fixed(STATUS_ROW_HEIGHT))
         .align_y(Alignment::Center)
         .clip(true);
 
@@ -184,71 +181,45 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
         .into()
 }
 
-const THINK_PULSE_GLYPHS: [&str; 4] = ["✳", "✶", "✷", "❋"];
-const THINK_PULSE_FRAMES_PER_GLYPH: usize = 6;
-const THINK_PULSE_FRAME_HOLD: usize = 2;
+const STATUS_ROW_HEIGHT: f32 = 44.0;
+const GLOBAL_STATUS_HEIGHT: f32 = STATUS_ROW_HEIGHT + 10.0;
 
-fn think_pulse_frame(frame: usize) -> usize {
-    frame / THINK_PULSE_FRAME_HOLD
-}
-
-pub fn think_pulse_glyph(frame: usize) -> &'static str {
-    let frame = think_pulse_frame(frame);
-    THINK_PULSE_GLYPHS[(frame / THINK_PULSE_FRAMES_PER_GLYPH) % THINK_PULSE_GLYPHS.len()]
-}
-
-const THINK_PULSE_MIN_SIZE: f32 = 14.0;
-const THINK_PULSE_MAX_SIZE: f32 = 44.0;
-const GLOBAL_STATUS_HEIGHT: f32 = THINK_PULSE_MAX_SIZE + 10.0;
-const THINK_PULSE_BREATH_PERIOD: usize = THINK_PULSE_FRAMES_PER_GLYPH * 2;
-const THINK_PULSE_VERTICAL_OFFSET: f32 = 3.0;
-
-pub fn think_pulse_size(frame: usize) -> f32 {
-    let frame = think_pulse_frame(frame);
-    let phase = (frame % THINK_PULSE_BREATH_PERIOD) as f32 / THINK_PULSE_BREATH_PERIOD as f32
-        * std::f32::consts::TAU;
-    let wave = (1.0 - phase.cos()) / 2.0;
-    THINK_PULSE_MIN_SIZE + wave * (THINK_PULSE_MAX_SIZE - THINK_PULSE_MIN_SIZE)
-}
-
-pub fn think_pulse_geometry(frame: usize) -> (f32, f32) {
-    (THINK_PULSE_MAX_SIZE, think_pulse_size(frame))
-}
-
-pub fn think_pulse_color(_frame: usize) -> Color {
-    THINK_PULSE_ACCENT
-}
-
-fn think_pulse_indicator<'a, Message: Clone + 'static>(frame: usize) -> Element<'a, Message> {
-    let color = think_pulse_color(frame);
-    let (slot_size, glyph_size) = think_pulse_geometry(frame);
-    container(
-        text(think_pulse_glyph(frame))
-            .size(glyph_size)
-            .line_height(iced::widget::text::LineHeight::Relative(1.0))
-            .font(bold_font())
-            .style(move |_theme: &Theme| iced::widget::text::Style { color: Some(color) }),
-    )
-    .width(Length::Fixed(slot_size))
-    .height(Length::Fixed(slot_size))
-    .padding(iced::Padding {
-        top: 0.0,
-        right: 0.0,
-        bottom: THINK_PULSE_VERTICAL_OFFSET * 2.0,
-        left: 0.0,
+// Keep · ✢ ✳ ✶ ✻ ✽ centered independently of font fallback and glyph baselines.
+static THINKING_ICONS: LazyLock<[svg::Handle; 6]> = LazyLock::new(|| {
+    [
+        r#"<circle cx="7" cy="7" r="1.5"/>"#,
+        r#"<path d="M7 2V12M2 7H12" stroke="black" stroke-width="2" stroke-linecap="round"/>"#,
+        r#"<path d="M7 1V13M1 7H13M3 3L11 11M3 11L11 3" stroke="black" stroke-width="1.5"/>"#,
+        r#"<path d="M7 1L8 5.3L12.2 4L9 7L12.2 10L8 8.7L7 13L6 8.7L1.8 10L5 7L1.8 4L6 5.3Z"/>"#,
+        r#"<path d="M7 2V12M2.67 4.5L11.33 9.5M2.67 9.5L11.33 4.5" stroke="black" stroke-width="2.6" stroke-linecap="round"/>"#,
+        r#"<path d="M7 2V12M2 7H12M3.5 3.5L10.5 10.5M3.5 10.5L10.5 3.5" stroke="black" stroke-width="2.2" stroke-linecap="round"/>"#,
+    ].map(|shape| {
+        let source = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">{shape}</svg>"#);
+        svg::Handle::from_memory(source.into_bytes())
     })
-    .align_x(Alignment::Center)
-    .align_y(Alignment::Center)
-    .into()
+});
+
+pub(crate) fn thinking_frame(frame: usize) -> usize {
+    (frame / 2) % THINKING_ICONS.len()
 }
 
 pub fn compact_activity_geometry(_frame: usize) -> (f32, f32) {
     (COMPACT_ACTIVITY_SLOT_SIZE, COMPACT_ACTIVITY_ICON_SIZE)
 }
 
-fn compact_activity_indicator<'a, Message: Clone + 'static>(visual: ToolVisual, frame: usize) -> Element<'a, Message> {
+fn activity_indicator<'a, Message: Clone + 'static>(
+    visual: ToolVisual,
+    is_thinking: bool,
+    frame: usize,
+) -> Element<'a, Message> {
     let (slot_size, icon_size) = compact_activity_geometry(frame);
-    let indicator: Element<'a, Message> = if visual.is_animated {
+    let indicator: Element<'a, Message> = if is_thinking {
+        svg(THINKING_ICONS[thinking_frame(frame)].clone())
+            .width(icon_size)
+            .height(icon_size)
+            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
+            .into()
+    } else if visual.is_animated {
         activity_spinner(frame, icon_size)
             .style(move |theme: &Theme, _status| svg::Style { color: Some(visual.color(theme)) })
             .into()

@@ -149,7 +149,6 @@ fn title_covers_each_screen() {
         (Screen::Home, "识矩 - 项目"),
         (Screen::Project, "识矩 - 项目"),
         (Screen::Preview, "识矩 - 预览"),
-        (Screen::Apps, "识矩 - 应用"),
         (Screen::Usage, "识矩 - 用量"),
         (Screen::Knowledge, "识矩 - 知识库"),
         (Screen::WorkflowTool, "识矩 - 工作流"),

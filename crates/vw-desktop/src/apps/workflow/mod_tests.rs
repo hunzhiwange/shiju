@@ -9,29 +9,21 @@ fn test_module_is_wired() {
 }
 
 #[test]
-fn sync_top_tab_replaces_apps_tab_and_updates_existing_workflow_tab() {
+fn sync_top_tab_updates_existing_workflow_tab() {
     let mut app = App::new().0;
-    app.navigation_tabs.active_tab_id = Some("apps".into());
     app.workflow_state.source_name = "当前工作流".to_string();
     app.workflow_state.active_app_id = Some("app".to_string());
     app.navigation_tabs.open_tabs = vec![
         AppTab {
-            id: "apps".to_string(),
-            title: "应用".to_string(),
-            screen: Screen::Apps,
-            project_path: Some("/tmp".to_string()),
-        },
-        AppTab {
             id: WORKFLOW_TOOL_TAB_ID.to_string(),
             title: "旧标题".to_string(),
-            screen: Screen::Apps,
+            screen: Screen::Projects,
             project_path: Some("/tmp".to_string()),
         },
     ];
 
     sync_top_tab(&mut app);
 
-    assert!(app.navigation_tabs.open_tabs.iter().all(|tab| tab.id != "apps"));
     let workflow_tab = app
         .navigation_tabs.open_tabs
         .iter()
@@ -51,7 +43,7 @@ fn sync_top_tab_adds_workflow_tab_when_missing() {
     app.workflow_state.active_app_id = Some("app".to_string());
     app.navigation_tabs.open_tabs.clear();
     app.navigation_tabs.active_tab_id = Some("other".to_string());
-    app.navigation_tabs.screen = Screen::Apps;
+    app.navigation_tabs.screen = Screen::Projects;
 
     sync_top_tab(&mut app);
 

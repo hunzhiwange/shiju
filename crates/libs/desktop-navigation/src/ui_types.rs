@@ -47,7 +47,6 @@ pub enum Screen {
     Home,
     Project,
     Preview,
-    Apps,
     #[cfg(not(target_arch = "wasm32"))]
     CliWorkbench,
     #[cfg(not(target_arch = "wasm32"))]

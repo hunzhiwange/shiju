@@ -91,7 +91,6 @@ impl App {
                 None => views::project::view(self),
             },
             Screen::Preview => components::preview_panel::view(self),
-            Screen::Apps => views::apps::view(self),
             #[cfg(not(target_arch = "wasm32"))]
             Screen::CliWorkbench => {
                 match self.main_window_id {
@@ -206,7 +205,7 @@ impl App {
                 || self.navigation_panels.show_system_settings
                 || matches!(
                     self.navigation_tabs.screen,
-                    Screen::Preview | Screen::Apps | Screen::Usage
+                    Screen::Preview | Screen::Usage
                 ));
         let main_view = iced::widget::container(main_view)
             .width(iced::Length::Fill)

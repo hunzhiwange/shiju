@@ -79,8 +79,8 @@ pub fn tiles<'a>(
         "项目管理",
         Icon::FolderOpen,
         Color::from_rgb8(0x94, 0x5B, 0xFF),
-        ("打开最近", Event::OpenMostRecent),
-        vec![("打开文件夹", Event::OpenFolder), ("项目管理", Event::OpenProjectsSettings)],
+        ("项目管理", Event::OpenProjectsSettings),
+        vec![("打开文件夹", Event::OpenFolder), ("打开最近", Event::OpenMostRecent)],
     );
     #[cfg(not(target_arch = "wasm32"))]
     {

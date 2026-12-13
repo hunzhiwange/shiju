@@ -36,7 +36,6 @@ pub(crate) struct State {
 
 fn page(id: &str) -> Option<(Screen, &'static str)> {
     Some(match id {
-        "apps" => (Screen::Apps, "应用"),
         "knowledge" => (Screen::Knowledge, "知识库"),
         crate::apps::workflow::WORKFLOW_TOOL_TAB_ID => (Screen::WorkflowTool, "工作流"),
         "third_party_agents" => (Screen::ThirdPartyAgents, "第三方智能体"),

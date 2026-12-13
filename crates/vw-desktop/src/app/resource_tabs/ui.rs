@@ -430,7 +430,6 @@ fn launcher_menu(
 }
 
 fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
-    use desktop_apps_ui::apps_tiles::Event as Action;
     use iced::widget::grid;
 
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
@@ -445,12 +444,7 @@ fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
     let tiles = crate::app::views::apps::launcher_tiles(app, query);
     let popup = launcher_menu(app, id, &tiles);
     for (index, tile) in tiles.into_iter().enumerate() {
-        let (label, action) = match tile.primary {
-            (_, Action::OpenMostRecent) if app.workspace_state.recent_projects.is_empty() => {
-                ("打开文件夹", Action::OpenFolder)
-            }
-            primary => primary,
-        };
+        let (label, action) = tile.primary;
         let action = Event::Launch(id, action);
         first.get_or_insert_with(|| action.clone());
         let card = entry(tile.icon, tile.title, Some(action));

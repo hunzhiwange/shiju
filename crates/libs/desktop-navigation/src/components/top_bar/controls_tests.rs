@@ -45,7 +45,6 @@ fn project_view_tools_returns_empty_space_for_every_non_project_screen() {
     let non_project_screens = [
         Screen::Home,
         Screen::Preview,
-        Screen::Apps,
         Screen::Usage,
         Screen::Knowledge,
         Screen::WorkflowTool,

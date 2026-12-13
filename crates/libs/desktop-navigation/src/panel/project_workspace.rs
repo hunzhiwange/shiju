@@ -38,9 +38,6 @@ impl State {
 
     pub fn begin_project(&mut self, path: &str) -> Option<String> {
         let path = path.to_string();
-        if self.active_tab_id.as_deref() == Some("apps") {
-            self.open_tabs.retain(|tab| tab.id != "apps");
-        }
         let (tab_id, _) = self.ensure_project_tab(&path);
         self.deferred_project_tabs.remove(&tab_id);
         self.active_tab_id = Some(tab_id);

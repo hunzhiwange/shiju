@@ -22,13 +22,12 @@ fn stepping_back_and_forward_restores_pages_and_preserves_the_branch_until_navig
     let back = ViewMessage::NavigateHistory(HistoryDirection::Back, None);
     let forward = ViewMessage::NavigateHistory(HistoryDirection::Forward, None);
 
-    update(&mut app, ViewMessage::OpenApps);
+    update(&mut app, ViewMessage::OpenProjects);
     update(&mut app, ViewMessage::OpenKnowledge);
     assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
-    assert!(app.navigation_tabs.open_tabs.iter().all(|tab| tab.screen != Screen::Apps));
 
     update(&mut app, back.clone());
-    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
     update(&mut app, forward.clone());
     assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
     update(&mut app, back);
@@ -133,18 +132,18 @@ fn history_shortcut_is_scoped_to_the_main_window_and_blocked_by_about_dialog() {
     let mut app = ready_app();
     let main = window::Id::unique();
     app.main_window_id = Some(main);
-    update(&mut app, ViewMessage::OpenApps);
+    update(&mut app, ViewMessage::OpenProjects);
 
     update(
         &mut app,
         ViewMessage::NavigateHistory(HistoryDirection::Back, Some(window::Id::unique())),
     );
-    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
 
     app.navigation_panels.show_about_modal = true;
     let back = ViewMessage::NavigateHistory(HistoryDirection::Back, Some(main));
     update(&mut app, back.clone());
-    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
 
     app.navigation_panels.show_about_modal = false;
     update(&mut app, back);

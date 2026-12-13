@@ -262,7 +262,7 @@ fn project_terminal_docks_and_toggles_without_changing_the_active_page() {
     let (mut app, _) = crate::app::App::new();
     app.terminal.set_visible(false);
 
-    for screen in [Screen::Apps, Screen::GitWorkbench] {
+    for screen in [Screen::Projects, Screen::GitWorkbench] {
         app.navigation_tabs.screen = screen;
         let tabs = app.navigation_tabs.open_tabs.len();
         let active_tab = app.navigation_tabs.active_tab_id.clone();
@@ -310,8 +310,8 @@ fn project_terminal_returns_to_current_chat_and_only_highlights_its_terminal() {
     assert_eq!(app.terminal_project_path(), Some(other_path));
     assert!(!project_switcher::project_terminal_active(&app));
 
-    let _ = app.update(Message::View(ViewMessage::OpenApps));
-    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
+    let _ = app.update(Message::View(ViewMessage::OpenProjects));
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
     assert!(!project_switcher::project_terminal_active(&app));
     let open = project_switcher::terminal_entry_message(&app);
     let _ = app.update(open);

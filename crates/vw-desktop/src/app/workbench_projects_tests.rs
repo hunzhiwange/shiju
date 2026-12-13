@@ -222,7 +222,7 @@ fn catalog_before_preferences_respects_saved_order_and_closed_projects() {
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(b));
     assert_eq!(
         app.navigation_tabs.open_tabs.iter().map(|tab| tab.screen).collect::<Vec<_>>(),
-        [Screen::Home, Screen::Project, Screen::Apps, Screen::GitWorkbench]
+        [Screen::Home, Screen::Project, Screen::GitWorkbench]
     );
     assert!(!app.desktop_preference_edited(&crate::app::config::preferences_scope(&endpoint), TABS));
 

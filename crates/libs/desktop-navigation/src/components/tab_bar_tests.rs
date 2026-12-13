@@ -70,7 +70,7 @@ fn row_bounds(app: &State<'_>, renderer: &Renderer, width: f32) -> Vec<Rectangle
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn view_filters_internal_tabs_and_keeps_add_button_when_apps_is_open() {
+async fn view_filters_internal_tabs_and_keeps_add_button_when_projects_is_open() {
     let renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
         .await
         .unwrap();
@@ -84,7 +84,7 @@ async fn view_filters_internal_tabs_and_keeps_add_button_when_apps_is_open() {
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 3);
 
     tabs.retain(|tab| tab.id != "project");
-    tabs.push(tab("apps", "Apps", Screen::Apps));
+    tabs.push(tab("projects", "Projects", Screen::Projects));
     let app = State { open_tabs: &tabs, ..test_app() };
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 3);
 }

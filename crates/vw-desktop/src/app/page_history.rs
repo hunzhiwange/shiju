@@ -140,8 +140,6 @@ impl Page {
                     ViewMessage::TabSelected(id.clone())
                 } else if let Screen::AgentManagement(page) = *screen {
                     ViewMessage::OpenAgentManagement(Some(page))
-                } else if *screen == Screen::Apps {
-                    ViewMessage::OpenApps
                 } else {
                     return None;
                 }

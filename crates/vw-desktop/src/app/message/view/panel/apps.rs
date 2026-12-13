@@ -4,7 +4,10 @@ use desktop_navigation::panel::apps as domain;
 use iced::Task;
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let local = match message {
-        ViewMessage::OpenApps => domain::Message::OpenApps,
+        ViewMessage::OpenApps => {
+            use crate::app::resource_tabs::{self, Event};
+            return resource_tabs::update(app, Event::NewMain);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::OpenFileEditor => {
             use crate::app::message::preview;

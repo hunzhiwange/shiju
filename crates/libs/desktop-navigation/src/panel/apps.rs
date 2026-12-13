@@ -1,6 +1,5 @@
 use crate::{components::top_bar::types::AppTab, ui_types::Screen};
 pub enum Message {
-    OpenApps,
     OpenKnowledge,
     OpenWorkflowTool,
     OpenThirdPartyAgents,
@@ -25,29 +24,7 @@ pub fn update(
     recent_project: Option<&str>,
     message: Message,
 ) -> Option<Effect> {
-    if app.active_tab_id.as_deref() == Some("apps")
-        && matches!(
-            message,
-            Message::OpenKnowledge | Message::OpenWorkflowTool | Message::OpenThirdPartyAgents
-        )
-    {
-        app.open_tabs.retain(|tab| tab.id != "apps");
-    }
     match message {
-        Message::OpenApps => {
-            let id = "apps".to_string();
-            if !(*app.open_tabs).iter().any(|t| t.id == id) {
-                (*app.open_tabs).push(AppTab {
-                    id: id.clone(),
-                    title: "应用".to_string(),
-                    screen: Screen::Apps,
-                    project_path: None,
-                });
-            }
-            (*app.active_tab_id) = Some(id);
-            (*app.screen) = Screen::Apps;
-            None
-        }
         Message::OpenKnowledge => {
             let id = "knowledge".to_string();
             if !(*app.open_tabs).iter().any(|t| t.id == id) {
@@ -88,11 +65,6 @@ pub fn update(
         }
         Message::AppsOpenMostRecent => {
             if let Some(path) = recent_project.map(str::to_owned) {
-                if let Some(pos) = (*app.open_tabs).iter().position(|t| t.id == "apps") {
-                    (*app.open_tabs).remove(pos);
-                }
-                (*app.active_tab_id) = (*app.open_tabs).last().map(|t| t.id.clone());
-
                 return Some(Effect::OpenRecent(path));
             }
             None

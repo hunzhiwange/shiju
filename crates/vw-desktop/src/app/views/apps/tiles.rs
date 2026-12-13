@@ -1,7 +1,6 @@
 use crate::app::{App, Message};
 use crate::app::message::{ProjectMessage, ViewMessage};
 use desktop_apps_ui::apps_tiles::{self as domain, Event};
-use iced::Element;
 pub(crate) fn map(event: Event) -> Message {
     match event {
         Event::None => Message::None,
@@ -39,18 +38,4 @@ fn bookmarks(app: &App) -> impl Iterator<Item = domain::Bookmark<'_>> {
 pub(crate) fn launcher_tiles(app: &App, query: &str) -> Vec<domain::Tile> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     domain::tiles(query, i18n, bookmarks(app))
-}
-
-pub(super) fn render_tiles_grid(app: &App, blocked: bool) -> Element<'_, Message> {
-    domain::render_tiles_grid(
-        app.window_size.0,
-        &app.navigation_tabs.apps_search_query,
-        crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-        bookmarks(app),
-        blocked,
-    )
-    .map(map)
-}
-pub(super) fn render_header(app: &App, blocked: bool) -> Element<'static, Message> {
-    domain::render_header(&app.navigation_tabs.apps_search_query, crate::app::i18n::I18n::new(app.general_settings.desktop_locale), blocked).map(map)
 }

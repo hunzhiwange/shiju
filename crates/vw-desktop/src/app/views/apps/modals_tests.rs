@@ -126,7 +126,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
         return;
     }
 
-    let mut app = new_app();
+    let mut app = super::super::apps_tests::launcher_app();
     app.web_navigation.show_web_links_menu = true;
     app.web_navigation.web_bookmark_title_input = "Fixture bookmark".into();
     app.web_navigation.web_bookmark_url_input = "https://example.invalid/fixture".into();
@@ -135,7 +135,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
         app.appearance.app_theme = mode.1.clone();
         app.web_navigation.editing_web_bookmark = None;
         let add = verify_help(
-            super::super::view(&app),
+            super::super::apps_tests::launcher_view(&app),
             "bookmark-add-help",
             mode,
             &[("新增网址书签", "保存一个可在应用中心快速打开的网页入口。")],
@@ -147,7 +147,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
 
         app.web_navigation.editing_web_bookmark = Some(0);
         let edit = verify_help(
-            super::super::view(&app),
+            super::super::apps_tests::launcher_view(&app),
             "bookmark-edit-help",
             mode,
             &[
@@ -193,7 +193,7 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
         Renderer::new(Font::with_name("Noto Sans CJK SC"), 14.0.into(), Some("tiny-skia"))
             .await
             .unwrap();
-    let mut app = new_app();
+    let mut app = super::super::apps_tests::launcher_app();
     app.web_navigation.show_web_links_menu = true;
     const DRAFT: &str = "fixture-cookie-secret";
     app.web_navigation.edit_web_bookmark_cookie_configs_editor =
@@ -218,7 +218,7 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                 let viewport = Size::new(size.width as f32, size.height as f32);
                 app.web_navigation.editing_web_bookmark = None;
                 let mut add = UserInterface::build(
-                    super::super::view(&app),
+                    super::super::apps_tests::launcher_view(&app),
                     viewport,
                     Cache::new(),
                     &mut renderer,
@@ -234,7 +234,7 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
 
                 app.web_navigation.editing_web_bookmark = Some(0);
                 let mut edit = UserInterface::build(
-                    super::super::view(&app),
+                    super::super::apps_tests::launcher_view(&app),
                     viewport,
                     Cache::new(),
                     &mut renderer,

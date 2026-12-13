@@ -205,7 +205,7 @@ pub(super) fn edit_file_change_block<'a, Host: Clone + 'static>(
     render_diff: &impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> Element<'a, Message<Host>> {
     let expand_key = edit_file_expand_key(msg_idx, tool_idx, &file);
-    let file_expanded = app.file_expanded.contains(&expand_key);
+    let file_expanded = app.edit_diff_expanded(&expand_key);
     let hover_key = tool_file_hover_key(msg_idx, tool_idx, abs);
     let is_hovered = app.file_hovered == Some(hover_key.as_str());
     let open_diff_message = Message::OpenChatTextDiff {

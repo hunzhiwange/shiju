@@ -295,7 +295,7 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
 
                 if let Some(c) = summaries_by_path.get(path) {
                     let expanded_key = apply_patch_file_expand_key(msg_idx, tool_idx, path);
-                    let file_expanded = app.file_expanded.contains(&expanded_key);
+                    let file_expanded = app.edit_diff_expanded(&expanded_key);
                     let title = if *kind == 'D' {
                         format!("{}  -{}", path, c.deletions)
                     } else {

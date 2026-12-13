@@ -78,7 +78,7 @@ fn command_summary_view<'a>(
 ) -> Option<Element<'a, Message>> {
     let first_tool_idx = items.first()?.tool_idx;
     let key = ((msg_idx as u64) << 32) | first_tool_idx as u64;
-    let expanded = app.expanded.contains(&key);
+    let expanded = app.command_group_expanded(key);
     let is_hovered = app.hovered == Some(key);
 
     let toggle_icon = icon_svg(if expanded { Icon::ChevronDown } else { Icon::ChevronRight })

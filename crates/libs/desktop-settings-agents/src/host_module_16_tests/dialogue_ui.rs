@@ -530,11 +530,11 @@ async fn help_rollout_20_renders_contextual_help() {
         settings.label(FAILURE);
         for (title, description) in [
             ("显示推理摘要", "在时间线中显示模型推理摘要。"),
-            ("展开 shell 工具", "默认在时间线中展开 shell 工具部分。"),
+            ("展开 shell 工具", "默认展开时间线中的命令组，显示每条 shell 命令的预览。可手动收起或展开。"),
         ] {
             settings.help(i18n.__(title), i18n.__(description));
         }
-        let description = i18n.__("默认在时间线中展开 edit、write、patch 工具部分。");
+        let description = i18n.__("默认在时间线中显示编辑、写入或应用补丁时的文件差异。可按文件收起或展开。");
         let icon = settings.help(i18n.__("展开编辑工具"), description);
         settings.actions(icon, description);
 

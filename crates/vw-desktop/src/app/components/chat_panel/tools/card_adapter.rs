@@ -2,6 +2,8 @@ use crate::app::{App, Message, message};
 use desktop_chat_tools::card_input::{CardInput, Message as Local};
 pub(super) fn input(app: &App) -> CardInput<'_> {
  CardInput { i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), hovered: app.chat_interaction.chat_tool_hovered_idx,
+ expand_shell_by_default: app.general_settings.dialogue_flow_expand_shell_tool_section,
+ expand_edits_by_default: app.general_settings.dialogue_flow_expand_edit_tool_section,
  expanded: &app.chat_view.chat_tool_expanded, file_expanded: &app.chat_view.chat_tool_file_expanded,
  project_path: app.navigation_tabs.project_path.as_deref(), text: super::super::tool_text_support::text_state(app) }
 }

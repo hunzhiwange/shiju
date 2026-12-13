@@ -14,6 +14,8 @@ use iced::widget::tooltip::Position;
 use iced::widget::{Tooltip, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
+const HASH_TEXT_SIZE: f32 = 12.0;
+
 pub(super) fn with_commit_menu<'a, External: Clone + 'static>(
     i18n: I18n,
     state: &RepositoryState,
@@ -67,8 +69,9 @@ pub(super) fn hashes<External: Clone + 'static>(
     let short_sha = short_commit_sha(sha);
     let has_full_hash = short_sha != sha;
     let short_copy = copy_button(i18n, state, sha, HistoryCopyKind::ShortHash);
-    let mut short =
-        row![text(short_sha).size(12), short_copy].spacing(3).align_y(Alignment::Center);
+    let mut short = row![text(short_sha).size(HASH_TEXT_SIZE), short_copy]
+        .spacing(3)
+        .align_y(Alignment::Center);
     if has_full_hash {
         let (icon, label) = if state.show_full_hash {
             (Icon::ChevronUp, "收起完整提交哈希")
@@ -82,7 +85,7 @@ pub(super) fn hashes<External: Clone + 'static>(
         ));
     }
     let full = (has_full_hash && state.show_full_hash).then(|| {
-        let label = text(sha.to_owned()).size(12).wrapping(text::Wrapping::Glyph);
+        let label = text(sha.to_owned()).size(HASH_TEXT_SIZE).wrapping(text::Wrapping::Glyph);
         row![label, copy_button(i18n, state, sha, HistoryCopyKind::FullHash)]
             .spacing(3)
             .align_y(Alignment::Center)
@@ -102,7 +105,7 @@ fn copy_button<External: Clone + 'static>(
     } else {
         (Icon::Copy, kind.label())
     };
-    let trigger = button(icon_svg(icon, 14.0).style(icon_btn_svg_style))
+    let trigger = button(icon_svg(icon, HASH_TEXT_SIZE).style(icon_btn_svg_style))
         .padding([4, 6])
         .style(icon_btn_style)
         .on_press(UiMessage::History(Message::Copy(sha.to_owned(), kind)));

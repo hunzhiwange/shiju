@@ -613,14 +613,11 @@ impl Project {
         let view_ids: HashSet<_> = closed.grid.iter()
             .flat_map(|(_, pane)| pane.tabs.iter().copied())
             .collect();
-        let recovery_pending = self.recovery_pending;
-        self.tabs.retain(|_, tab| {
+        for tab in self.tabs.values_mut() {
             if view_ids.contains(&tab.view_id) {
                 tab.hidden = true;
-                return !tab.discard_when_hidden(recovery_pending);
             }
-            true
-        });
+        }
         true
     }
 
@@ -666,10 +663,14 @@ impl Project {
         }
     }
 
+    fn discard_missing_detached_tabs(&mut self) {
+        let pending = self.recovery_pending;
+        self.tabs.retain(|_, tab| !tab.hidden || !tab.discard_when_hidden(pending));
+    }
+
     fn hide(&mut self, id: &str) {
         let Some(tab) = self.tabs.get_mut(id) else { return };
         tab.hidden = true;
-        let discard = tab.discard_when_hidden(self.recovery_pending);
         if self.tab_menu.is_some_and(|(view_id, ..)| view_id == tab.view_id) {
             self.tab_menu = None;
         }
@@ -679,9 +680,6 @@ impl Project {
         let view_id = tab.view_id;
         if let Some(layout) = self.layout_with_tab(view_id).and_then(|id| self.layout_mut(id)) {
             layout.remove(view_id);
-        }
-        if discard {
-            self.tabs.remove(id);
         }
     }
 
@@ -947,6 +945,7 @@ impl Workbench {
             changed |= project.close_layout(id);
         }
         if changed {
+            project.discard_missing_detached_tabs();
             self.checkpoint_layout();
         }
     }

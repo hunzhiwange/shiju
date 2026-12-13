@@ -175,7 +175,7 @@ pub(crate) enum Action {
     Started(String, u64, CliWorkbenchTarget, pane_grid::Pane, Option<pane_grid::Direction>, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
     Reopen(SessionKey),
     Reopened(SessionKey, CliWorkbenchTarget, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
-    Hide(SessionKey),
+    CloseTab(SessionKey),
     Stop(SessionKey),
     Stopped(SessionKey, Result<CliWorkbenchSession, CliWorkbenchError>),
     Rename(SessionKey),
@@ -1343,6 +1343,10 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     {
                         let session_id = session.id.clone();
                         let terminal = project.place_started(session, layout, pane, direction);
+                        if state.surface == Surface::Workbench && project.tabs[&session_id].hidden {
+                            state.finish_tab_close(&project_id);
+                            return start_default_shell(state, id, visible);
+                        }
                         if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&session_id) {
                             tab.name = employee_name;
                         }
@@ -1385,12 +1389,16 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                     if !state.workspace.is_dismissed(&key.project, &session.id)
                         && let Some(project) = state.projects.get_mut(&key.project)
                     {
-                        let id = session.id.clone();
+                        let session_id = session.id.clone();
                         if !project.replace_missing_tab(&key.session, session.clone()) {
-                            project.tabs.entry(id.clone()).or_insert_with(|| super::Tab::new(session));
-                            project.hide(&id);
+                            project.tabs.entry(session_id.clone()).or_insert_with(|| super::Tab::new(session));
+                            project.hide(&session_id);
+                            if state.surface == Surface::Workbench {
+                                state.finish_tab_close(&key.project);
+                                return start_default_shell(state, id, visible);
+                            }
                         }
-                        if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&id) {
+                        if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&session_id) {
                             tab.name = employee_name;
                         }
                         if auto_resume {
@@ -1414,8 +1422,8 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             state.checkpoint_layout();
             return Task::batch([track, start_default_shell(state, id, visible)]);
         }
-        Action::Hide(key) => {
-            return hide_tabs(state, id, &key.project, std::slice::from_ref(&key.session), visible);
+        Action::CloseTab(key) => {
+            return close_tabs(state, id, &key.project, std::slice::from_ref(&key.session), visible);
         }
         Action::Stop(key) => return stop(state, id, key),
         Action::Stopped(key, result) => {
@@ -1542,7 +1550,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::CloseLayout(project, layout) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project).is_some_and(|project| project.close_layout(layout)) {
-                state.checkpoint_layout();
+                state.finish_tab_close(&project);
                 return fill_empty_layout(state, id, visible);
             }
         }
@@ -1550,7 +1558,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if state.projects.get_mut(&project)
                 .is_some_and(|project| project.close_layouts(layout, scope))
             {
-                state.checkpoint_layout();
+                state.finish_tab_close(&project);
                 return fill_empty_layout(state, id, visible);
             }
         }
@@ -1642,7 +1650,7 @@ fn panel(
             let key = key(view_id);
             project.tab_menu = None;
             if let Some(key) = key {
-                return update_window(state, id, Action::Hide(key), true);
+                return update_window(state, id, Action::CloseTab(key), true);
             }
         }
         Term::CloseTabs(view_id, scope) => {
@@ -1658,7 +1666,7 @@ fn panel(
                 .filter_map(|&id| project.tab_for_view(id).map(|tab| tab.session.id.clone()))
                 .collect();
             if !sessions.is_empty() {
-                return hide_tabs(state, id, project_id, &sessions, true);
+                return close_tabs(state, id, project_id, &sessions, true);
             }
         }
         Term::RenameStart(view_id) => {
@@ -1759,7 +1767,7 @@ fn panel(
                         .unwrap_or(CliWorkbenchTarget::Shell);
                     return start(state, id, target, pane, direction, None, false);
                 }
-                ContentAction::CloseTab => return update_window(state, id, Action::Hide(key), true),
+                ContentAction::CloseTab => return update_window(state, id, Action::CloseTab(key), true),
                 ContentAction::Copy | ContentAction::Paste | ContentAction::PasteText => {
                     if let Some(view) = project.active_tab().filter(|tab| tab.view_id == view_id)
                         .and_then(|tab| tab.terminal.view.as_ref())
@@ -1843,7 +1851,7 @@ pub(super) fn managed_codex_available(state: &Workbench) -> bool {
             .is_some_and(|agent| agent.supports(AcpModelSource::SessionModel))
 }
 
-fn hide_tabs(
+fn close_tabs(
     state: &mut Workbench,
     id: window::Id,
     project_id: &str,
@@ -1861,7 +1869,7 @@ fn hide_tabs(
             emptied_layout = !was_empty && state.selected.as_deref() == Some(project_id);
         }
     }
-    state.checkpoint_layout();
+    state.finish_tab_close(project_id);
     if emptied_layout {
         return fill_empty_layout(state, id, visible);
     }
@@ -1883,7 +1891,7 @@ fn delete_disconnected_agents(
             && project.layout_with_tab(view_id) == Some(project.active_layout);
         project.hide(&key.session);
         project.tabs.remove(&key.session);
-        state.workspace.dismiss_agent(key.project, key.session);
+        state.workspace.dismiss_session(key.project, key.session);
         removed = true;
     }
     if !removed {

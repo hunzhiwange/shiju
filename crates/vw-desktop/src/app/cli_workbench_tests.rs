@@ -654,7 +654,7 @@ fn workbench_recovery_project_terminal_ssh_stays_with_its_group() {
 }
 
 #[test]
-fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
+fn empty_layouts_start_a_shell_on_open_and_after_closing_the_last_tab() {
     use vw_api_types::cli_workbench::{CliWorkbenchProject, CliWorkbenchProjects};
 
     let surface = Surface::Workbench;
@@ -698,8 +698,8 @@ fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
     let _ = app.update(select("a"));
     assert!(!surface.state(&app).starting);
 
-    let hide = update::Action::Hide(key("a", "shell"));
-    let _ = app.update(surface.message(Event::Window(main, hide)));
+    let close = update::Action::CloseTab(key("a", "shell"));
+    let _ = app.update(surface.message(Event::Window(main, close)));
     assert!(surface.state(&app).starting);
     let _ = app.update(respond(update::Action::Started(
         "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false,
@@ -714,6 +714,7 @@ fn empty_layouts_start_a_shell_on_open_and_after_hiding_the_last_tab() {
     )));
     let state = surface.state(&app);
     assert!(!state.starting);
+    assert!(!state.projects["a"].tabs.contains_key("shell"));
     assert!(state.projects["a"].active_tab().is_none());
 
     let _ = app.update(select("a"));
@@ -990,7 +991,7 @@ fn cli_workbench_layout_tabs_keep_independent_splits_and_reopen_hidden_sessions(
 fn workbench_group_moves_preserve_sessions_and_use_display_order_after_restore() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("workbench.json");
-    let mut state = Workbench { workspace: workspace::Store::load(path.clone()), ..Default::default() };
+    let mut state = Workbench { workspace: workspace::Store::load(path.clone(), Surface::Workbench), ..Default::default() };
     let mut original = Project::new("A".into(), "/projects/a".into());
     let running = session("a", "running", Process::Running);
     state.workspace.merge_sessions("a", &mut original, vec![running.clone()]);
@@ -1008,7 +1009,7 @@ fn workbench_group_moves_preserve_sessions_and_use_display_order_after_restore()
     state.checkpoint_layout();
 
     let mut restored = Project::new("A".into(), "/projects/a".into());
-    workspace::Store::load(path).merge_sessions("a", &mut restored, vec![running]);
+    workspace::Store::load(path, Surface::Workbench).merge_sessions("a", &mut restored, vec![running]);
     assert_eq!(restored.layout_order, [3, 1, 2]);
     assert_eq!(restored.active_layout, 1);
     assert!(restored.close_layouts(1, TabCloseScope::Right));
@@ -1090,7 +1091,7 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
     for (filename, shell) in [("acp.json", false), ("shell.json", true)] {
         let mut state = Workbench::default();
         let path = temp.path().join(filename);
-        state.workspace = workspace::Store::load(path.clone());
+        state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
         let snapshot = |preferred: Option<&str>, ids: &[&str]| CliWorkbenchProjects {
             preferred_project: preferred.map(str::to_owned),
             terminal_available: true,
@@ -1111,6 +1112,7 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
             &mut state, snapshot(Some("a"), &["top", "bottom", "hidden", "right"]), true,
         );
         let project = state.projects.get_mut("a").unwrap();
+        // Simulate a legacy workbench layout with a closed tab.
         project.hide("hidden");
         let first_layout = project.active_layout;
         let top = project.panes.focused;
@@ -1133,7 +1135,7 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
         let second_layout = project.active_layout;
         state.checkpoint_layout();
 
-        let mut restored = Workbench { workspace: workspace::Store::load(path), ..Default::default() };
+        let mut restored = Workbench { workspace: workspace::Store::load(path, Surface::Workbench), ..Default::default() };
         update::apply_projects(
             &mut restored, snapshot(None, &["right", "hidden", "bottom", "top", "new"]), true,
         );
@@ -1142,7 +1144,7 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
         assert_ne!(project.tabs["bottom"].view_id, bottom_tab);
         assert_eq!(project.active_layout, second_layout);
         assert_eq!(project.layout_names[&first_layout], "Build");
-        assert!(project.tabs["hidden"].hidden);
+        assert!(!project.tabs.contains_key("hidden"));
         assert!(project.select_layout(first_layout));
         assert_eq!(project.active_tab().unwrap().session.id, "bottom");
         assert_eq!(project.panes.grid.maximized(), Some(project.panes.focused));
@@ -1180,7 +1182,7 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
         ..session("a", id, Process::Running)
     };
     let mut state = Workbench::default();
-    state.workspace = workspace::Store::load(path.clone());
+    state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
     let mut original = Project::new("A".into(), "/projects/a".into());
     let mut acp = session("a", "left", Process::Ready);
     acp.acp_model_source = Some(AcpModelSource::CliLocal);
@@ -1196,7 +1198,7 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
 
     let restore = || Project::new("A".into(), "/projects/a".into());
     let mut state = Workbench::default();
-    state.workspace = workspace::Store::load(path.clone());
+    state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
     let mut restored = restore();
     state.workspace.merge_sessions("a", &mut restored, vec![]);
     assert_eq!(restored.panes.grid.len(), 2);
@@ -1209,7 +1211,7 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     state.checkpoint_layout();
 
     let mut restored = restore();
-    workspace::Store::load(path).merge_sessions("a", &mut restored, vec![shell("left")]);
+    workspace::Store::load(path, Surface::Workbench).merge_sessions("a", &mut restored, vec![shell("left")]);
     assert_eq!(restored.panes.grid.len(), 2);
     assert_eq!(restored.tabs["left"].session.state, Process::Running);
     let old_position = restored.tabs["right"].view_id;
@@ -1227,7 +1229,7 @@ fn workbench_sidebar_restores_both_dividers() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("workbench.json");
     let mut state = Workbench::default();
-    state.workspace = workspace::Store::load(path.clone());
+    state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
     let Node::Split { id, .. } = state.sidebar_layout.workspace.layout() else { panic!("expected sidebar divider") };
     state.sidebar_layout.resize_width(ResizeEvent { split: *id, ratio: 0.37 });
     let Node::Split { id, .. } = state.sidebar_layout.sections.layout() else { panic!("expected sections divider") };
@@ -1235,7 +1237,7 @@ fn workbench_sidebar_restores_both_dividers() {
     state.checkpoint_layout();
 
     let mut sidebar = SidebarLayout::default();
-    workspace::Store::load(path).restore_sidebar(&mut sidebar);
+    workspace::Store::load(path, Surface::Workbench).restore_sidebar(&mut sidebar);
     assert!(matches!(sidebar.workspace.layout(), Node::Split { ratio, .. } if *ratio == 0.37));
     assert!(matches!(sidebar.sections.layout(), Node::Split { ratio, .. } if *ratio == 0.64));
 }
@@ -1253,7 +1255,7 @@ fn workbench_recovery_project_terminal_restores_legacy_ssh_layout() {
         ..session("a", "ssh", Process::Running)
     };
     let mut state = Workbench::terminal_ssh();
-    state.workspace = workspace::Store::load(path.clone());
+    state.workspace = workspace::Store::load(path.clone(), Surface::Terminal);
     let mut original = Project::new("A".into(), "/projects/a".into());
     state.workspace.merge_sessions("a", &mut original, vec![ssh.clone()]);
     original.selected_gateway_layouts.insert(1);
@@ -1263,7 +1265,7 @@ fn workbench_recovery_project_terminal_restores_legacy_ssh_layout() {
     let mut disk: serde_json::Value = read_json(&path).unwrap().unwrap();
     disk["projects"]["a"].as_object_mut().unwrap().remove("tabs");
     write_json(&path, &disk).unwrap();
-    let store = workspace::Store::load(path);
+    let store = workspace::Store::load(path, Surface::Terminal);
     let mut restored = Project::new("A".into(), "/projects/a".into());
     store.merge_sessions("a", &mut restored, vec![]);
     let tab = restored.active_tab().unwrap();
@@ -1405,7 +1407,7 @@ fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
         let other = session("a", "other", Process::Ready);
         let path = temp.path().join(format!("{hidden}.json"));
         let state = &mut app.cli_workbench;
-        state.workspace = workspace::Store::load(path.clone());
+        state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
         let mut project = Project::new("A".into(), "/projects/a".into());
         state.workspace.merge_sessions("a", &mut project, vec![native.clone(), other.clone()]);
         project.select("native");
@@ -1432,7 +1434,7 @@ fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
         assert!(project.layout_with_tab(original_tab).is_none());
         assert_eq!(project.active_tab().unwrap().session.id, "other");
 
-        let mut restored = Workbench { workspace: workspace::Store::load(path), ..Default::default() };
+        let mut restored = Workbench { workspace: workspace::Store::load(path, Surface::Workbench), ..Default::default() };
         let mut project = Project::new("A".into(), "/projects/a".into());
         restored.workspace.merge_sessions("a", &mut project, vec![native.clone(), other]);
         assert!(!project.tabs.contains_key("native"));
@@ -1456,7 +1458,7 @@ fn workbench_tab_swap_uses_the_current_grid_and_restores_the_new_order() {
     let main = window::Id::unique();
     app.register_window_ids(main, None);
     let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
-    app.cli_workbench.workspace = workspace::Store::load(path.clone());
+    app.cli_workbench.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
     let sessions = || {
         ["a", "b", "c"].into_iter().map(|id| session("a", id, Process::Running)).collect()
     };
@@ -1486,7 +1488,7 @@ fn workbench_tab_swap_uses_the_current_grid_and_restores_the_new_order() {
     assert_eq!(project.active_tab().unwrap().view_id, last);
 
     let mut reopened = Project::new("A".into(), "/projects/a".into());
-    workspace::Store::load(path).merge_sessions("a", &mut reopened, sessions());
+    workspace::Store::load(path, Surface::Workbench).merge_sessions("a", &mut reopened, sessions());
     assert_eq!(order(&reopened), ["c", "b", "a"]);
     assert_eq!(reopened.panes.grid.len(), 1);
 }
@@ -1494,7 +1496,6 @@ fn workbench_tab_swap_uses_the_current_grid_and_restores_the_new_order() {
 #[test]
 fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
     use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
-    use view::AgentStatus;
 
     let mut app = App::new().0;
     let main = window::Id::unique();
@@ -1530,13 +1531,12 @@ fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
     let _ = app.update(panel(Term::CloseTabs(anchor, TabCloseScope::Left)));
     let first = &app.cli_workbench.projects["a"];
     for id in ["single", "batch-first", "batch-second"] {
-        assert!(first.layout_with_tab(first.tabs[id].view_id).is_none());
-        assert_eq!(AgentStatus::for_tab(first, &first.tabs[id]), None);
+        assert!(!first.tabs.contains_key(id));
+        assert!(app.cli_workbench.workspace.is_dismissed("a", id));
     }
     let _ = app.update(action(Action::SelectSession(key("a", "single"))));
     let first = &app.cli_workbench.projects["a"];
-    assert_eq!(first.active_tab().map(|tab| tab.view_id), Some(single));
-    assert_eq!(AgentStatus::for_tab(first, &first.tabs["single"]), Some(AgentStatus::Working));
+    assert_eq!(first.active_tab().map(|tab| tab.view_id), Some(anchor));
 
     let _ = app.update(action(Action::ClearDisconnectedAgents));
     let state = &app.cli_workbench;
@@ -1561,7 +1561,7 @@ fn workbench_recovery_desktop_reattaches_native_tabs_in_their_saved_panes() {
     let temp = tempfile::tempdir().unwrap();
     let mut state = Workbench::default();
     let path = temp.path().join("workbench.json");
-    state.workspace = workspace::Store::load(path.clone());
+    state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
     let mut saved = Project::new("A".into(), "/projects/a".into());
     let mut shell = live.clone();
     shell.id = "shell".into();
@@ -1580,7 +1580,7 @@ fn workbench_recovery_desktop_reattaches_native_tabs_in_their_saved_panes() {
     state.projects.insert("a".into(), saved);
     state.checkpoint_layout();
 
-    state.workspace = workspace::Store::load(path);
+    state.workspace = workspace::Store::load(path, Surface::Workbench);
     let mut restored = Project::new("A".into(), "/projects/a".into());
     state.workspace.merge_sessions("a", &mut restored, vec![]);
     let tab = restored.active_tab().unwrap();
@@ -1655,7 +1655,7 @@ fn workbench_recovery_desktop_restores_acp_and_managed_codex_in_workbench() {
 }
 
 #[test]
-fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and_hide() {
+fn workbench_recovery_desktop_failure_supports_retry_and_disable_until_closed() {
     let mut state = Workbench::default();
     let mut project = project("a", vec![native_recovery_session()]);
     project.merge_sessions(vec![]);
@@ -1674,13 +1674,12 @@ fn workbench_recovery_desktop_failure_keeps_label_and_supports_retry_disable_and
     assert!(update::can_change_recovery(project, tab, true));
     assert!(update::can_change_recovery(project, tab, false));
     project.hide("native");
+    state.finish_tab_close("a");
     record.auto_resume = false;
     recovery::apply_snapshot(&mut state, "a", &recovery_snapshot(record, vec![]));
     let project = &state.projects["a"];
-    assert!(project.tabs["native"].hidden);
+    assert!(!project.tabs.contains_key("native"));
     assert!(project.active_tab().is_none());
-    assert!(update::can_change_recovery(project, &project.tabs["native"], true));
-    assert!(!update::can_change_recovery(project, &project.tabs["native"], false));
 }
 
 #[test]
@@ -2166,7 +2165,7 @@ fn workbench_recovery_project_terminal_preserves_stable_id_and_project_layout() 
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("terminal-ssh.json");
     let mut state = Workbench::terminal_ssh();
-    state.workspace = workspace::Store::load(path.clone());
+    state.workspace = workspace::Store::load(path.clone(), Surface::Terminal);
     let live = native_recovery_session();
     let mut saved = Project::new("A".into(), "/projects/a".into());
     state.workspace.restore_project("a", &mut saved);
@@ -2180,7 +2179,7 @@ fn workbench_recovery_project_terminal_preserves_stable_id_and_project_layout() 
     state.checkpoint_layout();
 
     state = Workbench::terminal_ssh();
-    state.workspace = workspace::Store::load(path);
+    state.workspace = workspace::Store::load(path, Surface::Terminal);
     let mut other_agent = live.clone();
     other_agent.id = "elsewhere".into();
     let snapshot = |selected: &str, a_sessions: Vec<CliWorkbenchSession>| CliWorkbenchProjects {

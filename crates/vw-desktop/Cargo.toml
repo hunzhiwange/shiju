@@ -145,7 +145,6 @@ model-catalog-types = { path = "../libs/model-catalog-types" }
 vw-api-task-lifecycle = { path = "../libs/api-task-lifecycle" }
 config-agent = { path = "../libs/config-agent" }
 model-reasoning = { path = "../libs/model-reasoning" }
-gateway-app-settings = { path = "../libs/gateway-app-settings" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 config-agent-profile = { path = "../libs/config-agent-profile" }
 vw-api-project = { path = "../libs/api-project" }
@@ -360,18 +359,6 @@ test = false
 [[test]]
 name = "apps-uninstall-window"
 path = "src/apps_uninstall_window_main.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-preferences-window"
-path = "src/apps_preferences_window_main.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-launch-window"
-path = "src/apps_launch_window_main.rs"
 harness = false
 test = false
 

@@ -1,23 +1,18 @@
 pub mod catalog;
 pub mod local;
-pub mod launch;
-pub mod launch_view;
-pub mod preferences;
-pub mod preferences_view;
 pub mod lifecycle;
 pub mod presentation;
 pub mod list;
 pub mod details;
-use vw_api_app_identity::{AppId, AppInstallationId};
+use vw_api_app_identity::AppId;
 use vw_api_app_operations::AppActionPreviewRequest;
 #[derive(Clone, Debug)]
 pub enum Action {
-    PreferencesOpen, LaunchOpen(AppId, AppInstallationId),
     Preview(AppActionPreviewRequest), LifecycleClose, LifecycleConfirm, LifecycleRefresh, LifecycleCancel,
     Download,
 }
 pub struct ViewState<'a> {
-    pub rows: &'a [catalog::CatalogRow], pub preferences: &'a preferences::PreferencesState,
+    pub rows: &'a [catalog::CatalogRow],
     pub lifecycle: &'a lifecycle::LifecycleState,
     pub host: &'a str, pub loading: bool,
     pub expanded: Option<AppId>,
@@ -25,10 +20,6 @@ pub struct ViewState<'a> {
 pub mod lifecycle_view;
 #[cfg(test)]
 mod catalog_tests;
-#[cfg(test)]
-mod launch_tests;
-#[cfg(test)]
-mod preferences_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]
@@ -40,7 +31,5 @@ pub mod lifecycle_update;
 #[cfg(test)]
 mod desktop_integration_20_tests;
 
-#[cfg(test)]
-mod desktop_integration_26_tests;
 
 pub mod catalog_update;

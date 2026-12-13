@@ -9,8 +9,6 @@ pub enum AppsCatalogMessage {
     RefreshAcp,
     Navigate(desktop_ui_controls::settings_navigation::ThirdPartyPage),
     ExternalSessions(crate::app::components::external_sessions::Event),
-    Launch(crate::app::components::system_settings_apps::launch::LaunchMessage),
-    Preferences(crate::app::components::system_settings_apps::preferences::PreferencesMessage),
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
     HostInput(String),
     TokenInput(String),
@@ -38,12 +36,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::RefreshAcp => return crate::app::components::third_party_settings::refresh(app),
         AppsCatalogMessage::Navigate(page) => return crate::app::components::third_party_settings::navigate(app, page),
         AppsCatalogMessage::ExternalSessions(event) => return crate::app::components::external_sessions::update(app, event),
-        AppsCatalogMessage::Launch(message) => {
-            return crate::app::components::system_settings_apps::launch::update(app, message);
-        }
-        AppsCatalogMessage::Preferences(message) => {
-            return crate::app::components::system_settings_apps::preferences::update(app, message);
-        }
         AppsCatalogMessage::Lifecycle(message) => {
             return super::apps_lifecycle::update(app, message);
         }
@@ -78,6 +70,5 @@ pub(crate) fn catalog_input(state: &mut crate::app::state::AppsCatalogState) -> 
         generation: &mut state.generation, loading: &mut state.loading, rows: &mut state.rows,
         loaded_at: &mut state.loaded_at, error: &mut state.error, expanded: &mut state.expanded,
         lifecycle: &mut state.lifecycle,
-        preferences: &mut state.preferences, launch: &mut state.launch,
     }
 }

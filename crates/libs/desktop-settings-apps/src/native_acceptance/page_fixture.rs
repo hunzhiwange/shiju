@@ -4,7 +4,7 @@ pub use domain::lifecycle_update::LifecycleMessage;
 use domain::{Action, catalog::CatalogRow};
 use iced::{
     Element, Theme,
-    widget::{column, text},
+    widget::column,
 };
 type Context = desktop_apps_ui::AgentAppsContext;
 #[derive(Clone, Debug)]
@@ -33,10 +33,7 @@ pub enum AppsCatalogMessage {
     Refresh,
     HostInput(String),
     TokenInput(String),
-    Launch(domain::launch::LaunchMessage<Context>),
-    Preferences(domain::preferences::PreferencesMessage<Context>),
     Lifecycle(LifecycleMessage),
-    Other,
 }
 pub fn message(event: AppsCatalogMessage) -> Message {
     Message::Settings(SettingsMessage::AppsCatalog(event))
@@ -45,7 +42,6 @@ pub use crate::system_settings_apps::catalog_update::CatalogState as AppsCatalog
 fn view_state(state: &AppsCatalogState) -> domain::ViewState<'_> {
     domain::ViewState {
         rows: &state.rows,
-        preferences: &state.preferences,
         lifecycle: &state.lifecycle,
         host: &state.host,
         loading: state.loading,
@@ -53,23 +49,16 @@ fn view_state(state: &AppsCatalogState) -> domain::ViewState<'_> {
     }
 }
 fn action(action: Action) -> Message {
-    if matches!(action, Action::Download) {
-        return Message::View(ViewMessage::OpenUrlExternal(
-            domain::uninstall::MANUAL_DOWNLOAD_URL.into(),
-        ));
-    }
     use AppsCatalogMessage as M;
     message(match action {
-        Action::LaunchOpen(id, installation) => {
-            M::Launch(domain::launch::LaunchMessage::Open(id, installation))
-        }
-        Action::PreferencesOpen => M::Preferences(domain::preferences::PreferencesMessage::Open),
         Action::Preview(v) => M::Lifecycle(LifecycleMessage::Preview(v)),
         Action::LifecycleClose => M::Lifecycle(LifecycleMessage::Close),
         Action::LifecycleConfirm => M::Lifecycle(LifecycleMessage::Confirm),
         Action::LifecycleRefresh => M::Lifecycle(LifecycleMessage::Refresh),
         Action::LifecycleCancel => M::Lifecycle(LifecycleMessage::Cancel),
-        _ => M::Other,
+        Action::Download => return Message::View(ViewMessage::OpenUrlExternal(
+            domain::uninstall::MANUAL_DOWNLOAD_URL.into(),
+        )),
     })
 }
 impl desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage for Message {
@@ -91,25 +80,6 @@ impl desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage 
         Self::None
     }
 }
-fn heading<'a>(
-    i18n: I18n,
-    theme: Option<&Theme>,
-    title: &'a str,
-    description: &'a str,
-    size: u16,
-) -> Element<'a, Message> {
-    desktop_ui_controls::system_settings_common::help::settings_hover_help_label(
-        text(i18n.__(title)).size(size as f32),
-        desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
-            title,
-            i18n.__(description),
-            theme.map(|t| t.palette().text),
-            i18n,
-        ),
-    )
-    .wrap()
-    .into()
-}
 pub fn view(state: &AppsCatalogState, i18n: I18n) -> Element<'_, Message> {
     let input = view_state(state);
     let details = state.rows.first().map(|row| {
@@ -127,70 +97,10 @@ pub fn view(state: &AppsCatalogState, i18n: I18n) -> Element<'_, Message> {
 pub fn view_overlays<'a>(
     state: &'a AppsCatalogState,
     i18n: I18n,
-    theme: &Theme,
+    _theme: &Theme,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    launch::overlay(
-        state,
-        i18n,
-        theme,
-        preferences::overlay(
-            state,
-            i18n,
-            theme,
-            lifecycle::overlay(i18n, &state.lifecycle, &state.host, base),
-        ),
-    )
-}
-pub mod launch {
-    use super::*;
-    pub use domain::launch::{LaunchChoice, LaunchState};
-    pub type LaunchMessage = domain::launch::LaunchMessage<Context>;
-    pub fn overlay<'a>(
-        state: &'a AppsCatalogState,
-        i18n: I18n,
-        theme: &Theme,
-        base: Element<'a, Message>,
-    ) -> Element<'a, Message> {
-        domain::launch_view::overlay(i18n,
-            &state.launch,
-            &state.host,
-            |selected| {
-                iced::widget::button(text(selected.unwrap_or_else(|| i18n.__("请选择项目"))))
-                    .style(desktop_ui_controls::system_settings_common::rounded_action_btn_style)
-                    .on_press(message(AppsCatalogMessage::Launch(LaunchMessage::ProjectPickerOpen(
-                        !state.launch.project_picker_open,
-                    ))))
-                    .into()
-            },
-            base,
-            |title, description, size| heading(i18n, Some(theme), title, description, size),
-            |event| message(AppsCatalogMessage::Launch(event)),
-        )
-    }
-}
-pub mod preferences {
-    use super::*;
-    pub use domain::preferences::PreferencesState;
-    pub fn visible_rows(state: &AppsCatalogState) -> Vec<&CatalogRow> {
-        domain::preferences::visible_rows(&view_state(state))
-    }
-    pub type PreferencesMessage = domain::preferences::PreferencesMessage<Context>;
-    pub fn overlay<'a>(
-        state: &'a AppsCatalogState,
-        i18n: I18n,
-        theme: &Theme,
-        base: Element<'a, Message>,
-    ) -> Element<'a, Message> {
-        domain::preferences_view::overlay(i18n,
-            &state.preferences,
-            &state.host,
-            &state.rows,
-            base,
-            |title, description, size| heading(i18n, Some(theme), title, description, size),
-            |event| message(AppsCatalogMessage::Preferences(event)),
-        )
-    }
+    lifecycle::overlay(i18n, &state.lifecycle, &state.host, base)
 }
 pub mod lifecycle {
     use super::*;
@@ -209,33 +119,6 @@ pub mod lifecycle {
         domain::lifecycle_view::overlay(i18n, state, host, base, guidance, action)
     }
 }
-pub fn preferences_route(
-    state: &mut AppsCatalogState,
-    event: preferences::PreferencesMessage,
-) -> iced::Task<preferences::PreferencesMessage> {
-    let context = state.context.clone();
-    let gateway = vw_gateway_client::GatewayClient::new(gateway_endpoint::GatewayEndpoint::new(
-        "127.0.0.1",
-        std::env::var("SHIJU_APPS_DRAG_FIXTURE_PORT")
-            .ok()
-            .and_then(|port| port.parse().ok())
-            .unwrap_or(1),
-    ))
-    .map_err(|e| e.to_string());
-    domain::preferences::update(
-        &mut domain::preferences::Input {
-            context: &state.context,
-            host: &state.host,
-            token: &state.token,
-            generation: state.generation,
-            preferences: &mut state.preferences,
-        },
-        context,
-        gateway,
-        event,
-    )
-}
-
 pub mod details {
     use super::*;
 use iced::widget::column;

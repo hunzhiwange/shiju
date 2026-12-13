@@ -241,7 +241,6 @@ pub mod list {
             vec![],
             iced::widget::text(help.i18n.__("供应商")).into(),
             domain::components::list::Page {
-                can_launch: false,
                 tools: vec![],
                 search: None,
             },

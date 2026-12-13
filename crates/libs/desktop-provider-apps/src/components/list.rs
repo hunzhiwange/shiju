@@ -17,7 +17,6 @@ pub enum ListMessage {
     OpenEdit { id: String, copy: bool, delete: bool },
     Refresh,
     QueryInput(String),
-    Terminal(String),
     UseProvider(String),
     #[cfg(not(target_arch = "wasm32"))]
     UsageSettings(AppId, String),
@@ -77,7 +76,6 @@ fn selected(value: &ProviderSelection, provider_id: &str) -> bool {
 }
 
 pub struct Page<M> {
-    pub can_launch: bool,
     pub tools: Vec<(&'static str, M)>,
     pub search: Option<(bool, M)>,
 }
@@ -110,7 +108,6 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
         return (title, iced::widget::Space::new().into());
     };
     let Page {
-        can_launch,
         tools: page_tools,
         search: search_toggle,
     } = page;
@@ -269,17 +266,6 @@ fn content<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
                     Icon::ArrowRight,
                     i18n.__("切换到此供应商"),
                     enabled.then(|| message(ListMessage::UseProvider(id.clone()))),
-                ));
-            }
-            if can_launch {
-                controls = controls.push(icon_btn(
-                    Icon::Terminal,
-                    i18n.__(if entry.isolated_launch_only {
-                        "用绑定账号打开终端"
-                    } else {
-                        "用此供应商打开终端"
-                    }),
-                    enabled.then(|| message(ListMessage::Terminal(id.clone()))),
                 ));
             }
             let mut details = column![

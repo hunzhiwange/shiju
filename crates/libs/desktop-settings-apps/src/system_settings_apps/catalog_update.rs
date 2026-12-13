@@ -23,14 +23,10 @@ pub struct CatalogInput<'a> {
     pub error: &'a mut Option<String>,
     pub expanded: &'a mut Option<AppId>,
     pub lifecycle: &'a mut super::lifecycle::LifecycleState,
-    pub preferences: &'a mut super::preferences::PreferencesState,
-    pub launch: &'a mut super::launch::LaunchState,
 }
 impl CatalogInput<'_> {
     pub fn credentials(&mut self, host: Option<String>, token: Option<String>) {
         self.lifecycle.invalidate();
-        self.preferences.invalidate();
-        self.launch.invalidate();
         if let Some(host) = host {
             *self.host = host;
         }
@@ -48,8 +44,6 @@ impl CatalogInput<'_> {
 
 impl CatalogInput<'_> {
     pub fn begin(&mut self, value: AgentAppsContext) -> u64 {
-        self.preferences.invalidate();
-        self.launch.invalidate();
         *self.generation = self.generation.wrapping_add(1);
         *self.context = Some(value);
         *self.loading = true;
@@ -99,8 +93,6 @@ pub struct CatalogState {
     pub loading: bool,
     pub error: Option<String>,
     pub expanded: Option<vw_api_app_identity::AppId>,
-    pub preferences: super::preferences::PreferencesState,
-    pub launch: super::launch::LaunchState,
     pub lifecycle: super::lifecycle::LifecycleState,
     pub context: Option<AgentAppsContext>,
     pub generation: u64,
@@ -120,8 +112,6 @@ impl CatalogState {
             error: &mut self.error,
             expanded: &mut self.expanded,
             lifecycle: &mut self.lifecycle,
-            preferences: &mut self.preferences,
-            launch: &mut self.launch,
         }
     }
     pub fn begin(&mut self, context: AgentAppsContext) -> u64 {

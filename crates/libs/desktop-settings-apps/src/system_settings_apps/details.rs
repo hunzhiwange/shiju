@@ -90,10 +90,6 @@ pub fn view<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             let enabled = !state.lifecycle.active()
                 && state.lifecycle.preview.is_none();
             let mut actions = row![
-                button(text(i18n.__("终端启动")).size(SETTINGS_CONTROL_TEXT_SIZE))
-                    .padding([8, 12])
-                    .style(primary_action_btn_style)
-                    .on_press_maybe(enabled.then(move || message(Action::LaunchOpen(app.entry.id, installation.id.clone())))),
                 super::lifecycle_view::action_button(
                     i18n.__("检查升级"),
                     AppActionPreviewRequest {

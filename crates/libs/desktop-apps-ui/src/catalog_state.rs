@@ -3,14 +3,10 @@ use crate::AgentAppsContext;
 #[derive(Clone)]
 pub struct AppsCatalogState<
     ExternalSessions,
-    Launch,
-    Preferences,
     Lifecycle,
     Row
 > {
     pub external_sessions: ExternalSessions,
-    pub launch: Launch,
-    pub preferences: Preferences,
     pub lifecycle: Lifecycle,
     pub model_diagnostics: crate::diagnostics::model_state::ModelState,
     pub selected_acp: Option<String>,
@@ -28,14 +24,10 @@ pub struct AppsCatalogState<
 }
 impl<
     ExternalSessions,
-    Launch,
-    Preferences,
     Lifecycle,
     Row
 > std::fmt::Debug for AppsCatalogState<
     ExternalSessions,
-    Launch,
-    Preferences,
     Lifecycle,
     Row
 > {
@@ -45,21 +37,15 @@ impl<
 }
 impl<
     ExternalSessions: Default,
-    Launch: Default,
-    Preferences: Default,
     Lifecycle: Default,
     Row
 > Default for AppsCatalogState<
     ExternalSessions,
-    Launch,
-    Preferences,
     Lifecycle,
     Row
 > {
     fn default() -> Self { Self {
         external_sessions: Default::default(),
-        launch: Default::default(),
-        preferences: Default::default(),
         lifecycle: Default::default(),
         model_diagnostics: Default::default(),
         selected_acp: None,

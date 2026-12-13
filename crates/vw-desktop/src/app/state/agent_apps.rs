@@ -3,8 +3,6 @@ use crate::app::components::system_settings_apps::catalog::CatalogRow;
 
 pub(crate) type AppsCatalogState = desktop_apps_ui::catalog_state::AppsCatalogState<
     crate::app::components::external_sessions::State,
-    crate::app::components::system_settings_apps::launch::LaunchState,
-    crate::app::components::system_settings_apps::preferences::PreferencesState,
     crate::app::components::system_settings_apps::lifecycle::LifecycleState,
     CatalogRow
 >;

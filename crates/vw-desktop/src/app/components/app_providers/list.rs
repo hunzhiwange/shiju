@@ -176,7 +176,6 @@ pub(crate) fn map(value: desktop_provider_apps::components::list::ListMessage) -
         V::OpenEdit { id, copy, delete } => {
             return events::edit::message(events::edit::EditMessage::Open { id, copy, delete });
         }
-        V::Terminal(id) => ListMessage::Terminal(id),
         V::UseProvider(id) => ListMessage::UseProvider(id),
         #[cfg(not(target_arch = "wasm32"))]
         V::UsageSettings(app, id) => {

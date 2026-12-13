@@ -24,7 +24,6 @@ desktop-ui-controls = { path = "../desktop-ui-controls" }
 vw-api-app-identity = { path = "../api-app-identity" }
 vw-api-app-aggregation = { path = "../api-app-aggregation" }
 gateway-aggregation-native = { path = "../gateway-aggregation-native" }
-gateway-app-settings = { path = "../gateway-app-settings" }
 gateway-aggregation-omo = { path = "../gateway-aggregation-omo" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 serde_json = "1"

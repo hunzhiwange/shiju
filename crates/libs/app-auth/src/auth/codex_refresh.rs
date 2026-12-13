@@ -223,8 +223,6 @@ impl CodexRefresh {
     }
 }
 
-pub(crate) use app_auth_codex::rotation::should_adopt_cli_rotation;
-
 fn permanent_rejection(body: &Value) -> bool {
     let error = &body["error"];
     let code = error.as_str().or_else(|| error["code"].as_str()).or_else(|| body["code"].as_str());

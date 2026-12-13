@@ -2,8 +2,12 @@ use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 pub use vw_agent_apps::auth::flow::AuthAccountScope;
+use vw_agent_apps::auth::{
+    credential_file::{AccountCredential, CredentialFileStore},
+    credential_lease::CredentialLease,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use vw_agent_apps::auth::{
     codex_refresh::CodexRefresh,
@@ -12,23 +16,11 @@ use vw_agent_apps::auth::{
     flow::AuthFlows,
     xai_refresh::XaiRefresh,
 };
-use vw_agent_apps::{
-    apps::launch::{
-        account::{AccountLaunch, prepare_account_launch},
-        request::validate_launch_request,
-    },
-    auth::{
-        credential_file::{AccountCredential, CredentialFileStore},
-        credential_lease::CredentialLease,
-    },
-};
 #[cfg(not(target_arch = "wasm32"))]
 use vw_api_app_auth::{AuthAccount, AuthFlow, AuthService};
 use {
     vw_api_transport::TimestampMs,
     vw_api_app_identity::AppId,
-    vw_api_app_identity::AppInstallation,
-    vw_api_app_identity::LaunchRequest,
     vw_api_app_auth::AuthErrorCode,
     vw_api_app_auth::AuthRegion,
     vw_api_transport::id::TenantScope,
@@ -74,30 +66,6 @@ impl AuthAccountMetadata {
 pub struct AuthAccountStore {
     metadata: GatewaySettingsStore,
     credentials: CredentialFileStore,
-}
-pub struct AuthAccountLaunch {
-    launch: AccountLaunch,
-    lease: CredentialLease,
-}
-impl AuthAccountLaunch {
-    pub fn run(self) -> Result<(), String> {
-        self.run_with(|command| {
-            command
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-        })
-    }
-    pub fn run_with(
-        self,
-        execute: impl FnOnce(&mut std::process::Command) -> std::io::Result<std::process::ExitStatus>,
-    ) -> Result<(), String> {
-        let Self { launch, lease } = self;
-        let result = launch.run_with_lease_using(&lease, execute);
-        drop(lease);
-        result
-    }
 }
 impl AuthAccountStore {
     pub fn new(database: GlobalDatabase, credential_root: &Path) -> Result<Self, String> {
@@ -400,34 +368,6 @@ impl AuthAccountStore {
             .map_err(|_| "official account metadata unavailable")?;
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare_launch(
-        &self,
-        tenant: &TenantScope,
-        host: &str,
-        account_id: &str,
-        request: &LaunchRequest,
-        installations: &[AppInstallation],
-        roots: &[PathBuf],
-        private_temp_root: &Path,
-    ) -> Result<AuthAccountLaunch, String> {
-        let key = Self::key(host, request.app_id, account_id)?;
-        if self
-            .metadata
-            .get(tenant, "agent_apps.auth_accounts", &key)
-            .map_err(|_| "official account metadata unavailable")?
-            .as_deref()
-            != Some("{\"configured\":true}")
-        {
-            return Err("official account not found".into());
-        }
-        let material = validate_launch_request(request, host, installations, roots, false)?;
-        let lease = self.credentials.lease(tenant, host, request.app_id, account_id, false)?;
-        let credential = lease.read()?;
-        let launch =
-            prepare_account_launch(request.app_id, credential, material, private_temp_root)?;
-        Ok(AuthAccountLaunch { launch, lease })
-    }
 }
 #[cfg(test)]
 #[path = "auth_accounts_tests.rs"]
@@ -472,53 +412,6 @@ impl AuthAccountStore {
             AccountCredential::ClaudeDirectory(directory) => Ok(directory),
             _ => Err(AuthErrorCode::ReauthRequired),
         }
-    }
-
-    pub fn prepare_bound_official_launch(
-        &self,
-        scope: AuthAccountScope<'_>,
-        id: &str,
-        model: Option<&str>,
-        material: vw_agent_apps::apps::launch::request::LaunchMaterial,
-        unchanged: impl FnOnce() -> bool,
-    ) -> Result<AuthAccountLaunch, AuthErrorCode> {
-        let lease = self.managed_official_lease(scope, id)?;
-        let metadata = self.read_metadata(&scope, id)?;
-        let credential = lease.read().map_err(|_| AuthErrorCode::ReauthRequired)?;
-        let (app, identity) = match &credential {
-            AccountCredential::ClaudeDirectory(directory)
-                if scope.service == AuthService::ClaudeOfficial =>
-            {
-                let identity = vw_agent_apps::providers::claude_login::LoginMaterial::from_account(
-                    directory.path(),
-                    &vw_agent_apps::auth::claude_keychain::MacOsKeychain,
-                )
-                .and_then(|material| material.identity())
-                .map_err(|_| AuthErrorCode::KeychainUnavailable)?
-                .ok_or(AuthErrorCode::ReauthRequired)?;
-                (AppId::Claude, identity)
-            }
-            AccountCredential::CodexAuth(auth) if scope.service == AuthService::CodexOauth => {
-                (AppId::Codex, vw_agent_apps::auth::codex_refresh::managed_identity(auth)?)
-            }
-            _ => return Err(AuthErrorCode::Unsupported),
-        };
-        let actual: [u8; 32] = Sha256::digest(identity.as_bytes()).into();
-        if actual != metadata.external_identity_sha256 {
-            return Err(AuthErrorCode::IdentityMismatch);
-        }
-        if !unchanged() {
-            return Err(AuthErrorCode::Conflict);
-        }
-        let launch = vw_agent_apps::apps::launch::account::prepare_account_launch_with_model(
-            app,
-            credential,
-            material,
-            Path::new("/tmp"),
-            model,
-        )
-        .map_err(|_| AuthErrorCode::InvalidInput)?;
-        Ok(AuthAccountLaunch { launch, lease })
     }
 
     pub fn claude_login_account(

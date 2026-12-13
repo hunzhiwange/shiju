@@ -163,22 +163,6 @@ impl CredentialLease {
         write_to(&self.directory, &self.location.path, self.kind, credential, || self.check())
     }
 
-    pub(crate) fn save_codex_generation(
-        &self,
-        expected: &serde_json::Value,
-        next: &AccountCredential,
-    ) -> Result<(), String> {
-        if !matches!(self.kind, CredentialKind::App(AppId::Codex)) {
-            return Err("official credential service mismatch".into());
-        }
-        let _write = self.write.lock().map_err(|_| "official account lock unavailable")?;
-        self.check()?;
-        write_to(&self.directory, &self.location.path, self.kind, next, || match self.read()? {
-            AccountCredential::CodexAuth(current) if &current == expected => Ok(()),
-            _ => Err(CREDENTIAL_GENERATION_CHANGED.into()),
-        })
-    }
-
     pub fn remove_unpublished_oauth(&self) -> Result<(), String> {
         if !matches!(
             self.kind,
@@ -334,14 +318,6 @@ impl CredentialLease {
     pub(super) fn save_refreshed(
         &self,
         _expected: &RefreshGeneration,
-        _next: &AccountCredential,
-    ) -> Result<(), String> {
-        Err("official account locking requires a reviewed host adapter".into())
-    }
-
-    pub(crate) fn save_codex_generation(
-        &self,
-        _expected: &serde_json::Value,
         _next: &AccountCredential,
     ) -> Result<(), String> {
         Err("official account locking requires a reviewed host adapter".into())

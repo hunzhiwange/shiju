@@ -6,10 +6,8 @@ license = "MIT"
 
 [dependencies]
 app-auth = { path = "../app-auth" }
-app-catalog = { path = "../app-catalog" }
 app-provider-validation = { path = "../app-provider-validation" }
 vw-api-app-identity = { path = "../api-app-identity" }
-vw-api-app-provider-base = { path = "../api-app-provider-base" }
 base64 = "0.23"
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 tempfile = "3"

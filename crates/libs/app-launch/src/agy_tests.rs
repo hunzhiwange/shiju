@@ -3,6 +3,11 @@ use crate::request::LaunchMaterial;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 use vw_api_app_provider_profiles::agy::AgyProfile;
 use vw_api_transport::id::TenantScope;
+fn resume_command(directory: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("agy");
+    command.arg(format!("--gemini_dir={}", directory.display()));
+    command
+}
 fn profile() -> AgyProfile {
     AgyProfile {
         name: "Relay".into(),
@@ -55,16 +60,14 @@ fn cc04_agy_switch_preserves_native_profile() {
     assert_eq!(doc["modelProvider"], "gemini");
     assert_eq!(doc["model"], "Gemini Display Name");
     assert_eq!(fs::read_link(path.join("config")).unwrap(), t.path().join(".gemini/config"));
-    launch
-        .run_with(|cmd| {
-            assert_eq!(
-                cmd.get_envs().find(|(k, _)| *k == "GEMINI_API_KEY").unwrap().1.unwrap(),
-                "fake-agy-key"
-            );
-            fs::write(path.join("session.json"), b"session").unwrap();
-            std::process::Command::new("/usr/bin/true").status()
-        })
-        .unwrap();
+    let mut cmd = resume_command(&path);
+    launch.apply_resume_credentials(&mut cmd).unwrap();
+    assert_eq!(
+        cmd.get_envs().find(|(k, _)| *k == "GEMINI_API_KEY").unwrap().1.unwrap(),
+        "fake-agy-key"
+    );
+    fs::write(path.join("session.json"), b"session").unwrap();
+    drop(launch);
     assert_eq!(fs::read(path.join("session.json")).unwrap(), b"session");
     assert_eq!(fs::read(t.path().join("credentials")).unwrap(), b"native-login");
     assert_eq!(
@@ -120,18 +123,19 @@ fn cc04_agy_profiles_are_isolated_and_sessions_survive_failure_and_edit() {
         "active profile has an exclusive lease"
     );
     fs::write(path.join("session.json"), b"saved-session").unwrap();
-    assert!(launch.run_with(|_| Err(std::io::Error::other("fake launch failure"))).is_err());
+    let mut wrong = resume_command(t.path());
+    assert!(launch.apply_resume_credentials(&mut wrong).is_err());
+    assert!(wrong.get_envs().next().is_none());
+    drop(launch);
     fs::write(&file, b"{\n// native option\n\"theme\":\"dark\",\"model\":\"old\"\n}").unwrap();
     let mut p = profile();
     p.model = None;
     p.base_url = None;
     let launch = prepare(&scope, &p, material(t.path())).unwrap();
-    launch
-        .run_with(|cmd| {
-            assert!(!cmd.get_envs().any(|(k, _)| k == "GOOGLE_GEMINI_BASE_URL"));
-            std::process::Command::new("/usr/bin/true").status()
-        })
-        .unwrap();
+    let mut cmd = resume_command(&path);
+    launch.apply_resume_credentials(&mut cmd).unwrap();
+    assert!(!cmd.get_envs().any(|(k, _)| k == "GOOGLE_GEMINI_BASE_URL"));
+    drop(launch);
     let bytes = fs::read_to_string(&file).unwrap();
     assert!(bytes.contains("// native option"));
     assert!(bytes.contains("\"theme\":\"dark\""));
@@ -148,7 +152,7 @@ fn cc04_agy_profiles_are_isolated_and_sessions_survive_failure_and_edit() {
     }
 }
 #[test]
-fn cc04_agy_native_login_uses_only_session_model_and_invalid_inputs_do_not_write() {
+fn cc04_agy_native_login_resumes_without_provider_secrets_and_invalid_inputs_do_not_write() {
     let t = fixture();
     let tenant = TenantScope::new("p", "a").unwrap();
     let scope = Scope {
@@ -164,24 +168,12 @@ fn cc04_agy_native_login_uses_only_session_model_and_invalid_inputs_do_not_write
         api_key: None,
         base_url: None,
     };
-    prepare(&scope, &p, material(t.path()))
-        .unwrap()
-        .run_with(|cmd| {
-            assert!(
-                catalog_lease(&scope, true).is_err(),
-                "native login process retains catalog reference"
-            );
-            assert_eq!(
-                cmd.get_args().collect::<Vec<_>>(),
-                vec![std::ffi::OsStr::new("--model=Display Name")]
-            );
-            assert!(
-                !cmd.get_envs()
-                    .any(|(k, _)| k == "GEMINI_API_KEY" || k == "GOOGLE_GEMINI_BASE_URL")
-            );
-            std::process::Command::new("/usr/bin/true").status()
-        })
-        .unwrap();
+    let launch = prepare(&scope, &p, material(t.path())).unwrap();
+    assert!(catalog_lease(&scope, true).is_err());
+    let mut cmd = resume_command(&t.path().join(".gemini"));
+    launch.apply_resume_credentials(&mut cmd).unwrap();
+    assert!(!cmd.get_envs().any(|(k, _)| k == "GEMINI_API_KEY" || k == "GOOGLE_GEMINI_BASE_URL"));
+    drop(launch);
     assert!(catalog_lease(&scope, true).is_ok());
     assert!(!scope.directory().exists());
     for (key, url, model) in [
@@ -229,16 +221,9 @@ fn cc04_agy_wrong_link_and_directory_replacement_are_rejected() {
     let launch = prepare(&scope, &profile(), material(t.path())).unwrap();
     fs::rename(path.join("antigravity-cli"), path.join("moved")).unwrap();
     fs::create_dir(path.join("antigravity-cli")).unwrap();
-    let ran = std::cell::Cell::new(false);
-    assert!(
-        launch
-            .run_with(|_| {
-                ran.set(true);
-                std::process::Command::new("/usr/bin/true").status()
-            })
-            .is_err()
-    );
-    assert!(!ran.get());
+    let mut cmd = resume_command(&path);
+    assert!(launch.apply_resume_credentials(&mut cmd).is_err());
+    assert!(cmd.get_envs().next().is_none());
     assert_eq!(fs::read(t.path().join("credentials")).unwrap(), b"native-login");
 }
 #[test]

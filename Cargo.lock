@@ -1860,7 +1860,6 @@ name = "app-auth-codex"
 version = "0.7.10"
 dependencies = [
  "base64 0.23.1",
- "chrono",
  "serde_json",
 ]
 
@@ -2040,7 +2039,6 @@ name = "app-launch"
 version = "0.7.10"
 dependencies = [
  "app-auth",
- "app-catalog",
  "app-config-paths",
  "app-provider-validation",
  "app-providers",
@@ -2051,7 +2049,6 @@ dependencies = [
  "tempfile",
  "vt100",
  "vw-api-app-identity",
- "vw-api-app-provider-base",
  "vw-api-app-provider-profiles",
  "vw-api-transport",
 ]
@@ -2297,7 +2294,6 @@ dependencies = [
  "app-auth",
  "app-auth-codex",
  "app-config-paths",
- "app-launch",
  "app-model-catalog",
  "app-models",
  "app-provider-core",

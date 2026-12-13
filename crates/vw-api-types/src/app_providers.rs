@@ -1,4 +1,4 @@
-pub use vw_api_app_provider_base::{ProviderProtocol, AppProviderWrite, AppProviderSummary, ProviderLaunchRequest};
+pub use vw_api_app_provider_base::{ProviderProtocol, AppProviderWrite, AppProviderSummary};
 
 pub mod catalog;
 

@@ -1,12 +1,4 @@
-use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
-    LaunchRequest,
-};
+use vw_api_app_identity::AppId;
 use agent_database::GlobalDatabase;
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::ProviderProtocol;
@@ -21,7 +13,7 @@ fn profile(key: &str) -> AppProviderWrite {
     }
 }
 #[tokio::test]
-async fn cc_apps_provider_launch_isolation_api_write_read_auth_and_redaction() {
+async fn cc_apps_provider_api_write_read_auth_and_redaction() {
     use axum::{
         Extension, Router,
         body::{Body, to_bytes},
@@ -95,10 +87,9 @@ async fn cc_apps_provider_launch_isolation_api_write_read_auth_and_redaction() {
 }
 
 #[tokio::test]
-async fn cc_apps_provider_launch_isolation_sdk_http_sqlite_projection_process_roundtrip() {
+async fn cc_apps_provider_sdk_http_sqlite_projection_roundtrip() {
     use axum::{Extension, Router, middleware};
 
-    use vw_api_app_provider_base::ProviderLaunchRequest;
     use vw_api_transport::id::TenantScope;
     use {gateway_endpoint::{GatewayAuth, GatewayEndpoint}, {vw_gateway_client::GatewayClient}};
     let home = tempfile::tempdir().unwrap();
@@ -137,87 +128,6 @@ async fn cc_apps_provider_launch_isolation_sdk_http_sqlite_projection_process_ro
         .unwrap();
     assert!(summary.configured);
     assert_eq!(gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_get(AppId::Claude, "selected").await.unwrap(), summary);
-    let root = tempfile::tempdir().unwrap();
-    let program = root.path().join("claude");
-    std::fs::write(&program,"#!/bin/sh\ntest \"$ANTHROPIC_API_KEY\" = fixture-key-only || exit 22\nprintf 'selected' > actual-provider\nprintf '%s' \"$CLAUDE_CONFIG_DIR\" > private-path\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let request = ProviderLaunchRequest {
-        provider_id: "selected".into(),
-        launch: LaunchRequest {
-            app_id: AppId::Claude,
-            installation_id: AppInstallationId("observed".into()),
-            cwd: root.path().to_str().unwrap().into(),
-            args: vec![],
-            skip_permissions: false,
-        },
-    };
-    let installation = AppInstallation {
-        id: request.launch.installation_id.clone(),
-        app_id: AppId::Claude,
-        target_host_id: "host".into(),
-        environment: if cfg!(target_os = "macos") {
-            AppInstallationEnvironment::Macos
-        } else if cfg!(windows) {
-            AppInstallationEnvironment::Windows
-        } else {
-            AppInstallationEnvironment::Linux
-        },
-        path: program.to_str().unwrap().into(),
-        real_path: None,
-        source: AppInstallationSource::Native,
-        is_path_default: true,
-        version: None,
-        runtime_status: AppInstallationRuntimeStatus::Runnable,
-    };
-    tokio::task::spawn_blocking(move || {
-        let store = app_provider_services::AppProviderStore::new(database).unwrap();
-        for environment in [
-            AppInstallationEnvironment::Windows,
-            AppInstallationEnvironment::Wsl { distribution: "Ubuntu".into() },
-        ] {
-            let mut foreign = installation.clone();
-            foreign.environment = environment;
-            #[cfg(not(windows))]
-            assert!(
-                store
-                    .prepare_launch(
-                        &tenant,
-                        &request,
-                        "host",
-                        &[foreign],
-                        &[root.path().into()],
-                        false,
-                        root.path()
-                    )
-                    .is_err()
-            );
-        }
-        store
-            .prepare_launch(
-                &tenant,
-                &request,
-                "host",
-                &[installation],
-                &[root.path().into()],
-                false,
-                root.path(),
-            )
-            .unwrap()
-            .run()
-            .unwrap();
-        assert_eq!(
-            std::fs::read_to_string(root.path().join("actual-provider")).unwrap(),
-            "selected"
-        );
-        let private = std::fs::read_to_string(root.path().join("private-path")).unwrap();
-        assert!(!std::path::Path::new(&private).exists());
-    })
-    .await
-    .unwrap();
     server.abort();
     let _ = server.await;
 }

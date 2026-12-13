@@ -30,7 +30,8 @@ impl Scope<'_> {
     }
 }
 pub use app_providers::providers::agy::{validate, import};
-pub fn prepare(
+#[cfg(test)]
+pub(crate) fn prepare(
     scope: &Scope<'_>,
     p: &AgyProfile,
     m: LaunchMaterial,
@@ -63,7 +64,6 @@ pub fn prepare_checked(
     {
         return Err("invalid Agy launch context".into());
     }
-    let mut args = Vec::new();
     let mut env = vec![("HOME", scope.home.to_string_lossy().into_owned())];
     let lease = if let Some(key) = &p.api_key {
         let lease = Lease::open(scope).map_err(safe)?;
@@ -106,10 +106,6 @@ pub fn prepare_checked(
             },
         )
         .map_err(safe)?;
-        args.push(format!(
-            "--gemini_dir={}",
-            scope.directory().to_str().ok_or("invalid Agy directory")?
-        ));
         env.push(("GEMINI_API_KEY", key.clone()));
         if let Some(url) = &p.base_url {
             env.push(("GOOGLE_GEMINI_BASE_URL", url.clone()));
@@ -119,20 +115,13 @@ pub fn prepare_checked(
         if !unchanged() {
             return Err("Agy card changed".into());
         }
-        if let Some(model) = &p.model {
-            args.push(format!("--model={model}"));
-        }
         None
     };
-    args.extend(m.args);
     Ok(ProviderLaunch {
-        program: m.program,
-        cwd: m.cwd,
-        args,
+        directory: if lease.is_some() { scope.directory() } else { scope.home.join(".gemini") },
         env,
-        private: None,
         agy: lease,
-        agy_catalog: catalog,
+        _agy_catalog: catalog,
         agy_account: None,
     })
 }

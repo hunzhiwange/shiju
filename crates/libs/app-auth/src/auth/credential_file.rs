@@ -446,16 +446,3 @@ fn scope_component(value: &str) -> String {
 pub(super) fn managed_config_path(path: &Path) -> PathBuf {
     path.with_extension("claude-config")
 }
-
-pub(crate) fn read_credential(path: &Path, app: AppId) -> Result<AccountCredential, String> {
-    #[cfg(unix)]
-    {
-        let parent = path.parent().ok_or("unsafe official credential path")?;
-        read_from(&PrivateDirectory::open(parent)?, path, CredentialKind::App(app))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, app);
-        Err(UNSUPPORTED.into())
-    }
-}

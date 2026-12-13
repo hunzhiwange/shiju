@@ -97,7 +97,7 @@ impl AppProviderStore {
         id: &str,
         private_root: &Path,
         material: vw_agent_apps::apps::launch::request::LaunchMaterial,
-    ) -> Result<ProviderLaunch, String> {
+    ) -> Result<vw_agent_apps::apps::launch::provider::ProviderLaunch, String> {
         let before = self.agy_record(scope.tenant, id)?.ok_or("application provider not found")?;
         if before.get("requestOptions").is_some_and(|v| !v.is_null()) {
             return Err("Agy request overrides are unsupported".into());

@@ -1,4 +1,4 @@
-use vw_api_app_identity::{AppId, LaunchRequest};
+use vw_api_app_identity::AppId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,13 +37,6 @@ pub struct AppProviderSummary {
     pub app_id: AppId,
     pub name: String,
     pub configured: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProviderLaunchRequest {
-    pub provider_id: String,
-    pub launch: LaunchRequest,
 }
 
 pub mod basic;

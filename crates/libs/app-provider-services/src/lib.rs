@@ -1,18 +1,10 @@
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
-use std::path::{Path, PathBuf};
-use vw_agent_apps::{
-    apps::launch::{
-        provider::{ProviderLaunch, prepare_provider_launch},
-        request::validate_launch_request,
-    },
-    providers::{validate_identity, validate_profile},
-};
+use std::path::Path;
+use vw_agent_apps::providers::{validate_identity, validate_profile};
 use vw_api_app_identity::AppId;
-use vw_api_app_identity::AppInstallation;
 use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_provider_base::AppProviderWrite;
-use vw_api_app_provider_base::ProviderLaunchRequest;
 use vw_api_transport::id::TenantScope;
 
 const NAMESPACE: &str = "app_providers.records";
@@ -593,27 +585,6 @@ impl AppProviderStore {
             .map(|id| self.get_summary(tenant, app, &id))
             .collect()
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare_launch(
-        &self,
-        tenant: &TenantScope,
-        request: &ProviderLaunchRequest,
-        target_host_id: &str,
-        installations: &[AppInstallation],
-        authorized_roots: &[PathBuf],
-        skip_permissions_authorized: bool,
-        private_temp_root: &Path,
-    ) -> Result<ProviderLaunch, String> {
-        let profile = self.read(tenant, request.launch.app_id, &request.provider_id)?;
-        let material = validate_launch_request(
-            &request.launch,
-            target_host_id,
-            installations,
-            authorized_roots,
-            skip_permissions_authorized,
-        )?;
-        prepare_provider_launch(request.launch.app_id, &profile, material, private_temp_root)
-    }
 }
 
 #[cfg(test)]
@@ -674,8 +645,6 @@ mod codex_catalog;
 #[cfg(target_os = "macos")]
 pub use codex_binding::has_codex_binding;
 mod model_edits;
-#[cfg(target_os = "macos")]
-mod official_launch;
 
 mod gemini;
 

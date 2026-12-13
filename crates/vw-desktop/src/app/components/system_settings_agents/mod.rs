@@ -61,7 +61,7 @@ pub(super) const AGENT_CONFIG_TABS: &[SettingsTabDescriptor<AgentConfigTab>] = &
     ),
     SettingsTabDescriptor::new(
         AgentConfigTab::Acp,
-        "ACP",
+        AgentManagementPage::Acp.label(),
         &[
             "agent client protocol",
             "后端",

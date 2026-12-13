@@ -364,12 +364,6 @@ harness = false
 test = false
 
 [[test]]
-name = "apps-catalog-window"
-path = "src/apps_catalog_window_main.rs"
-harness = false
-test = false
-
-[[test]]
 name = "apps-lifecycle-window"
 path = "src/apps_lifecycle_window_main.rs"
 harness = false

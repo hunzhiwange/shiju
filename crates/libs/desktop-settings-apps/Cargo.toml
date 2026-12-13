@@ -8,8 +8,6 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-app-versions = { path = "../app-versions" }
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 iced_runtime = "0.14"
 web-time = "1"
 config-ui = { path = "../config-ui" }

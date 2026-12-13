@@ -6,7 +6,6 @@ use iced::Task;
 #[derive(Clone)]
 pub enum AppsCatalogMessage {
     NativeCli(crate::app::components::system_settings_acp::cli::Event),
-    Commands(crate::app::components::system_settings_apps::commands::Event),
     SelectApp(vw_api_app_identity::AppId),
     AgentWorkspaceTab(desktop_apps_ui::catalog_state::AgentWorkspaceTab),
     ToggleAgentProviderSearch,
@@ -25,17 +24,13 @@ pub enum AppsCatalogMessage {
     Launch(crate::app::components::system_settings_apps::launch::LaunchMessage),
     Preferences(crate::app::components::system_settings_apps::preferences::PreferencesMessage),
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
-    QueryInput(String),
     ToggleDetails(vw_api_app_identity::AppId),
-    Drag(crate::app::components::system_settings_apps::drag::DragMessage),
     LocalConnect,
     LocalReady {
         context: AgentAppsContext,
         generation: u64,
         result: Result<local_app_auth::Credentials, String>,
     },
-    ConnectionOpen,
-    ConnectionClose,
     HostInput(String),
     TokenInput(String),
     RefreshObservation(vw_api_app_identity::AppId),
@@ -46,9 +41,6 @@ pub enum AppsCatalogMessage {
         id: vw_api_app_identity::AppId,
         result: Result<vw_api_app_identity::AppReadResponse, gateway_http::AgentAppsReadError>,
     },
-    BatchUpgrade,
-    CheckUpdates,
-    UpdatesLoaded { context: AgentAppsContext, host: String, generation: u64, results: Vec<desktop_apps_ui::catalog_state::UpdateCandidate> },
     Refresh,
     EnsureLoaded,
     Loaded {
@@ -68,39 +60,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::NativeCli(event) => {
             return crate::app::components::system_settings_acp::cli::update(app, event);
         }
-        AppsCatalogMessage::BatchUpgrade => {
-            if app.apps_catalog.loading || app.apps_catalog.updates.checking { return Task::none(); }
-            let items = app.apps_catalog.updates.results.iter()
-                .filter(|candidate| candidate.supported && app.apps_catalog.rows.iter().any(|row|
-                    desktop_settings_apps::system_settings_apps::presentation::preferred(row) == Some(&candidate.installation)))
-                .map(|candidate| candidate.installation.clone()).collect();
-            return super::apps_lifecycle::update(app, super::apps_lifecycle::LifecycleMessage::Batch(items));
-        }
-        AppsCatalogMessage::CheckUpdates => {
-            let Ok(client) = crate::app::config::gateway_client() else { return app.show_localized_toast(crate::app::state::ToastKind::Error, "网关不可用", vec![]); };
-            let context = AgentAppsContext { gateway: client.endpoint().base_url(), tenant: client.endpoint().tenant_scope().clone(), project: app.navigation_tabs.project_path.clone() };
-            let state = &mut app.apps_catalog;
-            if state.loading || state.updates.checking || state.context.as_ref() != Some(&context) { return Task::none(); }
-            state.updates.checking = true;
-            state.updates.error = None;
-            let (host, token, rows, generation) = (state.host.clone(), state.token.clone(), state.rows.clone(), state.generation);
-            return Task::perform(async move {
-                let results = desktop_settings_apps::system_settings_apps::catalog_requests::check_updates(client, host.clone(), token, rows).await;
-                Message::Settings(SettingsMessage::AppsCatalog(AppsCatalogMessage::UpdatesLoaded { context, host, generation, results }))
-            }, |message| message);
-        }
-        AppsCatalogMessage::UpdatesLoaded { context, host, generation, results } => {
-            let current = crate::app::config::gateway_client().ok().map(|client| AgentAppsContext { gateway: client.endpoint().base_url(), tenant: client.endpoint().tenant_scope().clone(), project: app.navigation_tabs.project_path.clone() });
-            let state = &mut app.apps_catalog;
-            if current.as_ref() != Some(&context) || state.context.as_ref() != Some(&context) || state.host != host || state.generation != generation { return Task::none(); }
-            state.updates.checking = false;
-            let failed = results.iter().any(|r| r.status == "检查失败，请重试" || r.status == "升级预检未通过");
-            state.updates.error = failed.then(|| "部分应用检查失败，请重试".into());
-            if !failed { state.updates.checked_at = Some(std::time::SystemTime::now()); }
-            state.updates.results = results;
-        }
-
-        AppsCatalogMessage::Commands(event) => return crate::app::components::system_settings_apps::commands::update(app, event),
         AppsCatalogMessage::SelectApp(id) => {
             if !app.apps_catalog.rows.iter().any(|row| row.entry.id == id) { return Task::none(); }
             let page = desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents;
@@ -182,7 +141,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                 Ok(None) => return Task::none(),
                 Err(error) => return app.show_error_toast(error),
             };
-            app.apps_catalog.updates.checking = false;
             let desktop_settings_apps::system_settings_apps::catalog_update::ObservationRequest { generation, host, token } = request;
             return Task::perform(async move {
                 let client = gateway_app_read::GatewayAppReadClient::new(client.transport().clone());
@@ -208,9 +166,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             if accepted { state.loaded_at = None; }
             return error.map(|error| app.show_error_toast(error)).unwrap_or_else(Task::none);
         }
-        AppsCatalogMessage::QueryInput(query) => {
-            catalog_input(&mut app.apps_catalog).query(query);
-        }
         AppsCatalogMessage::ToggleDetails(id) => {
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.openclaw_tools.invalidate();
@@ -227,9 +182,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
                     return crate::app::message::project_profiles::update(app, crate::app::message::project_profiles::Event::Refresh(scope));
                 }
             }
-        }
-        AppsCatalogMessage::Drag(value) => {
-            return crate::app::components::system_settings_apps::drag::update(app, value);
         }
         AppsCatalogMessage::Launch(message) => {
             return crate::app::components::system_settings_apps::launch::update(app, message);
@@ -258,18 +210,8 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             }
         }
 
-        AppsCatalogMessage::ConnectionOpen => {
-            app.apps_catalog.connection_open = true;
-            if let Some(scope) = app.apps_catalog.project_profiles.application.as_ref().map(|f| f.scope) {
-                return crate::app::message::project_profiles::update(app,
-                    crate::app::message::project_profiles::Event::Apply(scope, crate::app::message::project_profiles::ApplyEvent::Recover));
-            }
-        }
-        AppsCatalogMessage::ConnectionClose => app.apps_catalog.connection_open = false,
         AppsCatalogMessage::HostInput(host) => {
-            let connection_open = app.apps_catalog.connection_open;
             crate::app::components::third_party_settings::invalidate(app);
-            app.apps_catalog.connection_open = connection_open;
             app.apps_catalog.external_sessions.invalidate();
             app.app_providers.model_catalog = None;
             app.apps_catalog.hermes_dashboard.invalidate();
@@ -283,13 +225,10 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
-            app.apps_catalog.updates = Default::default();
             catalog_input(&mut app.apps_catalog).credentials(Some(host), None);
         }
         AppsCatalogMessage::TokenInput(token) => {
-            let connection_open = app.apps_catalog.connection_open;
             crate::app::components::third_party_settings::invalidate(app);
-            app.apps_catalog.connection_open = connection_open;
             app.apps_catalog.external_sessions.invalidate();
             app.app_providers.model_catalog = None;
             app.apps_catalog.context =
@@ -309,7 +248,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             app.apps_catalog.hermes_memory.invalidate();
             app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
-            app.apps_catalog.updates = Default::default();
             catalog_input(&mut app.apps_catalog).credentials(None, Some(token));
         }
         AppsCatalogMessage::Refresh | AppsCatalogMessage::EnsureLoaded => {
@@ -351,7 +289,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             }
             let host = app.apps_catalog.host.clone();
             let token = app.apps_catalog.token.clone();
-            app.apps_catalog.connection_open = false;
             return Task::perform(desktop_settings_apps::system_settings_apps::catalog_requests::load(client, host.clone(), token), move |result| {
                 Message::Settings(SettingsMessage::AppsCatalog(AppsCatalogMessage::Loaded {
                     context: context.clone(), host: host.clone(), generation, result,
@@ -398,11 +335,11 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
 
 pub(crate) fn catalog_input(state: &mut crate::app::state::AppsCatalogState) -> desktop_settings_apps::system_settings_apps::catalog_update::CatalogInput<'_> {
     desktop_settings_apps::system_settings_apps::catalog_update::CatalogInput {
-        context: &mut state.context, connection_open: &mut state.connection_open,
-        host: &mut state.host, token: &mut state.token, query: &mut state.query,
+        context: &mut state.context,
+        host: &mut state.host, token: &mut state.token,
         generation: &mut state.generation, loading: &mut state.loading, rows: &mut state.rows,
         loaded_at: &mut state.loaded_at, error: &mut state.error, expanded: &mut state.expanded,
-        hovered: &mut state.hovered, drag: &mut state.drag, lifecycle: &mut state.lifecycle,
+        lifecycle: &mut state.lifecycle,
         preferences: &mut state.preferences, launch: &mut state.launch,
     }
 }

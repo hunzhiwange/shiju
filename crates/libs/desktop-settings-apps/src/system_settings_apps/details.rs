@@ -19,7 +19,7 @@ pub fn view<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
         .padding([8, 12])
         .style(rounded_action_btn_style)
         .on_press_maybe(
-            (!state.loading && state.drag.source.is_none())
+            (!state.loading)
                 .then(move || message(Action::RefreshObservation(app.entry.id))),
         );
     let mut details = column![
@@ -101,8 +101,7 @@ pub fn view<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
                     .push(text(i18n.__("真实位置尚未确认")).size(12).style(settings_muted_text_style));
             }
             let enabled = !state.lifecycle.active()
-                && state.lifecycle.preview.is_none()
-                && state.drag.source.is_none();
+                && state.lifecycle.preview.is_none();
             let mut actions = row![
                 button(text(i18n.__("终端启动")).size(SETTINGS_CONTROL_TEXT_SIZE))
                     .padding([8, 12])
@@ -202,7 +201,7 @@ fn action_row<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     let ready = presentation::preferred(app).is_some_and(|installation|
         matches!(installation.runtime_status, AppInstallationRuntimeStatus::Runnable));
     let busy = state.loading || state.lifecycle.active()
-        || state.lifecycle.preview.is_some() || state.drag.source.is_some();
+        || state.lifecycle.preview.is_some();
     let primary: Element<'_, M> = if ready {
         let installation = presentation::preferred(app).unwrap();
         button(
@@ -266,7 +265,7 @@ pub(super) fn install_action<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
         AppInstallationEnvironment::Linux
     };
     let enabled = !state.loading && !state.lifecycle.active()
-        && state.lifecycle.preview.is_none() && state.drag.source.is_none();
+        && state.lifecycle.preview.is_none();
     Some(action(
         i18n.__("安装"),
         Icon::CloudDownload,

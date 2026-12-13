@@ -54,7 +54,7 @@ fn cc_apps_desktop_catalog_state_context_switch_releases_pending_load() {
     let generation = state.begin(old.clone());
     assert!(state.reset_if_context_changed(&current));
     assert!(!state.loading);
-    assert!(state.token.is_empty() && state.rows.is_empty() && !state.connection_open);
+    assert!(state.token.is_empty() && state.rows.is_empty());
     assert!(!state.finish(&old, generation, Ok(vec![row()])));
     let retry = state.begin(current.clone());
     assert!(state.finish(&current, retry, Ok(vec![row()])));
@@ -92,7 +92,6 @@ fn local_apps_credentials_only_apply_to_current_connection_and_generation() {
     assert_eq!(app.host, local_app_auth::HOST_ID);
     assert_eq!(app.token, "current-local-credential");
     assert!(app.loading);
-    assert!(!app.connection_open);
 }
 
 #[test]

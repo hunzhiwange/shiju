@@ -52,27 +52,19 @@ pub fn accepts_local_credentials(
 
 pub struct CatalogInput<'a> {
     pub context: &'a mut Option<AgentAppsContext>,
-    pub connection_open: &'a mut bool,
     pub host: &'a mut String,
     pub token: &'a mut String,
-    pub query: &'a mut String,
     pub generation: &'a mut u64,
     pub loading: &'a mut bool,
     pub rows: &'a mut Vec<CatalogRow>,
     pub loaded_at: &'a mut Option<web_time::Instant>,
     pub error: &'a mut Option<String>,
     pub expanded: &'a mut Option<AppId>,
-    pub hovered: &'a mut Option<AppId>,
-    pub drag: &'a mut super::drag::DragState,
     pub lifecycle: &'a mut super::lifecycle::LifecycleState,
     pub preferences: &'a mut super::preferences::PreferencesState,
     pub launch: &'a mut super::launch::LaunchState,
 }
 impl CatalogInput<'_> {
-    pub fn query(&mut self, query: String) {
-        *self.query = query;
-        *self.drag = Default::default();
-    }
     pub fn credentials(&mut self, host: Option<String>, token: Option<String>) {
         self.lifecycle.invalidate();
         self.preferences.invalidate();
@@ -83,7 +75,6 @@ impl CatalogInput<'_> {
         if let Some(token) = token {
             *self.token = token;
         }
-        *self.drag = Default::default();
         *self.expanded = None;
         *self.generation = self.generation.wrapping_add(1);
         *self.loading = false;
@@ -101,9 +92,7 @@ impl CatalogInput<'_> {
         *self.context = Some(value);
         *self.loading = true;
         *self.loaded_at = None;
-        *self.drag = Default::default();
         *self.expanded = None;
-        *self.hovered = None;
         *self.error = None;
         *self.generation
     }
@@ -136,8 +125,6 @@ impl CatalogInput<'_> {
             return false;
         }
         self.credentials(None, Some(String::new()));
-        *self.hovered = None;
-        *self.connection_open = false;
         *self.error = Some("连接已更改，正在重新连接应用".into());
         true
     }
@@ -147,16 +134,12 @@ pub struct CatalogState {
     pub rows: Vec<CatalogRow>,
     pub host: String,
     pub token: String,
-    pub query: String,
     pub loading: bool,
     pub error: Option<String>,
     pub expanded: Option<vw_api_app_identity::AppId>,
-    pub hovered: Option<vw_api_app_identity::AppId>,
-    pub connection_open: bool,
     pub preferences: super::preferences::PreferencesState,
     pub launch: super::launch::LaunchState,
     pub lifecycle: super::lifecycle::LifecycleState,
-    pub drag: super::drag::DragState,
     pub context: Option<AgentAppsContext>,
     pub generation: u64,
     pub loaded_at: Option<web_time::Instant>,
@@ -166,18 +149,14 @@ impl CatalogState {
     pub fn input(&mut self) -> CatalogInput<'_> {
         CatalogInput {
             context: &mut self.context,
-            connection_open: &mut self.connection_open,
             host: &mut self.host,
             token: &mut self.token,
-            query: &mut self.query,
             generation: &mut self.generation,
             loading: &mut self.loading,
             rows: &mut self.rows,
             loaded_at: &mut self.loaded_at,
             error: &mut self.error,
             expanded: &mut self.expanded,
-            hovered: &mut self.hovered,
-            drag: &mut self.drag,
             lifecycle: &mut self.lifecycle,
             preferences: &mut self.preferences,
             launch: &mut self.launch,
@@ -236,7 +215,6 @@ impl CatalogInput<'_> {
         if *self.loading {
             return RefreshDecision::Skip;
         }
-        *self.connection_open = false;
         RefreshDecision::Load
     }
     pub fn local_ready(

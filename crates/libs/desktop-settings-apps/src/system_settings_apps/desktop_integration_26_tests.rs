@@ -35,11 +35,10 @@ fn catalog_state() -> AppsCatalogState {
 
 fn visible_ids(state: &AppsCatalogState) -> Vec<AppId> {
     let lifecycle = super::lifecycle::LifecycleState::default();
-    let drag = super::drag::DragState::default();
     let view = super::ViewState {
         rows: &state.rows, preferences: &state.preferences,
-        lifecycle: &lifecycle, drag: &drag, query: "", host: "",
-        loading: false, error: &None, expanded: None, hovered: None,
+        lifecycle: &lifecycle, host: "",
+        loading: false, expanded: None,
     };
     preferences::visible_rows(&view).iter().map(|row| row.entry.id).collect()
 }

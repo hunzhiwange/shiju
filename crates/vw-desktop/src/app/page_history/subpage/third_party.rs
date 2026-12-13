@@ -12,7 +12,7 @@ use vw_api_external_session::ExternalSessionIdentity;
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::app::page_history) enum Page {
     Section(ThirdPartyPage),
-    App(ThirdPartyPage, AppId, AgentWorkspaceTab),
+    App(AppId, AgentWorkspaceTab),
     Reader(ExternalSessionIdentity),
     Usage(DetailTab),
 }
@@ -31,9 +31,9 @@ impl Page {
                 .map_or(Self::Section(ThirdPartyPage::Sessions), |reader| {
                     Self::Reader(reader.identity.clone())
                 }),
-            page @ (ThirdPartyPage::Agents | ThirdPartyPage::AppsCatalog) => state
+            ThirdPartyPage::Agents => state
                 .expanded
-                .map_or(Self::Section(page), |id| Self::App(page, id, state.agent_workspace_tab)),
+                .map_or(Self::Section(ThirdPartyPage::Agents), |id| Self::App(id, state.agent_workspace_tab)),
             page => Self::Section(page),
         }
     }
@@ -47,7 +47,7 @@ impl Page {
                 identity.target_host == app.apps_catalog.host
                     && identity.scope.project_id().as_ref() == project
             }
-            Self::App(_, id, _) => app.apps_catalog.rows.iter().any(|row| row.entry.id == *id),
+            Self::App(id, _) => app.apps_catalog.rows.iter().any(|row| row.entry.id == *id),
             _ => true,
         }
     }
@@ -57,7 +57,8 @@ impl Page {
             return super::restore_usage(app, Some(*tab));
         }
         let page = match self {
-            Self::Section(page) | Self::App(page, ..) => *page,
+            Self::Section(page) => *page,
+            Self::App(..) => ThirdPartyPage::Agents,
             Self::Reader(_) => ThirdPartyPage::Sessions,
             Self::Usage(_) => unreachable!(),
         };
@@ -73,22 +74,18 @@ impl Page {
             {
                 external_sessions::update(app, Event::Back)
             }
-            Self::Section(ThirdPartyPage::Agents | ThirdPartyPage::AppsCatalog) => {
+            Self::Section(ThirdPartyPage::Agents) => {
                 app.apps_catalog.expanded.map_or_else(Task::none, |id| {
                     apps_catalog::update(app, Catalog::ToggleDetails(id))
                 })
             }
-            Self::App(page, id, tab) => {
+            Self::App(id, tab) => {
                 let select_app = if app.apps_catalog.expanded == Some(*id) {
                     Task::none()
-                } else if *page == ThirdPartyPage::Agents {
-                    apps_catalog::update(app, Catalog::SelectApp(*id))
                 } else {
-                    apps_catalog::update(app, Catalog::ToggleDetails(*id))
+                    apps_catalog::update(app, Catalog::SelectApp(*id))
                 };
-                let select_tab = if *page == ThirdPartyPage::Agents
-                    && app.apps_catalog.agent_workspace_tab != *tab
-                {
+                let select_tab = if app.apps_catalog.agent_workspace_tab != *tab {
                     apps_catalog::update(app, Catalog::AgentWorkspaceTab(*tab))
                 } else {
                     Task::none()

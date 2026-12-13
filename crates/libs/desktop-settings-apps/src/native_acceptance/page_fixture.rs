@@ -31,13 +31,8 @@ pub enum AppsCatalogMessage {
         result: Result<local_app_auth::Credentials, String>,
     },
     Refresh,
-    QueryInput(String),
-    ConnectionOpen,
-    ConnectionClose,
     HostInput(String),
     TokenInput(String),
-    ToggleDetails(vw_api_app_identity::AppId),
-    Drag(domain::drag::DragMessage),
     Launch(domain::launch::LaunchMessage<Context>),
     Preferences(domain::preferences::PreferencesMessage<Context>),
     Lifecycle(LifecycleMessage),
@@ -52,13 +47,9 @@ fn view_state(state: &AppsCatalogState) -> domain::ViewState<'_> {
         rows: &state.rows,
         preferences: &state.preferences,
         lifecycle: &state.lifecycle,
-        drag: &state.drag,
-        query: &state.query,
         host: &state.host,
         loading: state.loading,
-        error: &state.error,
         expanded: state.expanded,
-        hovered: state.hovered,
     }
 }
 fn action(action: Action) -> Message {
@@ -69,11 +60,6 @@ fn action(action: Action) -> Message {
     }
     use AppsCatalogMessage as M;
     message(match action {
-        Action::Refresh => M::Refresh,
-        Action::QueryInput(v) => M::QueryInput(v),
-        Action::ConnectionOpen => M::ConnectionOpen,
-        Action::ToggleDetails(id) => M::ToggleDetails(id),
-        Action::Drag(v) => M::Drag(v),
         Action::LaunchOpen(id, installation) => {
             M::Launch(domain::launch::LaunchMessage::Open(id, installation))
         }
@@ -124,12 +110,9 @@ fn heading<'a>(
     .wrap()
     .into()
 }
-pub fn localized_view(state: &AppsCatalogState, i18n: I18n) -> Element<'_, Message> {
-    view(state, i18n)
-}
 pub fn view(state: &AppsCatalogState, i18n: I18n) -> Element<'_, Message> {
     let input = view_state(state);
-    let details = state.rows.iter().find(|r| Some(r.entry.id) == state.expanded).map(|row| {
+    let details = state.rows.first().map(|row| {
         domain::details::view(i18n,
             &input,
             row,
@@ -138,15 +121,8 @@ pub fn view(state: &AppsCatalogState, i18n: I18n) -> Element<'_, Message> {
             action,
         )
     });
-    domain::list::view(i18n,
-        &input,
-        |title, description| heading(i18n, None, title, description, 17),
-        true,
-        domain::domains::view(i18n, column![].into(), |_| message(AppsCatalogMessage::Other)),
-        column![].into(),
-        details,
-        action,
-    )
+    let progress = domain::lifecycle_view::progress(i18n, &state.lifecycle, action);
+    column![progress, details.unwrap_or_else(|| column![].into())].into()
 }
 pub fn view_overlays<'a>(
     state: &'a AppsCatalogState,
@@ -233,9 +209,6 @@ pub mod lifecycle {
         domain::lifecycle_view::overlay(i18n, state, host, base, guidance, action)
     }
 }
-pub mod drag {
-    pub use crate::system_settings_apps::drag::*;
-}
 pub fn preferences_route(
     state: &mut AppsCatalogState,
     event: preferences::PreferencesMessage,
@@ -275,20 +248,6 @@ use iced::widget::column;
             domain::uninstall::MANUAL_GUIDANCE,
             action,
         )
-    }
-}
-
-pub fn drag_update(
-    state: &mut AppsCatalogState,
-    value: domain::drag::DragMessage,
-) -> iced::Task<preferences::PreferencesMessage> {
-    let result = domain::drag::update(&view_state(state), value);
-    state.drag = result.drag;
-    state.expanded = result.expanded;
-    state.hovered = result.hovered;
-    match result.order {
-        Some(order) => preferences_route(state, preferences::PreferencesMessage::Reorder(order)),
-        None => iced::Task::none(),
     }
 }
 

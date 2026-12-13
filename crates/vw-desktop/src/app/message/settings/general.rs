@@ -284,7 +284,6 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.navigation_panels.show_system_settings = true;
             app.navigation_panels.system_settings_help_tab = None;
             app.navigation_panels.active_menu = None;
-            app.apps_catalog.query.clear();
             let page = super::update(
                 app,
                 SettingsMessage::SystemTabSelected(

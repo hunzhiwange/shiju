@@ -32,12 +32,6 @@ pub fn presence(app: &CatalogRow) -> Presence {
     }
 }
 
-pub fn matches_query(app: &CatalogRow, query: &str) -> bool {
-    let query = query.trim().to_lowercase();
-    app.entry.name.to_lowercase().contains(&query)
-        || app.entry.cli_command.as_ref().is_some_and(|c| c.to_lowercase().contains(&query))
-}
-
 pub fn preferred(app: &CatalogRow) -> Option<&AppInstallation> {
     let installations = &app.observation.as_ref().ok()?.installations;
     installations.iter().find(|i| i.is_path_default).or_else(|| installations.first())

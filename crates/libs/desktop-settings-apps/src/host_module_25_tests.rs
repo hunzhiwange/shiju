@@ -95,13 +95,11 @@ fn launch_route(
     )
 }
 
-mod catalog_ui_refresh_06_tests;
 mod launch_ui_refresh_07_tests;
 mod page_fixture;
 mod preferences_tests;
 
 mod details_tests;
 
-mod drag_tests;
 
 mod catalog_tests;

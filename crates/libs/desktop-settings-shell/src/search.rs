@@ -133,7 +133,6 @@ pub fn localize_catalog(
     for entry in &mut entries {
         use desktop_i18n::settings_runtime::text as runtime_text;
         use desktop_i18n::settings_security::text as security_text;
-        use desktop_ui_controls::settings_navigation::ThirdPartyPage;
         match entry.target {
             SystemSettingsSearchTarget::Autonomy(_) => {
                 entry.label = i18n.__(entry.original_label);
@@ -148,10 +147,6 @@ pub fn localize_catalog(
             }
             SystemSettingsSearchTarget::TopLevel(tab) => {
                 entry.label = navigation_label(locale, tab);
-            }
-            SystemSettingsSearchTarget::ThirdParty(ThirdPartyPage::AppsCatalog) => {
-                entry.label = desktop_i18n::apps::app_catalog_label(locale);
-                entry.parent_label = entry.original_parent_label.map(|label| i18n.__(label));
             }
             _ => {
                 entry.label = i18n.__(entry.original_label);

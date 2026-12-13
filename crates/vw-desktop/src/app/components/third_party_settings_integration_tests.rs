@@ -111,9 +111,13 @@ fn third_party_task_08_scope_and_navigation() {
             assert_eq!(app.general_settings.desktop_locale, locale);
         }
     }
-    app.apps_catalog.connection_open = true;
-    invalidate(&mut app);
-    assert!(!app.apps_catalog.connection_open);
+    let _ = app.update(Message::View(ViewMessage::OpenAcpSettings));
+    assert_eq!(
+        app.navigation_tabs.screen,
+        crate::app::Screen::AgentManagement(
+            desktop_ui_controls::settings_navigation::AgentManagementPage::Acp,
+        ),
+    );
     let page = app.apps_catalog.third_party_page;
     let _ = navigate(&mut app, ThirdPartyPage::Mcp);
     assert_eq!(app.apps_catalog.third_party_page, page);

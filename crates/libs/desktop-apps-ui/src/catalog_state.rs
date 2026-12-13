@@ -23,7 +23,6 @@ pub struct AppsCatalogState<
     Launch,
     Preferences,
     Lifecycle,
-    Drag,
     Row
 > {
     pub external_sessions: ExternalSessions,
@@ -45,16 +44,10 @@ pub struct AppsCatalogState<
     pub agent_provider_search_open: bool,
     pub third_party_page: desktop_ui_controls::settings_navigation::ThirdPartyPage,
     pub navigation_generation: u64,
-    pub updates: UpdatesState,
-    pub commands: CommandsState,
-    pub query: String,
-    pub hovered: Option<vw_api_app_identity::AppId>,
     pub pending_tray_app: Option<vw_api_app_identity::AppId>,
     pub expanded: Option<vw_api_app_identity::AppId>,
-    pub drag: Drag,
     pub host: String,
     pub token: String,
-    pub connection_open: bool,
     pub loading: bool,
     pub error: Option<String>,
     pub rows: Vec<Row>,
@@ -77,7 +70,6 @@ impl<
     Launch,
     Preferences,
     Lifecycle,
-    Drag,
     Row
 > std::fmt::Debug for AppsCatalogState<
     ExternalSessions,
@@ -94,7 +86,6 @@ impl<
     Launch,
     Preferences,
     Lifecycle,
-    Drag,
     Row
 > {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -116,7 +107,6 @@ impl<
     Launch: Default,
     Preferences: Default,
     Lifecycle: Default,
-    Drag: Default,
     Row
 > Default for AppsCatalogState<
     ExternalSessions,
@@ -133,7 +123,6 @@ impl<
     Launch,
     Preferences,
     Lifecycle,
-    Drag,
     Row
 > {
     fn default() -> Self { Self {
@@ -156,16 +145,10 @@ impl<
         agent_provider_search_open: false,
         third_party_page: Default::default(),
         navigation_generation: 0,
-        updates: Default::default(),
-        commands: Default::default(),
-        query: Default::default(),
-        hovered: Default::default(),
         pending_tray_app: Default::default(),
         expanded: Default::default(),
-        drag: Default::default(),
         host: "desktop-local".into(),
         token: Default::default(),
-        connection_open: Default::default(),
         loading: Default::default(),
         error: Default::default(),
         rows: Default::default(),
@@ -173,42 +156,4 @@ impl<
         generation: Default::default(),
         loaded_at: Default::default(),
     } }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct CommandsState {
-    pub panel: Option<u8>,
-    pub platform: usize,
-    pub method: usize,
-    pub inferred: bool,
-    pub diagnostics_loading: bool,
-    pub diagnostics_error: Option<String>,
-    pub diagnostics: Vec<(String, Vec<desktop_i18n::format::Message>)>,
-    pub sequence: u64,
-    pub copied: std::collections::BTreeMap<usize, u64>,
-}
-impl CommandsState {
-    pub fn invalidate(&mut self) {
-        self.panel = None;
-        self.clear_feedback();
-    }
-    pub fn clear_feedback(&mut self) {
-        self.sequence = self.sequence.wrapping_add(1);
-        self.copied.clear();
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct UpdatesState {
-    pub checking: bool,
-    pub checked_at: Option<std::time::SystemTime>,
-    pub error: Option<String>,
-    pub results: Vec<UpdateCandidate>,
-}
-#[derive(Clone, Debug)]
-pub struct UpdateCandidate {
-    pub installation: vw_api_app_identity::AppInstallation,
-    pub latest: Option<String>,
-    pub supported: bool,
-    pub status: String,
 }

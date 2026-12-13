@@ -37,11 +37,3 @@ fn apps_presentation_groups_only_verified_absence_as_missing() {
     row.observation.as_mut().unwrap().desktop.as_mut().unwrap().app_bundles = None;
     assert_eq!(presence(&row), Presence::Unverified);
 }
-#[test]
-fn apps_presentation_search_matches_names_and_commands_without_case_or_whitespace() {
-    let row = app();
-    assert!(matches_query(&row, " CODEX "));
-    assert!(matches_query(&row, "工具"));
-    assert!(matches_query(&row, ""));
-    assert!(!matches_query(&row, "claude"));
-}

@@ -358,10 +358,6 @@ impl App {
                 #[cfg(target_arch = "wasm32")]
                 iced::event::listen_with(map_global_event)
             },
-            crate::app::components::system_settings_apps::drag::subscription(
-                &self.apps_catalog.drag,
-                self.main_window_id,
-            ),
             crate::app::project_order::subscription(self),
         ]);
 

@@ -30,9 +30,6 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = &app.apps_catalog;
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let body: Element<'_, Message> = match state.third_party_page {
-        ThirdPartyPage::AppsCatalog => {
-            return workspace(app, super::system_settings_apps::view(state, i18n));
-        }
         ThirdPartyPage::Agents => return workspace(app, agent_workspace(app)),
         #[cfg(target_arch = "wasm32")]
         ThirdPartyPage::Skills => {
@@ -300,7 +297,6 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     for &(page, label) in ThirdPartyPage::ALL {
         let icon = match page {
             ThirdPartyPage::Agents
-            | ThirdPartyPage::AppsCatalog
             | ThirdPartyPage::Mcp
             | ThirdPartyPage::Skills => continue,
             ThirdPartyPage::Sessions => Icon::Clock,
@@ -346,14 +342,26 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     .align_y(iced::Alignment::Center);
 
     let mut footer = row![].spacing(4).width(Length::Fill);
-    for (page, label, icon) in [
+    let navigate = |page| message(AppsCatalogMessage::Navigate(page));
+    for (label, icon, active, event) in [
         (
-            ThirdPartyPage::AppsCatalog,
             desktop_i18n::apps::app_catalog_label(locale),
             Icon::Grid1x2,
+            false,
+            Message::View(ViewMessage::OpenAcpSettings),
         ),
-        (ThirdPartyPage::Mcp, "MCP", Icon::HddNetwork),
-        (ThirdPartyPage::Skills, i18n.__("技能"), Icon::Box),
+        (
+            "MCP",
+            Icon::HddNetwork,
+            state.third_party_page == ThirdPartyPage::Mcp,
+            navigate(ThirdPartyPage::Mcp),
+        ),
+        (
+            i18n.__("技能"),
+            Icon::Box,
+            state.third_party_page == ThirdPartyPage::Skills,
+            navigate(ThirdPartyPage::Skills),
+        ),
     ] {
         let content = row![navigation_icon(icon), text(label).size(13)]
             .spacing(4)
@@ -361,8 +369,8 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         footer = footer.push(
             sidebar_button(
                 container(content).center_x(Length::Fill).center_y(Length::Fill),
-                !showing_usage && state.third_party_page == page,
-                message(AppsCatalogMessage::Navigate(page)),
+                !showing_usage && active,
+                event,
             )
             .padding([0, 4]),
         );
@@ -456,10 +464,10 @@ pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
         _ => {}
     }
     app.apps_catalog.third_party_page = page;
+    #[cfg(target_arch = "wasm32")]
     use crate::app::message::settings;
     match page {
         ThirdPartyPage::Agents => ensure_agent_providers(app),
-        ThirdPartyPage::AppsCatalog => settings::apps_catalog::update(app, AppsCatalogMessage::EnsureLoaded),
         #[cfg(target_arch = "wasm32")]
         ThirdPartyPage::Skills => settings::skills::update(app, SettingsMessage::SkillsRefresh),
         #[cfg(not(target_arch = "wasm32"))]
@@ -480,7 +488,6 @@ pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
 }
 
 pub(crate) fn invalidate(app: &mut App) {
-    app.apps_catalog.commands.invalidate();
     let s = &mut app.apps_catalog;
     s.navigation_generation = s.navigation_generation.wrapping_add(1);
     s.agent_workspace_tab = Default::default();
@@ -498,7 +505,6 @@ pub(crate) fn invalidate(app: &mut App) {
     s.openclaw_env.invalidate();
     s.openclaw_defaults.invalidate();
     s.hermes_dashboard.invalidate();
-    s.connection_open = false;
     app.app_providers.scope = None;
     #[cfg(not(target_arch = "wasm32"))]
     {

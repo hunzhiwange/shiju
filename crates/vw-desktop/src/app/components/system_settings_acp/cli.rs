@@ -457,7 +457,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     };
     if invalidate {
         app.apps_catalog.loaded_at = None;
-        app.apps_catalog.updates = Default::default();
         app.apps_catalog.loading = false;
         let reload =
             crate::app::message::settings::apps_catalog::update(app, AppsCatalogMessage::Refresh);

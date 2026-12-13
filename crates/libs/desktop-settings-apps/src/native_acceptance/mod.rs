@@ -1,4 +1,3 @@
-pub mod catalog;
 pub mod launch;
 pub mod lifecycle;
 pub mod page_fixture;

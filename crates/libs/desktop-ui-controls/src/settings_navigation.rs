@@ -190,7 +190,7 @@ impl AgentManagementPage {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Agents => "智能体",
-            Self::Acp => "ACP",
+            Self::Acp => "第三方 ACP",
             Self::Mcp => "MCP",
             Self::Plugins => "插件",
             Self::Channels => "通道",
@@ -200,7 +200,6 @@ impl AgentManagementPage {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ThirdPartyPage {
-    AppsCatalog,
     #[default]
     Agents,
     Mcp,
@@ -211,7 +210,7 @@ pub enum ThirdPartyPage {
 
 impl ThirdPartyPage {
     pub const ALL: &'static [(Self, &'static str)] = &[
-        (Self::AppsCatalog, "应用"), (Self::Agents, "智能体管理"), (Self::Mcp, "MCP"), (Self::Skills, "技能"),
+        (Self::Agents, "智能体管理"), (Self::Mcp, "MCP"), (Self::Skills, "技能"),
         (Self::Sessions, "会话"), (Self::Authorization, "授权中心"),
     ];
 }

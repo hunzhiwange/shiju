@@ -43,13 +43,9 @@ fn cc_apps_desktop_preferences_state_list_uses_saved_order_and_visibility() {
             rows: &rows,
             preferences: &preferences,
             lifecycle: &Default::default(),
-            drag: &Default::default(),
-            query: "",
             host: "",
             loading: false,
-            error: &None,
             expanded: None,
-            hovered: None
         })
         .iter()
         .map(|r| r.entry.id)
@@ -64,13 +60,9 @@ fn cc_apps_desktop_preferences_state_list_uses_saved_order_and_visibility() {
             rows: &rows,
             preferences: &preferences,
             lifecycle: &Default::default(),
-            drag: &Default::default(),
-            query: "",
             host: "",
             loading: false,
-            error: &None,
             expanded: None,
-            hovered: None
         })
         .iter()
         .map(|r| r.entry.id)

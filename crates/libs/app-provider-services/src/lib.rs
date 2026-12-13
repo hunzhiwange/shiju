@@ -662,14 +662,7 @@ mod snippets;
 mod claude;
 
 #[cfg(target_os = "macos")]
-mod account_removal;
-#[cfg(target_os = "macos")]
-pub use account_removal::NativeAccountRemoval;
-
-#[cfg(target_os = "macos")]
 mod claude_binding;
-#[cfg(target_os = "macos")]
-pub use claude_binding::ClaudeBindingHost;
 #[cfg(target_os = "macos")]
 pub use claude_binding::{managed_claude_binding, same_scope as claude_binding_matches};
 
@@ -704,9 +697,6 @@ mod kimi;
 
 #[cfg(target_os = "macos")]
 mod kimi_binding;
-#[cfg(all(test, target_os = "macos"))]
-mod kimi_binding_tests;
-
 mod dsh;
 
 mod agy;
@@ -738,7 +728,5 @@ impl AppProviderStore {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub mod account_access;
-
-#[cfg(all(test, target_os = "macos"))]
-mod host_migration_49_tests;

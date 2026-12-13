@@ -16,8 +16,6 @@ app-auth-copilot = { path = "../app-auth-copilot" }
 app-auth-xai = { path = "../app-auth-xai" }
 app-auth-kimi = { path = "../app-auth-kimi" }
 app-auth-core = { path = "../app-auth-core" }
-app-auth-dsh = { path = "../app-auth-dsh" }
-app-auth-gemini = { path = "../app-auth-gemini" }
 app-provider-core = { path = "../app-provider-core" }
 vw-api-app-auth = { path = "../api-app-auth" }
 vw-api-task = { path = "../api-task" }
@@ -48,7 +46,6 @@ vw-api-app-provider-terminal = { path = "../api-app-provider-terminal" }
 serde_yaml.workspace = true
 toml = "0.9"
 toml_edit = "0.22"
-tokio = { version = "1", features = ["io-util", "process", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

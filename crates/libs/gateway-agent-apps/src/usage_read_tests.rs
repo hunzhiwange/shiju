@@ -174,7 +174,7 @@ async fn usage_usage_read_requires_current_scoped_provider_binding() {
     )
     .unwrap();
     providers.codex_save(&tenant, "official", &profile, None, None).unwrap();
-    providers.bind_codex_account(scope, &root, "official", None, Some("managed")).unwrap();
+    fixture.seed_codex_binding(scope, Some("managed"));
 
     let selector = SELECTOR.replace("providerId=ok", "providerId=official");
     let managed = format!("{selector}&accountId=managed&kind=official_subscription");
@@ -186,7 +186,7 @@ async fn usage_usage_read_requires_current_scoped_provider_binding() {
         read(&router, "test-company", &format!("{selector}&accountId=other")).await.0,
         StatusCode::NOT_FOUND,
     );
-    providers.bind_codex_account(scope, &root, "official", Some("managed"), None).unwrap();
+    fixture.seed_codex_binding(scope, None);
     assert_eq!(read(&router, "test-company", &managed).await.0, StatusCode::NOT_FOUND);
     assert_eq!(fixture.hits.load(Ordering::SeqCst), 0);
 }

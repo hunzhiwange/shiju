@@ -230,3 +230,25 @@ async fn usage_refresh_discards_in_flight_result_after_revocation() {
     assert_eq!(fixture.hits.load(Ordering::SeqCst), 1);
     drop(permit);
 }
+
+impl Fixture {
+    pub(super) fn seed_codex_binding(
+        &self,
+        scope: agent_app_services::auth_accounts::AuthAccountScope<'_>,
+        account: Option<&str>,
+    ) {
+        const NAMESPACE: &str = "app_providers.records";
+        const KEY: &str = "\"codex\":official";
+        let settings = app_settings_store::settings_store::GatewaySettingsStore::new(self.database.clone()).unwrap();
+        let raw = settings.get(scope.tenant, NAMESPACE, KEY).unwrap().unwrap();
+        let mut row: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        if let Some(id) = account {
+            row["managedCodexLogin"] = serde_json::json!({
+                "host": scope.host, "principal": scope.principal, "account_id": id
+            });
+        } else {
+            row.as_object_mut().unwrap().remove("managedCodexLogin");
+        }
+        settings.upsert(scope.tenant, NAMESPACE, KEY, &row.to_string()).unwrap();
+    }
+}

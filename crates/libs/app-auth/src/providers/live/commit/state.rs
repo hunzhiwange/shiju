@@ -76,16 +76,6 @@ pub struct AppState {
     pub mode: Option<ModeState>,
     pub mode_tenant: Option<TenantScope>,
 }
-impl AppState {
-    pub fn uses_kimi_account(&self, tenant: &TenantScope, principal: &str, account: &str) -> bool {
-        self.mode_tenant.as_ref() == Some(tenant)
-            && self
-                .kimi_bindings
-                .values()
-                .any(|binding| binding.principal == principal && binding.account_id == account)
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PendingFile {
     #[serde(default, skip_serializing_if = "is_zero")]

@@ -214,56 +214,6 @@ impl DshFiles {
         })
     }
 }
-#[cfg(target_os = "macos")]
-pub(crate) struct DshCredentials<'a> {
-    home: &'a Path,
-    root: File,
-    guard: AppWriteGuard,
-    lock: NativeLock,
-}
-
-#[cfg(target_os = "macos")]
-impl<'a> DshCredentials<'a> {
-    const FILE: &'static str = ".credentials.yaml";
-
-    pub(crate) fn open(home: &'a Path, create: bool) -> Result<Option<Self>, WriteError> {
-        let Some(root) = open_root(home, create)? else {
-            return Ok(None);
-        };
-        let lock = NativeLock::acquire(&root, ".credentials.yaml.lock")?;
-        let guard = crate::providers::live::write_guard::lock_directory(
-            AppId::Dsh,
-            root.try_clone().map_err(|_| WriteError::Io)?,
-        )?;
-        Ok(Some(Self { home, root, guard, lock }))
-    }
-
-    pub(crate) fn read(&self) -> Result<Option<Vec<u8>>, WriteError> {
-        self.guard.read(OsStr::new(Self::FILE))
-    }
-
-    pub(crate) fn replace(&self, before: Option<&[u8]>, after: &[u8]) -> Result<(), WriteError> {
-        if after.len() > super::MAX_YAML_BYTES {
-            return Err(WriteError::InvalidResource);
-        }
-        let staged = crate::providers::live::write_guard::prepare_private_child(
-            &self.root,
-            OsStr::new(Self::FILE),
-            after,
-        )?;
-        let current = open_root(self.home, false)?.ok_or(WriteError::Conflict)?;
-        let retained = self.root.metadata().map_err(|_| WriteError::Io)?;
-        let current = current.metadata().map_err(|_| WriteError::Io)?;
-        if (current.dev(), current.ino()) != (retained.dev(), retained.ino())
-            || !self.lock.is_current()
-            || self.read()?.as_deref() != before
-        {
-            return Err(WriteError::Conflict);
-        }
-        staged.commit()
-    }
-}
-
 struct NativeLock {
     parent: File,
     name: CString,

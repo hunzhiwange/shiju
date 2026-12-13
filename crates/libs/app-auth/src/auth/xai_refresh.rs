@@ -1,12 +1,11 @@
 use super::{
-    codex_device::send,
     credential_file::{AccountCredential, CredentialFileStore, XaiCredential},
     credential_lease::{refresh_publication_error, refresh_publication_lease},
     flow::AuthAccountScope,
-    xai::{CLIENT_ID, MAX_RESPONSE_BYTES, SCOPE, discover, oauth_client, valid_token},
 };
 use app_provider_validation::validate_identity;
-use app_auth_core::response::{read_body_limited, utc_now};
+use app_auth_core::response::{read_body_limited, send, utc_now};
+use app_auth_xai::protocol::{CLIENT_ID, MAX_RESPONSE_BYTES, SCOPE, discover, oauth_client, valid_token};
 use reqwest::{Client, Request, StatusCode};
 use serde::Deserialize;
 use serde_json::Value;

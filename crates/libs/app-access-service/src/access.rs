@@ -130,17 +130,7 @@ struct Grant {
     #[serde(default)]
     auth_binding_write: Vec<AuthService>,
     #[serde(default)]
-    auth_default_write: Vec<AuthService>,
-    #[serde(default)]
-    auth_account_delete: Vec<AuthService>,
-    #[serde(default)]
-    auth_logout: Vec<AuthService>,
-    #[serde(default)]
-    auth_account_revoke: Vec<AuthService>,
-    #[serde(default)]
     auth_flow_start: Vec<AuthService>,
-    #[serde(default)]
-    auth_browser_local: bool,
     #[serde(default)]
     launch: bool,
     #[serde(default)]

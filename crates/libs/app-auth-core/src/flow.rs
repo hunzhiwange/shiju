@@ -98,8 +98,6 @@ fn next_poll(now: Instant, interval: u64, deadline: Instant) -> Instant {
 #[derive(Default)]
 pub struct AuthFlows {
     records: Mutex<HashMap<String, Arc<FlowRecord>>>,
-    #[cfg(target_os = "macos")]
-    replacement: Mutex<()>,
 }
 
 impl AuthFlows {
@@ -201,37 +199,6 @@ impl AuthFlows {
         self.register(scope, request, timing, Some(Box::new(cleanup)))
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn replace_with_cleanup(
-        &self,
-        scope: AuthAccountScope<'_>,
-        request: AuthStartRequest,
-        timing: AuthFlowTiming,
-        cleanup: impl FnMut() -> Result<(), AuthErrorCode> + Send + 'static,
-    ) -> Result<AuthFlow, AuthErrorCode> {
-        let _replace =
-            self.replacement.lock().map_err(|_| AuthErrorCode::ExecutionHostUnavailable)?;
-        let candidates: Vec<_> = self
-            .records
-            .lock()
-            .map_err(|_| AuthErrorCode::ExecutionHostUnavailable)?
-            .iter()
-            .filter(|(_, record)| record.scope() == scope)
-            .map(|(id, record)| (AuthFlowId(id.clone()), Arc::clone(record)))
-            .collect();
-        for (id, record) in candidates {
-            let pending =
-                matches!(record.state_at(Instant::now)?.0.snapshot, AuthFlow::Pending { .. });
-            if pending {
-                match self.cancel(scope, &id, Instant::now) {
-                    Ok(()) | Err(AuthErrorCode::Conflict) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-        self.start_with_cleanup(scope, request, timing, cleanup)
-    }
-
     fn register(
         &self,
         scope: AuthAccountScope<'_>,
@@ -304,20 +271,6 @@ impl AuthFlows {
         Ok(self.find(scope, flow_id)?.state_at(clock)?.0.snapshot.clone())
     }
 
-    pub fn require_pending(
-        &self,
-        scope: AuthAccountScope<'_>,
-        flow_id: &AuthFlowId,
-        clock: impl FnOnce() -> Instant,
-    ) -> Result<(), AuthErrorCode> {
-        let record = self.find(scope, flow_id)?;
-        let (state, _) = record.state_at(clock)?;
-        if state.cancelling || !matches!(state.snapshot, AuthFlow::Pending { .. }) {
-            return Err(AuthErrorCode::Conflict);
-        }
-        Ok(())
-    }
-
     pub fn cancel(
         &self,
         scope: AuthAccountScope<'_>,
@@ -348,56 +301,6 @@ impl AuthFlows {
         state.snapshot = AuthFlow::Cancelled { flow_id: flow_id.clone(), expires_at };
         state.cancelling = false;
         Ok(())
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn cancel_for_logout(
-        &self,
-        scope: AuthAccountScope<'_>,
-        target: Option<&str>,
-    ) -> Result<(), AuthErrorCode> {
-        scope.validate()?;
-        if let Some(id) = target {
-            validate_identity(id).map_err(|_| AuthErrorCode::InvalidInput)?;
-        }
-        let records: Vec<_> = self
-            .records
-            .lock()
-            .map_err(|_| AuthErrorCode::ExecutionHostUnavailable)?
-            .iter()
-            .filter(|(_, record)| {
-                record.scope() == scope
-                    && target
-                        .is_none_or(|id| record.request.target_account_id.as_deref() == Some(id))
-            })
-            .map(|(id, record)| (AuthFlowId(id.clone()), Arc::clone(record)))
-            .collect();
-        let now = Instant::now();
-        let mut first_error = None;
-        for (id, record) in records {
-            let (state, _) = record.state_at(|| now)?;
-            let pending = matches!(state.snapshot, AuthFlow::Pending { .. });
-            drop(state);
-            let result = if pending {
-                match self.cancel(scope, &id, || now) {
-                    Err(AuthErrorCode::Conflict)
-                        if !matches!(
-                            record.state_at(|| now)?.0.snapshot,
-                            AuthFlow::Pending { .. }
-                        ) =>
-                    {
-                        Ok(())
-                    }
-                    result => result,
-                }
-            } else {
-                record.reap_expired(now)
-            };
-            if let Err(error) = result {
-                first_error.get_or_insert(error);
-            }
-        }
-        first_error.map_or(Ok(()), Err)
     }
 
     pub fn complete(

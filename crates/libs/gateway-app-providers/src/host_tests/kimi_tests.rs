@@ -369,10 +369,7 @@ async fn cc04_kimi_bound_official_connection_survives_gateway_edits() {
         app_providers::AppProviderStore,
     };
     use vw_agent_apps::{
-        auth::{
-            credential_file::{AccountCredential, CredentialFileStore, KimiCredential},
-            kimi_account::KimiNativeTarget,
-        },
+        auth::kimi_account::KimiNativeTarget,
         providers::live::commit::{ExecutionHostId, ProviderTransactions},
     };
     use {
@@ -408,33 +405,22 @@ async fn cc04_kimi_bound_official_connection_survives_gateway_edits() {
     let mut metadata = AuthAccountMetadata::new("fixture-subject", TimestampMs(1)).unwrap();
     metadata.region = Some(AuthRegion::MainlandCn);
     accounts.insert_metadata(&scope, ACCOUNT, &metadata).unwrap();
-    let grant = KimiCredential {
-        access_token: "fixture-access".into(),
-        refresh_token: "fixture-refresh".into(),
-        expires_at: TimestampMs(4_102_444_800_000),
-        device_id: "d8c8a37b-175c-4e59-9501-07351b0da278".into(),
-        region: AuthRegion::MainlandCn,
-    };
-    let native_directory = home.join(".kimi-code");
-    std::fs::create_dir(native_directory.join("credentials")).unwrap();
-    std::fs::create_dir(native_directory.join("oauth")).unwrap();
-    let slot = native_directory.join("credentials/kimi-code.json");
-    std::fs::write(&slot, json!({
-        "access_token": grant.access_token, "refresh_token": grant.refresh_token, "expires_at": grant.expires_at.0 / 1_000,
-    }).to_string()).unwrap();
-    std::fs::set_permissions(slot, std::fs::Permissions::from_mode(0o600)).unwrap();
-    CredentialFileStore::new(&root)
-        .unwrap()
-        .lease_kimi(scope, ACCOUNT, true)
-        .unwrap()
-        .save(&AccountCredential::KimiOauth(grant))
-        .unwrap();
     let tx = std::sync::Arc::new(
         ProviderTransactions::new(&root, ExecutionHostId::new("host").unwrap()).unwrap(),
     );
     let target = KimiNativeTarget { home: &home, transactions: &tx, provider_id: ID };
     let store = AppProviderStore::new(f.db.clone()).unwrap();
-    store.bind_kimi_account(scope, &root, &target, None, ACCOUNT).await.unwrap();
+    let state_path = root.join("provider-live/aG9zdA/kimi.state.json");
+    let state = json!({
+        "mode_tenant": tenant, "mode": {"contract": null}, "pointer": null,
+        "kimi_bindings": {(ID): {
+            "provider_id": ID, "principal": principal, "account_id": ACCOUNT,
+            "region": AuthRegion::MainlandCn, "slot": "kimi-code"
+        }}
+    });
+    std::fs::write(&state_path, state.to_string()).unwrap();
+    std::fs::set_permissions(state_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(store.kimi_account_binding(scope, &root, &target), Ok(Some(ACCOUNT.into())));
 
     let mut request = f.request(KimiActivation::IfMember);
     request.profile.declaration["models"] =

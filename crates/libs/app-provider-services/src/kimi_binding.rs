@@ -1,4 +1,4 @@
-use super::{AppProviderStore, NAMESPACE, kimi::kimi_key};
+use super::AppProviderStore;
 use agent_app_services::auth_accounts::{AuthAccountScope, AuthAccountStore};
 use agent_database::run_sync_database;
 use serde_json::Value;
@@ -11,45 +11,6 @@ use {
 };
 
 impl AppProviderStore {
-    pub async fn bind_kimi_account(
-        &self,
-        scope: AuthAccountScope<'_>,
-        credential_root: &Path,
-        native: &KimiNativeTarget<'_>,
-        expected_account: Option<&str>,
-        account_id: &str,
-    ) -> Result<(), AuthErrorCode> {
-        native.check_scope(scope)?;
-        let row = binding_row(self, scope, native.provider_id)?;
-        let connection = connection(&row)?;
-        let accounts = self.binding_accounts(credential_root)?;
-        let catalog_unchanged =
-            self.binding_catalog_unchanged(scope.tenant, native.provider_id, &row)?;
-        accounts
-            .bind_kimi_provider(
-                scope,
-                account_id,
-                native,
-                expected_account,
-                connection,
-                catalog_unchanged,
-            )
-            .await
-    }
-
-    pub fn unbind_kimi_account(
-        &self,
-        scope: AuthAccountScope<'_>,
-        native: &KimiNativeTarget<'_>,
-    ) -> Result<(), AuthErrorCode> {
-        native.check_scope(scope)?;
-        let row = binding_row(self, scope, native.provider_id)?;
-        connection(&row)?;
-        let catalog_unchanged =
-            self.binding_catalog_unchanged(scope.tenant, native.provider_id, &row)?;
-        native.unbind_account(scope, catalog_unchanged)
-    }
-
     pub fn kimi_account_binding(
         &self,
         scope: AuthAccountScope<'_>,
@@ -65,93 +26,6 @@ impl AppProviderStore {
         run_sync_database(|| Ok(accounts.read_metadata(&scope, &id)))
             .map_err(|_| AuthErrorCode::StorageUnavailable)??;
         Ok(Some(id))
-    }
-
-    pub async fn use_kimi_account_binding(
-        &self,
-        scope: AuthAccountScope<'_>,
-        credential_root: &Path,
-        native: KimiNativeTarget<'_>,
-    ) -> Result<(), AuthErrorCode> {
-        native.check_scope(scope)?;
-        let row = binding_row(self, scope, native.provider_id)?;
-        let connection = connection(&row)?;
-        let id = native.bound_account(scope, connection)?.ok_or(AuthErrorCode::NotFound)?;
-        let catalog_unchanged =
-            self.binding_catalog_unchanged(scope.tenant, native.provider_id, &row)?;
-        self.binding_accounts(credential_root)?
-            .use_bound_kimi_account(scope, &id, native, connection, catalog_unchanged)
-            .await
-    }
-
-    pub fn with_kimi_provider_unreferenced<T>(
-        &self,
-        scope: AuthAccountScope<'_>,
-        root: &Path,
-        account: &str,
-        mutate: impl FnOnce(
-            &vw_agent_apps::auth::credential_lease::CredentialLease,
-        ) -> Result<T, AuthErrorCode>,
-    ) -> Result<T, AuthErrorCode> {
-        use vw_agent_apps::{
-            auth::credential_file::CredentialFileStore,
-            providers::live::commit::{ExecutionHostId, ProviderTransactions},
-        };
-        use vw_api_app_identity::AppId;
-        scope.validate()?;
-        if scope.service != AuthService::KimiOauth {
-            return Err(AuthErrorCode::Unsupported);
-        }
-        let accounts = self.binding_accounts(root)?;
-        run_sync_database(|| Ok(accounts.read_metadata(&scope, account)))
-            .map_err(|_| AuthErrorCode::StorageUnavailable)??;
-        let credentials =
-            CredentialFileStore::new(root).map_err(|_| AuthErrorCode::StorageUnavailable)?;
-        let lease = credentials.lease_kimi(scope, account, false).map_err(|error| {
-            if error == "official account is in use" {
-                AuthErrorCode::AccountInUse
-            } else {
-                AuthErrorCode::StorageUnavailable
-            }
-        })?;
-        run_sync_database(|| Ok(accounts.read_metadata(&scope, account)))
-            .map_err(|_| AuthErrorCode::StorageUnavailable)??;
-        let host = ExecutionHostId::new(scope.host).map_err(|_| AuthErrorCode::InvalidInput)?;
-        if let Some(tx) = ProviderTransactions::open_existing(root, host)
-            .map_err(|_| AuthErrorCode::StorageUnavailable)?
-        {
-            if tx.pending(AppId::Kimi).map_err(|_| AuthErrorCode::StorageUnavailable)?.is_some() {
-                return Err(AuthErrorCode::Conflict);
-            }
-            if tx
-                .state(AppId::Kimi)
-                .map_err(|_| AuthErrorCode::StorageUnavailable)?
-                .uses_kimi_account(scope.tenant, scope.principal, account)
-            {
-                return Err(AuthErrorCode::AccountInUse);
-            }
-        }
-        mutate(&lease)
-    }
-
-    fn binding_catalog_unchanged(
-        &self,
-        tenant: &TenantScope,
-        provider_id: &str,
-        row: &Value,
-    ) -> Result<impl Fn() -> bool + Send + use<>, AuthErrorCode> {
-        let tenant = tenant.clone();
-        let key = kimi_key(provider_id).map_err(|_| AuthErrorCode::InvalidInput)?;
-        let settings = self.settings.clone();
-        let row = row.clone();
-        Ok(move || {
-            run_sync_database(|| {
-                let current = settings.get(&tenant, NAMESPACE, &key)?;
-                Ok(current.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()).as_ref()
-                    == Some(&row))
-            })
-            .unwrap_or(false)
-        })
     }
 
     fn binding_accounts(&self, root: &Path) -> Result<AuthAccountStore, AuthErrorCode> {

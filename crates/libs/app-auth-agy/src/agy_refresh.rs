@@ -4,7 +4,7 @@ use super::{
         locked_keychain, managed, native_home, rotation_is_newer, save_managed,
         validate_account_id, validate_scope,
     },
-    agy_login::{post_token, token_client, token_expiry, token_identity},
+    protocol::{post_token, token_client, token_expiry, token_identity},
     response::{utc_now, valid_token},
     flow::AuthAccountScope,
     keychain::KeychainEntry,

@@ -306,7 +306,7 @@ fn managed_codex_fixture_at(
     )
     .unwrap();
     providers.codex_save(&tenant, "official", &profile, None, None).unwrap();
-    providers.bind_codex_account(scope, &root, "official", None, Some("managed")).unwrap();
+    fixture.seed_codex_binding(scope, Some("managed"));
     save
 }
 

@@ -201,9 +201,6 @@ pub fn prepare_account_launch_with_model(
             AccountCredential::ChatGpt(_) => {
                 return Err("Sign in with ChatGPT credentials are routing-only".into());
             }
-            AccountCredential::GeminiOauth(_) => {
-                return Err("Gemini OAuth credentials are routing-only".into());
-            }
             AccountCredential::CopilotToken(_) => {
                 return Err("Copilot authorization has no launch application".into());
             }

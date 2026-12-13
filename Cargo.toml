@@ -153,8 +153,6 @@ members = [
   "crates/libs/gateway-workflow",
   "crates/libs/app-auth-codex",
   "crates/libs/app-auth-core",
-  "crates/libs/app-auth-dsh",
-  "crates/libs/app-auth-gemini",
   "crates/libs/app-auth-copilot",
   "crates/libs/app-auth-xai",
   "crates/libs/app-auth-kimi",

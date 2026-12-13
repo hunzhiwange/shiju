@@ -64,21 +64,6 @@ impl KimiFiles {
         next: Vec<u8>,
         unchanged: impl Fn() -> bool,
     ) -> Result<(), WriteError> {
-        self.apply_with_binding(tx, tenant, expected, name, pre, next, None, unchanged)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn apply_with_binding(
-        &mut self,
-        tx: &super::super::live::commit::ProviderTransactions,
-        tenant: &vw_api_transport::TenantScope,
-        expected: &super::super::live::commit::AppState,
-        name: &str,
-        pre: Option<&[u8]>,
-        next: Vec<u8>,
-        binding: Option<super::super::live::commit::KimiBinding>,
-        unchanged: impl Fn() -> bool,
-    ) -> Result<(), WriteError> {
         use super::super::live::{
             commit::*,
             stage::{FileChange, WholeFile},
@@ -109,7 +94,6 @@ impl KimiFiles {
             &[FileChange { name: OsStr::new(name), privacy: FilePrivacy::Private, patch: &patch }],
             PendingTarget {
                 pointer: None,
-                kimi_binding: binding,
                 mode: Some(ModeState {
                     contract: None,
                 }),

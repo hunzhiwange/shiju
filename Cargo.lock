@@ -463,10 +463,7 @@ dependencies = [
  "agent-database",
  "anyhow",
  "app-settings-store",
- "axum",
  "base64 0.22.1",
- "futures-util",
- "hex",
  "libc",
  "mcp-client",
  "plugin-mcp",
@@ -485,18 +482,13 @@ dependencies = [
  "tool-catalog",
  "tool-types",
  "tracing",
- "uuid",
  "vw-agent-apps",
  "vw-api-app-auth",
  "vw-api-app-identity",
- "vw-api-app-provider-base",
  "vw-api-apps-usage",
  "vw-api-mcp-management",
  "vw-api-project-profiles",
- "vw-api-task",
- "vw-api-tools",
  "vw-api-transport",
- "vw-api-types",
 ]
 
 [[package]]
@@ -1801,8 +1793,6 @@ dependencies = [
  "app-auth-codex",
  "app-auth-copilot",
  "app-auth-core",
- "app-auth-dsh",
- "app-auth-gemini",
  "app-auth-kimi",
  "app-auth-xai",
  "app-catalog",
@@ -1907,38 +1897,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-auth-dsh"
-version = "0.7.10"
-dependencies = [
- "app-auth-core",
- "base64 0.23.1",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "tokio",
- "uuid",
- "vw-api-app-auth",
- "vw-api-transport",
-]
-
-[[package]]
-name = "app-auth-gemini"
-version = "0.7.10"
-dependencies = [
- "app-auth-core",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "vw-api-app-auth",
-]
-
-[[package]]
 name = "app-auth-kimi"
 version = "0.7.10"
 dependencies = [
- "app-auth-core",
  "product-version",
  "reqwest 0.13.4",
  "serde_json",
@@ -2336,19 +2297,15 @@ dependencies = [
  "agent-database",
  "anyhow",
  "app-settings-store",
- "axum",
  "base64 0.23.1",
  "hex",
  "model-protocols",
  "provider-model-cache",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
- "tokio",
  "toml 0.9.12+spec-1.1.0",
- "uuid",
  "vw-agent-apps",
  "vw-api-app-auth",
  "vw-api-app-identity",
@@ -2359,7 +2316,6 @@ dependencies = [
  "vw-api-app-provider-terminal",
  "vw-api-model-catalog",
  "vw-api-transport",
- "vw-api-types",
 ]
 
 [[package]]
@@ -8212,10 +8168,7 @@ dependencies = [
 name = "gateway-agent-apps"
 version = "0.7.10"
 dependencies = [
- "acp-agent-registry",
- "acp-host-io",
  "agent-app-services",
- "agent-client-protocol",
  "agent-database",
  "agent-gateway",
  "agent-paths",
@@ -8241,17 +8194,11 @@ dependencies = [
  "gateway-http",
  "gateway-types",
  "hex",
- "libc",
  "local-app-auth",
- "mcp-client",
  "model-transport",
  "parking_lot",
- "plugin-mcp",
- "reqwest 0.12.28",
  "reqwest 0.13.4",
- "rmcp",
  "runtime-time",
- "rusqlite",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -8261,7 +8208,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
- "tool-mcp",
  "tower",
  "tracing",
  "uuid",
@@ -8276,12 +8222,9 @@ dependencies = [
  "vw-api-external-session",
  "vw-api-mcp-management",
  "vw-api-task",
- "vw-api-tools",
  "vw-api-transport",
  "vw-api-types",
  "vw-gateway-client",
- "yaml_serde",
- "zip",
 ]
 
 [[package]]

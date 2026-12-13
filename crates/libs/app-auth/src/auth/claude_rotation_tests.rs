@@ -1,6 +1,6 @@
 use super::{
     claude_keychain::{ClaudeKeychain, MacOsKeychain},
-    claude_rotation::{ClaudeLoginState, ClaudeLoginSwitchStatus, get_claude_login_switch},
+    claude_rotation::{default_login_available, expiry},
     claude_snapshot_tests::Keychain,
 };
 use crate::providers::{
@@ -13,11 +13,7 @@ use crate::providers::{
 };
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::DirBuilderExt, path::Path, process::Command};
-use {
-    vw_api_transport::TimestampMs,
-    vw_api_app_auth::AuthCredentialState,
-    vw_api_transport::id::TenantScope,
-};
+use {vw_api_transport::TimestampMs, vw_api_transport::id::TenantScope};
 
 const NOW: TimestampMs = TimestampMs(1_800_000_000_000);
 const NEXT_EXPIRY: TimestampMs = TimestampMs(1_900_000_000_000);
@@ -78,8 +74,10 @@ impl Fixture {
         }
     }
 
-    fn status(&self) -> Result<ClaudeLoginSwitchStatus, WriteError> {
-        get_claude_login_switch(self.home.path(), &self.tx, &self.tenant, &self.keychain, NOW)
+    fn refresh_expiry(&self) -> Result<Option<TimestampMs>, WriteError> {
+        let material = LoginHost::open(self.home.path())?.material(&self.keychain)?;
+        material.identity()?;
+        expiry(material.oauth().and_then(|oauth| oauth.get("refreshTokenExpiresAt")))
     }
 }
 
@@ -96,15 +94,7 @@ fn claude_cli_rotation_fixture_process() {
 #[test]
 fn auth6_claude_rotation_commits_expected_scoped_result() {
     let f = Fixture::new();
-    assert_eq!(
-        f.status(),
-        Ok(ClaudeLoginSwitchStatus::Active(ClaudeLoginState {
-            owner: Some("original:org".into()),
-            credential_state: AuthCredentialState::ReauthRequired,
-            login_expires_at: Some(TimestampMs(1_700_000_000_000)),
-        })),
-        "the initial status must reflect the refresh token expiry",
-    );
+    assert_eq!(f.refresh_expiry(), Ok(Some(TimestampMs(1_700_000_000_000))));
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "auth::claude_rotation_tests::claude_cli_rotation_fixture_process"])
         .env("SHIJU_TEST_CLAUDE_ROTATION_SLOT", &f.keychain.live)
@@ -112,15 +102,7 @@ fn auth6_claude_rotation_commits_expected_scoped_result() {
         .unwrap();
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-    assert_eq!(
-        f.status(),
-        Ok(ClaudeLoginSwitchStatus::Active(ClaudeLoginState {
-            owner: Some("original:org".into()),
-            credential_state: AuthCredentialState::Ready,
-            login_expires_at: Some(NEXT_EXPIRY),
-        })),
-    );
-
+    assert_eq!(f.refresh_expiry(), Ok(Some(NEXT_EXPIRY)));
     profile(&f.keychain.target, "next");
     f.keychain.write(Some(&f.keychain.target), Some(&credentials(1))).unwrap();
     fs::write(f.keychain.live.join("settings.json"), b"{}").unwrap();
@@ -157,17 +139,14 @@ fn auth6_claude_rotation_commits_expected_scoped_result() {
         Some("original:org")
     );
     drop(host);
-    assert_eq!(
-        f.status(),
-        Ok(ClaudeLoginSwitchStatus::Active(ClaudeLoginState {
-            owner: Some("next:org".into()),
-            credential_state: AuthCredentialState::ReauthRequired,
-            login_expires_at: Some(NOW),
-        })),
-    );
+    assert_eq!(f.refresh_expiry(), Ok(Some(NOW)));
     let other = TenantScope::new("fixture-platform", "other-company").unwrap();
     assert_eq!(
-        get_claude_login_switch(f.home.path(), &f.tx, &other, &f.keychain, NOW),
+        default_login_available(
+            &f.tx,
+            &other,
+            &f.tx.state(vw_api_app_identity::AppId::Claude).unwrap()
+        ),
         Err(WriteError::Conflict),
     );
     f.keychain.write(None, None).unwrap();
@@ -201,13 +180,18 @@ fn auth6_claude_rotation_rejects_invalid_or_stale_input() {
     let mut mismatch = credentials(2);
     mismatch["organizationUuid"] = json!("other-org");
     f.keychain.write(None, Some(&mismatch)).unwrap();
-    assert_eq!(f.status(), Err(WriteError::InvalidResource));
+    assert_eq!(f.refresh_expiry(), Err(WriteError::InvalidResource));
     let override_path = f.keychain.target.to_str().unwrap();
     f.tx.set_claude_directory(f.home.path(), &f.tenant, Some(override_path)).unwrap();
-    assert_eq!(f.status(), Ok(ClaudeLoginSwitchStatus::OverrideDir));
+    let state = f.tx.state(vw_api_app_identity::AppId::Claude).unwrap();
+    assert_eq!(default_login_available(&f.tx, &f.tenant, &state), Ok(false));
     let other = TenantScope::new("fixture-platform", "other-company").unwrap();
     assert_eq!(
-        get_claude_login_switch(f.home.path(), &f.tx, &other, &f.keychain, NOW),
+        default_login_available(
+            &f.tx,
+            &other,
+            &f.tx.state(vw_api_app_identity::AppId::Claude).unwrap()
+        ),
         Err(WriteError::Conflict),
     );
 }

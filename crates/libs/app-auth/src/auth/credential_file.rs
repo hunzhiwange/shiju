@@ -15,8 +15,6 @@ use {
 mod host;
 #[cfg(unix)]
 use host::open_root;
-#[cfg(target_os = "macos")]
-pub(super) use host::remove_account_directory;
 #[cfg(unix)]
 pub(super) use host::{
     PrivateDirectory, ScopedCredentialPath, check_private, child_name, credential_bytes,
@@ -106,7 +104,6 @@ impl CredentialFileStore {
         let service = match app {
             AppId::Claude => "claude",
             AppId::Codex => "codex",
-            AppId::Gemini => "gemini_oauth",
             AppId::Agy => {
                 return Err(
                     "agy official accounts require an isolated OS keychain execution host".into()
@@ -308,34 +305,6 @@ impl CredentialFileStore {
         id: &str,
     ) -> Result<(), String> {
         self.lease(tenant, host, AppId::Claude, id, true)?.register_claude_directory()
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn discard_unpublished_claude(
-        &self,
-        scope: AuthAccountScope<'_>,
-        id: &str,
-        keychain: &dyn super::claude_keychain::ClaudeKeychain,
-    ) -> Result<(), vw_api_app_auth::AuthErrorCode> {
-        use crate::providers::claude_login::LoginMaterial;
-        use sha2::{Digest, Sha256};
-        use vw_api_app_auth::{AuthErrorCode, AuthService};
-        scope.validate()?;
-        if scope.service != AuthService::ClaudeOfficial {
-            return Err(AuthErrorCode::Unsupported);
-        }
-        let storage = |_| AuthErrorCode::StorageUnavailable;
-        let owner = self.for_owner(scope.principal).map_err(storage)?;
-        let lease =
-            owner.lease(scope.tenant, scope.host, AppId::Claude, id, false).map_err(storage)?;
-        let AccountCredential::ClaudeDirectory(directory) = lease.read().map_err(storage)? else {
-            return Err(AuthErrorCode::StorageUnavailable);
-        };
-        let material = LoginMaterial::from_account(directory.path(), keychain)
-            .map_err(|_| AuthErrorCode::StorageUnavailable)?;
-        let identity = material.identity().map_err(|_| AuthErrorCode::IdentityMismatch)?;
-        let hash = identity.map_or([0; 32], |identity| Sha256::digest(identity.as_bytes()).into());
-        lease.remove_claude(keychain, hash)
     }
 
     #[cfg(target_os = "macos")]

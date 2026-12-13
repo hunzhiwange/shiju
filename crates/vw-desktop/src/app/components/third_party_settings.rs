@@ -9,7 +9,8 @@ use desktop_settings_agents::acp::{
     built_in_agent_display_name, native_cli_app_id, third_party_agents,
 };
 use desktop_ui_controls::system_settings_common::{
-    tabs::sidebar_action, primary_action_btn_style, settings_panel, settings_value_badge,
+    primary_action_btn_style, settings_panel, settings_value_badge,
+    tabs::{sidebar_action, sidebar_button},
 };
 use desktop_ui_controls::{settings_navigation::ThirdPartyPage, tooltip::tooltip_dark_style};
 use iced::{
@@ -181,6 +182,36 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     .spacing(6)
     .align_y(iced::Alignment::Center);
 
+    let shortcut = |icon, label: &'static str, event| {
+        let content = row![navigation_icon(icon), text(label).size(13).wrapping(text::Wrapping::None)]
+            .spacing(4)
+            .align_y(Alignment::Center);
+        sidebar_button(container(content).center(Length::Fill), false, event).padding([0, 2])
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let skills = Message::SkillHub(crate::app::message::SkillHubMessage::OpenLocalSkills);
+    #[cfg(target_arch = "wasm32")]
+    let skills = message(AppsCatalogMessage::Navigate(ThirdPartyPage::Skills));
+    let footer = row![
+        shortcut(
+            Icon::Grid1x2,
+            desktop_i18n::apps::app_catalog_label(locale),
+            Message::View(ViewMessage::OpenAcpSettings),
+        ),
+        shortcut(
+            Icon::HddNetwork,
+            "MCP",
+            Message::View(ViewMessage::OpenSystemSettingsTarget(
+                super::system_settings_search::SystemSettingsSearchTarget::AgentMcp(
+                    crate::app::state::McpSettingsTab::Servers,
+                ),
+            )),
+        ),
+        shortcut(Icon::Box, i18n.__("技能"), skills),
+    ]
+    .spacing(4)
+    .width(Length::Fill);
+
     container(
         column![
             header,
@@ -193,6 +224,8 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             rule::horizontal(1),
             sessions,
             statistics,
+            rule::horizontal(1),
+            footer,
         ]
         .spacing(7)
         .width(Length::Fill),

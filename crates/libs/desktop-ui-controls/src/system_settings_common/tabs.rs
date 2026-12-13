@@ -122,7 +122,7 @@ pub fn sidebar_action<'a, Message: Clone + 'a>(
     sidebar_button(container(content).center_y(Length::Fill), active, event).padding([0, 8]).into()
 }
 
-fn sidebar_button<'a, Message: Clone + 'a>(
+pub fn sidebar_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     active: bool,
     event: Message,

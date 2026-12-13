@@ -33,7 +33,6 @@ pub enum Message {
     Icons(message::icons::Event),
     Endpoints(message::endpoints::Event),
     Desktop(message::desktop::Event),
-    Binding,
     EndpointDiagnostics,
 }
 
@@ -46,9 +45,5 @@ fn error<E>(notice: &mut Option<Notice>, text: impl Into<String>) -> iced::Task<
 fn success<E>(notice: &mut Option<Notice>, text: impl Into<String>) -> iced::Task<E> {
     *notice = Some(Notice::Success(text.into())); iced::Task::none()
 }
-pub mod auth;
-
-#[cfg(test)]
-mod host_module_28_tests;
 
 pub mod acceptance;

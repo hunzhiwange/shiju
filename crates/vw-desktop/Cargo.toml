@@ -31,7 +31,6 @@ desktop-provider-apps = { path = "../libs/desktop-provider-apps" }
 desktop-apps-ui = { path = "../libs/desktop-apps-ui" }
 desktop-usage = { path = "../libs/desktop-usage" }
 desktop-session = { path = "../libs/desktop-session" }
-desktop-settings-account = { path = "../libs/desktop-settings-account" }
 desktop-settings-sessions = { path = "../libs/desktop-settings-sessions" }
 desktop-chat-input = { path = "../libs/desktop-chat-input" }
 desktop-settings-apps = { path = "../libs/desktop-settings-apps" }
@@ -162,7 +161,6 @@ config-tools = { path = "../libs/config-tools" }
 vw-api-worktree = { path = "../libs/api-worktree" }
 app-lifecycle = { path = "../libs/app-lifecycle" }
 gateway-app-lifecycle = { path = "../libs/gateway-app-lifecycle" }
-gateway-app-auth = { path = "../libs/gateway-app-auth" }
 build-identity = { path = "../libs/build-identity" }
 vw-api-git = { path = "../libs/api-git" }
 runtime-time = { path = "../libs/runtime-time", features = ["named-time-zones"] }

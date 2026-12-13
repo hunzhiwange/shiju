@@ -14,8 +14,6 @@ model-state = { path = "../model-state" }
 desktop-assets = { path = "../desktop-assets" }
 desktop-i18n = { path = "../desktop-i18n" }
 desktop-ui-controls = { path = "../desktop-ui-controls" }
-desktop-settings-account = { path = "../desktop-settings-account" }
-gateway-app-auth = { path = "../gateway-app-auth" }
 gateway-app-usage = { path = "../gateway-app-usage" }
 gateway-endpoint = { path = "../gateway-endpoint" }
 gateway-usage-price = { path = "../gateway-usage-price" }

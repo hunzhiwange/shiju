@@ -6,8 +6,6 @@ pub enum SettingsRoute<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     Voice(desktop_settings_voice::Event),
     ArchivedChats(desktop_settings_sessions::archived_chats::ArchivedChatsMessage),
     AppsCatalog(AppsCatalog),
-    #[cfg(not(target_arch = "wasm32"))]
-    AgentAppsAuth(desktop_provider_apps::auth::Event),
     AppProviderEffect(desktop_provider_apps::message::provider_update::Effect),
     AppProviderEdit(desktop_provider_apps::message::edit::EditMessage),
     AppProviders(AppProviders),
@@ -69,8 +67,6 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
     SettingsMessage::Voice(event) => SettingsRoute::Voice(event),
             SettingsMessage::ArchivedChats(message)  => SettingsRoute::ArchivedChats(message),
             SettingsMessage::AppsCatalog(message)  => SettingsRoute::AppsCatalog(message),
-            #[cfg(not(target_arch = "wasm32"))]
-    SettingsMessage::AgentAppsAuth(event) => SettingsRoute::AgentAppsAuth(event),
             SettingsMessage::AppProviderEffect(effect)  => SettingsRoute::AppProviderEffect(effect),
             SettingsMessage::AppProviderEdit(message)  => SettingsRoute::AppProviderEdit(message),
             SettingsMessage::AppProviders(message)  => SettingsRoute::AppProviders(message),

@@ -13,7 +13,7 @@ fn map(event: LocalMessage) -> Message {
 pub(crate) fn update(app: &mut App, event: Event) -> iced::Task<Message> {
     if let Event::Feedback(success, message) = event { return if success { app.show_success_toast(message) } else { app.show_error_toast(message) }; }
     let endpoint = crate::app::gateway_client_endpoint();
-    let scope = apps_usage_cards::scope(app, &endpoint, false);
+    let scope = apps_usage_cards::scope(app, &endpoint);
     let visible = crate::app::components::third_party_settings::is_visible(app);
     let selected = match &event {
         Event::Open(app_id, provider_id) => app.app_providers.snapshot.as_ref().is_some_and(|snapshot| snapshot.catalog.rows.iter().any(|row| &row.provider.app_id == app_id && &row.provider.id == provider_id)),
@@ -22,6 +22,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> iced::Task<Message> {
     domain::update(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), &mut app.app_providers.usage.settings, scope, visible, selected, endpoint, &app.apps_catalog.token, event).map(map)
 }
 pub(crate) fn overlay<'a>(app: &'a App, base: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
-    let scope = (crate::app::components::third_party_settings::is_visible(app)).then(|| apps_usage_cards::current_scope(app, false)).flatten();
+    let scope = (crate::app::components::third_party_settings::is_visible(app)).then(|| apps_usage_cards::current_scope(app)).flatten();
     domain::overlay(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), &app.app_providers.usage.settings, scope, base, map)
 }

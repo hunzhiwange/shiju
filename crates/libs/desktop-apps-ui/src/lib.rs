@@ -44,8 +44,6 @@ pub mod diagnostics;
 
 pub mod agent_apps_diagnostics;
 
-pub mod agent_apps_auth;
-
 pub mod shiju_apps;
 pub mod bookmark_modals;
 pub mod apps_view;
@@ -60,9 +58,6 @@ pub mod web;
 
 #[cfg(test)]
 mod desktop_split_13_tests;
-
-#[cfg(test)]
-mod desktop_split_17_tests;
 
 #[cfg(test)]
 mod host_module_28_tests;

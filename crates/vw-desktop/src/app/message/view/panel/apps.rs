@@ -68,13 +68,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 
 pub(super) fn refresh_third_party_agents(app: &mut App) -> Task<Message> {
     Task::batch([
-        crate::app::message::settings::update(
-            app,
-            crate::app::message::SettingsMessage::AppsCatalog(
-                crate::app::message::settings::AppsCatalogMessage::EnsureLoaded,
-            ),
-        ),
-        crate::app::components::third_party_settings::ensure_agent_providers(app),
+        crate::app::components::third_party_settings::refresh(app),
         crate::app::views::usage::center::update(
             app,
             desktop_usage::center::event::Event::TodayRefresh,

@@ -159,8 +159,6 @@ pub struct App {
     pub(crate) http_request_settings: HttpRequestSettingsState,
     pub(crate) gateway_settings: GatewaySettingsState,
     pub(crate) apps_catalog: AppsCatalogState,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) agent_apps_auth: super::agent_apps_auth::State,
     pub(crate) app_providers: super::app_providers::list::ListState,
     pub(crate) gateway_client_settings: GatewayClientSettingsState,
     pub(crate) agents_settings: AgentsSettingsState,

@@ -34,7 +34,6 @@ impl App {
         let (endpoint, task) = self.desktop_preferences_persistence.enqueue_gateway_client_snapshot(config);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.agent_apps_auth.select_endpoint(&endpoint);
             crate::app::workbench_projects::bind_endpoint(self, &endpoint);
         }
         (endpoint, task.map(super::desktop::preferences_message))

@@ -19,7 +19,6 @@ E::Universal(value) => { use desktop_provider_apps::components::universal::Event
         E::Endpoints(value) => events::endpoints::message(value),
         E::Desktop(value) => events::desktop::message(value),
         E::EndpointDiagnostics => crate::app::message::agent_apps_diagnostics::endpoints::message(crate::app::message::agent_apps_diagnostics::endpoints::Event::Open),
-        E::Binding => Message::None,
     }
 }
 pub(super) fn render_help<'a>(title: &'a str, body: std::borrow::Cow<'a,str>, color: Option<iced::Color>, i18n: crate::app::i18n::I18n) -> Element<'a,desktop_provider_apps::Message> {
@@ -30,11 +29,8 @@ pub(super) fn render_help<'a>(title: &'a str, body: std::borrow::Cow<'a,str>, co
         _ => desktop_provider_apps::Message::None,
     })
 }
-pub(super) fn overlay_with_binding<'a>(form:&'a EditForm,help:Help<'_>,base:Element<'a,Message>,binding:Option<Message>, current: bool)->Element<'a,Message>{
+pub(super) fn overlay<'a>(form:&'a EditForm,help:Help<'_>,base:Element<'a,Message>,current: bool)->Element<'a,Message>{
     let diagnostics=crate::app::message::agent_apps_diagnostics::endpoint_state::editable(form);
-    let card=desktop_provider_apps::components::edit::card_with_selection(form,help.provider_help(),binding.is_some(),diagnostics,current).map(move |event| match event {
-        desktop_provider_apps::Message::Binding=>binding.clone().unwrap_or(Message::None),
-        event=>map(event),
-    });
+    let card=desktop_provider_apps::components::edit::card_with_selection(form,help.provider_help(),diagnostics,current).map(map);
     settings_modal_overlay(Some(base),crate::app::message::app_providers::edit::message(crate::app::message::app_providers::edit::EditMessage::Cancel),card)
 }

@@ -368,11 +368,10 @@ fn catalog(
     use desktop_provider_apps::state::list::CatalogEvent;
     let current = id.map(|id| current(app, id)).unwrap_or_else(|| Err(desktop_i18n::I18n::new(app.general_settings.desktop_locale).__("无法连接网关").into()));
     let mut clear = false;
-    let mut read = false;
     let mut error = None;
     let task = app
         .app_providers
-        .update_catalog(current, &app.apps_catalog.token, event, &mut clear, &mut read, &mut error)
+        .update_catalog(current, &app.apps_catalog.token, event, &mut clear, &mut error)
         .map(|event| {
             message(match event {
                 CatalogEvent::Loaded { scope, generation, result } => {
@@ -386,15 +385,5 @@ fn catalog(
         app.app_providers.usage.clear();
     }
     let feedback = error.map_or_else(Task::none, |text| app.show_error_toast(desktop_i18n::I18n::new(app.general_settings.desktop_locale).__(&text).to_owned()));
-    #[cfg(not(target_arch = "wasm32"))]
-    let usage = if read {
-        app.app_providers.scope.as_ref().map(|s| s.app).map_or_else(Task::none, |id| {
-            crate::app::components::apps_usage_cards::read_linked_providers(app, id)
-        })
-    } else {
-        Task::none()
-    };
-    #[cfg(target_arch = "wasm32")]
-    let usage = Task::none();
-    Task::batch([task, feedback, usage])
+    Task::batch([task, feedback])
 }

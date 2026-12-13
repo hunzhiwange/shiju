@@ -104,7 +104,7 @@ impl App {
             Screen::Knowledge => views::knowledge::view(self),
             Screen::WorkflowTool => crate::apps::workflow::view(self),
             Screen::WorkflowManager => views::workflow_manager::view(self),
-            Screen::ThirdPartyAgents => components::third_party_settings::standalone(self),
+            Screen::ThirdPartyAgents => components::third_party_settings::view(self),
             Screen::Projects => views::project::with_session_sidebar(
                 self,
                 components::system_settings_projects::page(self),

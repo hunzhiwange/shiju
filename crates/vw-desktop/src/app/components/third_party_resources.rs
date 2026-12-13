@@ -13,8 +13,3 @@ pub(crate) fn sessions(app: &App) -> Element<'_, Message> {
     .height(Length::Fill)
     .into()
 }
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn authorization(app: &App) -> Element<'_, Message> {
-    super::system_settings_auth::view(app)
-}

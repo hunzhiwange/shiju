@@ -178,25 +178,6 @@ pub fn actions<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     local_available: bool,
     message: impl Fn(Action) -> M + Copy + 'static,
 ) -> Element<'a, M> {
-    action_row(i18n, state, app, local_available, message, true)
-}
-
-pub fn workspace_actions<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
-    state: &ViewState<'a>,
-    app: &'a CatalogRow,
-    local_available: bool,
-    message: impl Fn(Action) -> M + Copy + 'static,
-) -> Element<'a, M> {
-    action_row(i18n, state, app, local_available, message, false)
-}
-
-fn action_row<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
-    state: &ViewState<'a>,
-    app: &'a CatalogRow,
-    local_available: bool,
-    message: impl Fn(Action) -> M + Copy + 'static,
-    show_providers: bool,
-) -> Element<'a, M> {
     let installed = presentation::presence(app) == Presence::Installed;
     let ready = presentation::preferred(app).is_some_and(|installation|
         matches!(installation.runtime_status, AppInstallationRuntimeStatus::Runnable));
@@ -233,15 +214,7 @@ fn action_row<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             !busy, message,
         )
     };
-    let mut actions = row![].spacing(8).align_y(Alignment::Center);
-    if show_providers {
-        actions = actions.push(
-            button(text(i18n.__("供应商")).size(SETTINGS_CONTROL_TEXT_SIZE))
-                .padding([8, 11])
-                .style(rounded_action_btn_style)
-                .on_press_maybe((!busy).then_some(message(Action::Providers(app.entry.id)))),
-        );
-    }
+    let actions = row![].spacing(8).align_y(Alignment::Center);
     actions.push(primary).wrap().into()
 }
 

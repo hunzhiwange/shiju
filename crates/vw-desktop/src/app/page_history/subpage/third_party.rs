@@ -2,17 +2,15 @@ use crate::app::components::external_sessions::{self, Event};
 use crate::app::message::settings::apps_catalog::{self, AppsCatalogMessage as Catalog};
 use crate::app::views::usage::center as usage;
 use crate::app::{App, Message};
-use desktop_apps_ui::catalog_state::AgentWorkspaceTab;
 use desktop_ui_controls::settings_navigation::ThirdPartyPage;
 use desktop_usage::center::state::DetailTab;
 use iced::Task;
-use vw_api_app_identity::AppId;
 use vw_api_external_session::ExternalSessionIdentity;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::app::page_history) enum Page {
     Section(ThirdPartyPage),
-    App(AppId, AgentWorkspaceTab),
+    Acp(String),
     Reader(ExternalSessionIdentity),
     Usage(DetailTab),
 }
@@ -31,9 +29,9 @@ impl Page {
                 .map_or(Self::Section(ThirdPartyPage::Sessions), |reader| {
                     Self::Reader(reader.identity.clone())
                 }),
-            ThirdPartyPage::Agents => state
-                .expanded
-                .map_or(Self::Section(ThirdPartyPage::Agents), |id| Self::App(id, state.agent_workspace_tab)),
+            ThirdPartyPage::Agents => crate::app::components::third_party_settings::selected(app)
+                .map_or(Self::Section(ThirdPartyPage::Agents), |key| Self::Acp(key.to_owned())),
+            #[cfg(target_arch = "wasm32")]
             page => Self::Section(page),
         }
     }
@@ -47,7 +45,8 @@ impl Page {
                 identity.target_host == app.apps_catalog.host
                     && identity.scope.project_id().as_ref() == project
             }
-            Self::App(id, _) => app.apps_catalog.rows.iter().any(|row| row.entry.id == *id),
+            Self::Acp(key) => desktop_settings_agents::acp::third_party_agents(&app.acp_settings)
+                .contains(&key.as_str()),
             _ => true,
         }
     }
@@ -58,7 +57,7 @@ impl Page {
         }
         let page = match self {
             Self::Section(page) => *page,
-            Self::App(..) => ThirdPartyPage::Agents,
+            Self::Acp(key) => return apps_catalog::update(app, Catalog::SelectAcp(key.clone())),
             Self::Reader(_) => ThirdPartyPage::Sessions,
             Self::Usage(_) => unreachable!(),
         };
@@ -73,24 +72,6 @@ impl Page {
                 if app.apps_catalog.external_sessions.reader.is_some() =>
             {
                 external_sessions::update(app, Event::Back)
-            }
-            Self::Section(ThirdPartyPage::Agents) => {
-                app.apps_catalog.expanded.map_or_else(Task::none, |id| {
-                    apps_catalog::update(app, Catalog::ToggleDetails(id))
-                })
-            }
-            Self::App(id, tab) => {
-                let select_app = if app.apps_catalog.expanded == Some(*id) {
-                    Task::none()
-                } else {
-                    apps_catalog::update(app, Catalog::SelectApp(*id))
-                };
-                let select_tab = if app.apps_catalog.agent_workspace_tab != *tab {
-                    apps_catalog::update(app, Catalog::AgentWorkspaceTab(*tab))
-                } else {
-                    Task::none()
-                };
-                Task::batch([select_app, select_tab])
             }
             _ => Task::none(),
         };

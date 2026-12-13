@@ -15,7 +15,7 @@ pub enum Action {
     RefreshObservation(AppId),
     PreferencesOpen, LaunchOpen(AppId, AppInstallationId),
     Preview(AppActionPreviewRequest), LifecycleClose, LifecycleConfirm, LifecycleRefresh, LifecycleCancel,
-    Providers(AppId), Download,
+    Download,
 }
 pub struct ViewState<'a> {
     pub rows: &'a [catalog::CatalogRow], pub preferences: &'a preferences::PreferencesState,

@@ -1,14 +1,13 @@
 use super::SettingsMessage;
-use crate::app::components::system_settings_apps::catalog::CatalogRow;
 use crate::app::{App, Message, state::AgentAppsContext};
 use iced::Task;
 
 #[derive(Clone)]
 pub enum AppsCatalogMessage {
     NativeCli(crate::app::components::system_settings_acp::cli::Event),
-    SelectApp(vw_api_app_identity::AppId),
-    AgentWorkspaceTab(desktop_apps_ui::catalog_state::AgentWorkspaceTab),
-    ToggleAgentProviderSearch,
+    SelectAcp(String),
+    ManageAcp(String),
+    RefreshAcp,
     Navigate(desktop_ui_controls::settings_navigation::ThirdPartyPage),
     ExternalSessions(crate::app::components::external_sessions::Event),
     ProjectProfiles(crate::app::message::project_profiles::Event),
@@ -24,13 +23,6 @@ pub enum AppsCatalogMessage {
     Launch(crate::app::components::system_settings_apps::launch::LaunchMessage),
     Preferences(crate::app::components::system_settings_apps::preferences::PreferencesMessage),
     Lifecycle(super::apps_lifecycle::LifecycleMessage),
-    ToggleDetails(vw_api_app_identity::AppId),
-    LocalConnect,
-    LocalReady {
-        context: AgentAppsContext,
-        generation: u64,
-        result: Result<local_app_auth::Credentials, String>,
-    },
     HostInput(String),
     TokenInput(String),
     RefreshObservation(vw_api_app_identity::AppId),
@@ -40,14 +32,6 @@ pub enum AppsCatalogMessage {
         generation: u64,
         id: vw_api_app_identity::AppId,
         result: Result<vw_api_app_identity::AppReadResponse, gateway_http::AgentAppsReadError>,
-    },
-    Refresh,
-    EnsureLoaded,
-    Loaded {
-        context: AgentAppsContext,
-        host: String,
-        generation: u64,
-        result: Result<Vec<CatalogRow>, String>,
     },
 }
 impl std::fmt::Debug for AppsCatalogMessage {
@@ -60,59 +44,17 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::NativeCli(event) => {
             return crate::app::components::system_settings_acp::cli::update(app, event);
         }
-        AppsCatalogMessage::SelectApp(id) => {
-            if !app.apps_catalog.rows.iter().any(|row| row.entry.id == id) { return Task::none(); }
-            let page = desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents;
-            app.apps_catalog.expanded = Some(id);
-            let navigate = crate::app::components::third_party_settings::navigate(app, page);
-            if app.navigation_panels.show_system_settings {
-                let open = crate::app::message::view::update(
-                    app,
-                    crate::app::message::ViewMessage::OpenThirdPartyAgents,
-                );
-                return Task::batch([navigate, open]);
-            }
-            return navigate;
+        AppsCatalogMessage::SelectAcp(key) => {
+            app.apps_catalog.selected_acp = Some(key);
+            return crate::app::components::third_party_settings::navigate(
+                app, desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents,
+            );
         }
-        AppsCatalogMessage::ToggleAgentProviderSearch => {
-            if crate::app::components::third_party_settings::is_visible(app)
-                && app.apps_catalog.third_party_page
-                    == desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents
-            {
-                app.apps_catalog.agent_provider_search_open =
-                    !app.apps_catalog.agent_provider_search_open
-                        && app.app_providers.query.is_empty();
-                if !app.apps_catalog.agent_provider_search_open {
-                    app.app_providers.query.clear();
-                }
-            }
+        AppsCatalogMessage::ManageAcp(key) => {
+            app.acp_settings.focus_agent(key);
+            return crate::app::message::view::update(app, crate::app::message::ViewMessage::OpenAcpSettings);
         }
-        AppsCatalogMessage::AgentWorkspaceTab(tab) => {
-            use crate::app::components::third_party_settings as workspace;
-            use desktop_apps_ui::catalog_state::AgentWorkspaceTab as Tab;
-            if !workspace::is_visible(app)
-                || app.apps_catalog.third_party_page
-                    != desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents
-            {
-                return Task::none();
-            }
-            app.apps_catalog.agent_workspace_tab = tab;
-            let load = workspace::ensure_agent_providers(app);
-            let open = match tab {
-                Tab::Direct => Task::none(),
-                Tab::Configuration => app
-                    .apps_catalog
-                    .expanded
-                    .and_then(vw_api_project_profiles::ProjectProfileScope::for_app)
-                    .map_or_else(Task::none, |scope| {
-                        crate::app::message::project_profiles::update(
-                            app,
-                            crate::app::message::project_profiles::Event::Refresh(scope),
-                        )
-                    }),
-            };
-            return Task::batch([load, open]);
-        }
+        AppsCatalogMessage::RefreshAcp => return crate::app::components::third_party_settings::refresh(app),
         AppsCatalogMessage::Navigate(page) => return crate::app::components::third_party_settings::navigate(app, page),
         AppsCatalogMessage::ExternalSessions(event) => return crate::app::components::external_sessions::update(app, event),
         AppsCatalogMessage::OpenClawCatalog(event) => return crate::app::components::openclaw_catalog::update(app, event),
@@ -166,23 +108,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             if accepted { state.loaded_at = None; }
             return error.map(|error| app.show_error_toast(error)).unwrap_or_else(Task::none);
         }
-        AppsCatalogMessage::ToggleDetails(id) => {
-            crate::app::components::third_party_settings::invalidate(app);
-            app.apps_catalog.openclaw_tools.invalidate();
-            app.apps_catalog.openclaw_env.invalidate();
-            app.apps_catalog.workspace_files.invalidate();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
-            let application = app.apps_catalog.project_profiles.application.take().filter(|f| f.submitted);
-            app.apps_catalog.project_profiles.invalidate();
-            app.apps_catalog.project_profiles.application = application;
-            catalog_input(&mut app.apps_catalog).toggle_details(id);
-            if app.apps_catalog.expanded == Some(id) {
-                if let Some(scope) = vw_api_project_profiles::ProjectProfileScope::for_app(id) {
-                    return crate::app::message::project_profiles::update(app, crate::app::message::project_profiles::Event::Refresh(scope));
-                }
-            }
-        }
         AppsCatalogMessage::Launch(message) => {
             return crate::app::components::system_settings_apps::launch::update(app, message);
         }
@@ -192,24 +117,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
         AppsCatalogMessage::Lifecycle(message) => {
             return super::apps_lifecycle::update(app, message);
         }
-        AppsCatalogMessage::LocalConnect => return update(app, AppsCatalogMessage::Refresh),
-        AppsCatalogMessage::LocalReady { context, generation, result } => {
-            let current =
-                crate::app::config::gateway_client().ok().map(|client| AgentAppsContext {
-                    gateway: client.endpoint().base_url(),
-                    tenant: client.endpoint().tenant_scope().clone(),
-                    project: app.navigation_tabs.project_path.clone(),
-                });
-            match catalog_input(&mut app.apps_catalog).local_ready(current.as_ref(), &context, generation, result) {
-                Ok(true) => {
-                    app.apps_catalog.model_diagnostics.invalidate_access();
-                    return update(app, AppsCatalogMessage::Refresh);
-                }
-                Ok(false) => return Task::none(),
-                Err(error) => return app.show_error_toast(error),
-            }
-        }
-
         AppsCatalogMessage::HostInput(host) => {
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.external_sessions.invalidate();
@@ -249,85 +156,6 @@ pub(in crate::app) fn update(app: &mut App, message: AppsCatalogMessage) -> Task
             app.apps_catalog.project_profiles.invalidate();
             app.apps_catalog.model_diagnostics.invalidate_access();
             catalog_input(&mut app.apps_catalog).credentials(None, Some(token));
-        }
-        AppsCatalogMessage::Refresh | AppsCatalogMessage::EnsureLoaded => {
-            let use_cache = matches!(message, AppsCatalogMessage::EnsureLoaded);
-            let client = match crate::app::config::gateway_client() {
-                Ok(client) => client,
-                Err(_) => {
-                    let error = catalog_input(&mut app.apps_catalog).unavailable();
-                    return app.show_error_toast(error);
-                }
-            };
-            let context = AgentAppsContext {
-                gateway: client.endpoint().base_url(),
-                tenant: client.endpoint().tenant_scope().clone(),
-                project: app.navigation_tabs.project_path.clone(),
-            };
-            if crate::app::state::agent_apps::reset_if_context_changed(
-                &mut app.apps_catalog,
-                &context,
-            ) {
-                app.app_providers.scope = None;
-                app.apps_catalog.agent_workspace_tab = Default::default();
-                app.apps_catalog.agent_provider_search_open = false;
-            }
-            use desktop_settings_apps::system_settings_apps::catalog_update::RefreshDecision;
-            match catalog_input(&mut app.apps_catalog).refresh_decision(use_cache, client.endpoint().is_loopback()) {
-                RefreshDecision::Skip | RefreshDecision::OpenConnection => return Task::none(),
-                RefreshDecision::ConnectLocal => return update(app, AppsCatalogMessage::LocalConnect),
-                RefreshDecision::Load => {}
-            }
-            use desktop_ui_controls::settings_navigation::ThirdPartyPage;
-            let selected_app = app.apps_catalog.expanded.filter(|_| {
-                app.apps_catalog.third_party_page == ThirdPartyPage::Agents
-            });
-            let generation =
-                crate::app::state::agent_apps::begin(&mut app.apps_catalog, context.clone());
-            if let Some(id) = selected_app {
-                app.apps_catalog.expanded = Some(id);
-            }
-            let host = app.apps_catalog.host.clone();
-            let token = app.apps_catalog.token.clone();
-            return Task::perform(desktop_settings_apps::system_settings_apps::catalog_requests::load(client, host.clone(), token), move |result| {
-                Message::Settings(SettingsMessage::AppsCatalog(AppsCatalogMessage::Loaded {
-                    context: context.clone(), host: host.clone(), generation, result,
-                }))
-            });
-        }
-        AppsCatalogMessage::Loaded { context, host, generation, result } => {
-            let current =
-                crate::app::config::gateway_client().ok().map(|client| AgentAppsContext {
-                    gateway: client.endpoint().base_url(),
-                    tenant: client.endpoint().tenant_scope().clone(),
-                    project: app.navigation_tabs.project_path.clone(),
-                });
-            if current.as_ref() != Some(&context) || host != app.apps_catalog.host {
-                return Task::none();
-            }
-            if crate::app::state::agent_apps::finish(&mut app.apps_catalog, &context, generation, result) {
-                if let Some(error) = app.apps_catalog.error.clone() {
-                    return app.show_error_toast(error);
-                }
-                let navigation = if let Some(id) = app.apps_catalog.pending_tray_app.take() {
-                    if app.apps_catalog.rows.iter().any(|row| row.entry.id == id)
-                        && app.apps_catalog.expanded != Some(id)
-                    {
-                        update(app, AppsCatalogMessage::ToggleDetails(id))
-                    } else {
-                        Task::none()
-                    }
-                } else {
-                    Task::none()
-                };
-                return Task::batch([
-                    crate::app::components::third_party_settings::ensure_agent_providers(app),
-                    navigation,
-                    crate::app::components::system_settings_apps::preferences::update(
-                        app, crate::app::components::system_settings_apps::preferences::PreferencesMessage::Load,
-                    ),
-                ]);
-            }
         }
     }
     Task::none()

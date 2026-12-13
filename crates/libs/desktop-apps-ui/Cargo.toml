@@ -47,9 +47,6 @@ gateway-hermes-memory = { path = "../gateway-hermes-memory" }
 vw-api-hermes-memory = { path = "../api-hermes-memory" }
 vw-api-hermes-dashboard = { path = "../api-hermes-dashboard" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
-desktop-settings-account = { path = "../desktop-settings-account" }
-gateway-app-auth = { path = "../gateway-app-auth" }
-vw-api-app-auth = { path = "../api-app-auth" }
 gateway-aggregation = { path = "../gateway-aggregation" }
 vw-api-app-provider-base = { path = "../api-app-provider-base" }
 gateway-endpoint = { path = "../gateway-endpoint" }

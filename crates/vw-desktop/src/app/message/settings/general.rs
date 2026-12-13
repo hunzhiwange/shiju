@@ -281,29 +281,15 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             if app.shutdown_requested {
                 return Task::none();
             }
-            app.navigation_panels.show_system_settings = true;
-            app.navigation_panels.system_settings_help_tab = None;
-            app.navigation_panels.active_menu = None;
-            let page = super::update(
-                app,
-                SettingsMessage::SystemTabSelected(
-                    crate::app::components::system_settings::SystemTab::Apps,
-                ),
-            );
-            app.apps_catalog.pending_tray_app = Some(id);
-            let details = if !app.apps_catalog.loading
-                && app.apps_catalog.rows.iter().any(|row| row.entry.id == id)
-            {
-                app.apps_catalog.pending_tray_app = None;
-                if app.apps_catalog.expanded != Some(id) {
-                    super::apps_catalog::update(app, super::AppsCatalogMessage::ToggleDetails(id))
-                } else {
-                    Task::none()
-                }
-            } else {
-                Task::none()
-            };
-            return Task::batch([app.reopen_main_window(), page, details]);
+            use desktop_settings_agents::acp::{native_cli_app_id, third_party_agents};
+            let key = third_party_agents(&app.acp_settings).into_iter()
+                .find(|key| native_cli_app_id(key) == Some(id))
+                .map(str::to_owned);
+            app.apps_catalog.selected_acp = key;
+            app.apps_catalog.third_party_page = desktop_ui_controls::settings_navigation::ThirdPartyPage::Agents;
+            app.usage_center.close();
+            let page = crate::app::message::view::update(app, crate::app::message::ViewMessage::OpenThirdPartyAgents);
+            return Task::batch([app.reopen_main_window(), page]);
         }
         GeneralSettingsMessage::TrayShow => {
             return app.reopen_main_window();

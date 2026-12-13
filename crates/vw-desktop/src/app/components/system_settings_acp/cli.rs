@@ -39,6 +39,8 @@ pub(crate) struct State {
     context: Option<AgentAppsContext>,
     epoch: u64,
     generation: u64,
+    summary_generation: u64,
+    summary: Option<(ReadKey, Option<Result<bool, ReadError>>)>,
     dialog: Option<Dialog>,
     operations: HashMap<AppId, LifecycleState>,
 }
@@ -63,6 +65,8 @@ pub(crate) struct ReadKey {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
+    CheckSummary(Option<AppId>),
+    Summary(ReadKey, Result<bool, ReadError>),
     Open(Option<AppId>),
     Close,
     Choose(AppId),
@@ -175,10 +179,49 @@ impl Dialog {
     }
 }
 
+fn matches_product(status: &NativeCliStatus, product: AppId) -> bool {
+    status.entry.id == product && status.installations.iter().all(|inst| {
+        inst.app_id == product && inst.target_host_id == HOST_ID
+    })
+}
+
 impl State {
+    pub(crate) fn summary_label(&self, product: AppId) -> &'static str {
+        match self.summary {
+            Some((key, result)) if key.product == product => match result {
+                None => "检测中",
+                Some(Ok(true)) => "已安装",
+                Some(Ok(false)) => "未安装",
+                Some(Err(error)) => error.label(),
+            },
+            _ => "未知",
+        }
+    }
+
+    fn check_summary(&mut self, product: Option<AppId>, client: Option<&GatewayClient>) -> Task<Event> {
+        self.summary_generation = self.summary_generation.wrapping_add(1);
+        self.summary = None;
+        let Some(product) = product else { return Task::none() };
+        let key = ReadKey { product, generation: self.summary_generation };
+        self.summary = Some((key, None));
+        let Some(client) = client else {
+            self.summary = Some((key, Some(Err(ReadError::Offline))));
+            return Task::none();
+        };
+        let sdk = GatewayAppLifecycleClient::new(client.transport().clone());
+        Task::perform(async move {
+            let status = sdk.native_cli_status(HOST_ID, product).await.map_err(ReadError::from)?;
+            if !matches_product(&status, product) {
+                return Err(ReadError::Mismatch);
+            }
+            Ok(!status.installations.is_empty())
+        }, move |result| Event::Summary(key, result))
+    }
+
     pub(crate) fn gateway_changed(&mut self) {
         *self = Self {
             epoch: self.epoch.wrapping_add(1),
+            summary_generation: self.summary_generation.wrapping_add(1),
             generation: self.generation.wrapping_add(1),
             ..Self::default()
         };
@@ -241,14 +284,7 @@ impl State {
         }
         let Some(dialog) = &mut self.dialog else { return Task::none() };
         let status = match result {
-            Ok(status)
-                if status.entry.id == key.product
-                    && status.installations.iter().all(|inst| {
-                        inst.app_id == key.product && inst.target_host_id == HOST_ID
-                    }) =>
-            {
-                status
-            }
+            Ok(status) if matches_product(&status, key.product) => status,
             Ok(_) => {
                 dialog.error = Some(ReadError::Mismatch);
                 return Task::none();
@@ -302,6 +338,15 @@ impl State {
         }
         let key = self.key();
         let (product, event) = match event {
+            Event::CheckSummary(product) => return self.check_summary(product, client.as_ref()),
+            Event::Summary(request, result) => {
+                if let Some((key, value)) = &mut self.summary
+                    && *key == request
+                {
+                    *value = Some(if client.is_some() { result } else { Err(ReadError::Offline) });
+                }
+                return Task::none();
+            }
             Event::Open(product) => return self.open(product, product.is_none(), client.as_ref()),
             Event::Close => {
                 self.dismiss();
@@ -456,14 +501,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         _ => Task::none(),
     };
     if invalidate {
-        app.apps_catalog.loaded_at = None;
-        app.apps_catalog.loading = false;
-        let reload =
-            crate::app::message::settings::apps_catalog::update(app, AppsCatalogMessage::Refresh);
+        app.native_cli.summary = None;
         return Task::batch([
             task,
             feedback,
-            reload,
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::cli_workbench::refresh_projects(app),
         ]);

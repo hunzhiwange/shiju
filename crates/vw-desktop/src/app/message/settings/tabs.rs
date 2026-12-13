@@ -110,12 +110,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         }
         SettingsMessage::SystemTabSelected(tab) => {
             crate::app::components::third_party_settings::invalidate(app);
-            #[cfg(not(target_arch = "wasm32"))]
-            if tab == SystemTab::Auth {
-                let open = crate::app::message::view::update(app, crate::app::message::ViewMessage::OpenThirdPartyAgents);
-                return Task::batch([open, crate::app::components::third_party_settings::navigate(app,
-                    desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization)]);
-            }
             app.apps_catalog.external_sessions.cancel_reader();
             app.apps_catalog.daily_memory.invalidate();
             app.apps_catalog.hermes_memory.invalidate();
@@ -134,15 +128,8 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.navigation_panels.system_settings_help_tab = None;
             #[cfg(not(target_arch = "wasm32"))]
             {
-                app.agent_apps_auth.form = None;
                 if tab == SystemTab::ComputerControl {
                     return super::computer_control::update(app, super::computer_control::Event::Refresh);
-                }
-                if tab == SystemTab::Auth {
-                    return super::super::agent_apps_auth::update(
-                        app,
-                        super::super::agent_apps_auth::Event::Refresh,
-                    );
                 }
             }
             if matches!(tab, SystemTab::TaskWorkflow | SystemTab::TaskLabels | SystemTab::TaskReleases | SystemTab::TaskModules
@@ -154,8 +141,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app,
                     super::archived_chats::ArchivedChatsMessage::Refresh,
                 )
-            } else if tab == SystemTab::Apps {
-                super::apps_catalog::update(app, super::AppsCatalogMessage::EnsureLoaded)
             } else if tab == SystemTab::Themes {
                 app.themes_settings.error = None;
                 Task::done(Message::Settings(SettingsMessage::Themes(

@@ -12,16 +12,14 @@ use iced::{
 pub fn card<'a>(
     form: &'a EditForm,
     help: Help<'_>,
-    binding: bool,
     diagnostics: bool,
 ) -> Element<'a, Message> {
-    card_with_selection(form, help, binding, diagnostics, false)
+    card_with_selection(form, help, diagnostics, false)
 }
 
 pub fn card_with_selection<'a>(
     form: &'a EditForm,
     help: Help<'_>,
-    binding: bool,
     diagnostics: bool,
     current: bool,
 ) -> Element<'a, Message> {
@@ -223,18 +221,6 @@ pub fn card_with_selection<'a>(
                 .push(settings_group_header(text(i18n.__("凭据")).size(17)))
                 .push(settings_section_content(credentials));
         }
-    }
-    if binding {
-        fields = fields.push(settings_section_content(
-            column![
-                settings_field_label(i18n.__("授权账号")),
-                button(text(i18n.__("选择授权账号")))
-                    .padding([8, 14])
-                    .style(rounded_action_btn_style)
-                    .on_press(Message::Binding),
-            ]
-            .spacing(8),
-        ));
     }
     let enabled = !form.saving
         && (delete

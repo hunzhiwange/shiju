@@ -1,12 +1,5 @@
 use crate::AgentAppsContext;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AgentWorkspaceTab {
-    #[default]
-    Direct,
-    Configuration,
-}
-
 #[derive(Clone)]
 pub struct AppsCatalogState<
     ExternalSessions,
@@ -40,11 +33,9 @@ pub struct AppsCatalogState<
     pub preferences: Preferences,
     pub lifecycle: Lifecycle,
     pub model_diagnostics: crate::diagnostics::model_state::ModelState,
-    pub agent_workspace_tab: AgentWorkspaceTab,
-    pub agent_provider_search_open: bool,
+    pub selected_acp: Option<String>,
     pub third_party_page: desktop_ui_controls::settings_navigation::ThirdPartyPage,
     pub navigation_generation: u64,
-    pub pending_tray_app: Option<vw_api_app_identity::AppId>,
     pub expanded: Option<vw_api_app_identity::AppId>,
     pub host: String,
     pub token: String,
@@ -141,11 +132,9 @@ impl<
         preferences: Default::default(),
         lifecycle: Default::default(),
         model_diagnostics: Default::default(),
-        agent_workspace_tab: Default::default(),
-        agent_provider_search_open: false,
+        selected_acp: None,
         third_party_page: Default::default(),
         navigation_generation: 0,
-        pending_tray_app: Default::default(),
         expanded: Default::default(),
         host: "desktop-local".into(),
         token: Default::default(),

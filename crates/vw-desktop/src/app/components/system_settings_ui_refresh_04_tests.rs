@@ -175,30 +175,17 @@ async fn ui_refresh_04_preserves_values_and_disabled_states() {
 
     app.general_settings.system_settings_query.clear();
     app.navigation_panels.system_settings_tab = SystemTab::Apps;
-    app.apps_catalog.loading = true;
+    app.acp_settings.loading = true;
     let mut scene = Scene::new(view(&app), 950, 760).await;
-    scene.snapshot(&Theme::Light, mouse::Cursor::Unavailable, "apps-loading");
-    let refresh_path = &[0, 0, 0, 0, 0, 0, 0, 1];
-    let refresh = scene.bounds(PANEL, refresh_path);
-    let preferences = scene.bounds(PANEL, &[0, 0, 0, 0, 0, 0, 0, 2]);
-    assert!(scene.click(refresh.center()).is_empty());
-    assert!(scene.click(preferences.center()).is_empty());
+    scene.snapshot(&Theme::Light, mouse::Cursor::Unavailable, "acp-loading");
     drop(scene);
-
-    app.apps_catalog.loading = false;
-    app.apps_catalog.error = Some(format!(
-        "Fixture could not load /tmp/{}/sample-app",
-        "settings-navigation/".repeat(10)
-    ));
-    let mut scene = Scene::new(view(&app), 950, 760).await;
-    scene.snapshot(&Theme::Light, mouse::Cursor::Unavailable, "apps-error");
-    let retry = scene.bounds(PANEL, refresh_path);
-    assert!(matches!(
-        scene.click(retry.center()).as_slice(),
-        [Message::Settings(SettingsMessage::AppsCatalog(
-            message::settings::AppsCatalogMessage::Refresh
-        ))]
-    ));
+    app.acp_settings.loading = false;
+    let _ = message::settings::apps_catalog::update(
+        &mut app,
+        message::settings::AppsCatalogMessage::RefreshAcp,
+    );
+    assert!(app.acp_settings.loading);
+    assert!(!app.apps_catalog.loading);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

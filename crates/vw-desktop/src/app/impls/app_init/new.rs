@@ -265,10 +265,6 @@ impl App {
             gateway_settings: settings::build_gateway_settings(&gateway_cfg_result),
 
             apps_catalog: super::state::AppsCatalogState::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            agent_apps_auth: crate::app::state::agent_apps_auth::State::with_browser_preference(
-                crate::app::message::agent_apps_auth::browser::load_preference(),
-            ),
             app_providers: Default::default(),
             gateway_client_settings:
                 desktop_settings_network::app_init::settings::build_gateway_client_settings(

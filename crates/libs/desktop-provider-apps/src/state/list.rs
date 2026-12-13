@@ -143,7 +143,6 @@ impl<L, P, D, O, M, U> ListState<L, P, D, O, M, U> {
         token: &str,
         event: CatalogEvent,
         clear_usage: &mut bool,
-        read_usage: &mut bool,
         error: &mut Option<String>,
     ) -> iced::Task<CatalogEvent>
     where
@@ -182,11 +181,7 @@ impl<L, P, D, O, M, U> ListState<L, P, D, O, M, U> {
                     return Task::none();
                 }
                 if self.finish(&scope, generation, result) {
-                    if let Some(text) = self.error.clone() {
-                        *error = Some(text);
-                    } else {
-                        *read_usage = true;
-                    }
+                    *error = self.error.clone();
                 }
             }
         }

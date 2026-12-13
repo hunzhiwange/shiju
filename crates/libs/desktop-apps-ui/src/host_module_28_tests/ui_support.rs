@@ -180,7 +180,7 @@ pub mod edit {
         desktop_ui_controls::system_settings_common::settings_modal_overlay(
             Some(base),
             Message::Settings(SettingsMessage::AppProviderEdit(EditMessage::Cancel)),
-            domain::components::edit::card(form, help.provider(), false, crate::agent_apps_diagnostics::endpoint_state::editable(form)).map(map_provider),
+            domain::components::edit::card(form, help.provider(), crate::agent_apps_diagnostics::endpoint_state::editable(form)).map(map_provider),
         )
     }
 }

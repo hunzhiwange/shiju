@@ -5808,7 +5808,6 @@ dependencies = [
  "desktop-config",
  "desktop-i18n",
  "desktop-provider-apps",
- "desktop-settings-account",
  "desktop-settings-providers",
  "desktop-skill-hub",
  "desktop-ui-controls",
@@ -5816,7 +5815,6 @@ dependencies = [
  "gateway-aggregation",
  "gateway-aggregation-native",
  "gateway-aggregation-omo",
- "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-provider",
  "gateway-app-settings",
@@ -5847,7 +5845,6 @@ dependencies = [
  "urlencoding",
  "uuid",
  "vw-api-app-aggregation",
- "vw-api-app-auth",
  "vw-api-app-diagnostics",
  "vw-api-app-identity",
  "vw-api-app-provider-base",
@@ -6264,9 +6261,7 @@ dependencies = [
  "base64 0.22.1",
  "desktop-assets",
  "desktop-i18n",
- "desktop-settings-account",
  "desktop-ui-controls",
- "gateway-app-auth",
  "gateway-app-provider",
  "gateway-app-read",
  "gateway-endpoint",
@@ -6390,23 +6385,6 @@ dependencies = [
  "web-sys",
  "web-time",
  "yaml_serde",
-]
-
-[[package]]
-name = "desktop-settings-account"
-version = "0.7.10"
-dependencies = [
- "chrono",
- "desktop-assets",
- "desktop-i18n",
- "desktop-ui-controls",
- "gateway-endpoint",
- "iced",
- "local-app-auth",
- "reqwest 0.13.4",
- "tokio",
- "vw-api-app-auth",
- "vw-api-transport",
 ]
 
 [[package]]
@@ -7088,9 +7066,7 @@ dependencies = [
  "desktop-assets",
  "desktop-i18n",
  "desktop-provider-apps",
- "desktop-settings-account",
  "desktop-ui-controls",
- "gateway-app-auth",
  "gateway-app-usage",
  "gateway-endpoint",
  "gateway-usage-price",
@@ -20844,7 +20820,6 @@ dependencies = [
  "desktop-release",
  "desktop-search",
  "desktop-session",
- "desktop-settings-account",
  "desktop-settings-agents",
  "desktop-settings-appearance",
  "desktop-settings-apps",
@@ -20887,7 +20862,6 @@ dependencies = [
  "gateway-aggregation",
  "gateway-aggregation-native",
  "gateway-aggregation-omo",
- "gateway-app-auth",
  "gateway-app-diagnostics",
  "gateway-app-lifecycle",
  "gateway-app-provider",

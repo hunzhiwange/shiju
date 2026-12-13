@@ -113,8 +113,6 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::ComputerControl => None,
         #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => None,
-        #[cfg(not(target_arch = "wasm32"))]
         SystemTab::Voice => None,
         SystemTab::Apps
         | SystemTab::Editor
@@ -143,8 +141,6 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::Voice => super::system_settings_voice::view(app),
         SystemTab::Apps => super::third_party_settings::view(app),
-        #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => super::system_settings_auth::view(app),
         SystemTab::General => crate::app::components::system_settings_general::view(app),
         SystemTab::Themes => crate::app::components::system_settings_themes::view(app),
         SystemTab::Editor => crate::app::components::system_settings_editor::view(app),
@@ -192,10 +188,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
     );
     #[cfg(not(target_arch = "wasm32"))]
     let owns_scroll = owns_scroll
-        || matches!(active_tab, SystemTab::Auth | SystemTab::ComputerControl)
-        || (active_tab == SystemTab::Apps
-            && app.apps_catalog.third_party_page
-                == desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization);
+        || active_tab == SystemTab::ComputerControl;
     let owns_scroll = owns_scroll || active_tab_help_modal_open(app, active_tab);
     desktop_settings_shell::content_page(content_column, false, owns_scroll)
 }
@@ -325,36 +318,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
         dialog = crate::app::components::system_settings_security::view_overlays(app, dialog);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    if active_tab == SystemTab::Auth || (active_tab == SystemTab::Apps && app.apps_catalog.third_party_page == desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization) {
-        dialog = super::system_settings_auth::overlay(desktop_i18n::I18n::new(app.general_settings.desktop_locale), &app.agent_apps_auth, dialog);
-    }
-
-    if app.navigation_panels.system_settings_tab == SystemTab::Apps {
-        dialog = super::system_settings_apps::view_overlays(
-            app,
-            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-            &app.appearance.app_theme,
-            dialog,
-        );
-        let provider_help = super::app_providers::list::Help::new(
-            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-            &app.appearance.app_theme,
-        );
-        #[cfg(not(target_arch = "wasm32"))]
-        let provider_help = provider_help.with_usage(app);
-        dialog = super::app_providers::list::overlay(i18n, &app.app_providers, provider_help, dialog);
-        if crate::app::message::agent_apps_diagnostics::model::can_show(app) {
-            dialog = super::agent_apps_diagnostics::model_panel::overlay(i18n,
-                &app.apps_catalog.model_diagnostics,
-                dialog,
-            );
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            dialog = super::apps_usage_settings::overlay(app, dialog);
-        }
-    }
     if app.navigation_panels.system_settings_tab == SystemTab::Gateway {
         dialog = crate::app::components::system_settings_gateway::view_overlays(app, dialog);
     }

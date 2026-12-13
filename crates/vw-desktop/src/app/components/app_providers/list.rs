@@ -45,7 +45,7 @@ fn supplements<'a>(
         Vec::new();
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(app) = help.usage_app {
-        let usage_scope = super::super::apps_usage_cards::current_scope(app, false);
+        let usage_scope = super::super::apps_usage_cards::current_scope(app);
         if let Some(snapshot) = &state.snapshot {
             for entry in &snapshot.catalog.rows {
                 let id = &entry.provider.id;
@@ -148,16 +148,11 @@ pub(crate) fn overlay<'a>(
         );
     }
     if let Some(form) = &state.form {
-        #[cfg(not(target_arch = "wasm32"))]
-        let binding =
-            crate::app::message::agent_apps_auth::binding::entry(form, scope.app, state.generation);
-        #[cfg(target_arch = "wasm32")]
-        let binding = None;
         let current = state.snapshot.as_ref().is_some_and(|snapshot| {
             matches!(&snapshot.catalog.in_use,
                 vw_api_app_provider_edit::catalog::ProviderSelection::Selected { id } if *id == form.id)
         });
-        return super::edit::overlay_with_binding(form, help, base, binding, current);
+        return super::edit::overlay(form, help, base, current);
     }
     if let Some(form) = &state.editor {
         let card = desktop_provider_apps::components::list::editor_card(i18n,

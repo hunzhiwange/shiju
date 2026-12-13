@@ -161,8 +161,6 @@ pub mod mcp_app_panel;
 pub(crate) mod system_settings_apps;
 pub(crate) mod third_party_resources;
 pub(crate) mod third_party_settings;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod system_settings_auth;
 
 #[path = "agent_apps/aggregation_omp.rs"]
 pub(crate) mod aggregation_omp;

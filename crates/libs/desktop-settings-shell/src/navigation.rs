@@ -167,8 +167,6 @@ fn tab_icon(tab: SystemTab) -> Icon {
         SystemTab::Apps => Icon::Grid1x2,
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::ComputerControl => Icon::Sliders,
-        #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => Icon::ShieldLock,
         SystemTab::TaskWorkflow => Icon::GitBranch,
         SystemTab::TaskLabels => Icon::Capsule,
         SystemTab::TaskReleases => Icon::Box,

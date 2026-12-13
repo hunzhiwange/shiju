@@ -4,7 +4,19 @@ pub mod apps_usage_cards;
 pub mod apps_usage_details;
 pub mod apps_usage_script;
 pub mod refresh;
-pub type Identity = desktop_settings_account::types::Scope;
+use gateway_endpoint::GatewayEndpoint;
+use vw_api_transport::id::TenantScope;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub gateway: String,
+    pub tenant: TenantScope,
+}
+
+impl From<&GatewayEndpoint> for Identity {
+    fn from(endpoint: &GatewayEndpoint) -> Self {
+        Self { gateway: endpoint.base_url(), tenant: endpoint.tenant_scope().clone() }
+    }
+}
 #[cfg(test)]
 mod apps_usage_details_tests;
 

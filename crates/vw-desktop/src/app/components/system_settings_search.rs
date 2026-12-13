@@ -67,12 +67,8 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     extend_tabs!(system_settings_network::NETWORK_TABS, "网络配置", Network);
     extend_tabs!(system_settings_mcp::MCP_TABS, "智能体 / MCP", AgentMcp);
     for &(page, label) in desktop_ui_controls::settings_navigation::ThirdPartyPage::ALL {
-        use desktop_ui_controls::settings_navigation::ThirdPartyPage;
-        if matches!(page, ThirdPartyPage::Mcp | ThirdPartyPage::Skills) {
-            continue;
-        }
         entries.push(SystemSettingsSearchEntry::new(
-            label, Some("第三方智能体"), &["cc-switch", "third-party agents"],
+            label, Some("第三方智能体"), &["third-party agents"],
             SystemSettingsSearchTarget::ThirdParty(page),
         ));
     }

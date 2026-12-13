@@ -1,7 +1,7 @@
-use chrono::{DateTime, Local};
+use chrono::Local;
 use iced::{
-    Alignment, Element, Length,
-    widget::{button, column, container, row, text, tooltip},
+    Alignment, Element,
+    widget::{button, column, row, text},
 };
 use vw_api_types::{
     agent_apps::AppId,
@@ -10,21 +10,12 @@ use vw_api_types::{
         UsageSnapshotResponse, UsageSource,
     },
 };
-use vw_api_app_auth::AuthService;
 
 use super::{Cards, Event, Failure, Scope, Target};
 #[derive(Clone)]
 pub enum Message { Event(Event), OpenSettings(AppId, String), OpenUrl(String) }
 use crate::apps_usage_details;
-use desktop_assets::assets::Icon;
-use desktop_ui_controls::{
-    icons::icon_svg,
-    system_settings_common::{
-        icons::icon_btn_svg_style, rounded_action_btn_style, settings_icon_tile_style,
-        settings_muted_text_style,
-    },
-    tooltip::tooltip_dark_style,
-};
+use desktop_ui_controls::system_settings_common::{rounded_action_btn_style, settings_muted_text_style};
 
 pub fn provider_view<'a>(i18n: desktop_i18n::I18n,
     scope: Option<&Scope>,
@@ -35,141 +26,41 @@ pub fn provider_view<'a>(i18n: desktop_i18n::I18n,
     view(i18n, scope, cards, Target::Provider(app_id, id.into()))
 }
 
-pub fn account_view<'a>(i18n: desktop_i18n::I18n,
-    scope: Option<&Scope>,
-    cards: &'a Cards,
-    service: AuthService,
-    id: &str,
-) -> Element<'a, Message> {
-    view(i18n, scope, cards, Target::Account(service, id.into()))
-}
-
 fn view<'a>(i18n: desktop_i18n::I18n, scope: Option<&Scope>, cards: &'a Cards, target: Target) -> Element<'a, Message> {
     let entry =
         cards.entries.get(&target).filter(|_| scope.is_some() && cards.scope.as_ref() == scope);
-    let codex = target.is_codex_account();
     let busy = entry.is_some_and(|entry| entry.pending.is_some());
     let request = |label: &'static str, event, enabled: bool| {
         let label = text(label).size(13);
-        let content = if codex {
-            row![icon_svg(Icon::ArrowClockwise, 13.0).style(icon_btn_svg_style), label]
-                .align_y(Alignment::Center)
-                .spacing(6)
-                .into()
-        } else {
-            Element::from(label)
-        };
-        button(content)
+        button(label)
             .padding([6, 10])
             .style(rounded_action_btn_style)
             .on_press_maybe(enabled.then_some(Message::Event(event)))
     };
-    let label = if codex && entry.is_some_and(|entry| entry.result.is_some()) {
-        i18n.__("刷新额度")
-    } else {
-        i18n.__("读取额度")
-    };
-    let mut header = row![
+    let Target::Provider(app, id) = &target;
+    let header = row![
         text(i18n.__("额度")).size(13),
-        request(label, Event::Read(target.clone()), scope.is_some() && !busy),
+        request(i18n.__("读取额度"), Event::Read(target.clone()), scope.is_some() && !busy),
+        request(i18n.__("刷新额度"), Event::Refresh(target.clone(), id.clone()), !busy),
+        button(text(i18n.__("查询设置")).size(13))
+            .padding([6, 10])
+            .style(rounded_action_btn_style)
+            .on_press_maybe(scope.is_some().then(|| Message::OpenSettings(*app, id.clone()))),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    if let Target::Provider(_, id) = &target {
-        header =
-            header.push(request(i18n.__("刷新额度"), Event::Refresh(target.clone(), id.clone()), !busy));
-    }
-    if let Target::Provider(app, id) = &target {
-        header = header.push(
-            button(text(i18n.__("查询设置")).size(13))
-                .padding([6, 10])
-                .style(rounded_action_btn_style)
-                .on_press_maybe(scope.is_some().then(|| {
-                    Message::OpenSettings(*app, id.clone())
-                })),
-        );
-    }
     let now = Local::now();
-    if codex
-        && let Some(Ok(entries)) = entry.and_then(|entry| entry.result.as_ref())
-        && let Some(snapshot) = entries
-            .first()
-            .and_then(|entry| entry.snapshot.as_ref().ok())
-            .and_then(|response| response.snapshot.as_ref())
-    {
-        if let Some(queried_at) =
-            snapshot.result.queried_at.and_then(|at| DateTime::from_timestamp_millis(at.0))
-        {
-            let local = queried_at.with_timezone(&now.timezone());
-            let stamp = local.format("%F %T %:z").to_string();
-            let age = now.signed_duration_since(local);
-            let label = match age.num_minutes() {
-                ..0 => stamp.clone(),
-                0 => i18n.__("刚刚").into(),
-                minutes @ 1..60 => desktop_i18n::chat::relative_time(i18n, (1, minutes as u64)),
-                60..1440 => desktop_i18n::chat::relative_time(i18n, (2, age.num_hours() as u64)),
-                1440..10080 => desktop_i18n::chat::relative_time(i18n, (3, age.num_days() as u64)),
-                _ => stamp.clone(),
-            };
-            let label = i18n.format("查询于 %s", &[label.into()]).expect("valid display template");
-            header = header.push(
-                tooltip(line(label), text(stamp).size(13), tooltip::Position::Top)
-                    .gap(6)
-                    .style(tooltip_dark_style),
-            );
-        }
-        if snapshot.stale
-            && matches!(
-                &snapshot.result.outcome,
-                UsageQueryOutcome::Success { data: UsageQueryData::OfficialSubscription(_) },
-            )
-        {
-            header = header.push(line(i18n.__("刷新失败，已有数据可能不是最新状态")));
-        }
-    }
-    let header: Element<'_, Message> = if codex { header.wrap().into() } else { header.into() };
-    let mut body = column![header].spacing(if codex { 9 } else { 5 });
-    if entry.is_some_and(|entry| entry.pending.is_some()) {
-        let refreshing = if codex {
-            entry.is_some_and(|entry| entry.result.is_some())
-        } else {
-            entry.is_some_and(|entry| entry.refreshing.is_some())
-        };
+    let mut body = column![header].spacing(5);
+    if busy {
+        let refreshing = entry.is_some_and(|entry| entry.refreshing.is_some());
         body = body.push(line(if refreshing { i18n.__("正在刷新额度…") } else { i18n.__("正在读取额度…") }));
     }
     match entry.and_then(|entry| entry.result.as_ref().map(|result| (entry, result))) {
         Some((_, Err(error))) => body = body.push(line(i18n.__(error.label()))),
-        Some((_, Ok(entries))) if entries.is_empty() => {
-            body = body.push(line(i18n.__("此账号暂无绑定供应商")))
-        }
         Some((card, Ok(entries))) => {
             for entry in entries {
-                if !codex && matches!(target, Target::Account(..)) {
-                    body = body.push(
-                        row![
-                            text(entry.provider()).size(13),
-                            request(
-                                i18n.__("刷新额度"),
-                                Event::Refresh(target.clone(), entry.provider().to_owned()),
-                                !busy
-                            ),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    );
-                }
                 if let Some(error) = entry.refresh_failure {
                     body = body.push(line(i18n.__(error.label())));
-                }
-                if codex
-                    && let Ok(response) = &entry.snapshot
-                    && let Some(snapshot) = &response.snapshot
-                    && let UsageQueryOutcome::Success {
-                        data: UsageQueryData::OfficialSubscription(subscription),
-                    } = &snapshot.result.outcome
-                {
-                    body = body.push(apps_usage_details::account_subscription(i18n, subscription, &now));
-                    continue;
                 }
                 for value in summary(i18n, &entry.snapshot) {
                     body = body.push(line(value));
@@ -195,11 +86,7 @@ fn view<'a>(i18n: desktop_i18n::I18n, scope: Option<&Scope>, cards: &'a Cards, t
         }
         None => {}
     }
-    if codex {
-        container(body).padding([9, 12]).width(Length::Fill).style(settings_icon_tile_style).into()
-    } else {
-        body.into()
-    }
+    body.into()
 }
 
 fn line<'a>(value: impl iced::widget::text::IntoFragment<'a>) -> Element<'a, Message> {

@@ -273,15 +273,6 @@ impl App {
                 message::voice::cancel(self);
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if matches!(
-            message,
-            Message::Settings(message::SettingsMessage::AgentAppsAuth(
-                message::agent_apps_auth::Event::LoginTick
-            ))
-        ) {
-            return Task::none();
-        }
         let project_management_was_visible = self.navigation_tabs.screen == Screen::Projects;
         let usage_was_visible = crate::app::views::usage::center::is_visible(self);
         let refresh_pins = self.prepare_session_ui_projection(&message);
@@ -624,17 +615,6 @@ impl App {
             );
         }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        if !message::agent_apps_auth::is_visible(self) {
-            self.agent_apps_auth.login = None;
-            self.agent_apps_auth.binding = None;
-            if self.agent_apps_auth.account_action.as_ref().is_some_and(|action| {
-                !matches!(action.phase, crate::app::state::agent_apps_auth::ActionPhase::Saving)
-            }) {
-                self.agent_apps_auth.account_action = None;
-            }
-            self.agent_apps_auth.focused_service = None;
-        }
         message::agent_apps_diagnostics::model::invalidate(self);
         #[cfg(not(target_arch = "wasm32"))]
         message::voice::invalidate(self);

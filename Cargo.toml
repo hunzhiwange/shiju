@@ -34,7 +34,6 @@ members = [
   "crates/libs/desktop-apps-ui",
   "crates/libs/desktop-usage",
   "crates/libs/desktop-session",
-  "crates/libs/desktop-settings-account",
   "crates/libs/desktop-settings-voice",
   "crates/libs/desktop-settings-sessions",
   "crates/libs/desktop-settings-apps",

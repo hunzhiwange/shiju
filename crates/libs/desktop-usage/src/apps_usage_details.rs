@@ -1,18 +1,17 @@
 use chrono::{DateTime, TimeZone, Utc};
-use iced::widget::{Column, Row, Text, button, column, progress_bar, row, text, tooltip};
-use iced::{Alignment, Element, Font, Length, font};
+use iced::widget::{Column, button, column, text};
+use iced::Element;
 use vw_api_apps_usage::apps_usage::{
     UsageNumber, UsageQueryData, UsageQueryOutcome, UsageQuotaWindow, UsageScriptPackage,
     UsageSnapshot, UsageSource, UsageSubscription, UsageWallet,
     presentation::{
         credits::{CreditsUsdEstimate, credits_line, reset_credits_line},
-        tiers::{QuotaDisplay, QuotaTone, tier_lines},
+        tiers::{QuotaDisplay, tier_lines},
     },
     recharge_detail_url,
 };
 
 use desktop_ui_controls::system_settings_common::{rounded_action_btn_style, settings_muted_text_style};
-use desktop_ui_controls::tooltip::tooltip_dark_style;
 #[derive(Clone, Debug)]
 pub enum Message { Toggle, OpenUrl(String) }
 
@@ -71,167 +70,6 @@ pub fn view(i18n: desktop_i18n::I18n,
         };
     }
     body.into()
-}
-
-pub(super) fn account_subscription<M: 'static>(i18n: desktop_i18n::I18n,
-    subscription: &UsageSubscription,
-    now: &DateTime<impl TimeZone>,
-) -> Element<'static, M> {
-    let mut metrics = Vec::new();
-    if let Some(tier) = &subscription.rate_limit_tier {
-        metrics.push(account_metric(i18n.__("限额档位"), row![metric_value(tier.clone())]));
-    }
-    for tier in tier_lines(&subscription.windows, QuotaDisplay::Remaining) {
-        let window = tier.window;
-        let mut values = row![];
-        if let Some(percent) = tier.bar_percent() {
-            let style = match tier.tone {
-                Some(QuotaTone::Danger) => progress_bar::danger,
-                Some(QuotaTone::Warning) => progress_bar::warning,
-                _ => progress_bar::primary,
-            };
-            values = values
-                .push(progress_bar(0.0..=100.0, percent as f32).length(104).girth(4).style(style))
-                .push(metric_value(
-                    i18n.format("剩余 %s%%", &[format!("{percent:.0}").into()])
-                        .expect("valid display template"),
-                ));
-        }
-        let amounts = window_amounts(i18n, window);
-        if !amounts.is_empty() {
-            values = values.push(metric_value(amounts.join(" · ")));
-        } else if tier.bar_percent().is_none() {
-            values = values.push(metric_note(i18n.__("剩余额度未知")));
-        }
-        if let Some(at) = window_reset(window) {
-            let stamp = display_time(at, now);
-            let exact =
-                i18n.format("重置时间 %s", &[stamp.into()]).expect("valid display template");
-            values = match reset_countdown(i18n, at, now) {
-                Some(countdown) => values.push(
-                    tooltip(metric_note(countdown), metric_text(exact), tooltip::Position::Top)
-                        .gap(6)
-                        .style(tooltip_dark_style),
-                ),
-                None => values.push(metric_note(exact)),
-            };
-        }
-        metrics.push(account_metric(window_name(i18n, window), values));
-    }
-    if let Some(expiries) = &subscription.reset_credits {
-        let available = reset_credits_line(Some(expiries), now);
-        let count = available.as_ref().map_or(0, |credits| credits.count);
-        let mut values = row![metric_value(
-            i18n.format("剩余 %u 次", &[count.into()]).expect("valid display template")
-        )];
-        if let Some(credits) = available {
-            let multiple = credits.groups.len() > 1;
-            for group in credits.groups {
-                let expiry = group.expiry_day.map_or_else(
-                    || i18n.__("永不过期").into(),
-                    |day| {
-                        i18n.format("%s 到期", &[day.to_string().into()])
-                            .expect("valid display template")
-                    },
-                );
-                let detail = if multiple {
-                    i18n.format("%s · %u 次", &[expiry.into(), group.count.into()])
-                        .expect("valid display template")
-                } else {
-                    expiry
-                };
-                values = values.push(if group.tone == QuotaTone::Warning {
-                    metric_value(detail)
-                } else {
-                    metric_note(detail)
-                });
-            }
-        }
-        metrics.push(account_metric(i18n.__("额度重置"), values));
-    }
-    if let Some(credits) = credits_line(subscription.credits_balance) {
-        let estimate = i18n
-            .format("估算 %s", &[credits_estimate(credits.usd_estimate).into()])
-            .expect("valid display template");
-        metrics.push(account_metric(
-            "Credits",
-            row![metric_value(credit_balance(f64::from(credits.balance))), metric_note(estimate)],
-        ));
-    }
-    if let Some(extra) = extra_usage(i18n, subscription) {
-        metrics.push(metric_note(extra).into());
-    }
-    if metrics.is_empty() {
-        metrics.push(metric_note(i18n.__("暂无额度明细")).into());
-    }
-    column(metrics).spacing(7).width(Length::Fill).into()
-}
-
-fn account_metric<M: 'static>(
-    label: impl Into<String>,
-    values: Row<'static, M>,
-) -> Element<'static, M> {
-    row![
-        metric_note(label).width(104),
-        values
-            .width(Length::Fill)
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .wrap()
-            .vertical_spacing(4),
-    ]
-    .spacing(10)
-    .width(Length::Fill)
-    .into()
-}
-
-fn metric_text(value: impl Into<String>) -> Text<'static> {
-    text(value.into())
-        .size(13)
-        .font(Font::with_name(desktop_assets::fonts::ui_font_name()))
-        .wrapping(text::Wrapping::WordOrGlyph)
-}
-
-fn metric_note(value: impl Into<String>) -> Text<'static> {
-    metric_text(value).style(settings_muted_text_style)
-}
-
-fn metric_value(value: String) -> Text<'static> {
-    metric_text(value).font(Font {
-        weight: font::Weight::Bold,
-        ..Font::with_name(desktop_assets::fonts::ui_font_name())
-    })
-}
-
-fn credit_balance(balance: f64) -> String {
-    let mut value = format!("{balance:.2}");
-    let whole_digits = value.len() - 3;
-    for position in (1..whole_digits).rev().skip(2).step_by(3) {
-        value.insert(position, ',');
-    }
-    value
-}
-
-fn reset_countdown(
-    i18n: desktop_i18n::I18n,
-    at: DateTime<Utc>,
-    now: &DateTime<impl TimeZone>,
-) -> Option<String> {
-    let remaining = at.signed_duration_since(now);
-    if remaining <= chrono::TimeDelta::zero() {
-        return None;
-    }
-    let hours = remaining.num_hours() as u64;
-    let minutes = remaining.num_minutes() as u64;
-    let label = match (hours, minutes) {
-        (24.., _) => {
-            i18n.format("%u 天 %u 小时后重置", &[(hours / 24).into(), (hours % 24).into()])
-        }
-        (1.., _) => i18n.format("%u 小时后重置", &[hours.into()]),
-        (_, 1..) => i18n.format("%u 分钟后重置", &[minutes.into()]),
-        _ => return Some(i18n.__("即将重置").into()),
-    };
-    Some(label.expect("valid display template"))
 }
 
 fn subscription_rows<M: 'static>(i18n: desktop_i18n::I18n,

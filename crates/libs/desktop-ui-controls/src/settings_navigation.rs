@@ -5,8 +5,6 @@ pub enum SystemTab {
     #[cfg(not(target_arch = "wasm32"))]
     Voice,
     Apps,
-    #[cfg(not(target_arch = "wasm32"))]
-    Auth,
     General,
     Themes,
     Editor,
@@ -40,8 +38,6 @@ impl SystemTab {
             #[cfg(not(target_arch = "wasm32"))]
             SystemTab::ComputerControl => "电脑操控",
             SystemTab::Apps => "第三方智能体",
-            #[cfg(not(target_arch = "wasm32"))]
-            SystemTab::Auth => "授权中心",
             SystemTab::General => "常规设置",
             SystemTab::Themes => "主题",
             SystemTab::Editor => "编辑器",
@@ -93,9 +89,7 @@ pub fn system_tab_keywords(tab: SystemTab) -> &'static [&'static str] {
     match tab {
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::Voice => &["voice", "microphone", "dictation", "语音", "听写", "音色"],
-        SystemTab::Apps => &["apps", "应用", "安装", "catalog", "第三方智能体", "third-party agents", "cc-switch"],
-        #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => &["auth", "accounts", "账号", "授权", "凭据", "第三方智能体", "third-party agents", "cc-switch"],
+        SystemTab::Apps => &["apps", "应用", "ACP", "原生 CLI", "第三方智能体", "third-party agents"],
         SystemTab::General => &["general", "app", "basic", "基础", "themes", "主题"],
         SystemTab::Themes => {
             &["themes", "gallery", "palette", "custom", "builtin", "画廊", "配色", "色板"]
@@ -202,15 +196,14 @@ impl AgentManagementPage {
 pub enum ThirdPartyPage {
     #[default]
     Agents,
-    Mcp,
+    #[cfg(target_arch = "wasm32")]
     Skills,
     Sessions,
-    Authorization,
 }
 
 impl ThirdPartyPage {
     pub const ALL: &'static [(Self, &'static str)] = &[
-        (Self::Agents, "智能体管理"), (Self::Mcp, "MCP"), (Self::Skills, "技能"),
-        (Self::Sessions, "会话"), (Self::Authorization, "授权中心"),
+        (Self::Agents, "第三方 ACP"),
+        (Self::Sessions, "会话"),
     ];
 }

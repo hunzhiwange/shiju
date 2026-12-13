@@ -713,19 +713,6 @@ fn update_navigation(
         Some(domain::Effect::SystemSettingsVisibilityChanged(visible)) => {
             if !visible { crate::app::components::third_party_settings::invalidate(app); }
             app.workspace_state.project_tools_menu_path = None;
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                app.agent_apps_auth.form = None;
-                if visible
-                    && app.navigation_panels.system_settings_tab
-                        == desktop_settings_shell::SystemTab::Auth
-                {
-                    return crate::app::message::agent_apps_auth::update(
-                        app,
-                        crate::app::message::agent_apps_auth::Event::Refresh,
-                    );
-                }
-            }
             if visible {
                 let tab = app.navigation_panels.system_settings_tab;
                 if tab == crate::app::components::system_settings::SystemTab::Providers {

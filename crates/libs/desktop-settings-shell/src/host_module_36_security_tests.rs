@@ -48,6 +48,7 @@ impl appearance::AppearanceContext<Message> for Fixture {
                 launch_at_login_busy: false,
                 close_to_tray: false,
                 task_completion_notification: false,
+                shiju_cloud_saving: false,
                 notification_supported: false,
                 general_settings_tab: crate::GeneralSettingsTab::Interface,
             },

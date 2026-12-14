@@ -38,7 +38,7 @@ pub fn with_modal<'a>(app: Input<'a>, help: HelpRenderer) -> (Message, Element<'
         settings_close_button(close.clone()),
     );
     let label = match app.desktop_update.source {
-        Some(desktop_release::UpdateSource::Shiju) => Some(i18n.__("shiju（默认）")),
+        Some(desktop_release::UpdateSource::Shiju) => desktop_ui_controls::shiju_cloud_enabled().then(|| i18n.__("shiju（默认）")),
         Some(desktop_release::UpdateSource::Github) => Some("github.com"),
         None => None,
     };
@@ -46,7 +46,9 @@ pub fn with_modal<'a>(app: Input<'a>, help: HelpRenderer) -> (Message, Element<'
         if state.busy || app.desktop_update.busy || app.desktop_update.saving {
             text(label.unwrap_or(i18n.__("请选择来源"))).size(SETTINGS_CONTROL_TEXT_SIZE).into()
         } else {
-            settings_select([i18n.__("shiju（默认）"), "github.com"], label, |label| {
+            let sources = desktop_ui_controls::shiju_cloud_enabled().then(|| i18n.__("shiju（默认）"))
+                .into_iter().chain(["github.com"]);
+            settings_select(sources, label, |label| {
                 Message::View(ViewMessage::AppUpdateSourceSelected(if label == "github.com" {
                     desktop_release::UpdateSource::Github
                 } else {

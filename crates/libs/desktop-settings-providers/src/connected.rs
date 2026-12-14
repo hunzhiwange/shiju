@@ -180,7 +180,8 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
             "查看当前已连接的提供商并管理账号。",
         )));
 
-    let connected = s.providers.iter().filter(|provider| provider.connected).collect::<Vec<_>>();
+    let connected = s.providers.iter().filter(|provider| provider.connected
+        && crate::provider_state::provider_visible(&provider.id)).collect::<Vec<_>>();
     if connected.is_empty() {
         root = root.push(settings_panel(
             text(connection_text(style.locale, "暂无已连接的提供商。"))
@@ -317,12 +318,13 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
             .style(primary_action_btn_style),
         );
     }
-    let mut popular_panel = column![provider_item_row(
+    let mut has_popular = desktop_ui_controls::shiju_cloud_enabled();
+    let mut popular_panel = column![].extend(has_popular.then(|| provider_item_row(
         SHIJU_OFFICIAL_PROVIDER_ID,
         official.display,
         connection_text(style.locale, "识矩官方模型服务，连接后可自动发现可用模型。"),
         official_controls.wrap().align_x(Horizontal::Right),
-    )];
+    )));
 
     for (original_index, pat) in s
         .popular_patterns
@@ -371,7 +373,11 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
             .map(|pid| format!("{} ID: {}", connection_text(style.locale, "提供商"), pid))
             .unwrap_or_else(|| owned_text(style.locale, "匹配模式：%s", std::slice::from_ref(pat)));
 
-        popular_panel = popular_panel.push(settings_divider()).push(provider_item_row(
+        if has_popular {
+            popular_panel = popular_panel.push(settings_divider());
+        }
+        has_popular = true;
+        popular_panel = popular_panel.push(provider_item_row(
             logo_id,
             display,
             description,
@@ -400,7 +406,9 @@ pub fn view<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: View
         .align_y(Alignment::Center),
     );
 
-    root = root.push(settings_group_card(popular_panel));
+    if has_popular {
+        root = root.push(settings_group_card(popular_panel));
+    }
     root = root.push(popular_action);
 
     root = root.push(style.group_heading(connection_text(style.locale, "自定义提供商"), connection_text(style.locale, "按 base URL 接入 OpenAI 兼容 provider。")));

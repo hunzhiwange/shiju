@@ -364,6 +364,9 @@ fn catalog_rows<'a, M: Clone + 'a>(
     let mut rows = column![].spacing(8);
     let mut any_models = false;
     for provider in catalog.providers {
+        if !desktop_settings_providers::provider_state::provider_visible(&provider.id) {
+            continue;
+        }
         if provider.catalog_unavailable() {
             if model_matches_query(&query, &provider.id, &provider.name, "", "") {
                 any_models = true;

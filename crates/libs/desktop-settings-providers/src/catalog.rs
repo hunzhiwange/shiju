@@ -42,6 +42,9 @@ pub(super) fn visible_catalog_providers(
 ) -> Vec<CatalogProviderItem> {
     let mut providers = BTreeMap::<String, (String, usize)>::new();
     for item in catalog_items {
+        if !crate::provider_state::provider_visible(&item.provider_id) {
+            continue;
+        }
         providers
             .entry(item.provider_id.clone())
             .and_modify(|entry| entry.1 += 1)

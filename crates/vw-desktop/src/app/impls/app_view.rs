@@ -52,7 +52,7 @@ impl App {
             .as_ref()
             .and_then(|skin| skin.background_path.as_ref());
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::app::digital_employees::is_fullscreen(self) {
+        if desktop_ui_controls::shiju_cloud_enabled() && crate::app::digital_employees::is_fullscreen(self) {
             return desktop_navigation::view_layout::with_wallpaper(
                 crate::app::digital_employees::page_content(self),
                 wallpaper,
@@ -60,7 +60,7 @@ impl App {
         }
 
         #[cfg(not(target_arch = "wasm32"))]
-        let fullscreen_preview = crate::app::shiju_apps::preview::is_fullscreen(self);
+        let fullscreen_preview = desktop_ui_controls::shiju_cloud_enabled() && crate::app::shiju_apps::preview::is_fullscreen(self);
 
         let mut top = components::top_bar::view(self);
         let mut tab_bar = components::tab_bar::view(self);
@@ -85,6 +85,7 @@ impl App {
 
         let resource_tab = crate::app::message::view::panel::tabs::active_work_resource_tab(self);
         let content: Element<'_, Message> = match self.navigation_tabs.screen {
+            screen if !screen.visible() => views::home::view(self),
             Screen::Home => views::home::view(self),
             Screen::Project => match resource_tab {
                 Some(id) => crate::app::resource_tabs::view(self, id),
@@ -339,11 +340,15 @@ impl App {
         let root_content = views::task_board::modals::with_quick_actions(self, root_content);
         let root_content = app_view_modals::with_project_edit(self, root_content);
         let root_content = app_view_modals::with_git_diff_overlays(self, root_content);
-        let root_content = app_view_modals::with_account_details(self, root_content);
+        let root_content = if desktop_ui_controls::shiju_cloud_enabled() {
+            app_view_modals::with_account_details(self, root_content)
+        } else { root_content };
         let root_content = app_view_modals::with_chat_reset_dialog(self, root_content);
         let root_content = app_view_modals::with_chat_fork_dialog(self, root_content);
         #[cfg(not(target_arch = "wasm32"))]
-        let root_content = crate::app::digital_employees::chat_picker::with_modal(self, root_content);
+        let root_content = if desktop_ui_controls::shiju_cloud_enabled() {
+            crate::app::digital_employees::chat_picker::with_modal(self, root_content)
+        } else { root_content };
         let root_content = app_view_modals::with_recent_project_remove_confirm(self, root_content);
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = crate::app::workbench_projects::with_remove_confirmation(self, root_content);

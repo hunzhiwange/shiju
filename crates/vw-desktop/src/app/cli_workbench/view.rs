@@ -782,7 +782,8 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
             label: format!("SSH · {}", connection.fields.name),
         }));
     }
-    choices.extend(state.agents.iter().map(|agent| LaunchChoice {
+    choices.extend(state.agents.iter()
+        .filter(|agent| desktop_ui_controls::shiju_cloud_enabled() || agent.key != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE).map(|agent| LaunchChoice {
         target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
         label: agent.label().into(),
     }));
@@ -1197,7 +1198,6 @@ fn session_content<'a>(
     use desktop_chat_view::panel::{CONVERSATION_GUTTER, conversation_reading_column};
     use desktop_workspace::views::project::layout::chat::conversation_layout;
 
-    let summary = column![
     let model_info = super::composer::client_model(ui.i18n, tab).map(|(model, effort)| {
         let name = desktop_chat_input::input_panel::model_popover::model_toggle_label(
             &app.model_settings.providers, model,
@@ -1205,6 +1205,7 @@ fn session_content<'a>(
         let level = ui.label("推理强度：%s").replace("%s", effort);
         text(format!("{name} · {level}")).size(12).style(settings_muted_text_style)
     });
+    let summary = column![
         row![
             SingleLineLabel::new(agent_title(state, tab), 15.0)
                 .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })

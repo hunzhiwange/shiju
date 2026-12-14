@@ -1,5 +1,7 @@
 #[derive(Debug, Clone)]
 pub enum GeneralSettingsMessage {
+    ShijuCloudToggled(bool),
+    ShijuCloudSaved(bool, Result<(), String>),
     LocaleSelected(config_ui::DesktopLocale),
     LocaleSaved(config_ui::DesktopLocale, Result<(), String>),
     TabSelected(desktop_ui_controls::settings_navigation::GeneralSettingsTab),

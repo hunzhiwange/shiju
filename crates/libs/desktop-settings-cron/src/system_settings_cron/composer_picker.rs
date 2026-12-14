@@ -183,7 +183,7 @@ fn reference_panel<'a>(
     let list = match reference {
         Reference::Agent => {
             let choices = app.agents.iter().filter_map(|agent| {
-                if cfg!(target_arch = "wasm32") && agent.requires_employee_target {
+                if (cfg!(target_arch = "wasm32") || !desktop_ui_controls::shiju_cloud_enabled()) && agent.requires_employee_target {
                     return None;
                 }
                 let label = i18n.__(&agent.label).to_owned();

@@ -63,8 +63,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .on_press(Message::Settings(crate::app::message::SettingsMessage::GatewayClient(
             desktop_settings_network::messages::GatewayClientMessage::OpenManager,
         )));
+    let content = if desktop_ui_controls::shiju_cloud_enabled() { column![identity, actions] } else { column![] };
     scrollable(
-        container(column![identity, actions, gateways].spacing(16).width(Length::Fill))
+        container(content.push(gateways).spacing(16).width(Length::Fill))
             .padding([8, 7])
             .width(Length::Fill),
     )

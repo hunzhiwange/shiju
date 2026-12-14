@@ -395,7 +395,7 @@ pub fn open_project_badge_button<'a>(i18n: desktop_i18n::I18n) -> Element<'a, Me
 pub fn expert_hub_badge_button<'a>(i18n: desktop_i18n::I18n, selected: bool) -> Element<'a, Message> {
     navigation_badge_button(
         i18n.__("技"),
-        i18n.__("专家 · 技能 · 连接器"),
+        i18n.__(if desktop_ui_controls::shiju_cloud_enabled() { "专家 · 技能 · 连接器" } else { "专家 · 技能" }),
         Message::ExpertHub,
         selected,
     )
@@ -583,6 +583,11 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     #[cfg(not(target_arch = "wasm32"))]
     for action in PROJECT_LIST_ACTIONS {
+        if !desktop_ui_controls::shiju_cloud_enabled() && matches!(action,
+            ProjectListAction::ShijuSkills | ProjectListAction::ShijuApps | ProjectListAction::DigitalEmployees
+        ) {
+            continue;
+        }
         let selected = app.selected_action == Some(action);
         projects_col = projects_col.push(match action {
             ProjectListAction::OpenProject => open_project_badge_button(i18n),

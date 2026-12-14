@@ -24,6 +24,13 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
             tab_icons.push((tab.id.as_str(), icon));
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if !desktop_ui_controls::shiju_cloud_enabled() {
+        open_tabs.to_mut().retain(|tab| tab.screen.visible());
+        for tab in open_tabs.to_mut().iter_mut().filter(|tab| tab.screen == crate::app::Screen::ExpertHub) {
+            tab.title = desktop_i18n::I18n::new(app.general_settings.desktop_locale).__("专家 · 技能").into();
+        }
+    }
     desktop_navigation::components::tab_bar::view(&desktop_navigation::components::tab_bar::State {
         open_tabs: &open_tabs,
         aliases: &app.main_tabs.aliases,

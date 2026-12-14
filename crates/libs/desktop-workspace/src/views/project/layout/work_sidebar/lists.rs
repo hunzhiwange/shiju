@@ -177,8 +177,8 @@ pub(super) fn navigation_section(app: &ViewInput<'_>) -> Element<'static, Messag
         .push(project_navigation_control(app));
 
     #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation
-        .push(navigation_button(
+    let navigation = if desktop_ui_controls::shiju_cloud_enabled() {
+        navigation.push(navigation_button(
             desktop_i18n::I18n::new(app.desktop_locale),
             "数字员工",
             Icon::Person,
@@ -194,7 +194,11 @@ pub(super) fn navigation_section(app: &ViewInput<'_>) -> Element<'static, Messag
             desktop_i18n::I18n::new(app.desktop_locale),
             app.navigation_page == Some(NavigationPage::ShijuSkills),
         ))
-        .push(expert_hub_button(
+    } else {
+        navigation
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let navigation = navigation.push(expert_hub_button(
             desktop_i18n::I18n::new(app.desktop_locale),
             app.navigation_page == Some(NavigationPage::ExpertHub),
         ));
@@ -208,14 +212,14 @@ pub(super) fn navigation_section(app: &ViewInput<'_>) -> Element<'static, Messag
         app.navigation_page == Some(NavigationPage::Cron),
     ));
     #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation.push(navigation_button(
+    let navigation = navigation.extend(desktop_ui_controls::shiju_cloud_enabled().then(|| navigation_button(
         desktop_i18n::I18n::new(app.desktop_locale),
         specs[7].0,
         specs[7].1,
         expert_hub_message(ExpertHubSection::Knowledge),
         specs[7].2,
         app.navigation_page == Some(NavigationPage::Knowledge),
-    ));
+    )));
     navigation.push(more_control(app)).into()
 }
 

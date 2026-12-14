@@ -46,6 +46,28 @@ fn timezone_selection_updates_immediately_and_persists_last_choice() {
 }
 
 #[test]
+fn cloud_save_failure_keeps_visibility_and_unlocks_control() {
+    let mut app = App::new().0;
+    let before = desktop_ui_controls::shiju_cloud_enabled();
+    let _ = update(
+        &mut app,
+        SettingsMessage::General(GeneralSettingsMessage::ShijuCloudToggled(!before)),
+    );
+    assert!(app.general_settings.shiju_cloud_saving);
+    assert_eq!(desktop_ui_controls::shiju_cloud_enabled(), before);
+    let _ = update(
+        &mut app,
+        SettingsMessage::General(GeneralSettingsMessage::ShijuCloudSaved(
+            !before,
+            Err("save failed".into()),
+        )),
+    );
+    assert!(!app.general_settings.shiju_cloud_saving);
+    assert_eq!(desktop_ui_controls::shiju_cloud_enabled(), before);
+    assert!(app.toast_state.active_toast.is_some());
+}
+
+#[test]
 fn desktop_language_selection_survives_reload() {
     use config_ui::{AppSystemSettingsConfig, DesktopLocale};
     let mut app = App::new().0;

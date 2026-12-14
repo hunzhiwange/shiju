@@ -21,6 +21,12 @@ pub const CLOSE_TO_TRAY: GeneralSettingField = GeneralSettingField {
     id: "general-settings-close-to-tray",
     keywords: &["后台运行", "tray"],
 };
+pub const SHIJU_CLOUD: GeneralSettingField = GeneralSettingField {
+    label: "启用识矩云服务",
+    tab: GeneralSettingsTab::Interface,
+    id: "general-settings-shiju-cloud",
+    keywords: &["shiju.cloud", "cloud", "云服务"],
+};
 pub const LANGUAGE: GeneralSettingField = GeneralSettingField {
     label: "语言",
     tab: GeneralSettingsTab::Interface,
@@ -116,6 +122,7 @@ pub const EDITOR_LSP: GeneralSettingField = GeneralSettingField {
 pub const ALL: &[&GeneralSettingField] = &[
     &LAUNCH_ON_LOGIN,
     &CLOSE_TO_TRAY,
+    &SHIJU_CLOUD,
     &LANGUAGE,
     &APP_THEME,
     &TASK_NOTIFICATION,

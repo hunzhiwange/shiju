@@ -41,10 +41,10 @@ pub(super) fn view(app: &ViewInput<'_>) -> Element<'static, Message> {
         app.navigation_page == Some(NavigationPage::Agents),
     ));
     #[cfg(not(target_arch = "wasm32"))]
-    let navigation = navigation.push(control(
+    let navigation = navigation.extend(desktop_ui_controls::shiju_cloud_enabled().then(|| control(
         i18n, "数字员工", Icon::Person, Some(Message::DigitalEmployees),
         app.navigation_page == Some(NavigationPage::DigitalEmployees),
-    ));
+    )));
     let controls = navigation
         .push(control(
             i18n,
@@ -149,20 +149,20 @@ fn more_menu_rows(i18n: I18n, width: Length) -> Column<'static, Message> {
     ];
     #[cfg(not(target_arch = "wasm32"))]
     let content = content
-        .push(more_menu_action(
+        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| more_menu_action(
             i18n,
             specs[3].0,
             specs[3].1,
             Message::ShijuApps(ShijuAppsMessage::Open),
             width,
-        ))
-        .push(more_menu_action(
+        )))
+        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| more_menu_action(
             i18n,
             specs[4].0,
             specs[4].1,
             Message::SkillHub(SkillHubMessage::OpenShijuSkills),
             width,
-        ))
+        )))
         .push(more_menu_action(
             i18n,
             specs[5].0,
@@ -170,13 +170,13 @@ fn more_menu_rows(i18n: I18n, width: Length) -> Column<'static, Message> {
             Message::SkillHub(SkillHubMessage::Open),
             width,
         ))
-        .push(more_menu_action(
+        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| more_menu_action(
             i18n,
             specs[7].0,
             specs[7].1,
             expert_hub_message(ExpertHubSection::Knowledge),
             width,
-        ));
+        )));
 
     content.push(more_menu_divider()).push(more_menu_items(i18n, width)).spacing(3).width(width)
 }

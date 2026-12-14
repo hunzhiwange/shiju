@@ -323,7 +323,9 @@ pub fn catalog_input<'a>(
     } else {
         state.profile_model_source
     };
-    let models = state.provider_models.iter().flat_map(|provider| {
+    let models = state.provider_models.iter()
+        .filter(|provider| desktop_settings_providers::provider_state::provider_visible(&provider.id))
+        .flat_map(|provider| {
         let connected = state.providers.iter().any(|p| p.id == provider.id && p.connected);
         provider
             .models

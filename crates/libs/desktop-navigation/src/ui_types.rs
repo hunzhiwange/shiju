@@ -73,6 +73,14 @@ pub enum Screen {
 }
 
 impl Screen {
+    pub fn visible(self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(self, Self::DigitalEmployees | Self::ShijuSkills | Self::ShijuApps) {
+            return desktop_ui_controls::shiju_cloud_enabled();
+        }
+        true
+    }
+
     pub fn shows_workspace_session_sidebar(self) -> bool {
         match self {
             Self::Cron | Self::Projects | Self::AgentManagement(_) => true,

@@ -226,7 +226,7 @@ pub(super) fn shortcut_menu_with_width<'a>(
 fn menu_items<'a>(app: QuickInput<'a>, indices: &[usize]) -> Element<'a, Message> {
     let mut items = column![].spacing(3).width(Length::Fill);
     #[cfg(not(target_arch = "wasm32"))]
-    if app.package_status.local_version.is_none() {
+    if desktop_ui_controls::shiju_cloud_enabled() && app.package_status.local_version.is_none() {
         items = items.push(
             button(
                 text(app.i18n.__("安装识矩原生技能"))
@@ -1197,7 +1197,9 @@ fn input_strip_control_order(
 ) -> Vec<InputStripControl> {
     let mut controls = Vec::with_capacity(5);
     #[cfg(not(target_arch = "wasm32"))]
-    controls.push(InputStripControl::Shiju);
+    if desktop_ui_controls::shiju_cloud_enabled() {
+        controls.push(InputStripControl::Shiju);
+    }
     if !app.quick_messages.is_empty() {
         controls.push(InputStripControl::GeneralActions);
     }
@@ -1244,7 +1246,7 @@ pub fn view(
             }
         };
     }
-    if let Some(open) = app.employee_commands {
+    if desktop_ui_controls::shiju_cloud_enabled() && let Some(open) = app.employee_commands {
         controls = controls.push(super::employee_commands::menu(app.i18n, open));
     }
     container(controls.wrap().vertical_spacing(5))

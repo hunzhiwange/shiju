@@ -84,21 +84,22 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
                     WorkbenchTaskSchedulerPage::Modes,
                 ))),
             ),
-            tile(
+        ]
+        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| tile(
                 "识矩剪辑",
                 Icon::Scissors,
                 ROSE_BADGE,
                 can_select_skill.then_some(Message::SelectVideoEditorSkill)
-            ),
-            tile(
+            )))
+        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| tile(
                 "应用开发",
                 Icon::Code,
                 TEAL_BADGE,
                 can_select_skill.then_some(Message::SelectAppDevelopmentSkill)
-            ),
-        ]
+            )))
         .spacing(ACTION_TILE_SPACING),
-        row![
+    ]
+    .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| row![
             tile(
                 "应用管理",
                 Icon::Grid1x2,
@@ -119,8 +120,7 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             ),
             Space::new().width(Length::Fill),
         ]
-        .spacing(ACTION_TILE_SPACING),
-    ]
+        .spacing(ACTION_TILE_SPACING).into()))
     .spacing(ACTION_TILE_SPACING)
     .width(Length::Fill);
 
@@ -263,6 +263,9 @@ pub fn model_list(i18n: I18n, picker: MediaModelPicker<'_>, show_back: bool) -> 
                     .deployment_id
                     .rsplit_once(':')
                     .map_or(model.deployment_id.as_str(), |(id, _)| id);
+                if !desktop_settings_providers::provider_state::provider_visible(provider) {
+                    continue;
+                }
                 let provider_name = if provider == "shiju" { i18n.__("识矩") } else { provider };
                 let subtitle = format!("{provider_name} · {}", model.model_id);
                 rows = rows.push(

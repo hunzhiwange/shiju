@@ -38,7 +38,7 @@ fn refresh_handoff_identities(app: &mut App) {
         presentation: Default::default(),
     };
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
-    let identities = app.agents_settings.entries.iter().filter(|entry| entry.enabled)
+    let identities = app.agents_settings.entries.iter().filter(|entry| entry.visible_in_ui() && entry.enabled)
         .map(|entry| domain::HandoffIdentity {
             id: entry.key.clone(),
             label: entry.label.clone(),

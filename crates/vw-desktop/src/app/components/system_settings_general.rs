@@ -15,6 +15,7 @@ fn inputs(app: &App) -> domain::View<'_, Shell> {
         chat_timezone: &app.general_settings.chat_timezone,
         launch_at_login: app.lifecycle.launch_at_login,
         launch_at_login_busy: app.lifecycle.launch_at_login_busy,
+        shiju_cloud_saving: app.general_settings.shiju_cloud_saving,
         close_to_tray: app.lifecycle.close_to_tray,
         task_completion_notification: app.general_settings.task_completion_notification,
         notification_supported: crate::app::desktop_notification::SUPPORTED,
@@ -52,6 +53,9 @@ fn map_message(action: domain::Action<Shell>) -> Message {
         )),
         A::LaunchAtLoginToggled(v) => Message::Settings(message::SettingsMessage::General(
             message::GeneralSettingsMessage::LaunchAtLoginToggled(v),
+        )),
+        A::ShijuCloudToggled(v) => Message::Settings(message::SettingsMessage::General(
+            message::GeneralSettingsMessage::ShijuCloudToggled(v),
         )),
         A::CloseToTrayToggled(v) => Message::Settings(message::SettingsMessage::General(
             message::GeneralSettingsMessage::CloseToTrayToggled(v),

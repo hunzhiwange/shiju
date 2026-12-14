@@ -24,6 +24,7 @@ pub fn entries<'a>(
     let query = query.trim().to_lowercase();
     let mut visible = entries
         .iter()
+        .filter(|entry| entry.visible_in_ui())
         .filter(|entry| match filter {
             CatalogFilter::All => true,
             CatalogFilter::Official => entry.builtin,

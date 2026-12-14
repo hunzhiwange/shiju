@@ -121,6 +121,9 @@ pub fn view(
     ]
     .spacing(10);
     for &(command, description) in commands {
+        if command == "shiju shiju-apps --help" && !desktop_ui_controls::shiju_cloud_enabled() {
+            continue;
+        }
         let copied = copied_hash == Some(hash_copy_text(command));
         content = content.push(
             row![

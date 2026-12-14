@@ -11,6 +11,32 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     };
 
     match message {
+        GeneralSettingsMessage::ShijuCloudToggled(enabled) => {
+            if app.general_settings.shiju_cloud_saving || enabled == desktop_ui_controls::shiju_cloud_enabled() {
+                return Task::none();
+            }
+            app.general_settings.shiju_cloud_saving = true;
+            #[cfg(not(target_arch = "wasm32"))]
+            app.note_startup_setting_edit("shiju_cloud_enabled");
+            return Task::perform(
+                domain::save_shiju_cloud(config_access(), enabled),
+                move |result| Message::Settings(SettingsMessage::General(
+                    GeneralSettingsMessage::ShijuCloudSaved(enabled, result),
+                )),
+            );
+        }
+        GeneralSettingsMessage::ShijuCloudSaved(enabled, result) => {
+            app.general_settings.shiju_cloud_saving = false;
+            if let Err(error) = result {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "保存识矩云服务设置失败：%s",
+                    vec![error.into()],
+                );
+            }
+            desktop_ui_controls::set_shiju_cloud_enabled(enabled);
+            return Task::none();
+        }
         GeneralSettingsMessage::LaunchAtLoginToggled(enabled) => {
             if !domain::begin_launch_at_login(
                 &mut app.lifecycle.launch_at_login_busy,

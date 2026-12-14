@@ -152,6 +152,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Shared(event) => return shared::update(app, event),
         Event::Workflows(event) => return workflows::update(app, event),
+        Event::Open if !Screen::DigitalEmployees.visible() => return Task::none(),
         Event::Open => {
             if !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == TAB_ID) {
                 app.navigation_tabs.open_tabs.push(AppTab {

@@ -51,6 +51,7 @@ fn agent_choices(
 
     agents
         .into_iter()
+        .filter(|agent| desktop_ui_controls::shiju_cloud_enabled() || agent.id != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE)
         .map(|agent| {
             let presentation = app
                 .agents_settings

@@ -4,6 +4,16 @@ use super::{
 };
 
 #[test]
+fn shiju_cloud_defaults_on_and_preserves_explicit_opt_out() {
+    let mut settings: AppSystemSettingsConfig = serde_json::from_str("{}").unwrap();
+    assert!(settings.shiju_cloud_enabled);
+    assert!(AppSystemSettingsConfig::default().shiju_cloud_enabled);
+    settings.shiju_cloud_enabled = false;
+    let saved = serde_json::to_value(settings).unwrap();
+    assert!(!serde_json::from_value::<AppSystemSettingsConfig>(saved).unwrap().shiju_cloud_enabled);
+}
+
+#[test]
 fn app_system_settings_default_matches_desktop_contract() {
     let settings = AppSystemSettingsConfig::default();
 

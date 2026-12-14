@@ -27,8 +27,12 @@ pub(super) fn status_bar(app: &App) -> Element<'_, Message> {
     let update = None;
 
     desktop_navigation::status_bar::view(
-        crate::app::components::account_status::view(app),
-        crate::app::components::account_status::monthly_quota(app),
+        if desktop_ui_controls::shiju_cloud_enabled() {
+            crate::app::components::account_status::view(app)
+        } else {
+            iced::widget::Space::new().into()
+        },
+        desktop_ui_controls::shiju_cloud_enabled().then(|| crate::app::components::account_status::monthly_quota(app)).flatten(),
         update,
         lsp_content,
         #[cfg(not(target_arch = "wasm32"))]

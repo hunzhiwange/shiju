@@ -174,8 +174,8 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
         .push(tasks);
 
     #[cfg(not(target_arch = "wasm32"))]
-    let apps = apps
-        .push(workspace_card(
+    let apps = if desktop_ui_controls::shiju_cloud_enabled() {
+        apps.push(workspace_card(
             shortcut_icon(Icon::Robot, iced::color!(0xc54b84), WORKSPACE_ICON_SIZE, 52.0),
             i18n.__("数字员工"),
             i18n.__("开始会话"),
@@ -196,7 +196,10 @@ fn render_shortcuts(i18n: I18n, app: &State<'_>) -> Element<'static, Message> {
             ]
             .spacing(10)
             .width(Length::Fill),
-        );
+        )
+    } else {
+        apps
+    };
 
     column![workspace, apps].spacing(8).width(Length::Fill).into()
 }

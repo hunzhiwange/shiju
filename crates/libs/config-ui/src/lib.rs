@@ -33,6 +33,8 @@ pub struct AppUiConfig {
 pub struct AppSystemSettingsConfig {
     #[serde(default)]
     pub desktop_locale: DesktopLocale,
+    #[serde(default = "default_true")]
+    pub shiju_cloud_enabled: bool,
     #[serde(default)]
     pub gateway_client: GatewayClientSystemSettingsConfig,
     #[serde(default = "default_app_theme_name")]
@@ -122,6 +124,7 @@ impl Default for AppSystemSettingsConfig {
         Self {
             gateway_client: GatewayClientSystemSettingsConfig::default(),
             desktop_locale: DesktopLocale::default(),
+            shiju_cloud_enabled: true,
             app_theme: default_app_theme_name(),
             timezone: default_timezone(),
             task_completion_notification: false,

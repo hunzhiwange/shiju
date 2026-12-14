@@ -83,19 +83,20 @@ fn model_io_metadata(model: &ModelSummary, locale: config_ui::DesktopLocale) -> 
 pub fn main_view<'a>(s: &'a crate::state::ModelSettingsState, style: ViewStyle<'a>) -> Element<'a, Message> {
     let q = s.query.trim().to_ascii_lowercase();
     let busy = s.loading || s.saving;
-    let enabled_model_count = s
-        .providers
-        .iter()
+    let visible = s.providers.iter().filter(|provider| {
+        crate::provider_state::provider_visible(&provider.id)
+    });
+    let enabled_model_count = visible.clone()
         .flat_map(|provider| &provider.models)
         .filter(|model| model.enabled)
         .count();
-    let total_model_count = s.providers.iter().map(|provider| provider.models.len()).sum::<usize>();
+    let total_model_count = visible.clone().map(|provider| provider.models.len()).sum::<usize>();
     let mut list = column![].spacing(14).width(Length::Fill);
     let mut any = false;
     let mut matched_provider_count = 0usize;
     let mut matched_model_count = 0usize;
 
-    for p in &s.providers {
+    for p in visible {
         let pid_lower = p.id.to_ascii_lowercase();
         let pname_lower = p.name.to_ascii_lowercase();
         let provider_match = !q.is_empty() && (pid_lower.contains(&q) || pname_lower.contains(&q));

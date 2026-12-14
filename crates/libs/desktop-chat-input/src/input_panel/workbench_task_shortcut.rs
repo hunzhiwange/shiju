@@ -83,6 +83,9 @@ fn agents(i18n: I18n, mode: Mode, catalog: &Catalog) -> Element<'_, Message> {
         Catalog::Ready(agents) if !agents.is_empty() => {
             let mut rows = column![].spacing(3).width(Length::Fill);
             for agent in agents {
+                if !desktop_ui_controls::shiju_cloud_enabled() && agent.key == desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE {
+                    continue;
+                }
                 let message = match mode {
                     Mode::Acp(AcpModelSource::SessionModel) => Message::WorkbenchTaskSchedulerPageChanged(
                         Some(Page::Managed(agent.clone())),
@@ -157,7 +160,8 @@ fn model_picker<'a>(
         .style(settings_text_input_style);
     let query = query.trim().to_ascii_lowercase();
     let mut rows = Vec::new();
-    for provider in settings.providers.iter().filter(|provider| provider.id != "acp") {
+    for provider in settings.providers.iter().filter(|provider| provider.id != "acp"
+        && desktop_settings_providers::provider_state::provider_visible(&provider.id)) {
         for model in provider.models.iter().filter(|model| model.enabled && model.toolcall) {
             let reference = format!("{}/{}", provider.id, model.id);
             if model_matches_query(&query, &provider.id, &provider.name, &model.id, &model.name)

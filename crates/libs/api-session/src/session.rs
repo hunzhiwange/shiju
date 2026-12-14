@@ -252,6 +252,109 @@ pub struct GatewaySessionDiffQuery {
     pub message_id: Option<String>,
 }
 
+impl GatewaySessionDiffQuery {
+    /// Same selection as the legacy diff client. The gateway resolves the user message.
+    pub fn scope(&self) -> SessionChangeScope {
+        match self.message_id.as_deref() {
+            Some(id) if !id.trim().is_empty() => SessionChangeScope::Turn {
+                message_id: id.to_owned(),
+            },
+            _ => SessionChangeScope::Session,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SessionChangeScope {
+    Session,
+    Turn {
+        #[serde(rename = "messageID")]
+        message_id: String,
+    },
+}
+
+/// Omit fileID to read all details within the selected scope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct GatewaySessionChangeDetailQuery {
+    #[serde(flatten)]
+    pub query: GatewaySessionDiffQuery,
+    #[serde(rename = "fileID", default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionChangeCoverage {
+    /// Only complete coverage with no files proves an empty net change.
+    Complete,
+    Partial,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionChangeStatus {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionChangeCounts {
+    pub additions: u64,
+    pub deletions: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionChangeFile {
+    /// Opaque identity stable across revisions within this scope, independent of display path.
+    #[serde(rename = "fileID")]
+    pub file_id: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+    pub status: SessionChangeStatus,
+    /// Missing counts are unknown and must not contribute a synthetic zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<SessionChangeCounts>,
+    pub detail_available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionChangeFileDetail {
+    #[serde(flatten)]
+    pub file: SessionChangeFile,
+    /// None means unavailable. An available diff may be empty for a pure rename.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unified_diff: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewaySessionChangeResponse<T> {
+    #[serde(rename = "sessionID")]
+    pub session_id: String,
+    pub scope: SessionChangeScope,
+    /// Session revision shared by summary, details and update notifications.
+    pub revision: u64,
+    pub coverage: SessionChangeCoverage,
+    pub files: Vec<T>,
+}
+
+pub type GatewaySessionChangeSummary = GatewaySessionChangeResponse<SessionChangeFile>;
+pub type GatewaySessionChangeDetails = GatewaySessionChangeResponse<SessionChangeFileDetail>;
+
+/// Payload for the existing event envelope. Invalidates the turn and session views.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionChangeUpdated {
+    #[serde(rename = "sessionID")]
+    pub session_id: String,
+    #[serde(rename = "messageID")]
+    pub message_id: String,
+    pub revision: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GatewaySessionMessageListQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -22,7 +22,9 @@ pub fn section_tabs<M: Clone + 'static>(
         ("技能", ExpertHubSection::Skills, Some("发现适合当前工作的公开技能与套件")),
         ("识矩知识库", ExpertHubSection::Knowledge, None),
     ];
-    settings_tab_row(sections.into_iter().map(|(label, section, description)| {
+    let tabs = settings_tab_row(sections.into_iter().filter(|(_, section, _)| {
+        desktop_ui_controls::shiju_cloud_enabled() || matches!(section, ExpertHubSection::Experts | ExpertHubSection::Skills)
+    }).map(|(label, section, description)| {
         let label = i18n.__(label);
         let selected = screen == Screen::ExpertHub && selected_section == section;
         let on_press = map(Navigation::SelectSection(section));
@@ -34,8 +36,11 @@ pub fn section_tabs<M: Clone + 'static>(
         } else {
             settings_tab_button(label, selected, Some(on_press)).into()
         }
-    }))
-    .push(settings_tab_button(
+    }));
+    if !desktop_ui_controls::shiju_cloud_enabled() {
+        return tabs.wrap().into();
+    }
+    tabs.push(settings_tab_button(
         i18n.__("识矩技能"),
         screen == Screen::ShijuSkills,
         Some(map(Navigation::OpenShijuSkills)),

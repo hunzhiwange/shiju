@@ -1,3 +1,5 @@
+pub mod changes;
+
 use std::collections::HashSet;
 
 use gateway_desktop_settings::DesktopPluginCatalogEntryDto;

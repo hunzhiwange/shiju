@@ -36,7 +36,6 @@ pub trait SessionHost: crate::message_host::MessageHost {
     fn todo_get(id: &str) -> impl Future<Output = Vec<vw_api_session::session::GatewaySessionTodoItem>> + Send;
     fn todo_update(session_id: String, todos: Vec<vw_api_session::session::GatewaySessionTodoItem>) -> impl Future<Output = Result<(), String>> + Send;
     fn cleanup_after_message(id: &str, message: &str) -> impl Future<Output = Result<(), String>> + Send;
-    fn diff(session_id: String, message_id: Option<String>) -> impl Future<Output = Vec<snapshot_types::FileDiff>> + Send;
     fn process_session(id: &str, parent: &str, auto: bool) -> impl Future<Output = Result<session_port::CompactionOutcome, session_info::Error>> + Send;
     fn generate_title(session_id: String, content: String, preferred_model: Option<String>, acp_agent: Option<String>) -> impl Future<Output = Result<String, String>> + Send;
     fn resolve_full_access(project: &str, id: &str, value: Option<bool>, inherited: bool) -> impl Future<Output = anyhow::Result<bool>> + Send;

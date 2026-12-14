@@ -237,6 +237,15 @@ pub(crate) enum SkillHubMessage {
 }
 
 pub(crate) fn update(app: &mut App, message: SkillHubMessage) -> Task<Message> {
+    if !desktop_ui_controls::shiju_cloud_enabled() && matches!(
+        &message,
+        SkillHubMessage::OpenShijuSkills
+            | SkillHubMessage::OpenInstalledShijuSkills
+            | SkillHubMessage::OpenInstallGuide
+            | SkillHubMessage::SelectSection(ExpertHubSection::Connectors | ExpertHubSection::Knowledge)
+    ) {
+        return Task::none();
+    }
     let message = match message {
         SkillHubMessage::Connectors(message) => return connectors::update(app, message),
         SkillHubMessage::Knowledge(message) => return knowledge::update(app, message),

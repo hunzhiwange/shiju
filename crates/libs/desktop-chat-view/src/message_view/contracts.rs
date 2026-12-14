@@ -56,3 +56,53 @@ pub fn processing_duration_label(
     };
     Some(i18n.format("已处理 %s", &[duration.into()]).expect("valid duration template"))
 }
+
+use desktop_session::session_gateway::changes::{
+    CardAction, ChangeContext, SessionChangeCounts, SessionChangeCoverage,
+};
+
+pub fn open_change_card(context: &ChangeContext, turn: &str, file: Option<&str>) -> CardAction {
+    CardAction::Open {
+        context: context.clone(),
+        turn: turn.to_owned(),
+        file: file.map(str::to_owned),
+    }
+}
+
+pub fn show_change_card(coverage: SessionChangeCoverage, files: usize) -> bool {
+    files != 0 || coverage != SessionChangeCoverage::Complete
+}
+
+pub fn change_record_unavailable(coverage: SessionChangeCoverage, files: usize) -> bool {
+    coverage == SessionChangeCoverage::Unavailable
+        || (coverage == SessionChangeCoverage::Partial && files == 0)
+}
+
+pub fn change_total(
+    counts: impl IntoIterator<Item = Option<SessionChangeCounts>>,
+) -> Option<SessionChangeCounts> {
+    counts.into_iter().try_fold(
+        SessionChangeCounts { additions: 0, deletions: 0 },
+        |total, item| {
+            let item = item?;
+            Some(SessionChangeCounts {
+                additions: total.additions.checked_add(item.additions)?,
+                deletions: total.deletions.checked_add(item.deletions)?,
+            })
+        },
+    )
+}
+
+pub(crate) const COLLAPSED_FILES: usize = 5;
+
+/// Estimate only the flow content. The hover overlay is measured independently.
+pub fn change_card_height(files: usize, expanded: bool, coverage: SessionChangeCoverage) -> f32 {
+    if !show_change_card(coverage, files) {
+        return 0.0;
+    }
+    let rows = if expanded { files } else { files.min(COLLAPSED_FILES) };
+    let header = if files > 0 { 40.0 } else { 0.0 };
+    let toggle = if files > COLLAPSED_FILES { 38.0 } else { 0.0 };
+    let notice = if change_record_unavailable(coverage, files) { 22.0 } else { 0.0 };
+    22.0 + header + toggle + notice + rows as f32 * 35.0
+}

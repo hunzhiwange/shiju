@@ -1,6 +1,7 @@
 use desktop_session::timeline_identity::ChatEntryTarget;
 use iced::advanced::widget::Operation;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
+use iced::time::{Duration, Instant};
 use iced::{Element, Event, Length, Rectangle, Size, Vector};
 use std::any::Any;
 
@@ -231,4 +232,223 @@ impl Operation<Vec<ChatMessageMeasurement>> for CollectVisibleChatMessageMeasure
 
 pub fn collect_visible_chat_message_measurements() -> CollectVisibleChatMessageMeasurements {
     CollectVisibleChatMessageMeasurements::default()
+}
+
+// The anchor occupies only the file button's stack layer. Its overlay never
+// contributes to the measured message height or the virtual scroll anchor.
+pub(crate) struct ChangePreview<'a, M> {
+    pub identity: (u64, String, String, u64),
+    pub request: Option<M>,
+    pub content: Option<Element<'a, M>>,
+}
+
+const PREVIEW_DELAY: Duration = Duration::from_secs(1);
+
+struct PreviewHover {
+    identity: (u64, String, String, u64),
+    show_at: Option<Instant>,
+    over: bool,
+    over_content: bool,
+}
+
+fn preview_cursor_left(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Mouse(mouse::Event::CursorLeft) | Event::Window(iced::window::Event::Unfocused)
+    )
+}
+
+impl<M: Clone + 'static> Widget<M, iced::Theme, iced::Renderer> for ChangePreview<'_, M> {
+    fn tag(&self) -> widget::tree::Tag {
+        widget::tree::Tag::of::<PreviewHover>()
+    }
+    fn state(&self) -> widget::tree::State {
+        widget::tree::State::new(PreviewHover {
+            identity: self.identity.clone(),
+            show_at: None,
+            over: false,
+            over_content: false,
+        })
+    }
+    fn children(&self) -> Vec<widget::Tree> {
+        self.content.iter().map(widget::Tree::new).collect()
+    }
+    fn diff(&self, tree: &mut widget::Tree) {
+        if tree.state.downcast_ref::<PreviewHover>().identity != self.identity {
+            tree.state = self.state();
+            tree.children = self.children();
+            return;
+        }
+        if self.content.is_none() {
+            let hover = tree.state.downcast_mut::<PreviewHover>();
+            if hover.over_content {
+                hover.over = false;
+                hover.over_content = false;
+            }
+        }
+        tree.diff_children(self.content.as_slice());
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+    fn layout(
+        &mut self,
+        _: &mut widget::Tree,
+        _: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+    fn draw(
+        &self,
+        _: &widget::Tree,
+        _: &mut iced::Renderer,
+        _: &iced::Theme,
+        _: &renderer::Style,
+        _: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+    ) {
+    }
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &iced::Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        let hover = tree.state.downcast_mut::<PreviewHover>();
+        let left = preview_cursor_left(event);
+        if hover.over_content && !left {
+            return;
+        }
+        let over = !left
+            && !matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
+            && cursor.is_over(layout.bounds())
+            && cursor.is_over(*viewport);
+        if !over {
+            hover.show_at = None;
+            if hover.over {
+                hover.over = false;
+                hover.over_content = false;
+                shell.request_redraw();
+            }
+            return;
+        }
+        let Some(request) = &self.request else { return };
+        if hover.over {
+            return;
+        }
+        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. })) {
+            hover.show_at.get_or_insert_with(|| Instant::now() + PREVIEW_DELAY);
+        }
+        let Some(deadline) = hover.show_at else { return };
+        if matches!(event, Event::Window(iced::window::Event::RedrawRequested(now)) if *now >= deadline)
+        {
+            hover.show_at = None;
+            hover.over = true;
+            shell.publish(request.clone());
+            shell.request_redraw();
+        } else {
+            shell.request_redraw_at(deadline);
+        }
+    }
+    fn overlay<'a>(
+        &'a mut self,
+        tree: &'a mut widget::Tree,
+        layout: Layout<'a>,
+        _: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'a, M, iced::Theme, iced::Renderer>> {
+        let hover = tree.state.downcast_mut::<PreviewHover>();
+        let anchor = layout.bounds() + translation;
+        if anchor.intersection(viewport).is_none() {
+            hover.show_at = None;
+            hover.over = false;
+            hover.over_content = false;
+        }
+        if !hover.over {
+            return None;
+        }
+        Some(overlay::Element::new(Box::new(PreviewOverlay {
+            anchor,
+            hover,
+            content: self.content.as_mut()?,
+            state: &mut tree.children[0],
+        })))
+    }
+}
+
+struct PreviewOverlay<'a, 'b, M> {
+    anchor: Rectangle,
+    hover: &'a mut PreviewHover,
+    content: &'a mut Element<'b, M>,
+    state: &'a mut widget::Tree,
+}
+
+impl<M: 'static> iced::advanced::Overlay<M, iced::Theme, iced::Renderer>
+    for PreviewOverlay<'_, '_, M>
+{
+    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
+        let above = self.anchor.y.max(0.0);
+        let below = self.anchor.y + self.anchor.height;
+        let available = above.max(bounds.height - below);
+        let inset = (self.anchor.width * 0.045).min(32.0);
+        let width = (self.anchor.width - 2.0 * inset).min(672.0).min(bounds.width);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, available));
+        let node = self.content.as_widget_mut().layout(self.state, renderer, &limits);
+        let x = (self.anchor.center_x() - node.size().width / 2.0)
+            .clamp(0.0, (bounds.width - node.size().width).max(0.0));
+        let y = if above >= node.size().height { above - node.size().height } else { below };
+        node.move_to(iced::Point::new(x, y))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        self.content.as_widget().draw(
+            self.state,
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            &layout.bounds(),
+        );
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+    ) {
+        let bounds = layout.bounds();
+        let left = preview_cursor_left(event);
+        self.hover.over_content = !left && cursor.is_over(bounds);
+        if left || (!self.hover.over_content && !cursor.is_over(self.anchor)) {
+            self.hover.over = false;
+            shell.request_redraw();
+            return;
+        }
+        self.content
+            .as_widget_mut()
+            .update(self.state, event, layout, cursor, renderer, clipboard, shell, &bounds);
+        if self.hover.over_content && matches!(event, Event::Mouse(_)) {
+            shell.capture_event();
+        }
+    }
 }

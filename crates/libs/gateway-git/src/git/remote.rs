@@ -1,3 +1,4 @@
+//! libgit2 远端传输与拉取；优先快进，分叉时仅自动提交无冲突的合并。
 use git2::{Cred, CredentialType, FetchOptions, PushOptions, RemoteCallbacks, Repository};
 use std::time::{Duration, Instant};
 use vw_api_git::{GitRemoteAction, GitTrackingStatus};
@@ -51,7 +52,13 @@ pub(super) fn sync(
     path: &str,
     action: GitRemoteAction,
 ) -> Result<Option<GitTrackingStatus>, String> {
-    sync_inner(path, action).map_err(|error| error.to_string())
+    sync_inner(path, action).map_err(|error| {
+        if action == GitRemoteAction::Push && error.code() == git2::ErrorCode::NotFastForward {
+            "远端有新提交，请先拉取再推送".to_owned()
+        } else {
+            error.to_string()
+        }
+    })
 }
 
 fn sync_inner(
@@ -169,11 +176,11 @@ fn sync_inner(
             if new == old || repo.graph_descendant_of(old, new)? {
                 return Ok(tracking_status(&repo));
             }
-            if !repo.graph_descendant_of(new, old)? {
-                return Err(git2::Error::from_str(
-                    "本地与远端分支已分叉，无法快进拉取，请先处理分叉",
-                ));
-            }
+            let (destination, log) = if repo.graph_descendant_of(new, old)? {
+                (new, "pull: fast-forward")
+            } else {
+                (merge_for_pull(&repo, old, new, name, target)?, "pull: merge")
+            };
             let mut transaction = repo.transaction()?;
             transaction.lock_ref(&refname)?;
             ensure_clean(&repo)?;
@@ -181,8 +188,8 @@ fn sync_inner(
             if current.name()? != refname || current.target() != Some(old) {
                 return Err(git2::Error::from_str("拉取期间当前分支发生变化，请刷新后重试"));
             }
-            transaction.set_target(&refname, new, None, "pull: fast-forward")?;
-            let tree = repo.find_commit(new)?.tree()?;
+            transaction.set_target(&refname, destination, None, log)?;
+            let tree = repo.find_commit(destination)?.tree()?;
             let mut checkout = git2::build::CheckoutBuilder::new();
             checkout.safe();
             repo.checkout_tree(tree.as_object(), Some(&mut checkout))?;
@@ -203,6 +210,53 @@ fn tracking_status(repo: &Repository) -> Option<GitTrackingStatus> {
     let local = head.target()?;
     let ahead_behind = super::history::ahead_behind(repo, branch, local).ok()??;
     Some(GitTrackingStatus { branch: branch.to_owned(), head_sha: local.to_string(), ahead_behind })
+}
+
+fn merge_for_pull(
+    repo: &Repository,
+    old: git2::Oid,
+    new: git2::Oid,
+    remote: &str,
+    branch: &str,
+) -> Result<git2::Oid, git2::Error> {
+    // libgit2 可合并无共同祖先的历史，拉取时应拒绝这种情况。
+    repo.merge_base(old, new).map_err(|error| {
+        if error.code() == git2::ErrorCode::NotFound {
+            git2::Error::from_str("本地与远端分支没有共同祖先，无法自动合并")
+        } else {
+            error
+        }
+    })?;
+    let local = repo.find_commit(old)?;
+    let upstream = repo.find_commit(new)?;
+    // 在内存中合并，分支与工作区仍由拉取流程统一检查和更新。
+    let mut index = repo.merge_commits(&local, &upstream, None)?;
+    if index.has_conflicts() {
+        // Only preview conflicts. Never write conflict markers into the user's checkout.
+        let mut paths = Vec::new();
+        for conflict in index.conflicts()?.take(3) {
+            let conflict = conflict?;
+            if let Some(entry) = conflict.our.or(conflict.their).or(conflict.ancestor) {
+                paths.push(String::from_utf8_lossy(&entry.path).replace(char::is_control, " "));
+            }
+        }
+        return Err(git2::Error::from_str(&format!(
+            "拉取存在合并冲突，请手动合并远端分支。冲突示例：{}",
+            paths.join(", ")
+        )));
+    }
+    let signature = repo.signature().map_err(|_| {
+        git2::Error::from_str("自动合并需要 Git 用户信息，请配置 user.name 和 user.email")
+    })?;
+    let tree = repo.find_tree(index.write_tree_to(repo)?)?;
+    repo.commit(
+        None,
+        &signature,
+        &signature,
+        &format!("Merge remote-tracking branch '{remote}/{branch}'"),
+        &tree,
+        &[&local, &upstream],
+    )
 }
 
 fn ensure_clean(repo: &Repository) -> Result<(), git2::Error> {

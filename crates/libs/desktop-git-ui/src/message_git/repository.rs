@@ -303,7 +303,7 @@ pub fn update(
             Task::none()
         }
         RepositoryMessage::RunRemote(action) => {
-            if state.remote_busy || commit_in_progress {
+            if state.history || state.remote_busy || commit_in_progress {
                 return Task::none();
             }
             let Some(path) = current_path.clone() else {
@@ -326,7 +326,8 @@ pub fn update(
                                 worktree_id: context.worktree_id,
                                 action,
                             })
-                            .await?;
+                            .await
+                            .map_err(desktop_i18n::git::remote_error)?;
                         if response.ok {
                             Ok(response.tracking)
                         } else {

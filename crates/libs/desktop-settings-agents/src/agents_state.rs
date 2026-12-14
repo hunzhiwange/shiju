@@ -14,7 +14,7 @@ pub enum AgentConfigTab {
 
 #[derive(Debug, Clone)]
 pub struct AgentsSettingsState {
-    pub catalog_official: bool,
+    pub catalog_filter: crate::catalog::CatalogFilter,
     pub catalog_query: String,
     pub catalog_busy: bool,
     pub profile_entering_key: bool,
@@ -72,7 +72,7 @@ impl AgentsSettingsState {
 impl Default for AgentsSettingsState {
     fn default() -> Self {
         Self {
-            catalog_official: false,
+            catalog_filter: Default::default(),
             catalog_query: String::new(),
             catalog_busy: false,
             profile_entering_key: false,

@@ -3,7 +3,7 @@ use std::path::Path;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::widget::{Space, button, column, container, mouse_area, responsive, row, rule, stack, text};
+use iced::widget::{Space, button, column, container, mouse_area, responsive, row, text};
 use iced::{
     Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
     Vector,
@@ -161,18 +161,7 @@ pub fn resource_tooltip<'a, Message: Clone + 'a>(
 }
 
 pub fn new_tab_button<Message: Clone + 'static>(message: Message) -> Element<'static, Message> {
-    let stroke = |theme: &Theme| rule::Style {
-        color: theme.palette().text,
-        radius: 0.0.into(),
-        fill_mode: rule::FillMode::Full,
-        snap: true,
-    };
-    let plus = stack![
-        container(rule::horizontal(2).style(stroke)).center(Length::Fill),
-        container(rule::vertical(2).style(stroke)).center(Length::Fill),
-    ]
-    .width(8)
-    .height(8);
+    let plus = resource_header_icon(Icon::Plus);
     button(container(plus).center(Length::Fill))
         .on_press(message)
         .width(NEW_TAB_SIZE)

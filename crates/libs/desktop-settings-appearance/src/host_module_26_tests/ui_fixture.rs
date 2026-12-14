@@ -192,6 +192,7 @@ pub fn general_view(app: &Fixture) -> Element<'_, Message> {
         launch_at_login_busy: false,
         close_to_tray: false,
         task_completion_notification: false,
+        shiju_cloud_saving: false,
         notification_supported: true,
         general_settings_tab: app.general_settings_tab,
     };

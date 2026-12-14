@@ -2,7 +2,7 @@ use iced::widget::text_editor;
 #[derive(Debug, Clone)]
 #[allow(private_interfaces)]
 pub enum AgentsMessage {
-    CatalogTabSelected(bool),
+    CatalogFilterChanged(crate::catalog::CatalogFilter),
     CatalogQueryChanged(String),
     CatalogToggle(String, bool),
     CatalogToggled {
@@ -144,6 +144,7 @@ pub enum Event {
     RefreshMcp,
     OpenMcp,
     OpenSkills,
+    OpenThirdPartyAgents,
     OpenGatewaySettings,
     ManageNativeCli(Option<vw_api_app_identity::AppId>),
     None,

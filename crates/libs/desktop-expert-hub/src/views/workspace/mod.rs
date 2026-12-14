@@ -16,6 +16,13 @@ pub mod shiju_apps;
 mod styles;
 mod upgrade_actions;
 
+fn visible_section(app: &WorkspaceInput<'_>) -> ExpertHubSection {
+    match app.expert_hub.section {
+        ExpertHubSection::Knowledge | ExpertHubSection::Connectors if !desktop_ui_controls::shiju_cloud_enabled() => ExpertHubSection::Skills,
+        section => section,
+    }
+}
+
 fn section_tabs<M: Clone + 'static>(
     app: &WorkspaceInput<'_>,
     map: fn(Message) -> M,
@@ -29,7 +36,7 @@ fn section_tabs<M: Clone + 'static>(
     };
     shell::section_tabs(
         app.desktop_locale,
-        app.expert_hub.section,
+        visible_section(app),
         screen,
         |message| match message {
             Navigation::SelectSection(section) => {
@@ -56,7 +63,7 @@ pub fn view<'a, M: Clone + 'static>(
     layout: impl FnOnce(Element<'a, M>) -> Element<'a, M>,
     local_skills: impl FnOnce() -> Element<'a, M>,
 ) -> Element<'a, M> {
-    let body = match app.expert_hub.section {
+    let body = match visible_section(app) {
         ExpertHubSection::Experts => experts::view(app).map(map),
         ExpertHubSection::Connectors => connectors::view(app).map(map),
         ExpertHubSection::Knowledge => knowledge::view(app).map(map),
@@ -72,7 +79,7 @@ pub fn view<'a, M: Clone + 'static>(
     let base = layout(crate::views::shell::view(section_tabs(app, map), body));
 
     let base = installed_skills::with_delete_confirmation(app, base, map);
-    connectors::with_binding_modal(app, base, map)
+    if desktop_ui_controls::shiju_cloud_enabled() { connectors::with_binding_modal(app, base, map) } else { base }
 }
 
 pub fn shiju_skills_view<'a, M: Clone + 'static>(

@@ -42,13 +42,10 @@ pub fn agents_view(mut input: Input<'_>) -> Element<'_, Event> {
         }
     }
 
-    let mut content = column![
-        catalog::controls(input.catalog),
-        responsive(move |size| catalog::view(input.catalog, size.width)),
-    ]
-    .spacing(14)
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let mut content = column![responsive(move |size| catalog::view(input.catalog, size.width))]
+        .spacing(14)
+        .width(Length::Fill)
+        .height(Length::Fill);
 
     if settings.loading {
         let label = if settings.config_ready {

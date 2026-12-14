@@ -26,6 +26,7 @@ pub enum Action {
     Fork(usize),
     Reset(usize),
     ToggleUserMessage(usize),
+    ChangeCard(desktop_session::session_gateway::changes::CardAction),
     PermissionSelectRequest(String),
     Text(super::text::Message),
     Think(super::think_block::Message),
@@ -45,7 +46,14 @@ pub struct ToolViews<'a, M> {
             + 'a,
     >,
 }
+pub type ChangePreviewRenderer<M> = fn(&str, &str, bool) -> Option<Element<'static, M>>;
+
 pub struct MessageViewSnapshot<'a, M> {
+    pub changes: Option<(
+        desktop_session::session_gateway::changes::ChangeContext,
+        &'a desktop_session::session_gateway::changes::SessionChanges,
+        ChangePreviewRenderer<M>,
+    )>,
     pub chat: &'a [ChatMessage],
     pub chat_message_ids: &'a [Option<String>],
     pub chat_render_cache: &'a HashMap<usize, ChatRenderCacheEntry>,

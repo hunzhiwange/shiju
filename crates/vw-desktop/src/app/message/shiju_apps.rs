@@ -3,6 +3,9 @@ use crate::app::{App, AppTab, Message, Screen};
 pub use desktop_apps_ui::shiju_apps::{SHIJU_APPS_TAB_ID, SHIJU_APPS_TITLE, ShijuAppsMessage};
 use iced::Task;
 pub(crate) fn update(app: &mut App, message: ShijuAppsMessage) -> Task<Message> {
+    if !Screen::ShijuApps.visible() && matches!(&message, ShijuAppsMessage::Open | ShijuAppsMessage::OpenStudio) {
+        return Task::none();
+    }
     let mut input = desktop_apps_ui::shiju_apps::Input {
         i18n: desktop_i18n::I18n::new(app.general_settings.desktop_locale),
         shiju_apps: &mut app.shiju_apps,

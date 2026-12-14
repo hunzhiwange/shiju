@@ -66,31 +66,22 @@ fn agents_error_banner_follows_agent_tabs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_tabs_capabilities_appearance_agents() {
     use crate::app::components::system_settings_common::tab_appearance_tests;
-    use crate::app::message::settings::{AgentConfigTabMessage, AgentsMessage, SettingsMessage};
+    use crate::app::message::settings::{AgentConfigTabMessage, SettingsMessage};
+    use desktop_settings_agents::catalog::CatalogFilter;
     tab_appearance_tests::run(
         concat!(module_path!(), "::settings_tabs_capabilities_appearance_agents"),
         || App::new().0,
         |scene, app| {
             app.agents_settings.config_ready = true;
-            app.agents_settings.catalog_official = false;
+            assert_eq!(app.agents_settings.catalog_filter, CatalogFilter::All);
             app.agents_settings.save_error = Some("fixture agent error".into());
             let locale = app.general_settings.desktop_locale;
             let tr = |label| super::tr(locale, label);
 
-            let catalog =
-                scene.check(
-                    app,
-                    super::management_view(app, AgentManagementPage::Agents),
-                    &["已启用智能体", "官方智能体"].map(tr),
-                    1,
-                );
-            assert!(matches!(
-                catalog,
-                SettingsMessage::Agents(AgentsMessage::CatalogTabSelected(true))
-            ));
-            let _ = app.update(Message::Settings(catalog));
-            assert!(app.agents_settings.catalog_official);
             let labels = scene.labels(super::management_view(app, AgentManagementPage::Agents));
+            assert!(!labels.contains(tr("已启用智能体")));
+            assert!(!labels.contains(tr("官方智能体")));
+            assert!(labels.contains(tr("新增智能体")));
             assert!(labels.contains("fixture agent error"));
             for page in AgentManagementPage::ALL {
                 assert!(labels.contains(tr(page.label())));

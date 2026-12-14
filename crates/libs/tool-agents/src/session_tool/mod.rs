@@ -185,6 +185,16 @@ impl<H: SessionHost> SessionTool<H> {
         let thread_task = task_session_id.clone();
         let thread_project = project_id.clone();
         let thread_tenant = tenant.clone();
+        let request = GatewayChatStreamRequest {
+            session_id: Some(SessionId::from(thread_task.as_str())),
+            messages: vec![json!({"role": "user", "content": prompt})],
+            model,
+            ..GatewayChatStreamRequest::default()
+        };
+        // Capture task-local authorization before crossing the OS thread boundary.
+        let turn = H::scope_background_turn(thread_tenant.clone(), async move {
+            executor(directory, request).await
+        });
         let spawned = std::thread::Builder::new()
             .name("vw-visible-task-session".to_string())
             .spawn(move || {
@@ -207,16 +217,7 @@ impl<H: SessionHost> SessionTool<H> {
                     }
                 };
                 let _ = startup_tx.send(Ok(()));
-                let request = GatewayChatStreamRequest {
-                    session_id: Some(SessionId::from(thread_task.as_str())),
-                    messages: vec![json!({"role": "user", "content": prompt})],
-                    model,
-                    ..GatewayChatStreamRequest::default()
-                };
-                let result = runtime.block_on(H::with_tenant(
-                    thread_tenant.clone(),
-                    async move { executor(directory, request).await },
-                ));
+                let result = runtime.block_on(turn);
                 let error = match result {
                     Ok(_) if pending => match H::committed(
                         &thread_tenant, &thread_project, &thread_task,

@@ -539,7 +539,7 @@ fn selector_view(input: SelectorInput<'_>, picker: Option<(&'static str, bool)>)
     let selected_agent_key = runtime.selected_agent_key;
     let available_agents = runtime.agents
         .iter()
-        .filter(|entry| entry.can_start_session())
+        .filter(|entry| entry.visible_in_ui() && entry.can_start_session())
         .filter(|entry| {
             matches_query(&query, &[entry.key.as_str(), entry.label.as_str(), entry.model.as_str()])
         })

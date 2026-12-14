@@ -634,7 +634,7 @@ pub(crate) fn build_changes_list_for<'a>(
                 right_click
             };
 
-            col = col.push(item);
+            col = col.push(container(item).width(Length::Fill).id(crate::reveal::row_id(&rel)));
         }
 
         col.into()

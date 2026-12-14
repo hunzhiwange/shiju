@@ -43,3 +43,24 @@ pub(super) fn worktree_menu_toggle_message(open: bool) -> Message {
 pub(super) fn filter_options_toggle_message(open: bool) -> Message {
     super::view_messages::map(domain::filter_options_toggle_message(open))
 }
+
+pub(super) fn change_scopes(
+    i18n: desktop_i18n::I18n,
+    session: bool,
+    git: bool,
+) -> iced::Element<'static, desktop_workspace::workspace_state::ChangeAction> {
+    use crate::git_panel::repository::action;
+    use desktop_assets::assets::Icon;
+    use desktop_workspace::workspace_state::ChangeAction;
+    use iced::widget::row;
+    row![
+        action(Icon::ChatTextFill, i18n.__("本次会话"), ChangeAction::Session, true, session),
+        action(Icon::Clock, i18n.__("上一轮"), ChangeAction::Turn, true, !session),
+        git.then(|| action(Icon::GitBranch, "Git", ChangeAction::Git, true, false)),
+        action(Icon::ArrowRepeat, i18n.__("刷新"), ChangeAction::Refresh, true, false),
+    ]
+    .spacing(6)
+    .wrap()
+    .vertical_spacing(4)
+    .into()
+}

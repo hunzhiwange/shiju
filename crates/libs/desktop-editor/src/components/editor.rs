@@ -22,8 +22,11 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(content: &str, syntax: &str) -> Self {
+        let mut inner = CodeEditor::new(content, syntax);
+        inner.set_show_whitespace(false);
+        inner.set_minimap_enabled(true);
         Self {
-            inner: CodeEditor::new(content, syntax),
+            inner,
             #[cfg(not(target_arch = "wasm32"))]
             lsp_attached: false,
             preview_context_menu_configured: false,

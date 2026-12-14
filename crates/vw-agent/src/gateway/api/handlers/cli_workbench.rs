@@ -554,6 +554,8 @@ async fn start(
         directory,
         target: request.target,
         acp_model_source: Some(acp.model_source),
+        acp_model: acp.model.clone(),
+        reasoning_effort: acp.reasoning_effort,
         state: ProcessState::Ready,
         capabilities,
         agent_activity: None,
@@ -653,6 +655,21 @@ async fn validate_acp_start(
         .await
         .and_then(|(binding, _)| binding.validate_selection(Some(selected), Some(&backend)))
         .map_err(|_| invalid("ACP profile unavailable"))?;
+    if let Some(effort) = options.reasoning_effort {
+        let (provider, model) = options.model.as_deref()
+            .filter(|_| source == AcpModelSource::SessionModel)
+            .and_then(|model| model.split_once('/'))
+            .ok_or_else(|| invalid("reasoning effort requires a session model"))?;
+        let entry = crate::provider::provider::get_model(provider, model).await
+            .map_err(|_| invalid("ACP model unavailable"))?;
+        let level = json!(effort);
+        if !entry.capabilities.reasoning || !model_reasoning::reasoning_levels(
+            &entry.api.id, &entry.api.adapter, &entry.provider_id, &entry.api.url,
+            entry.capabilities.reasoning_options.as_deref(),
+        ).iter().any(|value| level.as_str() == Some(value.as_str())) {
+            return Err(invalid("reasoning effort unavailable for this model"));
+        }
+    }
     Ok(authorization.map(|auth| auth.account_scope))
 }
 
@@ -1076,6 +1093,7 @@ async fn run_turn(
         agent: Some(agent),
         acp_model_source: acp.model_source,
         model: acp.model,
+        reasoning_effort: acp.reasoning_effort,
         messages: vec![json!({ "role": "user", "content": text })],
         options: Some(json!({ (TURN_OPTION): turn_id.as_str(), "cwd": directory.as_str() })),
         ..Default::default()

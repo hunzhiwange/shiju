@@ -112,7 +112,9 @@ pub fn task_mode_form<'a>(
     let mut models = input.default_model.into_iter().map(|default| {
         (String::new(), super::model_popover::model_toggle_label(input.providers, default))
     }).collect::<Vec<_>>();
-    models.extend(input.providers.iter().flat_map(|provider| {
+    models.extend(input.providers.iter()
+        .filter(|provider| desktop_settings_providers::provider_state::provider_visible(&provider.id))
+        .flat_map(|provider| {
         provider.models.iter().filter(|model| model.enabled).map(|model| {
             (
                 format!("{}/{}", provider.id, model.id),

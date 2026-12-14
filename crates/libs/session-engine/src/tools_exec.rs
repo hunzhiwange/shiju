@@ -1188,6 +1188,9 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
             is_non_todo,
         } = planned;
 
+        // Keep the outer batch sink, but identify each committed child independently.
+        let child = ctx.tool_use_context().as_ref().clone().with_tool_call_id(call_id.clone());
+        let ctx = ctx.with_tool_use_context(child);
         let (ui_payload, session_message, success, output_for_model, error_for_model) =
             match tools::runtime::execute_tool_call(&tool, &input_effective, &ctx) {
                 Ok(v) => {
@@ -1393,7 +1396,12 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
 
                     let computed = tokio::task::spawn_blocking(move || {
                         session_store::ui_store::with_tenant_scope_sync(tenant, || {
-                            if is_agent_tool(&item.tool) {
+                            if is_agent_tool(&item.tool)
+                                || matches!(
+                                    item.tool.trim().to_ascii_lowercase().as_str(),
+                                    "create_thread" | "send_message_to_thread" | "sessiontool"
+                                )
+                            {
                                 H::with_agent_tool_scope(&agent_scope, || {
                                     compute_single_tool(item, ctx)
                                 })

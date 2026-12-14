@@ -36,9 +36,7 @@ use super::{
     document_page_size_selector, document_pagination_items, document_row, document_row_style,
     document_selection_button_style, document_status_badge, document_status_badge_style,
     document_status_filter_options, document_status_label, document_title_button_style,
-    document_total_pages, effective_document_status, embedding_hybrid_available,
-    embedding_status_dimensions_label, embedding_status_model_label,
-    embedding_status_provider_label, embedding_test_result_label,
+    document_total_pages, effective_document_status, embedding_test_result_label,
     embedding_vector_available, empty_hint, enabled_label, file_drop_zone_style,
     file_import_summary, file_imports_summary, filtered_documents_page, format_dataset_time,
     format_file_size, format_time, icon_badge, import_job_status_label, indexing_label,
@@ -233,8 +231,10 @@ fn detail_tab_titles_match_ui_copy() {
 #[test]
 fn dataset_embedding_label_uses_resolved_global_config() {
     let mut app = test_app();
-    let existing = dataset("existing");
-    assert_eq!(dataset_embedding_model_label(app.input(), &existing), "跟随全局配置（推荐）");
+    let mut existing = dataset("existing");
+    assert_eq!(dataset_embedding_model_label(app.input(), &existing), "未使用");
+    existing.indexing_mode = KnowledgeIndexingMode::HighQuality;
+    assert_eq!(dataset_embedding_model_label(app.input(), &existing), "检测中");
 
     app.knowledge.embedding_status = Some(KnowledgeEmbeddingStatusDto {
         provider_id: "alibaba-cn".to_string(),
@@ -251,26 +251,7 @@ fn dataset_embedding_label_uses_resolved_global_config() {
 }
 
 #[test]
-fn knowledge_embedding_config_state_labels_report_gateway_values() {
-    let status = KnowledgeEmbeddingStatusDto {
-        provider_id: "alibaba-cn".to_string(),
-        route_hint: Some("semantic".to_string()),
-        model: "text-embedding-v4".to_string(),
-        dimensions: 1024,
-        api_key_configured: true,
-        vector_available: true,
-        hybrid_available: true,
-        retrieval_modes: vec![KnowledgeRetrievalMode::FullText, KnowledgeRetrievalMode::Hybrid],
-        notes: BTreeMap::new(),
-    };
-    assert_eq!(
-        embedding_status_provider_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            Some(&status)
-        ),
-        "alibaba-cn"
-    );
-
+fn knowledge_embedding_test_label_reports_gateway_values() {
     let result = KnowledgeEmbeddingTestResponse {
         ok: true,
         provider_id: "alibaba-cn".to_string(),
@@ -968,8 +949,7 @@ fn chunk_preview_title_uses_title_content_then_ordinal_fallback() {
 fn embedding_availability_and_labels_cover_fallback_and_empty_values() {
     let mut app = test_app();
     assert!(!embedding_vector_available(app.input()));
-    assert!(!embedding_hybrid_available(app.input()));
-    assert_eq!(dataset_embedding_options(app.input()).len(), 1);
+    assert!(dataset_embedding_options(app.input()).is_empty());
 
     keep_element(build_embedding_model_picker(app.input()));
     app.knowledge.loading_embedding_presets = true;
@@ -977,51 +957,7 @@ fn embedding_availability_and_labels_cover_fallback_and_empty_values() {
     app.knowledge.loading_embedding_presets = false;
 
     app.knowledge.runtime_status = Some(runtime_status(true, true));
-    assert!(embedding_vector_available(app.input()));
-    assert!(embedding_hybrid_available(app.input()));
-
-    let status = KnowledgeEmbeddingStatusDto {
-        provider_id: "  ".to_string(),
-        route_hint: Some("  ".to_string()),
-        model: "  ".to_string(),
-        dimensions: 768,
-        api_key_configured: true,
-        vector_available: false,
-        hybrid_available: false,
-        retrieval_modes: vec![],
-        notes: BTreeMap::new(),
-    };
-    app.knowledge.embedding_status = Some(status.clone());
     assert!(!embedding_vector_available(app.input()));
-    assert!(!embedding_hybrid_available(app.input()));
-    assert_eq!(
-        embedding_status_provider_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            Some(&status)
-        ),
-        "检测中"
-    );
-    assert_eq!(
-        embedding_status_model_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            Some(&status)
-        ),
-        "检测中"
-    );
-    assert_eq!(
-        embedding_status_dimensions_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            Some(&status)
-        ),
-        "768 维"
-    );
-    assert_eq!(
-        embedding_status_dimensions_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            None
-        ),
-        "检测中"
-    );
 
     app.knowledge.embedding_presets = vec![KnowledgeEmbeddingPresetDto {
         id: "catalog:custom/custom-embedding".to_string(),
@@ -1047,9 +983,10 @@ fn embedding_availability_and_labels_cover_fallback_and_empty_values() {
         notes: BTreeMap::new(),
     });
     let options = dataset_embedding_options(app.input());
-    assert_eq!(options.len(), 2);
-    assert_eq!(options[1].label, "custom/custom-embedding");
-    assert!(options[1].label.contains("custom-embedding"));
+    assert!(embedding_vector_available(app.input()));
+    assert_eq!(options.len(), 1);
+    assert_eq!(options[0].label, "custom/custom-embedding");
+    assert_eq!(app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Unselected);
 
     let failed = KnowledgeEmbeddingTestResponse {
         ok: false,
@@ -1382,7 +1319,10 @@ async fn knowledge_form_controls_use_shared_embedding_and_page_size_select() {
         api_key_env_vars: vec![],
         description: String::new(),
     });
-    app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::Model("catalog:fixture/embed".into());
+    let mut second = app.knowledge.embedding_presets[0].clone();
+    second.id = "catalog:fixture/second".into();
+    app.knowledge.embedding_presets.push(second);
+    app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::Model("catalog:fixture/second".into());
     app.knowledge.embedding_status = Some(KnowledgeEmbeddingStatusDto {
         provider_id: "fixture".into(),
         route_hint: None,
@@ -1408,8 +1348,8 @@ async fn knowledge_form_controls_use_shared_embedding_and_page_size_select() {
                         .check_select(&mut renderer, &theme, trigger, 1, Named::ArrowUp)
                         .as_slice(),
                     [Message::Knowledge(KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(
-                        KnowledgeDatasetEmbeddingSelection::FollowGlobal
-                    ))]
+                        KnowledgeDatasetEmbeddingSelection::Model(id)
+                    ))] if id == "catalog:fixture/embed"
                 ));
 
                 let pagination = build_document_pagination(i18n, 6, 15, 150, 10);
@@ -1736,7 +1676,7 @@ async fn help_rollout_22_renders_contextual_help() {
             &mut renderer,
             &app,
             "向量模型",
-            "跟随多模态默认设置，或为此知识库选择向量模型。",
+            "选择向量模型将启用高质量索引。知识库创建后无法更换模型。",
             0,
         );
         let probe = ui.probe(&renderer);
@@ -1779,17 +1719,7 @@ async fn help_rollout_22_document_forms_render_contextual_help() {
     app.knowledge.datasets = vec![dataset("fixture-dataset")];
     app.knowledge.selected_dataset_id = Some("fixture-dataset".into());
     app.knowledge.document_name_input = "fixture-document".into();
-    app.knowledge.embedding_status = Some(KnowledgeEmbeddingStatusDto {
-        provider_id: "fixture-provider".into(),
-        model: "fixture-embed".into(),
-        dimensions: 768,
-        route_hint: None,
-        api_key_configured: false,
-        vector_available: true,
-        hybrid_available: false,
-        retrieval_modes: vec![],
-        notes: BTreeMap::new(),
-    });
+    app.knowledge.datasets[0].embedding_model = Some("catalog:fixture/fixture-embed".into());
 
     for (locale, theme, width) in HELP_LAYOUTS {
         app.desktop_locale = locale;
@@ -1838,22 +1768,11 @@ async fn help_rollout_22_document_forms_render_contextual_help() {
 
         app.knowledge.active_tab = KnowledgeDetailTab::Settings;
         let mut ui = FormUi::new(super::view(app.input()), &mut renderer, width);
-        check_form_help(
-            &mut ui,
-            &mut renderer,
-            &app,
-            "向量模型",
-            "跟随多模态默认设置，或为此知识库选择向量模型。",
-            0,
-        );
         let probe = ui.probe(&renderer);
         probe.label("fixture-dataset", 0);
-        probe.label("fixture-embed", 0);
+        probe.label(i18n.__("向量模型"), 0);
+        probe.label("fixture/fixture-embed", 0);
         probe.label("General", 1);
-        let test = probe.label(i18n.__("测试连接"), 0).center();
-        assert!(matches!(
-            ui.click(&mut renderer, test).as_slice(),
-            [Message::Knowledge(KnowledgeToolMessage::RunEmbeddingTest)]
-        ));
+        assert!(!probe.labels.iter().any(|(label, _)| label == i18n.__("测试连接")));
     }
 }

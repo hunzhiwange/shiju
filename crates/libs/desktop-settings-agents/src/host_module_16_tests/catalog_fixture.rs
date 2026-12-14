@@ -13,7 +13,7 @@ impl CatalogFixture {
             locale: config_ui::DesktopLocale::SimplifiedChinese,
             entries: &state.entries,
             selected_agent: &state.selected_agent,
-            catalog_official: state.catalog_official,
+            catalog_filter: state.catalog_filter,
             catalog_query: &state.catalog_query,
             catalog_busy: state.catalog_busy,
             save_in_flight: state.save_in_flight,

@@ -33,6 +33,12 @@ pub(super) fn update(
     }
     Task::batch(tasks)
 }
+pub(super) fn show_changes(app: &mut App) {
+    shared::dismiss_preview_transient_ui(app);
+    app.navigation_tabs.active_preview_path = None;
+    let _ = apply(app, Source::Inline, Effect::ShowDiff { changes: true });
+}
+
 fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if !source.is_inline() {

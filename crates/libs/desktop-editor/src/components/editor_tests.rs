@@ -9,6 +9,7 @@ fn editor_starts_with_initial_content() {
     let editor = Editor::new("fn main() {}", "rust");
 
     assert_eq!(editor.content(), "fn main() {}");
+    assert!(editor.inner.minimap_enabled());
     assert!(!editor.can_undo());
     assert!(!editor.can_redo());
 }

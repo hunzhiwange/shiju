@@ -39,6 +39,7 @@ pub struct State {
     pub staged_lines_selected: Vec<(String, usize)>,
     pub staged_old_lines_selected: Vec<(String, usize)>,
     pub(crate) git_selection_repo_path: Option<String>,
+    pub(crate) readonly_selection: bool,
     pub git_diff_selected_lines: Vec<GitDiffSelectedLine>,
     pub git_diff_drag_range: Option<GitDiffLineRange>,
     pub git_diff_selected_range: Option<GitDiffLineRange>,
@@ -85,6 +86,10 @@ pub struct State {
     pub file_to_discard: Option<String>,
 }
 impl State {
+    pub fn diff_read_only(&self) -> bool {
+        self.git_repository.history
+    }
+
     pub fn new(show_git_diff_summary: bool, show_git_diff_highlight: bool) -> Self {
         let mut git_copy_modal_code_editor = iced_code_editor::CodeEditor::new("", "diff");
         git_copy_modal_code_editor
@@ -119,6 +124,7 @@ impl State {
             staged_lines_selected: vec![],
             staged_old_lines_selected: vec![],
             git_selection_repo_path: None,
+            readonly_selection: false,
             git_diff_selected_lines: vec![],
             git_diff_drag_range: None,
             git_diff_selected_range: None,

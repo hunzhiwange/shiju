@@ -60,13 +60,13 @@ fn hint<'a, External: Clone + 'static>(
     .into()
 }
 
-fn action<External: Clone + 'static>(
+pub(crate) fn action<M: Clone + 'static>(
     icon: Icon,
     label: &str,
-    message: Message<External>,
+    message: M,
     enabled: bool,
     primary: bool,
-) -> Element<'static, Message<External>> {
+) -> Element<'static, M> {
     button(
         row![
             icon_svg(icon, 14.0).style(move |theme: &iced::Theme, _| iced::widget::svg::Style {
@@ -105,8 +105,10 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
     let state = app.git_repository;
     let valid = state.repo_path.as_deref()
         == app.context_path.as_deref();
-    let enabled = valid && !state.loading && !state.remote_busy && !app.git_commit_in_progress;
+    let enabled = !state.history && valid && !state.loading && !state.remote_busy && !app.git_commit_in_progress;
     let snapshot = &state.snapshot;
+    let (ahead, behind) = snapshot.ahead_behind.unwrap_or_default();
+    let pull_first = valid && snapshot.upstream && behind > 0;
     let counts = if valid {
         snapshot
             .ahead_behind
@@ -129,17 +131,17 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
         ),
         action(
             Icon::CloudDownload,
-            i18n.__("拉取"),
+            if pull_first && ahead > 0 { i18n.__("拉取并合并") } else { i18n.__("拉取") },
             Message::RunRemote(RemoteAction::Pull),
             enabled && snapshot.upstream,
-            false
+            pull_first
         ),
         action(
             Icon::CloudUpload,
             if snapshot.upstream { i18n.__("推送") } else { i18n.__("发布分支") },
             Message::RunRemote(RemoteAction::Push),
-            enabled && snapshot.remote.is_some() && snapshot.branch.is_some(),
-            true
+            enabled && !pull_first && snapshot.remote.is_some() && snapshot.branch.is_some(),
+            !pull_first
         ),
         action(
             Icon::ArrowRepeat,

@@ -18,10 +18,21 @@ pub fn ancestors(path: &str) -> impl Iterator<Item = &str> {
 }
 
 pub fn scroll_to_file(root: &str, path: &str) -> Task<()> {
-    operate(RevealFile { scroll: scroll_id(root), row: row_id(path), viewport: None, offset: None })
+    operate(RevealFile {
+        scroll: scroll_id(root),
+        row: row_id(path),
+        viewport: None,
+        offset: None,
+        align_top: false,
+    })
+}
+
+pub fn scroll_to_header(scroll: Id, row: Id) -> Task<()> {
+    operate(RevealFile { scroll, row, viewport: None, offset: None, align_top: true })
 }
 
 struct RevealFile {
+    align_top: bool,
     scroll: Id,
     row: Id,
     viewport: Option<(Rectangle, Rectangle, f32)>,
@@ -51,7 +62,11 @@ impl Operation for RevealFile {
             && let Some((viewport, content, offset)) = self.viewport
         {
             let top = bounds.y - offset;
-            if top < viewport.y || top + bounds.height > viewport.y + viewport.height {
+            if self.align_top {
+                self.offset = Some(
+                    (bounds.y - content.y).clamp(0.0, (content.height - viewport.height).max(0.0)),
+                );
+            } else if top < viewport.y || top + bounds.height > viewport.y + viewport.height {
                 let center = bounds.center_y() - content.y - viewport.height / 2.0;
                 self.offset = Some(center.clamp(0.0, (content.height - viewport.height).max(0.0)));
             }

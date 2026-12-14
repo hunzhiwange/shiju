@@ -135,11 +135,7 @@ pub trait StreamHost: crate::message_host::MessageHost {
     ) -> impl Future<Output = anyhow::Result<(agent_project::Info, String)>> + Send;
     fn refresh_stream_diff_summary(
         session: &str,
-        parts: &[session_engine::message::Part],
     ) -> impl Future<Output = anyhow::Result<Option<session_info::Summary>>> + Send;
-    fn refresh_session_diff_summary(
-        session: &str,
-    ) -> impl Future<Output = anyhow::Result<session_info::Summary>> + Send;
     fn spawn_first_response_title(
         runtime: &tokio::runtime::Handle,
         request_context: &Self::ToolContext,

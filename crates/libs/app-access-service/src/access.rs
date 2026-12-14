@@ -59,6 +59,9 @@ struct Grant {
     #[serde(default)]
     #[serde(rename = "data_export")]
     _legacy_data_export: Option<serde::de::IgnoredAny>,
+    // Older desktop grants included this flag. It confers no current permission.
+    #[serde(default, rename = "preferences_write")]
+    _legacy_preferences_write: bool,
     #[serde(default)]
     external_sessions_read: Vec<ExternalHistoryPermit>,
     #[serde(default)]
@@ -778,6 +781,11 @@ fn execution_context(
 mod gateway_execution;
 use gateway_execution::gateway_host;
 
+#[cfg(test)]
+#[path = "grant_tests.rs"]
+mod grant_tests;
+
+/// Policy load or startup validation failed. Details stay out of request responses.
 #[derive(Clone, Copy, Debug)]
 pub struct PolicyError;
 

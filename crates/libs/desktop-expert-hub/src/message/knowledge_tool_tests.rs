@@ -585,6 +585,14 @@ fn knowledge_embedding_config_state_loads_gateway_data_and_test_results() {
     assert_eq!(app.knowledge.embedding_presets, presets);
 
     let _ = update(&mut app, KnowledgeToolMessage::RunEmbeddingTest);
+    assert!(!app.knowledge.testing_embedding);
+    let _ = update(
+        &mut app,
+        KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(
+            KnowledgeDatasetEmbeddingSelection::Model("catalog:alibaba-cn/text-embedding-v4".into()),
+        ),
+    );
+    let _ = update(&mut app, KnowledgeToolMessage::RunEmbeddingTest);
     assert!(app.knowledge.testing_embedding);
     assert!(app.knowledge.embedding_test_result.is_none());
 
@@ -697,6 +705,12 @@ fn create_dataset_modal_tracks_tabs_and_supported_embedding_selection() {
     let _ = update(&mut app, KnowledgeToolMessage::OpenCreateDatasetModal);
     assert_eq!(app.knowledge.create_dataset_tab, KnowledgeCreateDatasetTab::Basic);
     assert_eq!(selected_dataset_embedding_model(&app), None);
+    app.knowledge.dataset_name_input = "docs".into();
+    app.knowledge.dataset_indexing_mode = KnowledgeIndexingMode::HighQuality;
+    let _ = update(&mut app, KnowledgeToolMessage::CreateDataset);
+    assert!(!app.knowledge.creating_dataset);
+    assert_eq!(app.knowledge.create_dataset_tab, KnowledgeCreateDatasetTab::Indexing);
+    assert_eq!(app.toast_message(), Some("请选择向量模型"));
 
     let _ = update(
         &mut app,
@@ -1234,9 +1248,9 @@ fn retrieve_reindex_and_embedding_busy_guards_do_not_schedule_duplicate_work() {
     assert_eq!(embedding_task.units(), 0);
     assert!(app.knowledge.testing_embedding);
 
-    let request = super::embedding_test_request();
-    assert!(request.provider_id.is_none());
-    assert!(request.model.is_none());
+    let request = super::embedding_test_request("fixture/embed");
+    assert_eq!(request.provider_id.as_deref(), Some("catalog"));
+    assert_eq!(request.model.as_deref(), Some("fixture/embed"));
     assert!(request.dimensions.is_none());
     assert!(request.api_key_override.is_none());
     assert!(request.sample_text.is_none());

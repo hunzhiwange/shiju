@@ -91,6 +91,7 @@ pub fn settle_fullscreen_layout(settling: &mut bool) {
 
 pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) -> String {
     use crate::ui_types::Screen;
+    let screen = if screen.visible() { screen } else { Screen::Home };
     match screen {
         Screen::Home => desktop_i18n::I18n::new(locale).__("识矩 - 项目").to_string(),
         Screen::Project => desktop_i18n::I18n::new(locale).__("识矩 - 项目").to_string(),
@@ -132,7 +133,12 @@ pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) 
         Screen::ShijuSkills => desktop_i18n::I18n::new(locale).__("识矩 - 识矩技能").to_string(),
         #[cfg(not(target_arch = "wasm32"))]
         Screen::ExpertHub => {
-            desktop_i18n::I18n::new(locale).__("识矩 - 专家·技能·连接器").to_string()
+            let i18n = desktop_i18n::I18n::new(locale);
+            if desktop_ui_controls::shiju_cloud_enabled() {
+                i18n.__("识矩 - 专家·技能·连接器").to_string()
+            } else {
+                format!("{} - {}", i18n.__("识矩"), i18n.__("专家 · 技能"))
+            }
         }
     }
 }

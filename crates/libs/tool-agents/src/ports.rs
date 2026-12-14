@@ -195,7 +195,7 @@ pub trait SessionHost: Send + Sync + 'static {
     fn coordinator() -> Self::Coordinator;
     fn tenant() -> TenantScope;
     fn now_ms() -> u64;
-    fn with_tenant<F: Future + Send>(tenant: TenantScope, operation: F) -> impl Future<Output = F::Output> + Send where F::Output: Send;
+    fn scope_background_turn<F: Future + Send>(tenant: TenantScope, operation: F) -> impl Future<Output = F::Output> + Send where F::Output: Send;
     fn load_states(tenant: &TenantScope, project: &str) -> Result<std::collections::HashMap<String, TaskSessionSnapshot>>;
     fn save_state(tenant: &TenantScope, project: &str, snapshot: &TaskSessionSnapshot) -> Result<()>;
     fn committed(tenant: &TenantScope, project: &str, session: &str) -> Result<bool>;

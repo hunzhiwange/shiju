@@ -43,6 +43,7 @@ tool-context = { path = "../tool-context" }
 agent-text = { path = "../agent-text" }
 web-time = "1.1.0"
 sha2 = "0.11"
+similar = "2"
 hex = "0.4"
 agent-skills = { path = "../agent-skills" }
 ordered-id = { path = "../ordered-id" }

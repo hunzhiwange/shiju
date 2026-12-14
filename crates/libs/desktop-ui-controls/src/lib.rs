@@ -1,3 +1,14 @@
+// Shared by all windows of the desktop client. This controls visibility only.
+static SHIJU_CLOUD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn shiju_cloud_enabled() -> bool {
+    SHIJU_CLOUD_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_shiju_cloud_enabled(enabled: bool) {
+    SHIJU_CLOUD_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub mod animated_switch;
 pub mod animated_text;
 pub mod color_picker;

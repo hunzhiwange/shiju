@@ -45,6 +45,7 @@ pub(crate) fn selected(app: &App) -> Option<&str> {
     app.apps_catalog
         .selected_acp
         .as_deref()
+        .filter(|key| desktop_ui_controls::shiju_cloud_enabled() || *key != desktop_settings_agents::acp::EMPLOYEE_ACP_BACKEND)
         .filter(|key| {
             built_in_agent_display_name(key).is_some()
                 || app.acp_settings.catalog.contains_key(*key)

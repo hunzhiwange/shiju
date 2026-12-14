@@ -246,7 +246,6 @@ pub(super) fn build_settings_tab<'a>(app: ViewInput<'a>, dataset: &'a KnowledgeD
     }
 
     let content = column![
-        build_embedding_model_section(app),
         kv_row(desktop_i18n::I18n::new(app.desktop_locale).__("知识库 ID"), &dataset.id),
         kv_row(
             desktop_i18n::I18n::new(app.desktop_locale).__("分段模式"),
@@ -273,7 +272,7 @@ pub(super) fn build_settings_tab<'a>(app: ViewInput<'a>, dataset: &'a KnowledgeD
             desktop_i18n::I18n::new(app.desktop_locale).__("Rerank 开关"),
             enabled_label(i18n, dataset.rerank_enabled)
         ),
-        kv_row("Embedding", dataset_embedding_model_label(app, dataset)),
+        kv_row(i18n.__("向量模型"), dataset_embedding_model_label(app, dataset)),
         kv_row(
             "Rerank",
             dataset

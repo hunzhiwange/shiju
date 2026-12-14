@@ -102,6 +102,9 @@ pub fn third_party_agents(state: &AcpSettingsState) -> Vec<&str> {
         .map(|(key, _)| key)
         .collect();
     names.extend(state.catalog.keys().map(String::as_str));
+    if !desktop_ui_controls::shiju_cloud_enabled() {
+        names.retain(|key| *key != EMPLOYEE_ACP_BACKEND);
+    }
     names.sort_unstable_by_key(|key| catalog_order(*key));
     names.dedup();
     names
@@ -119,6 +122,9 @@ pub(crate) fn filtered_agents(state: &AcpSettingsState, locale: DesktopLocale) -
     let english = I18n::new(DesktopLocale::English);
     let mut agents = ordered_agents(&state.catalog);
     agents.retain(|agent| {
+        if !desktop_ui_controls::shiju_cloud_enabled() && agent == EMPLOYEE_ACP_BACKEND {
+            return false;
+        }
         let installed = state.installation(agent);
         let matches_filter = match state.install_filter {
             AcpInstallFilter::All => true,

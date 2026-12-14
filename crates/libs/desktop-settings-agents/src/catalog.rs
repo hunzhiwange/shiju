@@ -7,22 +7,35 @@ use desktop_ui_controls::system_settings_common::{tabs::sidebar_action, *};
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CatalogFilter {
+    #[default]
+    All,
+    Official,
+    Enabled,
+    Disabled,
+}
+
 pub fn entries<'a>(
     entries: &'a [DelegateAgentSettingsEntry],
-    official: bool,
+    filter: CatalogFilter,
     query: &str,
 ) -> Vec<&'a DelegateAgentSettingsEntry> {
     let query = query.trim().to_lowercase();
     let mut visible = entries
         .iter()
+        .filter(|entry| entry.visible_in_ui())
+        .filter(|entry| match filter {
+            CatalogFilter::All => true,
+            CatalogFilter::Official => entry.builtin,
+            CatalogFilter::Enabled => entry.enabled,
+            CatalogFilter::Disabled => !entry.enabled,
+        })
         .filter(|entry| {
-            (if official {
-                entry.builtin
-            } else {
-                entry.enabled || !entry.builtin || entry.key == crate::acp::EMPLOYEE_ACP_PROFILE
-            }) && [&entry.key, &entry.label, &entry.description]
-                .iter()
-                .any(|value| value.to_lowercase().contains(&query))
+            query.is_empty()
+                || [&entry.key, &entry.label, &entry.description]
+                    .iter()
+                    .any(|value| value.to_lowercase().contains(&query))
         })
         .collect::<Vec<_>>();
     visible.sort_by_key(|entry| match entry.key.as_str() {
@@ -37,29 +50,34 @@ fn message(value: AgentsMessage) -> Event {
     Event::Agents(value)
 }
 
-pub(crate) fn controls(input: Input<'_>) -> Element<'_, Event> {
-    let label = |source| tr(input.locale, source);
-    let tab = |official, label| {
-        super::shared::agent_tab_button(
-            label,
-            input.catalog_official == official,
-            message(AgentsMessage::CatalogTabSelected(official)),
-        )
-    };
-    row![
-        settings_tab_row([
-            tab(false, label("已启用智能体")).into(),
-            tab(true, label("官方智能体")).into(),
-        ])
-        .width(Length::Fill)
-        .wrap(),
-        button(text(label("新增智能体")).size(SETTINGS_CONTROL_TEXT_SIZE))
-            .padding([8, 14])
-            .style(primary_action_btn_style)
-            .on_press_maybe((!input.busy()).then_some(message(AgentsMessage::AddAgentOpened))),
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FilterChoice(CatalogFilter, &'static str);
+
+impl std::fmt::Display for FilterChoice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.1)
+    }
+}
+
+fn catalog_filters(input: Input<'_>) -> Element<'_, Event> {
+    let i18n = desktop_i18n::I18n::new(input.locale);
+    let choices = [
+        FilterChoice(CatalogFilter::All, i18n.__("全部")),
+        FilterChoice(CatalogFilter::Official, i18n.__("官方智能体")),
+        FilterChoice(CatalogFilter::Enabled, i18n.__("已启用")),
+        FilterChoice(CatalogFilter::Disabled, i18n.__("未启用")),
+    ];
+    let selected = choices.iter().copied().find(|choice| choice.0 == input.catalog_filter);
+    column![
+        settings_text_input(i18n.__("搜索名称、描述或标识"), input.catalog_query)
+            .on_input(|value| message(AgentsMessage::CatalogQueryChanged(value)))
+            .width(Length::Fill),
+        settings_select(choices, selected, |choice| {
+            message(AgentsMessage::CatalogFilterChanged(choice.0))
+        })
+        .width(Length::Fill),
     ]
     .spacing(8)
-    .align_y(Alignment::Center)
     .into()
 }
 
@@ -130,15 +148,12 @@ fn identity_icon<'a>(
 
 pub(crate) fn view(input: Input<'_>, width: f32) -> Element<'_, Event> {
     let i18n = desktop_i18n::I18n::new(input.locale);
-    let visible = entries(input.entries, input.catalog_official, input.catalog_query);
+    let visible = entries(input.entries, input.catalog_filter, input.catalog_query);
     let selected = visible
         .iter()
         .copied()
         .find(|entry| entry.key == input.selected_agent)
         .or_else(|| visible.first().copied());
-    let search = settings_text_input(tr(input.locale, "搜索名称、描述或标识"), input.catalog_query)
-        .on_input(|value| message(AgentsMessage::CatalogQueryChanged(value)))
-        .width(Length::Fill);
     let mut tabs = column![].spacing(2);
     for entry in visible {
         tabs = tabs.push(sidebar_action(
@@ -149,7 +164,7 @@ pub(crate) fn view(input: Input<'_>, width: f32) -> Element<'_, Event> {
             message(AgentsMessage::SelectAgent(entry.key.clone())),
         ));
     }
-    let sidebar = sidebar(search, tabs, width);
+    let sidebar = sidebar(catalog_filters(input), tabs, width);
     let key =
         selected.and_then(|agent| input.entries.iter().position(|entry| entry.key == agent.key));
     let content = match selected {
@@ -160,7 +175,11 @@ pub(crate) fn view(input: Input<'_>, width: f32) -> Element<'_, Event> {
         .width(Length::Fill)
         .into(),
     };
-    panes(sidebar, key, content)
+    let add = button(text(i18n.__("新增智能体")).size(SETTINGS_CONTROL_TEXT_SIZE))
+        .padding([8, 14])
+        .style(primary_action_btn_style)
+        .on_press_maybe((!input.busy()).then_some(message(AgentsMessage::AddAgentOpened)));
+    panes(sidebar, key, column![container(add).align_right(Length::Fill), content].spacing(14))
 }
 
 fn detail<'a>(input: Input<'a>, entry: &'a DelegateAgentSettingsEntry) -> Element<'a, Event> {
@@ -283,7 +302,7 @@ pub struct Input<'a> {
     pub locale: config_ui::DesktopLocale,
     pub entries: &'a [DelegateAgentSettingsEntry],
     pub selected_agent: &'a str,
-    pub catalog_official: bool,
+    pub catalog_filter: CatalogFilter,
     pub catalog_query: &'a str,
     pub catalog_busy: bool,
     pub save_in_flight: bool,

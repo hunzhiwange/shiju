@@ -1,4 +1,5 @@
 use super::catalog_fixture::*;
+use crate::catalog::CatalogFilter;
 use crate::state::{AgentSettingsEntryKind, ProviderSummary};
 
 fn root_child_count(app: &CatalogFixture) -> usize {
@@ -14,7 +15,7 @@ fn agents_view_loading_state_adds_status_row() {
     app.agents_settings.config_ready = true;
     app.agents_settings.loading = true;
 
-    assert_eq!(root_child_count(&app), 3);
+    assert_eq!(root_child_count(&app), 2);
 }
 
 #[test]
@@ -50,7 +51,7 @@ fn agents_view_builds_catalog_for_main_enabled_disabled_and_model_variants() {
     app.agents_settings.entries = vec![main, enabled_worker, disabled_custom];
     app.agents_settings.selected_agent = "custom-disabled".to_string();
 
-    assert_eq!(root_child_count(&app), 3);
+    assert_eq!(root_child_count(&app), 2);
 }
 
 #[test]
@@ -80,7 +81,7 @@ fn agents_view_missing_selection_uses_first_entry_and_unknown_tab_falls_back() {
     )
     .expect("a missing selection should fall back to the first entry");
     assert_eq!(selected.key, first_key);
-    assert_eq!(root_child_count(&app), 3);
+    assert_eq!(root_child_count(&app), 2);
 }
 
 #[derive(Default)]
@@ -129,7 +130,7 @@ async fn render_catalog(theme: iced::Theme, click: bool) {
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
             .unwrap();
-    for official in [false, true] {
+    for filter in [CatalogFilter::All, CatalogFilter::Official] {
         for scenario in ["ready", "busy", "creating", "disabled", "worker"] {
             let busy = scenario == "busy";
             let blocked = busy || scenario == "creating";
@@ -137,14 +138,14 @@ async fn render_catalog(theme: iced::Theme, click: bool) {
             app.new_session_creating = scenario == "creating";
             for entry in &mut app.agents_settings.entries {
                 entry.enabled = scenario != "disabled";
-                entry.builtin = official || available;
+                entry.builtin = filter == CatalogFilter::Official || available;
                 entry.kind = if scenario == "worker" {
                     AgentSettingsEntryKind::BuiltinWorker
                 } else {
                     AgentSettingsEntryKind::Custom
                 };
             }
-            app.agents_settings.catalog_official = official;
+            app.agents_settings.catalog_filter = filter;
             app.agents_settings.catalog_busy = busy;
             let width = if click { 840 } else { 660 };
             let index = match scenario {
@@ -176,14 +177,13 @@ async fn render_catalog(theme: iced::Theme, click: bool) {
             assert_eq!(enabled, if scenario == "disabled" { 0 } else { 3 });
             let starts = texts.0.iter().filter(|(text, _)| text == "开始会话").collect::<Vec<_>>();
             assert_eq!(starts.len(), usize::from(available));
-            let keys = texts.0.iter()
-                .filter(|(text, _)| text.starts_with("fixture-"))
-                .collect::<Vec<_>>();
+            let keys =
+                texts.0.iter().filter(|(text, _)| text.starts_with("fixture-")).collect::<Vec<_>>();
             assert_eq!(keys.len(), 1);
             assert_eq!(keys[0].0, app.agents_settings.selected_agent);
             assert!(keys[0].1.x > node.children()[0].bounds().width);
             let scroll = &node.children()[2].children()[0];
-            let card = &scroll.children()[0].children()[0];
+            let card = &scroll.children()[0].children()[0].children()[1];
             let header = &card.children()[0].children()[0];
             let tile = &header.children()[0];
             let icon = &tile.children()[0];
@@ -203,7 +203,7 @@ async fn render_catalog(theme: iced::Theme, click: bool) {
             let directory = std::env::temp_dir().join("shiju-session-catalog");
             std::fs::create_dir_all(&directory).unwrap();
             image::save_buffer(
-                directory.join(format!("{theme:?}-{official}-{scenario}-{width}.png")),
+                directory.join(format!("{theme:?}-{filter:?}-{scenario}-{width}.png")),
                 &pixels,
                 width,
                 800,

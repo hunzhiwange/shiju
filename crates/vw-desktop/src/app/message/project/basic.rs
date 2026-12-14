@@ -181,6 +181,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(iced::Task::none())
         }
         ProjectMessage::FileManagerShowChanges(b) => {
+            if !b {
+                app.session_state.changes.close_panel();
+            }
             app.file_manager.select_changes(b);
             app.project_find.active_find_results_tab_id = None;
             if app.navigation_tabs.screen == Screen::Project
@@ -218,6 +221,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             })
         }
         ProjectMessage::FileManagerRefreshChanges => {
+            if let Some(panel) = crate::app::message::git::diff::panel(app) {
+                let epoch = panel.epoch;
+                return Some(crate::app::message::git::diff::action(
+                    app, epoch, desktop_workspace::workspace_state::ChangeAction::Refresh,
+                ));
+            }
             let Some(refresh) = app.file_manager.begin_changes_refresh(app.git.git_changed_files_loading) else {
                 return Some(iced::Task::none());
             };
@@ -246,6 +255,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(schedule_file_manager_refresh_tick())
         }
         ProjectMessage::OpenChangedFile(path) => {
+            if crate::app::message::git::diff::panel(app).is_some() {
+                return Some(iced::Task::none());
+            }
             if app.navigation_mode.workspace_mode == WorkspaceMode::Code {
                 app.navigation_workspace.code_resources_hidden = false;
                 app.navigation_workspace.code_resource_mode = WorkResourceMode::WorkspaceFiles;

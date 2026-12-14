@@ -58,6 +58,7 @@ pub enum Icon {
     Type,
     LayoutTextWindow,
     FileText,
+    FileDiff,
     FileEarmarkPlus,
     HandIndex,
     Sliders,

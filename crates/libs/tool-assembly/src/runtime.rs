@@ -28,6 +28,8 @@ pub struct ToolRuntimeContext<H: RuntimeHost> {
     tool_use_context: Arc<ToolUseContext<H>>,
     #[serde(skip)]
     session_tools: SessionToolset,
+    #[serde(skip)]
+    file_delta_sink: Option<Arc<dyn Fn(tool_types::CommittedFileDelta) + Send + Sync>>,
     #[cfg(any(test, feature = "test-support"))]
     #[serde(skip)]
     test_config: Option<Arc<Config>>,
@@ -51,9 +53,27 @@ impl<H: RuntimeHost> ToolRuntimeContext<H> {
             root,
             tool_use_context: Arc::new(tool_use_context),
             session_tools: SessionToolset::default(),
+            file_delta_sink: None,
             #[cfg(any(test, feature = "test-support"))]
             test_config: None,
         }
+    }
+
+    pub fn with_file_delta_sink(
+        mut self,
+        sink: impl Fn(tool_types::CommittedFileDelta) + Send + Sync + 'static,
+    ) -> Self {
+        self.file_delta_sink = Some(Arc::new(sink));
+        self
+    }
+
+    fn delta_scope(&self) -> Option<tool_types::FileDeltaScope> {
+        let sink = self.file_delta_sink.clone()?;
+        Some(tool_types::FileDeltaScope::new(
+            Path::new(self.root.as_deref()?),
+            self.tool_use_context.tool_call_id()?,
+            move |delta| sink(delta),
+        ))
     }
 
     pub fn for_specs() -> Self {
@@ -263,6 +283,21 @@ pub fn tool_specs_for_context<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>) -> Ve
     execution_environment_for_context(ctx).0.into_iter().map(|tool| tool.spec()).collect()
 }
 
+// The host may poll on a bridge thread. Bind inside the future, not around block_on.
+fn execute_scoped<H: RuntimeHost>(
+    ctx: &ToolRuntimeContext<H>,
+    tools: &[Box<dyn Tool>],
+    requested_name: &str,
+    input: Value,
+    context: Arc<ToolUseContext<H>>,
+) -> Result<ExecutedToolCall, ToolCallError> {
+    let call = execute_tool_from_registry(tools, requested_name, input, context);
+    match ctx.delta_scope() {
+        Some(scope) => H::block_on(scope.scope(call)),
+        None => H::block_on(call),
+    }
+}
+
 pub fn execute_tool_call<H: RuntimeHost>(
     requested_name: &str,
     input: &str,
@@ -270,21 +305,17 @@ pub fn execute_tool_call<H: RuntimeHost>(
 ) -> Result<ToolCallResult, ToolCallError> {
     let parsed = parse_tool_input(requested_name, input)?;
     let (tools, tool_use_context) = execution_environment_for_context(ctx);
-    let executed = H::block_on(execute_tool_from_registry(
-        &tools,
-        requested_name,
-        parsed,
-        tool_use_context.clone(),
-    ))?;
+    let executed = execute_scoped(ctx, &tools, requested_name, parsed, tool_use_context.clone())?;
     let mut result = finish_tool_call(executed)?;
     if result.data.get("mcp_app").is_none() {
         return Ok(result);
     }
     let tools = tools.into_iter().map(Arc::from).collect();
-    let app_context = ctx
+    let mut app_context = ctx
         .clone()
         .with_tool_use_context((*tool_use_context).clone())
         .with_session_tools(SessionToolset::new(tools));
+    app_context.file_delta_sink = None;
     H::register_app(&app_context, requested_name, &mut result)
         .map_err(|error| classify_message(error.to_string()))?;
     Ok(result)
@@ -312,12 +343,7 @@ pub fn execute_agent_tool_call<H: RuntimeHost>(
     let parsed = parse_tool_input(requested_name, input)?;
     let (tools, tool_use_context) =
         execution_environment_for_context_with_agent_callback(ctx, callback);
-    let executed = H::block_on(execute_tool_from_registry(
-        &tools,
-        requested_name,
-        parsed,
-        tool_use_context.clone(),
-    ))?;
+    let executed = execute_scoped(ctx, &tools, requested_name, parsed, tool_use_context.clone())?;
     finish_tool_call(executed)
 }
 

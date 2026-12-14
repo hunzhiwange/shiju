@@ -13,6 +13,49 @@ pub fn update(
     effects: &mut Vec<Effect>,
     message: GitMessage,
 ) -> Task<GitMessage> {
+    // Check the live source even for shortcuts and events queued before a view change.
+    let read_only = app.diff_read_only();
+    if read_only
+        && matches!(
+            &message,
+            GitMessage::ToggleDiffHighlight(_)
+                | GitMessage::RevertDiffFile(_)
+                | GitMessage::ConfirmDiscardFile(_)
+                | GitMessage::DiscardFile(_)
+                | GitMessage::DiscardHunk(..)
+                | GitMessage::RevertLineDelete(..)
+                | GitMessage::RevertLineRestore(..)
+                | GitMessage::SelectDiffContextStageLines
+                | GitMessage::ClearDiffContextStageLines
+                | GitMessage::OpenDiffCommentDraft
+                | GitMessage::DiffCommentSubmit
+                | GitMessage::InsertDiffSelectionComment
+                | GitMessage::InsertDiffSelectionToChat
+        )
+    {
+        return Task::none();
+    }
+    let selection_file = match &message {
+        GitMessage::DiffDragSelectStart(file, ..)
+        | GitMessage::ToggleDiffLineSelection(file, ..)
+        | GitMessage::OpenDiffContextMenu { file, .. } => Some(file),
+        _ => None,
+    };
+    if (!read_only && app.readonly_selection)
+        || selection_file.is_some_and(|file| {
+            read_only && (!app.readonly_selection
+                || app.git_diff_selected_lines.iter().any(|line| &line.file != file))
+        })
+    {
+        app.git_diff_selected_lines.clear();
+        app.git_diff_selected_range = None;
+        app.git_diff_context_menu = None;
+        app.git_diff_dragging = false;
+        app.git_diff_drag_range = None;
+        app.git_diff_drag_start_text = None;
+        app.git_diff_last_click = None;
+        app.readonly_selection = read_only;
+    }
     match message {
         GitMessage::ToggleDiffHighlight(enabled) => {
             app.show_git_diff_highlight = enabled;
@@ -58,6 +101,10 @@ pub fn update(
             Task::none()
         }
         GitMessage::DiffDragSelectEnd => {
+            if read_only {
+                crate::message_git::diff::finish_readonly_drag(app);
+                return Task::none();
+            }
             let repo_path = ctx.repo_path.clone();
             let effect = crate::message_git::diff::diff_drag_select_end(
                 &mut app.git_diff_dragging,
@@ -211,12 +258,7 @@ pub fn update(
         }
         GitMessage::DiscardDiffSelection => {
             let repo_path = ctx.repo_path.clone();
-            let effect = crate::message_git::diff::discard_diff_selection(
-                &mut app.git_diff_context_menu,
-                &mut app.git_diff_selected_lines,
-                &mut app.git_diff_selected_range,
-                repo_path,
-            );
+            let effect = crate::message_git::diff::discard_diff_selection(app, repo_path);
             apply_effect(effects, effect)
         }
         GitMessage::InsertDiffSelectionToChat => {

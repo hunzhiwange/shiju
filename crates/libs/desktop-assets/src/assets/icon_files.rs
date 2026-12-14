@@ -38,6 +38,13 @@ pub fn file_icon_for(name: &str) -> Icon {
 pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
 
     m.insert(
+        Icon::FileDiff,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/file-diff.svg"
+        )),
+    );
+
+    m.insert(
         Icon::Rust,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/rust.svg")),
     );

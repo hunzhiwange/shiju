@@ -24,8 +24,9 @@ use vw_gateway_client::GatewayClient;
 use vw_api_project::ResolveProjectRequest;
 
 use super::{
-    composer_context, conversation, ssh, WORKBENCH_SIDEBAR_COLLAPSED, App, AgentLaunch, WorkbenchTaskMode, Dialog,
-    Message, Project, SessionKey, Surface, Tab, Turn, Workbench,
+    composer_context, conversation, launch_models, ssh, WORKBENCH_SIDEBAR_COLLAPSED,
+    App, AgentLaunch, Dialog, Message, Project, ProviderModelsSummary, SessionKey, Surface,
+    Tab, Turn, Workbench, WorkbenchTaskMode,
 };
 
 pub(super) const TAB_ID: &str = "cli_workbench";
@@ -109,10 +110,14 @@ pub(super) fn agent_launch_profile<'a>(
     state: &'a Workbench,
     target: &CliWorkbenchTarget,
 ) -> Option<&'a Agent> {
+    launch_profile(&state.agents, target)
+}
+
+fn launch_profile<'a>(agents: &'a [Agent], target: &CliWorkbenchTarget) -> Option<&'a Agent> {
     match target {
-        CliWorkbenchTarget::Acp { agent } => state.agents.iter().find(|profile| &profile.key == agent),
+        CliWorkbenchTarget::Acp { agent } => agents.iter().find(|profile| &profile.key == agent),
         CliWorkbenchTarget::NativeCli { app_id } => {
-            state.agents.iter()
+            agents.iter()
                 .filter(|agent| agent_native_app_id(agent) == Some(app_id.as_str()))
                 .min_by(|left, right| {
                     (left.key.strip_prefix("acp-") != Some(app_id.as_str()), &left.key)
@@ -170,8 +175,8 @@ pub(crate) enum Action {
     LaunchAutoResume(bool),
     LaunchRecoveryTargets(u64, Vec<CliWorkbenchTarget>),
     ChangeRecovery(SessionKey, bool),
-    LaunchModel(String),
-    LaunchModelsLoaded(u64, Result<Vec<String>, ()>),
+    LaunchModel(launch_models::Action),
+    LaunchModelsLoaded(u64, Result<Vec<ProviderModelsSummary>, ()>),
     Started(String, u64, CliWorkbenchTarget, pane_grid::Pane, Option<pane_grid::Direction>, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
     Reopen(SessionKey),
     Reopened(SessionKey, CliWorkbenchTarget, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
@@ -1271,6 +1276,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 agent_launch_modes(state, &dialog.target, dialog.replace_session.is_some()).contains(&mode))
                 && let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
             {
+                dialog.model_picker.open = false;
                 dialog.mode = mode;
             }
         }
@@ -1303,12 +1309,27 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 state.surface, state.scope_generation, key.project, action,
             ))));
         }
-        Action::LaunchModel(model) => {
+        Action::LaunchModel(action) => {
             if let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
+                && dialog.mode == WorkbenchTaskMode::CLIENT_ACP
                 && let Some(Ok(models)) = &dialog.models
-                && models.contains(&model)
+                && (dialog.model_picker.open || action == launch_models::Action::Open)
             {
-                dialog.model = Some(model);
+                if let launch_models::Action::Settings(settings) = action {
+                    // The terminal overlay would otherwise cover the model settings page.
+                    state.dialog = None;
+                    return Task::done(Message::View(
+                        crate::app::components::input_panel::model_settings_action(settings),
+                    ));
+                }
+                let backend = launch_profile(&state.agents, &dialog.target)
+                    .and_then(|agent| agent.matching_backend(None))
+                    .unwrap_or_default();
+                return dialog.model_picker.update(
+                    AgentLaunch::model_context(models, backend),
+                    AgentLaunch::MODEL_PICKER_ID,
+                    action,
+                );
             }
         }
         Action::LaunchModelsLoaded(epoch, result) => {
@@ -1996,7 +2017,7 @@ fn open_agent_launch(
         state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
             target, project, layout, pane, direction, replace_session: None,
             epoch, mode: WorkbenchTaskMode::NATIVE_ACP, recovery_targets: Some(Vec::new()),
-            auto_resume: false, employee: None, models: None, model: None,
+            auto_resume: false, employee: None, models: None, model_picker: Default::default(),
         }));
         return Task::none();
     }
@@ -2016,7 +2037,8 @@ fn open_agent_launch(
     };
     state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
         target, project, layout, pane, direction, replace_session: None,
-        epoch, mode, recovery_targets: None, auto_resume: true, employee: None, models: None, model: None,
+        epoch, mode, recovery_targets: None, auto_resume: true, employee: None,
+        models: None, model_picker: Default::default(),
     }));
     if !load_models {
         return recovery;
@@ -2025,14 +2047,17 @@ fn open_agent_launch(
         async move {
             let catalog = client.provider_list(Some(&directory)).await.map_err(|_| ())?;
             let connected = catalog.connected;
-            let mut models = catalog.all.into_iter()
+            let providers = catalog.all.into_iter()
                 .filter(|provider| provider.id != "acp" && connected.contains(&provider.id))
-                .flat_map(|provider| provider.models.into_values())
-                .filter(|model| model.status == "active" && model.capabilities.toolcall && model.capabilities.input.text)
-                .map(|model| format!("{}/{}", model.provider_id, model.id))
-                .collect::<Vec<_>>();
-            models.sort_unstable();
-            models.dedup();
+                .map(|mut provider| {
+                    provider.models.retain(|_, model| {
+                        model.status == "active" && model.capabilities.toolcall && model.capabilities.input.text
+                    });
+                    (provider.id.clone(), provider)
+                })
+                .filter(|(_, provider)| !provider.models.is_empty())
+                .collect();
+            let models = desktop_settings_providers::models::summarize_models(providers);
             Ok(models)
         },
         move |result| response(id, generation, Action::LaunchModelsLoaded(epoch, result)),
@@ -2062,19 +2087,20 @@ pub(super) fn agent_launch_options(
     } else {
         None
     };
-    let model = match source {
-        AcpModelSource::CliLocal => None,
+    let (model, reasoning_effort) = match source {
+        AcpModelSource::CliLocal => (None, None),
         AcpModelSource::SessionModel => {
-            let model = dialog.model.as_ref()?;
-            if !matches!(&dialog.models, Some(Ok(models)) if models.contains(model)) {
+            let models = dialog.models.as_ref()?.as_ref().ok()?;
+            let context = AgentLaunch::model_context(models, agent.matching_backend(None)?);
+            if !dialog.model_picker.can_submit(context) {
                 return None;
             }
-            Some(model.clone())
+            (dialog.model_picker.model.as_ref()?.model.clone(), dialog.model_picker.reasoning_effort)
         }
     };
     Some((
         CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-        Some(CliWorkbenchAcpOptions { model_source: source, model, employee_target }),
+        Some(CliWorkbenchAcpOptions { model_source: source, model, reasoning_effort, employee_target }),
     ))
 }
 

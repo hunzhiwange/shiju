@@ -957,3 +957,41 @@ async fn acp_model_source_draft_checks_the_gateway_without_putting_a_session_sel
     assert_eq!(request.body, json!(update.selection));
     server.join();
 }
+
+#[tokio::test]
+async fn scoped_diff_request_reconnects_with_same_scope_and_keeps_cli_vector() {
+    use vw_api_session::{GatewaySessionChangeDetailQuery, SessionChangeCoverage};
+    let response = json!({"sessionID":"s","scope":{"kind":"turn","messageID":"u"},
+        "revision":3,"coverage":"complete","files":[]});
+    let server =
+        test_support::server(vec![(200, response.clone()), (200, response), (200, json!([]))]);
+    let query =
+        GatewaySessionDiffQuery { directory: Some("/repo".into()), message_id: Some("u".into()) };
+    let empty = GatewaySessionDiffQuery { message_id: Some(" ".into()), ..query.clone() };
+    assert!(server.client().session_change_summary("s", &empty).await.is_err());
+    let summary = server.client().session_change_summary("s", &query).await.unwrap();
+    let details = server
+        .client()
+        .session_change_details(
+            "s",
+            &GatewaySessionChangeDetailQuery { query: query.clone(), file_id: None },
+        )
+        .await
+        .unwrap();
+    assert_eq!(summary.scope, query.scope());
+    assert_eq!(summary.revision, details.revision);
+    assert_eq!(details.coverage, SessionChangeCoverage::Complete);
+    let files: Vec<snapshot_types::FileDiff> =
+        server.client().session_diff("s", &GatewaySessionDiffQuery::default()).await.unwrap();
+    assert!(files.is_empty());
+    assert_eq!(
+        server.take_request().path,
+        "/v1/session/s/changes/summary?directory=%2Frepo&messageID=u"
+    );
+    assert_eq!(
+        server.take_request().path,
+        "/v1/session/s/changes/details?directory=%2Frepo&messageID=u"
+    );
+    assert_eq!(server.take_request().path, "/v1/session/s/diff");
+    server.join();
+}

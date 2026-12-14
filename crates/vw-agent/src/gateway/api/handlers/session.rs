@@ -92,6 +92,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/session/{session_id}/fork", post(session_fork))
         .route("/session/{session_id}/reset", post(session_reset))
         .route("/session/{session_id}/diff", get(session_diff))
+        .route("/session/{session_id}/changes/summary", get(gateway_session::session_ops::session_change_summary::<message_ops::Host>))
+        .route("/session/{session_id}/changes/details", get(gateway_session::session_ops::session_change_details::<message_ops::Host>))
         .route("/session/{session_id}/summarize", post(session_summarize))
         .route("/session/{session_id}/message", get(session_message_list))
         .route("/session/{session_id}/message/{message_id}", get(session_message_get))

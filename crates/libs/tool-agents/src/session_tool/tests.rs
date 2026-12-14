@@ -329,7 +329,34 @@ async fn session_tool_create_rejects_missing_context() {
 
 #[tokio::test]
 async fn session_tool_send_continues_existing_visible_task() {
+    use crate::provider::connections::chatgpt;
+    use axum::{
+        Extension, Router, body::Body, extract::ConnectInfo, http::Request, middleware::from_fn,
+        routing::get,
+    };
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
     let _env = crate::test_support::global_async_env_lock().lock().await;
+    let app = Router::new()
+        .route("/", get(|| async { (Extension(chatgpt::local()), ()) }))
+        .layer(from_fn(chatgpt::local_gateway));
+    for forwarded in [false, true] {
+        let mut request = Request::builder()
+            .uri("/")
+            .header("host", "localhost")
+            .extension(ConnectInfo("127.0.0.1:12345".parse::<SocketAddr>().unwrap()));
+        if forwarded {
+            request = request.header("forwarded", "for=192.0.2.1");
+        }
+        let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        let local = response.extensions().get::<chatgpt::Local>().unwrap().clone();
+        chatgpt::with_local(local, assert_visible_task_send(!forwarded)).await;
+    }
+}
+
+async fn assert_visible_task_send(expected_local: bool) {
+    use crate::provider::connections::chatgpt;
     let project = TempDir::new().expect("project directory");
     let parent = create_parent(project.path()).await;
     let task = create_task(project.path(), &parent.info.id).await;
@@ -346,7 +373,7 @@ async fn session_tool_send_continues_existing_visible_task() {
                 .expect("request lock")
                 .take()
                 .expect("one request")
-                .send(request)
+                .send((request, chatgpt::local_enabled_for_test()))
                 .ok();
             async {
                 Ok(GatewayChatStreamCollected {
@@ -367,7 +394,8 @@ async fn session_tool_send_continues_existing_visible_task() {
         .await
         .expect("send");
     assert!(result.success);
-    let request = request_rx.await.expect("background request");
+    let (request, local) = request_rx.await.expect("background request");
+    assert_eq!(local, expected_local);
     assert_eq!(request.session_id.as_ref().map(AsRef::as_ref), Some(task.info.id.as_str()));
     let source = session_text::parse_task_session_source_marker(
         request.messages[0]["content"].as_str().expect("content"),

@@ -21,6 +21,9 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
         Event::ManageNativeCli(product) => super::super::system_settings_acp::cli::message(
             super::super::system_settings_acp::cli::Event::Open(product),
         ),
+        Event::OpenThirdPartyAgents => {
+            Message::View(crate::app::message::ViewMessage::OpenThirdPartyAgents)
+        }
         Event::OpenGatewaySettings => Message::View(
             crate::app::message::ViewMessage::OpenSystemSettingsTarget(
                 crate::app::components::system_settings_search::SystemSettingsSearchTarget::Gateway(
@@ -96,7 +99,7 @@ pub(in crate::app::components) fn catalog_input(app: &App) -> domain::catalog::I
         locale: app.general_settings.desktop_locale,
         entries: &state.entries,
         selected_agent: &state.selected_agent,
-        catalog_official: state.catalog_official,
+        catalog_filter: state.catalog_filter,
         catalog_query: &state.catalog_query,
         catalog_busy: state.catalog_busy,
         save_in_flight: state.save_in_flight,

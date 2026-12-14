@@ -601,7 +601,7 @@ pub(super) fn settings_menu(
         (Icon::Gear, CronSettingsTab::Config, "配置"),
         (Icon::Sliders, CronSettingsTab::Scheduler, "调度器"),
     ] {
-        if !cfg!(target_arch = "wasm32") || tab != CronSettingsTab::Employee {
+        if tab != CronSettingsTab::Employee || (!cfg!(target_arch = "wasm32") && desktop_ui_controls::shiju_cloud_enabled()) {
             items = items.push(menu_item(
                 icon,
                 tr.__(label),

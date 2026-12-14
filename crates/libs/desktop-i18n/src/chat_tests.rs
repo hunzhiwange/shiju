@@ -71,3 +71,25 @@ fn desktop_gettext_area_8_semantic_time_switches_locale() {
     assert_eq!(super::chat::elapsed(I18n::new(DesktopLocale::English), 125), "2m 5s");
     assert_eq!(super::chat::elapsed(I18n::new(DesktopLocale::SimplifiedChinese), 125), "2分 5秒");
 }
+
+#[test]
+fn change_card_locales_cover_scopes_counts_and_read_only_feedback() {
+    use super::chat::changed_files;
+    let en = I18n::new(DesktopLocale::English);
+    let tw = I18n::new(DesktopLocale::TraditionalChinese);
+    assert_eq!(changed_files(en, 1), "1 file changed");
+    assert_eq!(changed_files(en, 4), "4 files changed");
+    assert_eq!(changed_files(tw, 2), "已變更 2 個檔案");
+    assert_eq!(changed_files(I18n::new(DesktopLocale::SimplifiedChinese), 2), "已变更 2 个文件");
+    for (key, english, traditional) in [
+        ("本轮", "This turn", "本輪"),
+        ("上一轮", "Previous turn", "上一輪"),
+        ("本次会话", "This session", "本次工作階段"),
+        ("仅显示部分变更", "Some changes may be missing", "僅顯示部分變更"),
+        ("变更加载失败", "Failed to load changes", "變更載入失敗"),
+        ("变更详情不可用", "Change details unavailable", "無法取得變更詳細資料"),
+    ] {
+        assert_eq!(en.__(key), english);
+        assert_eq!(tw.__(key), traditional);
+    }
+}

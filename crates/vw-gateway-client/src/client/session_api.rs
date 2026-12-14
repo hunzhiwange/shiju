@@ -369,6 +369,24 @@ impl GatewayClient {
             .session_todo_get_blocking(session_id, directory)
     }
 
+    pub async fn session_change_summary(
+        &self,
+        session_id: &str,
+        query: &vw_api_session::GatewaySessionDiffQuery,
+    ) -> Result<vw_api_session::GatewaySessionChangeSummary, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_change_summary(session_id, query).await
+    }
+
+    pub async fn session_change_details(
+        &self,
+        session_id: &str,
+        query: &vw_api_session::GatewaySessionChangeDetailQuery,
+    ) -> Result<vw_api_session::GatewaySessionChangeDetails, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_change_details(session_id, query).await
+    }
+
     pub async fn session_diff<T: DeserializeOwned>(
         &self,
         session_id: &str,

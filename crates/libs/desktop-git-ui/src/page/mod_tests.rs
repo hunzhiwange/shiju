@@ -214,3 +214,20 @@ fn repository_wrappers_preserve_empty_results_for_missing_repository() {
     assert!(super::changed_files_in_repo(path).is_empty());
     assert!(super::changed_files(&app.view()).is_empty());
 }
+
+#[test]
+fn session_diff_navigation_uses_identity_and_real_hunk_offsets() {
+    use desktop_workspace::workspace_state::ChangePanel;
+    let mut panel = ChangePanel::new(1, "old".into(), Some("second".into()));
+    let files = [("first", "同名.rs"), ("second", "同名.rs")];
+    panel.locate(files);
+    assert_eq!(panel.selected.as_deref(), Some("second"));
+    assert_eq!(panel.focused_path.as_deref(), Some("同名.rs (2)"));
+    panel.locate([]);
+    assert!(panel.selected.is_none() && panel.focused_path.is_none());
+    let rows: Vec<_> = desktop_chat_tools::tools::apply_patch_preview::numbered_preview_lines(
+        "--- a\n+++ b\n@@ -8 +21 @@\n-x\n+y\n@@ -40 +52 @@\n more",
+    )
+    .collect();
+    assert_eq!(rows, [(8, "-x"), (21, "+y"), (52, " more")]);
+}

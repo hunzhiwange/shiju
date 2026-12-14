@@ -5981,6 +5981,7 @@ dependencies = [
  "urlencoding",
  "vw-api-git",
  "vw-api-project",
+ "vw-api-session",
  "vw-gateway-client",
  "web-time",
 ]
@@ -10444,8 +10445,8 @@ dependencies = [
 
 [[package]]
 name = "iced-code-editor"
-version = "0.7.3"
-source = "git+https://github.com/doyouhaobaby/iced-code-editor.git?tag=v0.7.3#17345541423de527ff802f2042f0ef27736b2bfb"
+version = "0.7.5"
+source = "git+https://github.com/doyouhaobaby/iced-code-editor.git?tag=v0.7.5#dc62a82c7a36d804cd22e13b973f33945fb25102"
 dependencies = [
  "iced",
  "iced_aw",
@@ -10630,6 +10631,7 @@ dependencies = [
  "libc",
  "open",
  "tokio",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -16251,6 +16253,7 @@ dependencies = [
  "session-text",
  "sha2 0.11.0",
  "shell-command",
+ "similar",
  "tempfile",
  "thiserror 2.0.21",
  "time",
@@ -19390,7 +19393,7 @@ dependencies = [
 
 [[package]]
 name = "vw-acp"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "acp-access-policy",
  "acp-agent-registry",
@@ -19426,7 +19429,7 @@ dependencies = [
 
 [[package]]
 name = "vw-agent"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "acp-access-policy",
  "acp-agent-registry",
@@ -20197,7 +20200,7 @@ dependencies = [
 
 [[package]]
 name = "vw-api-types"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -20278,7 +20281,7 @@ dependencies = [
 
 [[package]]
 name = "vw-cli"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "agent-config",
  "anyhow",
@@ -20298,7 +20301,7 @@ dependencies = [
 
 [[package]]
 name = "vw-config-types"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "config-acp-install",
  "config-agent",
@@ -20327,7 +20330,7 @@ dependencies = [
 
 [[package]]
 name = "vw-desktop"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "agent-skills",
  "anyhow",
@@ -20584,7 +20587,7 @@ dependencies = [
 
 [[package]]
 name = "vw-gateway-client"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "futures-util",
  "gateway-aggregation",
@@ -20678,7 +20681,7 @@ dependencies = [
 
 [[package]]
 name = "vw-provider-resolver"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "model-protocols",
  "provider-auth-reader",
@@ -20697,7 +20700,7 @@ dependencies = [
 
 [[package]]
 name = "vw-shared"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "app-self-update",
  "auth-file-store",
@@ -20758,7 +20761,7 @@ dependencies = [
 
 [[package]]
 name = "vw-webview"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "webview-browser-runtime",
  "webview-mcp-runtime",

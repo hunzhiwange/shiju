@@ -16,7 +16,7 @@ pub(crate) fn collect_slash_palette_candidates(app: &App) -> SlashPaletteCandida
         let label = tool_display_name(&id);
         SlashPaletteCandidate { id, label, description: None }
     }).collect() } else { Vec::new() };
-    let acps = app.agents_settings.entries.iter().filter(|entry| entry.can_start_session()).map(|entry| SlashPaletteCandidate {
+    let acps = app.agents_settings.entries.iter().filter(|entry| entry.visible_in_ui() && entry.can_start_session()).map(|entry| SlashPaletteCandidate {
         id: entry.key.clone(), label: entry.label.clone(), description: Some(entry.description.clone()),
     }).collect();
     desktop_chat_input::input_panel::suggestions::candidates(

@@ -59,7 +59,7 @@ fn lsp_results_rebind_overlay_to_active_preview() {
     app.preview_state.lsp_overlay_path = Some("/tmp/previous.rs".to_string());
     install_lsp_events(
         &mut app,
-        [crate::app::lsp::LspEvent::Completion { items: vec!["main".to_string()] }],
+        [crate::app::lsp::LspEvent::Completion { items: vec!["main".into()] }],
     );
 
     let _ = super::lsp::drain_lsp_events(&mut app);
@@ -169,7 +169,7 @@ fn drain_lsp_events_handles_hover_completion_progress_and_log() {
         [
             crate::app::lsp::LspEvent::Hover { text: "documentation".to_string() },
             crate::app::lsp::LspEvent::Completion {
-                items: vec!["Alpha".to_string(), "Beta".to_string()],
+                items: vec!["Alpha".into(), "Beta".into()],
             },
             crate::app::lsp::LspEvent::Progress {
                 token: "index".to_string(),

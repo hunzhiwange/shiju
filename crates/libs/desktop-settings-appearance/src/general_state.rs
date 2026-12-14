@@ -2,6 +2,7 @@ use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 use iced::widget::text_editor;
 pub struct State {
     pub desktop_locale: config_ui::DesktopLocale,
+    pub shiju_cloud_saving: bool,
     pub desktop_locale_selected: bool,
     pub desktop_locale_saving: bool,
     pub chat_timezone: String,
@@ -27,6 +28,7 @@ impl State {
 
         Self {
             desktop_locale: system.desktop_locale,
+            shiju_cloud_saving: false,
             desktop_locale_selected: false,
             desktop_locale_saving: false,
             chat_timezone: system.timezone.clone(),

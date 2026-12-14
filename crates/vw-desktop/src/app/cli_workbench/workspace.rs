@@ -58,6 +58,10 @@ struct SavedTab {
     directory: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acp_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<vw_api_types::ReasoningEffortDto>,
 }
 
 pub(in crate::app) fn storage_dir(endpoint: &GatewayEndpoint) -> Option<PathBuf> {
@@ -240,6 +244,8 @@ impl ProjectLayout {
                     target: tab.session.target.clone(),
                     directory: tab.session.directory.clone(),
                     acp_model_source: tab.session.acp_model_source,
+                    acp_model: tab.session.acp_model.clone(),
+                    reasoning_effort: tab.session.reasoning_effort,
                 }))
                 .collect(),
             selected_gateway_layouts: project.selected_gateway_layouts.iter().copied().collect(),
@@ -274,6 +280,8 @@ impl ProjectLayout {
                 },
                 target,
                 acp_model_source: saved.and_then(|tab| tab.acp_model_source),
+                acp_model: saved.and_then(|tab| tab.acp_model.clone()),
+                reasoning_effort: saved.and_then(|tab| tab.reasoning_effort),
                 state: CliWorkbenchProcessState::Disconnected,
                 agent_activity: None,
                 ssh_surface: None,
@@ -338,6 +346,8 @@ impl Project {
                 directory: record.directory.clone(),
                 target: record.target.clone(),
                 acp_model_source: record.acp_model_source,
+                acp_model: record.acp_model.clone(),
+                reasoning_effort: record.reasoning_effort,
                 capabilities: CliWorkbenchCapabilities {
                     available: true,
                     terminal,
@@ -362,6 +372,9 @@ impl Project {
         }
         if tab.missing {
             tab.session.target.clone_from(&record.target);
+            tab.session.acp_model_source = record.acp_model_source;
+            tab.session.acp_model.clone_from(&record.acp_model);
+            tab.session.reasoning_effort = record.reasoning_effort;
             tab.session.directory.clone_from(&record.directory);
             tab.session.capabilities.available = true;
             tab.session.capabilities.terminal = terminal;

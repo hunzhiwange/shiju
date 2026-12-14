@@ -17,6 +17,7 @@ pub struct View<'a, S> {
  pub shell: S, pub shell_options: Vec<S>, pub font_family: &'a str, pub displayed_font_size: f32,
  pub chat_timezone: &'a str,
  pub launch_at_login: bool, pub launch_at_login_busy: bool, pub close_to_tray: bool,
+ pub shiju_cloud_saving: bool,
  pub task_completion_notification: bool, pub notification_supported: bool,
  pub general_settings_tab: GeneralSettingsTab,
 }
@@ -25,7 +26,7 @@ pub enum Action<S> {
  AppThemeSelected(Theme), ShellSelected(S), TerminalSystemTheme, FontSelected(String),
  FontSizePreview(f32), FontSizePreviewCommit,
  LocaleSelected(config_ui::DesktopLocale), TimezoneSelected(String),
- LaunchAtLoginToggled(bool), CloseToTrayToggled(bool), TaskCompletionNotificationToggled(bool),
+ ShijuCloudToggled(bool), LaunchAtLoginToggled(bool), CloseToTrayToggled(bool), TaskCompletionNotificationToggled(bool),
  TestTaskCompletionNotification, TabSelected(GeneralSettingsTab),
 }
 pub fn app_theme_options(app_theme: &Theme) -> Vec<Theme> {
@@ -232,6 +233,15 @@ pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Messa
                             "关闭主窗口后在后台运行，可从托盘显示窗口或退出。"
                         }),
                         tray_toggle,
+                    ),
+                    settings_divider(),
+                    interface_field_row(
+                        app, help,
+                        &general_fields::SHIJU_CLOUD,
+                        i18n.__("关闭后隐藏识矩云账户和云服务入口，保留登录状态和数据。"),
+                        settings_toggle(desktop_ui_controls::shiju_cloud_enabled()).on_toggle_maybe(
+                            (!app.shiju_cloud_saving).then_some(move |enabled| event(Action::ShijuCloudToggled(enabled))),
+                        ),
                     ),
                     settings_divider(),
                     interface_field_row(

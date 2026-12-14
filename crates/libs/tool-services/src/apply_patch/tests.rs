@@ -233,3 +233,37 @@ async fn apply_patch_invalidates_read_state_for_deleted_file() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
+
+#[tokio::test]
+async fn patch_committed_delta_rejected_then_move_overwrite() {
+    use tool_types::{FileDeltaScope, FileState};
+
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "old\n").unwrap();
+    std::fs::write(dir.path().join("b.txt"), "existing\n").unwrap();
+    let tool = ApplyPatchTool::new(test_security(dir.path().to_owned()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    FileDeltaScope::new(dir.path(), "patch", move |delta| tx.send(delta).unwrap())
+        .scope(async {
+            let rejected = tool.call(json!({
+                "patchText": "*** Begin Patch\n*** Add File: skipped.txt\n+skip\n*** Delete File: missing.txt\n*** End Patch"
+            })).await.unwrap();
+            assert!(!rejected.is_success());
+            assert!(!dir.path().join("skipped.txt").exists());
+            assert!(rx.try_recv().is_err());
+
+            let result = tool.call(json!({
+                "patchText": "*** Begin Patch\n*** Update File: a.txt\n*** Move to: b.txt\n@@\n-old\n+new\n*** End Patch"
+            })).await.unwrap();
+            assert!(result.is_success());
+            assert!(!result.data.to_string().contains("existing"));
+        })
+        .await;
+    let change = rx.try_recv().unwrap().change.unwrap();
+    assert_eq!(change.old_path, std::path::Path::new("a.txt"));
+    assert_eq!(change.new_path, std::path::Path::new("b.txt"));
+    assert_eq!(change.before, FileState::Text("old\n".into()));
+    assert_eq!(change.overwritten, Some(FileState::Text("existing\n".into())));
+    assert_eq!(change.after, FileState::Text("new\n".into()));
+    assert!(rx.try_recv().is_err());
+}

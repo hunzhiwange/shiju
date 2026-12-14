@@ -85,59 +85,18 @@ pub(super) fn build_indexing_mode_section(app: ViewInput<'_>) -> Element<'_, Mes
 
 pub(super) fn build_embedding_model_section(app: ViewInput<'_>) -> Element<'_, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-    let status = app.knowledge.embedding_status.as_ref();
     let test_label = if app.knowledge.testing_embedding {
-        desktop_i18n::I18n::new(app.desktop_locale).__("测试中")
+        i18n.__("测试中")
     } else {
-        desktop_i18n::I18n::new(app.desktop_locale).__("测试连接")
+        i18n.__("测试连接")
     };
-    let test_enabled = !app.knowledge.testing_embedding && !app.knowledge.loading_embedding_status;
-
-    let summary: Element<'_, Message> = if matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
-        iced::widget::Space::new().into()
-    } else {
-        row![
-            embedding_summary_item("Provider", embedding_status_provider_label(i18n, status)),
-            embedding_summary_item(
-                desktop_i18n::I18n::new(app.desktop_locale).__("模型"),
-                embedding_status_model_label(i18n, status)
-            ),
-            embedding_summary_item(
-                desktop_i18n::I18n::new(app.desktop_locale).__("维度"),
-                embedding_status_dimensions_label(i18n, status)
-            ),
-        ]
-        .spacing(8)
-        .width(Length::Fill).into()
-    };
+    let test_enabled = !app.knowledge.testing_embedding
+        && !app.knowledge.loading_embedding_presets
+        && matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_));
 
     let mut content = column![
-        section_help(app, "向量模型", "跟随多模态默认设置，或为此知识库选择向量模型。"),
+        section_help(app, "向量模型", "选择向量模型将启用高质量索引。知识库创建后无法更换模型。"),
         build_embedding_model_picker(app),
-        summary,
-        row![
-            settings_value_badge(
-                desktop_i18n::I18n::new(app.desktop_locale)
-                    .format(
-                        "向量 %s",
-                        &[(support_label(i18n, embedding_vector_available(app)))
-                            .to_string()
-                            .into()]
-                    )
-                    .expect("valid display template")
-            ),
-            settings_value_badge(
-                desktop_i18n::I18n::new(app.desktop_locale)
-                    .format(
-                        "混合 %s",
-                        &[(support_label(i18n, embedding_hybrid_available(app)))
-                            .to_string()
-                            .into()]
-                    )
-                    .expect("valid display template")
-            ),
-        ]
-        .spacing(6),
         row![
             button(
                 row![primary_action_icon(Icon::Search, 13.0), text(test_label).size(12)]
@@ -176,21 +135,9 @@ pub(super) fn build_embedding_model_section(app: ViewInput<'_>) -> Element<'_, M
     container(content).padding([16, 16]).width(Length::Fill).style(chrome_style).into()
 }
 
-pub(super) fn embedding_summary_item<'a>(label: &'a str, value: String) -> Element<'a, Message> {
-    container(
-        column![text(label).size(10).style(settings_muted_text_style), text(value).size(12),]
-            .spacing(3),
-    )
-    .padding([8, 9])
-    .width(Length::FillPortion(1))
-    .style(|theme: &Theme| item_style(theme, false))
-    .into()
-}
-
 pub(super) fn build_retrieval_mode_section(app: ViewInput<'_>) -> Element<'_, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let vector_available = embedding_vector_available(app);
-    let hybrid_available = embedding_hybrid_available(app);
     column![
         section_help(app, "检索设置", "选择召回策略。"),
         option_card(
@@ -223,7 +170,7 @@ pub(super) fn build_retrieval_mode_section(app: ViewInput<'_>) -> Element<'_, Me
             desktop_i18n::I18n::new(app.desktop_locale).__("全文和向量合并。"),
             Icon::Grid1x2,
             app.knowledge.dataset_retrieval_mode == KnowledgeRetrievalMode::Hybrid,
-            hybrid_available,
+            vector_available,
             true,
             Message::Knowledge(KnowledgeToolMessage::DatasetRetrievalModeChanged(
                 KnowledgeRetrievalMode::Hybrid,

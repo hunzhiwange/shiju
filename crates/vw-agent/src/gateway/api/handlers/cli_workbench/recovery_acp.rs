@@ -218,6 +218,8 @@ pub(super) async fn reopen(
         capabilities: capabilities(&target),
         target,
         acp_model_source: Some(options.model_source),
+        acp_model: options.model.clone(),
+        reasoning_effort: options.reasoning_effort,
         state: ProcessState::Ready,
         agent_activity: None,
         ssh_surface: None,
@@ -279,6 +281,7 @@ async fn load_original(
                     agent: Some(agent),
                     acp_model_source: options.model_source,
                     model: options.model,
+                    reasoning_effort: options.reasoning_effort,
                     options: Some(json!({"cwd": directory})),
                     ..Default::default()
                 };
@@ -293,10 +296,13 @@ async fn load_original(
                 {
                     return Err(ReopenError::HistoryMismatch);
                 }
-                let route = json!({
+                let mut route = json!({
                     "agent": binding.agent, "acp_agent": backend, "cwd": directory,
                     "acp_model_source": request.acp_model_source, "full_access": false,
                 });
+                if let Some(effort) = request.reasoning_effort {
+                    route["reasoning_effort"] = json!(effort);
+                }
                 let (model, provider, auth) = if options.model_source == AcpModelSource::CliLocal {
                     (
                         llm_runtime::prompt::acp_route_model(&route),

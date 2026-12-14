@@ -293,7 +293,7 @@ fn view(app: &App) -> Element<'_, Message> {
     let host_content = match app.cron_settings.active_tab {
         CronSettingsTab::Scheduler => crate::app::components::system_settings_scheduler::embedded_view(app),
         #[cfg(not(target_arch = "wasm32"))]
-        CronSettingsTab::Employee => crate::app::digital_employees::cron_schedules::view(app),
+        CronSettingsTab::Employee if desktop_ui_controls::shiju_cloud_enabled() => crate::app::digital_employees::cron_schedules::view(app),
         _ => iced::widget::Space::new().into(),
     };
     domain::view(&data(app), host_content, map)
@@ -301,7 +301,9 @@ fn view(app: &App) -> Element<'_, Message> {
 pub fn view_overlays<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
     let base = domain::view_overlays(&data(app), base, map);
     #[cfg(not(target_arch = "wasm32"))]
-    let base = crate::app::digital_employees::cron_schedules::with_overlay(app, base);
+    let base = if desktop_ui_controls::shiju_cloud_enabled() {
+        crate::app::digital_employees::cron_schedules::with_overlay(app, base)
+    } else { base };
     base
 }
 #[cfg(test)]

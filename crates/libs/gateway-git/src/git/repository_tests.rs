@@ -5,6 +5,8 @@ use vw_api_git::{GitFileStatus, GitRemoteAction};
 fn commit(repo: &Repository, path: &str, contents: &str, message: &str) -> git2::Oid {
     std::fs::write(repo.workdir().unwrap().join(path), contents).unwrap();
     let mut index = repo.index().unwrap();
+    // Pull updates the on-disk index through a separate Repository handle.
+    index.read(true).unwrap();
     index.add_path(std::path::Path::new(path)).unwrap();
     index.write().unwrap();
     let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
@@ -100,13 +102,38 @@ fn gateway_remote_publish_fetch_pull_and_divergence_use_git2_only() {
     std::fs::write(local_path.join("note.txt"), "未提交\n").unwrap();
     assert!(remote::sync(path, GitRemoteAction::Pull).is_err());
     assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "未提交\n");
-    commit(&local, "note.txt", "local\n", "local diverges");
+    let mut config = local.config().unwrap();
+    config.set_str("user.name", "Test").unwrap();
+    config.set_str("user.email", "test@example.com").unwrap();
+    let ours = commit(&local, "note.txt", "local\n", "local diverges");
+    let theirs = commit(&peer, "peer.txt", "remote\n", "remote diverges");
+    remote::sync(peer_path.to_str().unwrap(), GitRemoteAction::Push).unwrap();
+    remote::sync(path, GitRemoteAction::Pull).unwrap();
+    let merge = local.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(merge.parent_ids().collect::<Vec<_>>(), vec![ours, theirs]);
+    assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "local\n");
+    assert_eq!(std::fs::read_to_string(local_path.join("peer.txt")).unwrap(), "remote\n");
+    assert_eq!(history::snapshot(path, 1).unwrap().ahead_behind, Some((2, 0)));
+
+    remote::sync(path, GitRemoteAction::Push).unwrap();
+    assert_eq!(history::snapshot(path, 1).unwrap().ahead_behind, Some((0, 0)));
+    remote::sync(peer_path.to_str().unwrap(), GitRemoteAction::Pull).unwrap();
+    assert_eq!(peer.head().unwrap().target(), Some(merge.id()));
+
+    let before_conflict = commit(&local, "note.txt", "ours\n", "edit locally");
     commit(&peer, "note.txt", "peer\n", "peer diverges");
     remote::sync(peer_path.to_str().unwrap(), GitRemoteAction::Push).unwrap();
-    let old = local.head().unwrap().target();
-    assert!(remote::sync(path, GitRemoteAction::Pull).unwrap_err().contains("分叉"));
-    assert_eq!(local.head().unwrap().target(), old);
-    assert!(remote::sync(path, GitRemoteAction::Push).is_err());
+
+    let error = remote::sync(path, GitRemoteAction::Pull).unwrap_err();
+    assert!(error.contains("合并冲突") && error.contains("note.txt"), "{error}");
+    assert_eq!(local.head().unwrap().target(), Some(before_conflict));
+    assert_eq!(local.state(), git2::RepositoryState::Clean);
+    assert!(local.statuses(None).unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "ours\n");
+    assert_eq!(
+        remote::sync(path, GitRemoteAction::Push).unwrap_err(),
+        "远端有新提交，请先拉取再推送"
+    );
 }
 
 #[tokio::test]

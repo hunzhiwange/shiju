@@ -82,7 +82,45 @@ pub fn update(app: &mut App, message: GitMessage) -> Task<Message> {
 }
 
 pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) -> Task<Message> {
+    // A chat patch replaces the session or history view in the same inline panel.
+    if source.is_inline() && matches!(&message, GitMessage::OpenChatTextDiff { .. }) {
+        app.session_state.changes.close_panel();
+        app.git.git_repository.history = false;
+    }
+    if source.is_inline() && diff::panel(app).is_some() {
+        match &message {
+            GitMessage::ToggleFullscreen | GitMessage::ToggleHalfFullscreen => {}
+            GitMessage::StageAllFinished(_) | GitMessage::CommitSelectedFinished(_) => {
+                app.git.git_commit_in_progress = false;
+                return Task::none();
+            }
+            GitMessage::RemoteFinished { .. } => {
+                app.git.git_repository.remote_busy = false;
+                app.git.git_repository.remote_action = None;
+                return Task::none();
+            }
+            _ => return Task::none(),
+        }
+    }
     match message {
+        GitMessage::RevealDiffFile(file) => {
+            let state = source.state_mut(app);
+            state.git_diff_file_menu = None;
+            state.git_repository.file_menu = None;
+            let relative = std::path::Path::new(&file);
+            let Some(root) = source.repo_path(app).filter(|_| {
+                !file.is_empty()
+                    && relative.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+            }) else {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "无法在文件夹中显示文件",
+                    vec![],
+                );
+            };
+            let path = std::path::Path::new(&root).join(relative).to_string_lossy().into_owned();
+            reveal_path(source.client(app), path)
+        }
         message @ (GitMessage::RemoteAnimationTick
         | GitMessage::ShowHistory(_)
         | GitMessage::RefreshRepository
@@ -102,6 +140,26 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
     }
 }
 
+pub(crate) fn reveal_path(
+    client: Result<vw_gateway_client::GatewayClient, String>,
+    path: String,
+) -> Task<Message> {
+    use crate::app::message::ViewMessage;
+
+    Task::perform(
+        async move {
+            let result = match client {
+                Ok(client) => {
+                    crate::app::config::reveal_gateway_path_locally(client.endpoint(), &path).await
+                }
+                Err(error) => Err(error),
+            };
+            ViewMessage::PathRevealFinished { path, result }
+        },
+        Message::View,
+    )
+}
+
 #[cfg(test)]
 #[path = "diff_tests.rs"]
 mod diff_tests;
@@ -117,8 +175,7 @@ mod refresh_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod repository_tests;
 
-#[cfg(test)]
-mod diff;
+pub(crate) mod diff;
 
 #[cfg(test)]
 mod modal;

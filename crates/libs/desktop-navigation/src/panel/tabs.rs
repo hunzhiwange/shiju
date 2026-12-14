@@ -177,7 +177,7 @@ impl State {
         let mut current = from;
         for offset in 1..=from.abs_diff(to) {
             let next = if from < to { from + offset } else { from - offset };
-            if is_closable_main_tab(&self.open_tabs[next].id) {
+            if self.open_tabs[next].screen.visible() && is_closable_main_tab(&self.open_tabs[next].id) {
                 self.open_tabs.swap(current, next);
                 current = next;
             }
@@ -202,7 +202,8 @@ impl State {
         let mut index = 0;
         let mut closed_active = false;
         self.open_tabs.retain(|tab| {
-            let close = range.contains(&index) && (!main_only || is_closable_main_tab(&tab.id));
+            let close = range.contains(&index)
+                && (!main_only || (tab.screen.visible() && is_closable_main_tab(&tab.id)));
             index += 1;
             if close {
                 self.deferred_project_tabs.remove(&tab.id);
@@ -215,7 +216,9 @@ impl State {
         });
         if closed_active {
             if let Some(last_tab) =
-                self.open_tabs.iter().rfind(|tab| !main_only || !tab.id.starts_with("find:"))
+                self.open_tabs.iter().rfind(|tab| {
+                    tab.screen.visible() && (!main_only || !tab.id.starts_with("find:"))
+                })
             {
                 self.select_tab(last_tab.id.clone());
             } else {

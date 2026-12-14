@@ -15,6 +15,7 @@ fn local_apps_initialization_restores_private_credentials_and_scopes_tenants() {
     assert_eq!(policy["principals"][0]["grants"][0]["host_id"], HOST_ID);
     assert_eq!(policy["principals"][0]["grants"][0]["company_id"], "c");
     assert_eq!(policy["principals"][0]["grants"][0]["launch"], true);
+    assert!(policy["principals"][0]["grants"][0].get("preferences_write").is_none());
     assert!(!std::fs::read_to_string(&path).unwrap().contains(&first.token));
     for file in [&path, &path.with_file_name("credential")] {
         assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);

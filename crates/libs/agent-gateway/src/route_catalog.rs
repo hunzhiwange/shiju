@@ -419,6 +419,8 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("POST", "/v1/session/{session_id}/fork", "fork session"),
         client_route("POST", "/v1/session/{session_id}/reset", "reset session"),
         client_route("GET", "/v1/session/{session_id}/diff", "session diff"),
+        client_route("GET", "/v1/session/{session_id}/changes/summary", "session change summary"),
+        client_route("GET", "/v1/session/{session_id}/changes/details", "session change details"),
         client_route("POST", "/v1/session/{session_id}/summarize", "summarize session"),
         client_route("GET", "/v1/session/{session_id}/message", "session messages"),
         client_route("GET", "/v1/session/{session_id}/message/{message_id}", "session message"),

@@ -3,8 +3,8 @@
 pub mod install;
 
 use iced_code_editor::{
-    LspCommand, LspServerConfig, ensure_rust_analyzer_config, lsp_language_for_path,
-    lsp_server_config, resolve_lsp_command,
+    LspCommand, LspCompletion, LspServerConfig, ensure_rust_analyzer_config,
+    lsp_language_for_path, lsp_server_config, resolve_lsp_command,
 };
 use iced_code_editor::{LspClient, LspDocument, LspEvent, LspPosition, LspRange, LspTextChange};
 use serde_json::json;
@@ -699,7 +699,7 @@ fn hover_text_from_contents(value: &serde_json::Value) -> Option<String> {
     }
 }
 
-fn parse_completion_items(result: &serde_json::Value) -> Vec<String> {
+fn parse_completion_items(result: &serde_json::Value) -> Vec<LspCompletion> {
     let mut items = Vec::new();
     if let Some(array) = result.as_array() {
         items.extend(array.iter());
@@ -709,8 +709,16 @@ fn parse_completion_items(result: &serde_json::Value) -> Vec<String> {
 
     items
         .into_iter()
-        .filter_map(|item| item.get("label").and_then(|raw| raw.as_str()))
-        .map(String::from)
+        .filter_map(|item| {
+            Some(LspCompletion {
+                label: item.get("label")?.as_str()?.to_owned(),
+                kind: item
+                    .get("kind")
+                    .and_then(|raw| raw.as_u64())
+                    .and_then(|kind| u8::try_from(kind).ok()),
+                detail: item.get("detail").and_then(|raw| raw.as_str()).map(str::to_owned),
+            })
+        })
         .collect()
 }
 

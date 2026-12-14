@@ -8,6 +8,7 @@ pub enum EditorPopover {
 #[derive(Debug, Clone, Copy)]
 pub enum EditorOption {
     LineNumbers,
+    Minimap,
     Wrap,
     Whitespace,
     IndentGuides,
@@ -21,8 +22,9 @@ pub enum EditorOption {
     Vim,
 }
 impl EditorOption {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::LineNumbers,
+        Self::Minimap,
         Self::Wrap,
         Self::Whitespace,
         Self::IndentGuides,
@@ -38,6 +40,7 @@ impl EditorOption {
     pub fn enabled(self, editor: &iced_code_editor::CodeEditor) -> bool {
         match self {
             Self::LineNumbers => editor.line_numbers_enabled(),
+            Self::Minimap => editor.minimap_enabled(),
             Self::Wrap => editor.wrap_enabled(),
             Self::Whitespace => editor.show_whitespace(),
             Self::IndentGuides => editor.show_indent_guides(),
@@ -54,6 +57,7 @@ impl EditorOption {
     pub fn set(self, editor: &mut iced_code_editor::CodeEditor, enabled: bool) {
         match self {
             Self::LineNumbers => editor.set_line_numbers_enabled(enabled),
+            Self::Minimap => editor.set_minimap_enabled(enabled),
             Self::Wrap => editor.set_wrap_enabled(enabled),
             Self::Whitespace => editor.set_show_whitespace(enabled),
             Self::IndentGuides => editor.set_show_indent_guides(enabled),
@@ -70,6 +74,7 @@ impl EditorOption {
     pub fn label(self) -> &'static str {
         match self {
             Self::LineNumbers => "行号",
+            Self::Minimap => "小地图",
             Self::Wrap => "自动换行",
             Self::Whitespace => "空白",
             Self::IndentGuides => "缩进线",

@@ -101,6 +101,10 @@ pub struct CliWorkbenchSession {
     pub target: CliWorkbenchTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<crate::ReasoningEffortDto>,
     pub state: CliWorkbenchProcessState,
     pub capabilities: CliWorkbenchCapabilities,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,6 +167,10 @@ pub struct CliWorkbenchRecoverySession {
     pub target: CliWorkbenchTarget,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<crate::ReasoningEffortDto>,
     pub auto_resume: bool,
     #[serde(default)]
     pub automatic_attempts_exhausted: bool,
@@ -222,6 +230,8 @@ pub struct CliWorkbenchAcpOptions {
     pub model_source: AcpModelSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<crate::ReasoningEffortDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub employee_target: Option<vw_api_acp_model::acp_session::EmployeeTarget>,
 }

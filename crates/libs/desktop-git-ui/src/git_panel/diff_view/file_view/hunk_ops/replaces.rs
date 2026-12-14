@@ -13,7 +13,7 @@ use super::super::super::wrap_diff_row_with_context_menu;
 use super::super::super::{
     DiffSplitPaneTone, diff_highlight_enabled, diff_line_number_with_background,
     diff_split_divider, diff_split_pane, diff_split_pane_with_background, diff_split_row,
-    merge_diff_row_with_background, split_line_number_area,
+    merged_line, split_line_number_area,
 };
 use super::super::diff_line_select_button;
 use crate::git_panel::diff_view::DiffRenderCtx;
@@ -127,20 +127,13 @@ pub fn render_replace_ops(
                 render_ctx.read_only,
             );
 
-            let r = merge_diff_row_with_background(
-                container(
-                    row![
-                        line_marker_cell_emphasis(LineMarkerKind::Delete, marker_emphasis),
-                        stage_old_cb,
-                        old_num_area,
-                        content_area
-                    ]
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fill)
-                .into(),
-                del_line_bg,
+            let r = merged_line(
+                LineMarkerKind::Delete,
                 marker_emphasis,
+                stage_old_cb,
+                old_num_area,
+                content_area,
+                del_line_bg,
             );
             let wrapped = MouseArea::new(r)
                 .on_enter(Message::DiffHoverEnter(
@@ -215,20 +208,13 @@ pub fn render_replace_ops(
                 render_ctx.read_only,
             );
 
-            let r = merge_diff_row_with_background(
-                container(
-                    row![
-                        line_marker_cell_emphasis(LineMarkerKind::Add, marker_emphasis),
-                        stage_cb,
-                        new_num_area,
-                        content_area
-                    ]
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fill)
-                .into(),
-                add_line_bg,
+            let r = merged_line(
+                LineMarkerKind::Add,
                 marker_emphasis,
+                stage_cb,
+                new_num_area,
+                content_area,
+                add_line_bg,
             );
             let wrapped = MouseArea::new(r)
                 .on_enter(Message::DiffHoverEnter(

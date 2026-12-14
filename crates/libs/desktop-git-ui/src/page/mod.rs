@@ -24,6 +24,9 @@ pub fn diff_comment_modal<'a>(app: &ViewContext<'a>) -> Option<Element<'a, Messa
 }
 
 pub fn discard_file_modal<'a>(app: &ViewContext<'a>) -> Option<Element<'a, Message>> {
+    if app.git.diff_read_only() {
+        return None;
+    }
     domain::discard_file_modal(app.desktop_locale, app.git.file_to_discard.as_deref()).map(
         |element| {
             element.map(|event| {
@@ -213,7 +216,8 @@ fn view_layout<'a, E: Clone + 'static>(
             None,
             app.git.git_custom_diff_before_editor.text(),
             app.git.git_custom_diff_after_editor.text(),
-            None,
+            app.git.git_custom_diff_hide_inputs
+                .then_some(Message::Git(message::GitMessage::CloseCustomDiffModal)),
         )
         .map(map)
         .map(Local::External)
@@ -417,3 +421,6 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 pub(crate) mod ops_tests;
+
+mod session_changes;
+pub use session_changes::{session_scroll_ids, session_view};

@@ -46,7 +46,6 @@ impl gateway_session::session_host::SessionHost for Host {
     async fn todo_get(id: &str) -> Vec<vw_api_session::session::GatewaySessionTodoItem> { crate::session::todo::get(id).await }
     async fn todo_update(session_id: String, todos: Vec<vw_api_session::session::GatewaySessionTodoItem>) -> Result<(), String> { crate::session::todo::update(crate::session::todo::UpdateInput { session_id, todos }).await.map_err(|error| error.to_string()) }
     async fn cleanup_after_message(id: &str, message: &str) -> Result<(), String> { crate::session::revert::cleanup_after_message(id, message).await.map_err(|error| error.to_string()) }
-    async fn diff(session_id: String, message_id: Option<String>) -> Vec<snapshot_types::FileDiff> { crate::session::summary::diff(crate::session::summary::DiffInput { session_id, message_id }).await }
     async fn process_session(id: &str, parent: &str, auto: bool) -> Result<session_port::CompactionOutcome, session_info::Error> { crate::session::compaction::process_session(id, parent, auto).await }
     async fn generate_title(session_id: String, content: String, preferred_model: Option<String>, acp_agent: Option<String>) -> Result<String, String> { crate::session::title::generate_from_content(session_id, content, preferred_model, acp_agent).await }
     async fn resolve_full_access(project: &str, id: &str, value: Option<bool>, inherited: bool) -> anyhow::Result<bool> { crate::session::agent_binding::resolve_full_access_scoped(project, id, value, inherited).await }

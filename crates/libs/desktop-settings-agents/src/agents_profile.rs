@@ -102,6 +102,8 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                             *entry = draft;
                         } else {
                             app.state.entries.push(draft);
+                            app.state.catalog_filter = crate::catalog::CatalogFilter::All;
+                            app.state.catalog_query.clear();
                         }
                     }
                     app.state.profile_deleting = false;

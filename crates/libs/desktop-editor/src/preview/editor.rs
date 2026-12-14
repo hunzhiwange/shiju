@@ -367,6 +367,32 @@ pub fn update(
         }
 
         #[cfg(not(target_arch = "wasm32"))]
+        PreviewMessage::LspHoverAction(action) => {
+            lsp_overlay.hover_action(action);
+            Task::none()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        PreviewMessage::LspHoverCopy => lsp_overlay.copy_hover(),
+
+        #[cfg(not(target_arch = "wasm32"))]
+        PreviewMessage::LspHoverCopyExpired(started) => {
+            lsp_overlay.finish_hover_copy(started);
+            Task::none()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        PreviewMessage::LspHoverMenuHovered(hovered) => {
+            lsp_overlay.set_hover_menu_hovered(hovered);
+            *lsp_hover_hide_deadline = if lsp_overlay.hover_engaged() {
+                None
+            } else {
+                Some(Instant::now() + std::time::Duration::from_millis(300))
+            };
+            Task::none()
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
         PreviewMessage::LspCompletionClosed => {
             lsp::clear_lsp_completion(lsp_overlay, lsp_overlay_path, false);
             Task::none()

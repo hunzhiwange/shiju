@@ -36,7 +36,7 @@ pub fn navigation_specs() -> [(&'static str, Icon, Option<&'static str>); 9] {
         ("项目", Icon::FolderOpen, None),
         ("识矩应用", Icon::Grid1x2, None),
         ("识矩技能", Icon::Star, None),
-        ("专家 · 技能 · 连接器", Icon::GearWideConnected, None),
+        (if desktop_ui_controls::shiju_cloud_enabled() { "专家 · 技能 · 连接器" } else { "专家 · 技能" }, Icon::GearWideConnected, None),
         ("定时任务", Icon::ArrowRepeat, None),
         ("识矩知识库", Icon::Journals, None),
         ("更多", Icon::Grid1x2, Some("知识库 · 应用")),

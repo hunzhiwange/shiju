@@ -9,6 +9,12 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
     let seq_base = runtime.map_or(0, |runtime| runtime.stream_save.seq_base);
     let recovery = runtime.and_then(|r| r.model_recovery.as_ref()).map(|(_, event)| event);
     MessageViewSnapshot {
+        changes: message::chat::stream::changes::context(app)
+            .map(|ctx| {
+                let render: desktop_chat_view::message_view::render_snapshot::ChangePreviewRenderer<Message> =
+                    desktop_git_ui::git_panel::diff_view::text_diff::change_preview;
+                (ctx, &app.session_state.changes, render)
+            }),
         chat: &app.chat_view.chat,
         chat_message_ids: &app.chat_view.chat_message_ids,
         chat_render_cache: &app.chat_view.chat_render_cache,
@@ -65,6 +71,7 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
                 crate::app::message::chat::fork_session_anchor_from_user_row(app, idx),
             )),
             Action::Reset(idx) => Message::Chat(message::ChatMessage::ToggleResetMenu(idx)),
+            Action::ChangeCard(action) => Message::Chat(message::ChatMessage::ChangeCard(action)),
             Action::ToggleUserMessage(idx) => {
                 Message::Chat(message::ChatMessage::ToggleUserMessage(idx))
             }

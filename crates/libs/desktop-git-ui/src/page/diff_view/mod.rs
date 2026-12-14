@@ -15,7 +15,7 @@ pub(crate) use comment_editor::diff_comment_editor;
 pub(super) use crate::git_panel::diff_view::DiffRenderCtx;
 pub(crate) fn diff_render_ctx<'a>(app: &ViewContext<'a>) -> DiffRenderCtx<'a> {
     DiffRenderCtx {
-        read_only: false,
+        read_only: app.git.diff_read_only(),
         history_file: None,
         history_old_path: None,
         history_notice: None,
@@ -45,6 +45,7 @@ pub(crate) fn diff_view_state<'a>(
     app: &ViewContext<'a>,
 ) -> crate::git_panel::diff_view::DiffViewState<'a> {
     crate::git_panel::diff_view::DiffViewState {
+        read_only: app.git.diff_read_only(),
         merge_view: app.git.merge_view,
         desktop_locale: app.desktop_locale,
         expanded_hunks: &app.git.expanded_hunks,
@@ -68,6 +69,7 @@ pub(super) fn map_diff_message(
     use crate::page::Message;
     Message::Git(match event {
         Local::PreviewDiffFile(file) => GitMessage::PreviewDiffFile(file),
+        Local::RevealDiffFile(file) => GitMessage::RevealDiffFile(file),
         Local::CopyDiffFile { file, deleted_content } => {
             GitMessage::CopyDiffFile { file, deleted_content }
         }

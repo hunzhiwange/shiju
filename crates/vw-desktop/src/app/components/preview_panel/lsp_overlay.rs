@@ -8,6 +8,16 @@ pub(super) fn map_lsp_overlay_message(msg: iced_code_editor::LspOverlayMessage) 
     match msg {
         LspOverlayMessage::HoverEntered => Message::Preview(PreviewMessage::LspHoverEntered),
         LspOverlayMessage::HoverExited => Message::Preview(PreviewMessage::LspHoverExited),
+        LspOverlayMessage::HoverAction(action) => {
+            Message::Preview(PreviewMessage::LspHoverAction(action))
+        }
+        LspOverlayMessage::HoverCopy => Message::Preview(PreviewMessage::LspHoverCopy),
+        LspOverlayMessage::HoverCopyExpired(started) => {
+            Message::Preview(PreviewMessage::LspHoverCopyExpired(started))
+        }
+        LspOverlayMessage::HoverMenuHovered(hovered) => {
+            Message::Preview(PreviewMessage::LspHoverMenuHovered(hovered))
+        }
         LspOverlayMessage::CompletionSelected(index) => {
             Message::Preview(PreviewMessage::LspCompletionSelected(index))
         }

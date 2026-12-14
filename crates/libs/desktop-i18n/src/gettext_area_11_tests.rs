@@ -23,3 +23,22 @@ fn desktop_gettext_area_11_comment_range_switches_language() {
         "正在評論 舊行 2"
     );
 }
+
+#[test]
+fn git_remote_errors_explain_divergence_and_preserve_conflict_paths() {
+    let error = |reason| {
+        super::git::remote_error(format!(
+            "gateway request failed: 400 Bad Request {}",
+            serde_json::json!({ "error": reason })
+        ))
+    };
+    let en = I18n::new(DesktopLocale::English);
+    let old = error("本地与远端分支已分叉，无法快进拉取，请先处理分叉");
+    assert!(old.render(en).contains("fast-forward"));
+    let conflict = error("拉取存在合并冲突，请手动合并远端分支。冲突示例：示例/%s.rs");
+    assert_eq!(
+        conflict.render(en),
+        "Merge the upstream branch manually. Conflicts include 示例/%s.rs"
+    );
+    assert_eq!(error("other %s").render(en), "other %s");
+}

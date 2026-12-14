@@ -40,6 +40,7 @@ pub fn projects_list<'a>(app: &App, collapsed_hover_mode: bool) -> iced::Element
  };
  let input = domain::Input {
  selected_action,
+ project_order: app.project_order.order(),
  recent_projects: &app.workspace_state.recent_projects, recent_projects_edits: &app.workspace_state.recent_projects_edits,
  recent_projects_meta: &app.workspace_state.recent_projects_meta, project_path: &app.navigation_tabs.project_path,
  hovered_recent_project: &app.workspace_state.hovered_recent_project, code_projects_menu_open: app.navigation_mode.code_projects_menu_open,

@@ -7,6 +7,10 @@ pub fn is_shiju_official_provider_id(provider_id: &str) -> bool {
     provider_id.trim().eq_ignore_ascii_case(SHIJU_OFFICIAL_PROVIDER_ID)
 }
 
+pub fn provider_visible(provider_id: &str) -> bool {
+    desktop_ui_controls::shiju_cloud_enabled() || !is_shiju_official_provider_id(provider_id)
+}
+
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct ProviderSummary {

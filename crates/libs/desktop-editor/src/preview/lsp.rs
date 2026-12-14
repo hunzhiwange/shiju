@@ -315,7 +315,7 @@ pub fn drain_lsp_events(
                         })
                         .unwrap_or(iced::Point::new(4.0, 4.0));
 
-                    lsp_overlay.set_completions(items, position);
+                    lsp_overlay.set_completion_items(items, position);
 
                     if let Some(path) = active_preview_path.clone()
                         && let Some(tab) =

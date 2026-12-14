@@ -1,5 +1,6 @@
 use super::profile_inputs as inputs;
 use super::profile_update::{ProfileFixture, dispatch};
+use crate::catalog::CatalogFilter;
 
 fn catalog_config() -> config_aggregate::Config {
     let mut config: config_aggregate::Config =
@@ -38,29 +39,34 @@ fn catalog_config() -> config_aggregate::Config {
 }
 
 #[test]
-fn employee_agent_is_manageable_in_both_catalogs_before_enabling() {
+fn employee_agent_is_manageable_in_all_and_official_before_enabling() {
     let key = crate::acp::EMPLOYEE_ACP_PROFILE;
     let mut config = catalog_config();
-    config.agents.insert(key.into(), config_agent::DelegateAgentConfig {
-        label: Some("识矩数字员工".into()),
-        enabled: false,
-        builtin: true,
-        runtime: config_agent_profile::AgentRuntime::Acp {
-            backend: crate::acp::EMPLOYEE_ACP_BACKEND.into(),
+    config.agents.insert(
+        key.into(),
+        config_agent::DelegateAgentConfig {
+            label: Some("识矩数字员工".into()),
+            enabled: false,
+            builtin: true,
+            runtime: config_agent_profile::AgentRuntime::Acp {
+                backend: crate::acp::EMPLOYEE_ACP_BACKEND.into(),
+            },
+            ..Default::default()
         },
-        ..Default::default()
-    });
+    );
     let mut entries = crate::state::agent_settings_entries_from_config(&config);
-    for official in [false, true] {
-        let visible = crate::catalog::entries(&entries, official, "");
+    for filter in [CatalogFilter::All, CatalogFilter::Official] {
+        let visible = crate::catalog::entries(&entries, filter, "");
         assert_eq!(visible[0].key, crate::state::MAIN_AGENT_KEY);
         assert_eq!(visible[1].key, key);
-        let found = crate::catalog::entries(&entries, official, "识矩数字员工");
+        let found = crate::catalog::entries(&entries, filter, "识矩数字员工");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].key, key);
         assert!(found[0].can_disable);
         assert!(!found[0].can_start_session());
     }
+    assert!(crate::catalog::entries(&entries, CatalogFilter::Enabled, key).is_empty());
+    assert_eq!(crate::catalog::entries(&entries, CatalogFilter::Disabled, key)[0].key, key);
     let employee = entries.iter_mut().find(|entry| entry.key == key).unwrap();
     employee.enabled = true;
     assert_eq!(employee.can_start_session(), !cfg!(target_arch = "wasm32"));
@@ -85,14 +91,23 @@ fn agent_catalog_view_failed_toggle_preserves_snapshot_and_main() {
             result: Err("controlled failure".into()),
         },
     );
-    assert!(crate::catalog::entries(&app.agents_settings.entries, false, "codex")[0].enabled);
+    assert!(
+        crate::catalog::entries(&app.agents_settings.entries, CatalogFilter::Enabled, "codex")[0]
+            .enabled
+    );
     dispatch(&mut app, AgentsMessage::CatalogToggle("acp-codex".into(), false));
     dispatch(
         &mut app,
         AgentsMessage::CatalogToggled { key: "acp-codex".into(), enabled: false, result: Ok(()) },
     );
-    assert!(crate::catalog::entries(&app.agents_settings.entries, false, "codex").is_empty());
-    assert!(!crate::catalog::entries(&app.agents_settings.entries, true, "codex")[0].enabled);
+    assert!(
+        crate::catalog::entries(&app.agents_settings.entries, CatalogFilter::Enabled, "codex")
+            .is_empty()
+    );
+    assert!(
+        !crate::catalog::entries(&app.agents_settings.entries, CatalogFilter::Disabled, "codex")[0]
+            .enabled
+    );
     assert!(app.agents_settings.entries.iter().find(|entry| entry.key == "main").unwrap().enabled);
 }
 
@@ -103,6 +118,10 @@ fn agent_catalog_view_copy_keeps_profile_with_new_custom_identity() {
     app.agents_settings.config_ready = true;
     app.agents_settings.entries =
         crate::state::agent_settings_entries_from_config(&catalog_config());
+    dispatch(&mut app, AgentsMessage::CatalogQueryChanged("codex".into()));
+    dispatch(&mut app, AgentsMessage::CatalogFilterChanged(CatalogFilter::Official));
+    assert_eq!(app.agents_settings.catalog_filter, CatalogFilter::Official);
+    assert_eq!(app.agents_settings.catalog_query, "codex");
     dispatch(&mut app, AgentsMessage::CatalogCopy("acp-codex".into()));
     let mut copied = serde_json::to_value(&catalog_config().agents["acp-codex"]).unwrap();
     copied["key"] = "custom-fixture".into();
@@ -110,7 +129,11 @@ fn agent_catalog_view_copy_keeps_profile_with_new_custom_identity() {
     dispatch(&mut app, AgentsMessage::CatalogCopied(Ok(copied)));
     assert!(!app.agents_settings.catalog_busy);
     assert_eq!(app.agents_settings.selected_agent, "custom-fixture");
-    let copied = crate::catalog::entries(&app.agents_settings.entries, false, "custom-fixture")[0];
+    assert_eq!(app.agents_settings.catalog_filter, CatalogFilter::All);
+    assert!(app.agents_settings.catalog_query.is_empty());
+    let copied =
+        crate::catalog::entries(&app.agents_settings.entries, CatalogFilter::All, "custom-fixture")
+            [0];
     assert!(!copied.builtin);
     assert!(
         matches!(&copied.runtime, config_agent_profile::AgentRuntime::Acp { backend } if backend == "codex")
@@ -133,7 +156,7 @@ async fn agent_catalog_view_renders_long_chinese_cards_in_both_themes() {
         app.agents_settings.config_ready = true;
         app.agents_settings.entries =
             crate::state::agent_settings_entries_from_config(&catalog_config());
-        app.agents_settings.catalog_official = true;
+        app.agents_settings.catalog_filter = CatalogFilter::Official;
         app.agents_settings.entries[0].label = "中文智能体长名称 English".repeat(8);
         app.agents_settings.entries[0].description = "中文长描述，默认配置与运行引擎。".repeat(16);
         app.agents_settings.selected_agent = app.agents_settings.entries[0].key.clone();
@@ -180,7 +203,7 @@ async fn agent_catalog_keeps_sidebar_and_detail_scrollbar_gutters() {
     app.agents_settings.loading = false;
     app.agents_settings.entries =
         crate::state::agent_settings_entries_from_config(&catalog_config());
-    app.agents_settings.catalog_official = true;
+    app.agents_settings.catalog_filter = CatalogFilter::Official;
     app.agents_settings
         .entries
         .retain(|entry| matches!(entry.key.as_str(), "acp-claude" | "acp-codex" | "acp-gemini"));

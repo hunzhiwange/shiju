@@ -29,6 +29,7 @@ impl Fixture {
     }
     pub(crate) fn view_state(&self) -> DiffViewState<'_> {
         DiffViewState {
+            read_only: false,
             merge_view: self.merge_view, desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
             expanded_hunks: &self.expanded_hunks, context_expansions: &self.context_expansions,
             active_range: self.git_diff_drag_range.as_ref().or(self.git_diff_selected_range.as_ref()).or_else(|| self.git_diff_comment_draft.as_ref().map(|draft| &draft.range)), hovered_line: self.git_diff_hovered_line.as_ref(), context_menu: self.git_diff_context_menu.as_ref(),

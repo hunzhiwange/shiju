@@ -8,7 +8,6 @@ use crate::theme::{ColorPalette, Theme};
 use iced::Subscription;
 use iced::futures::stream::BoxStream;
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::canvas::Cache;
 use std::hash::{Hash, Hasher};
 use std::io::Result;
 use std::sync::Arc;
@@ -34,7 +33,6 @@ pub struct Terminal {
     pub(crate) font: TermFont,
     pub(crate) theme: Theme,
     pub(crate) adapt_fixed_backgrounds: bool,
-    pub(crate) cache: Cache,
     pub(crate) bindings: BindingsLayout,
     pub(crate) backend: backend::Backend,
     backend_event_rx: Arc<Mutex<Receiver<AlacrittyEvent>>>,
@@ -81,7 +79,6 @@ impl Terminal {
             theme,
             adapt_fixed_backgrounds: false,
             bindings: BindingsLayout::default(),
-            cache: Cache::default(),
             backend,
             backend_event_rx: Arc::new(Mutex::new(receiver)),
         }
@@ -90,7 +87,7 @@ impl Terminal {
     /// Adapt theme-derived full-row fills emitted as explicit ANSI colors.
     pub fn with_adaptive_backgrounds(mut self) -> Self {
         self.adapt_fixed_backgrounds = true;
-        self.redraw();
+        self.backend.renderable_content().invalidate();
         self
     }
 
@@ -141,7 +138,6 @@ impl Terminal {
         }
         if changed {
             self.backend.sync();
-            self.redraw();
         }
     }
 
@@ -199,9 +195,11 @@ impl Terminal {
 
         match cmd {
             Command::ChangeTheme(color_pallete) => {
+                self.backend.renderable_content().invalidate();
                 self.theme = Theme::new(ThemeSettings::new(color_pallete));
             },
             Command::ChangeFont(font_settings) => {
+                self.backend.renderable_content().invalidate();
                 self.font = TermFont::new(font_settings);
             },
             Command::AddBindings(bindings) => {
@@ -210,9 +208,7 @@ impl Terminal {
             Command::ProxyToBackend(backend::Command::Write(input)) => {
                 // PTY output will sync the grid. Input only redraws immediately
                 // when it changes the viewport or vi-mode selection.
-                if self.backend.write_input(input) {
-                    self.redraw();
-                }
+                self.backend.write_input(input);
                 return action;
             },
             Command::ProxyToBackend(
@@ -223,7 +219,6 @@ impl Terminal {
             ) => {
                 let action = self.backend.handle(cmd);
                 self.backend.sync();
-                self.redraw();
                 return action;
             },
             Command::ProxyToBackend(cmd) => {
@@ -231,24 +226,15 @@ impl Terminal {
             },
         };
 
-        self.sync_and_redraw();
-        action
-    }
-
-    fn sync_and_redraw(&mut self) {
         self.sync_font();
         self.backend.sync();
-        self.redraw();
+        action
     }
 
     fn sync_font(&mut self) {
         self.font.sync();
         self.backend
             .handle(backend::Command::Resize(None, Some(self.font.measure)));
-    }
-
-    fn redraw(&mut self) {
-        self.cache.clear();
     }
 }
 

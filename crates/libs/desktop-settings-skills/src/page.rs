@@ -122,13 +122,13 @@ pub fn view<'a, M: Clone + 'static>(
     let tabs = row![
         tabs,
         iced::widget::Space::new().width(Length::Fill),
-        settings_tab_button(
+    ]
+    .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| settings_tab_button(
             tr(app.desktop_locale, "技能列表"),
             false,
             Some(map(Message::OpenSkillList)),
         )
-        .style(rounded_action_btn_style),
-    ]
+        .style(rounded_action_btn_style).into()))
     .spacing(8)
     .align_y(Alignment::Center)
     .width(Length::Fill);

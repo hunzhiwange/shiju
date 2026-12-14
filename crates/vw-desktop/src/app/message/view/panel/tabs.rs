@@ -74,6 +74,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::HomeAppsBarScrollChanged(x) => domain::Message::HomeAppsBarScrollChanged(x),
         ViewMessage::HomeAppsBarPrev => domain::Message::HomeAppsBarPrev,
         ViewMessage::HomeAppsBarNext => domain::Message::HomeAppsBarNext,
+        ViewMessage::TabSelected(id) if app.navigation_tabs.open_tabs.iter()
+            .any(|tab| tab.id == id && !tab.screen.visible()) => domain::Message::GoHome,
         ViewMessage::TabSelected(id) => domain::Message::TabSelected(id),
         ViewMessage::TabClosed(id) => domain::Message::TabClosed(id),
         ViewMessage::CloseTabs(id, scope) => domain::Message::CloseTabs(id, scope),

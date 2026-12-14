@@ -416,14 +416,26 @@ pub async fn gateway_chat_git_line_counts<H: RuntimeAcceptanceHost>(initialize: 
     let directory = directory.to_string_lossy().into_owned();
     let mut reported = None;
     let mut reported_during_tools = false;
+    let mut updates = Vec::new();
     tokio::time::timeout(
         std::time::Duration::from_secs(20),
         collect_gateway_chat_stream_with_observer::<H>(directory.clone(), request, |event| {
+            if event["type"] == "chat.session_change_updated" {
+                assert_eq!(event["sessionID"], session_id);
+                assert!(event.get("files").is_none());
+                updates.push(serde_json::from_value::<vw_api_session::SessionChangeUpdated>(event.clone()).unwrap());
+            }
+            if event["type"] == "chat.done" {
+                assert!(updates.len() >= 2);
+                assert_eq!(updates.last(), updates.first());
+                assert_eq!(event["parent_message_id"], updates[0].message_id);
+            }
             if event["type"] == "chat.session_updated" {
                 assert_eq!(event["session_id"], session_id);
                 reported = Some(event["session"]["summary"].clone());
             }
             if event["type"] == "chat.post_tool_round" {
+                assert!(updates.first().is_some_and(|update| update.revision > 0));
                 let summary =
                     reported.as_ref().expect("counts must arrive before the next model round");
                 assert_eq!(summary["additions"], 2);

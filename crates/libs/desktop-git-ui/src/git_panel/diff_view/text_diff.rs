@@ -1,5 +1,5 @@
 use iced::widget::{MouseArea, column, container, row, text};
-use iced::{Background, Border, Color, Element, Length};
+use iced::{Background, Color, Element, Length};
 use similar::{ChangeTag, TextDiff};
 
 use crate::DiffTheme;
@@ -14,6 +14,83 @@ use super::{
     diff_split_pane_with_background, diff_split_row, header, markers, selection,
     split_line_number_area, wrap_diff_row_with_context_menu,
 };
+
+/// Keep hunk coordinates even when the gateway omits unchanged sections.
+pub(crate) fn patch_body<M: 'static>(
+    path: &str,
+    patch: &str,
+    dark: bool,
+    compact: bool,
+) -> Option<Element<'static, M>> {
+    use desktop_chat_tools::tools::apply_patch_preview::numbered_preview_lines;
+    use markers::{LineMarkerKind, LineNumberTone};
+
+    let theme = if dark { DiffTheme::Monokai } else { DiffTheme::GitHub };
+    let (base, _, add, add_word, del, del_word, _, _) = super::super::utils::get_diff_colors(theme);
+    let lang = lang_for_file(path);
+    let mut lines = numbered_preview_lines(patch).peekable();
+    lines.peek()?;
+    let mut list = column![];
+    for (index, (number, line)) in lines.enumerate() {
+        if compact && index == 14 {
+            list = list.push(text("…").size(12));
+            break;
+        }
+        let (marker, tone, bg, word) = match line.as_bytes()[0] {
+            b'+' => (LineMarkerKind::Add, LineNumberTone::Add, add, add_word),
+            b'-' => (LineMarkerKind::Delete, LineNumberTone::Delete, del, del_word),
+            _ => (LineMarkerKind::None, LineNumberTone::Neutral, base, base),
+        };
+        let code = &line[1..];
+        let shortened;
+        let code = if compact && let Some((end, _)) = code.char_indices().nth(180) {
+            shortened = format!("{}…", &code[..end]);
+            &shortened
+        } else {
+            code
+        };
+        let content = render_line_content(code, lang, theme, true, &[], bg, word);
+        let number = markers::line_number_cell_with_tone(number.to_string(), tone);
+        let number = if compact {
+            container(number)
+                .style(move |_| {
+                    container::Style::default().background(Color::BLACK.scale_alpha(if dark {
+                        0.25
+                    } else {
+                        0.04
+                    }))
+                })
+                .into()
+        } else {
+            number
+        };
+        let selection = if compact {
+            iced::widget::Space::new().into()
+        } else {
+            super::file_view::diff_line_select_spacer()
+        };
+        list = list.push(super::merged_line(
+            marker,
+            false,
+            selection,
+            number,
+            container(content)
+                .width(Length::Fill)
+                .padding(if compact { [1, 7] } else { [0, 2] })
+                .into(),
+            bg,
+        ));
+    }
+    Some(list.into())
+}
+
+pub fn change_preview<M: 'static>(
+    path: &str,
+    patch: &str,
+    dark: bool,
+) -> Option<Element<'static, M>> {
+    patch_body(path, patch, dark, true)
+}
 
 pub fn view_custom_text_diff(
     state: &DiffViewState<'_>,
@@ -170,22 +247,22 @@ pub fn view_custom_text_diff(
                     ))
                     .into();
 
-            let row = container(
-                row![
-                    markers::line_marker_cell_emphasis(marker, marker_emphasis),
-                    super::file_view::diff_line_select_spacer(),
-                    line_num_area,
-                    content_area
-                ]
-                .spacing(4)
-                .align_y(iced::Alignment::Center),
-            )
-            .width(Length::Fill)
-            .style(move |_| iced::widget::container::Style {
-                background: Some(Background::Color(line_bg)),
-                border: if selected { selection::selected_border() } else { Border::default() },
-                ..Default::default()
-            });
+            let row = super::merged_line(
+                marker,
+                marker_emphasis,
+                super::file_view::diff_line_select_spacer(),
+                line_num_area,
+                content_area,
+                line_bg,
+            );
+            let row = if selected {
+                container(row).style(|_| iced::widget::container::Style {
+                    border: selection::selected_border(),
+                    ..Default::default()
+                }).into()
+            } else {
+                row
+            };
 
             let wrapped = MouseArea::new(row)
                 .on_enter(DiffMessage::DiffHoverEnter(
@@ -392,9 +469,8 @@ pub fn view_custom_text_diff(
         }
     }
 
-    let header_content =
-        header::build_diff_header(title, insertions, deletions, close_control, None);
-    let header = header::wrap_diff_header(header_content, insertions, deletions);
+    let status = header::text_diff_status(&old_content, &new_content);
+    let header = header::build_diff_header(title, status, insertions, deletions, close_control, None);
 
     let body: Element<'static, DiffMessage> = list.into();
     container(column![header, container(body.map(TextDiffMessage::Diff)).padding([0, 0])].spacing(0)).into()

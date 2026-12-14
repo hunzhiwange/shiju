@@ -108,11 +108,11 @@ impl<H: FileToolHost> FileEditTool<H> {
         .map_err(anyhow::Error::msg)?;
 
         let resolved = self.ensure_existing_file_allowed(&requested_path).await?;
+        let display = display_path(&self.security.workspace_dir, &resolved);
+        let read_state = require_read_state_for_existing_file::<H>(&resolved, &display, "file_edit")?;
         let current_text = tokio::fs::read_to_string(&resolved)
             .await
             .map_err(|error| anyhow::anyhow!("Failed to read file: {error}"))?;
-        let display = display_path(&self.security.workspace_dir, &resolved);
-        let read_state = require_read_state_for_existing_file::<H>(&resolved, &display, "file_edit")?;
         ensure_read_state_is_fresh(&read_state, &current_text, &display, "file_edit")?;
 
         let replacement = build_replacement_plan(
@@ -126,29 +126,29 @@ impl<H: FileToolHost> FileEditTool<H> {
         let read_state_metadata =
             read_state_metadata_for_path::<H>(&self.security.workspace_dir, &resolved, "file_edit");
 
+        let size = replacement.updated_content.len();
+        let snapshot = snapshot_from_text(&replacement.updated_content);
         let changed = replacement.updated_content != current_text;
         if changed {
-            tokio::fs::write(&resolved, &replacement.updated_content)
-                .await
-                .map_err(|error| anyhow::anyhow!("Failed to write file: {error}"))?;
-
+            crate::commit_direct_write(&resolved, Some(current_text), replacement.updated_content)
+                .await?;
             file::publish_edited(display.clone());
             watcher::publish_updated(display.clone(), "change");
         }
 
         let _ = note_current_read_state::<H>(
             &resolved,
-            replacement.updated_content.len(),
+            size,
             false,
             None,
             None,
-            Some(snapshot_from_text(&replacement.updated_content)),
+            Some(snapshot),
         );
 
         let file = build_file_descriptor(
             &self.security.workspace_dir,
             &resolved,
-            replacement.updated_content.len() as u64,
+            size as u64,
         );
         let structured_patch = StructuredPatch { hunks: patch_summary.hunks.clone() };
         let payload = EditPayload::Update {

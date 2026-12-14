@@ -6,6 +6,12 @@ pub async fn save_locale(access: ConfigAccess, locale: DesktopLocale) -> Result<
         .update_system_settings_config_result_async(move |system| system.desktop_locale = locale)
         .await
 }
+pub async fn save_shiju_cloud(access: ConfigAccess, enabled: bool) -> Result<(), String> {
+    access
+        .update_system_settings_config_result_async(move |system| system.shiju_cloud_enabled = enabled)
+        .await
+}
+
 pub async fn save_task_completion_notification(
     access: ConfigAccess,
     enabled: bool,

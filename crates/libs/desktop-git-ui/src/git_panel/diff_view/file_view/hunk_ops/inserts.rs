@@ -13,7 +13,7 @@ use super::super::super::wrap_diff_row_with_context_menu;
 use super::super::super::{
     DiffSplitPaneTone, diff_highlight_enabled, diff_line_number_with_background,
     diff_split_divider, diff_split_pane, diff_split_pane_with_background, diff_split_row,
-    merge_diff_row, merge_diff_row_with_background, split_line_number_area,
+    merge_diff_row, merged_line, split_line_number_area,
 };
 use super::super::diff_line_select_button;
 use crate::git_panel::diff_view::DiffRenderCtx;
@@ -90,20 +90,13 @@ pub fn render_insert_ops(
         );
 
         if app.merge_view {
-            let r = merge_diff_row_with_background(
-                container(
-                    row![
-                        line_marker_cell_emphasis(LineMarkerKind::Add, hovered_or_selected),
-                        stage_cb,
-                        new_num_area,
-                        container(content_area).padding([0, 2])
-                    ]
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fill)
-                .into(),
-                add_line_bg,
+            let r = merged_line(
+                LineMarkerKind::Add,
                 hovered_or_selected,
+                stage_cb,
+                new_num_area,
+                container(content_area).padding([0, 2]).into(),
+                add_line_bg,
             );
             let wrapped = MouseArea::new(r)
                 .on_enter(Message::DiffHoverEnter(

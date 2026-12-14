@@ -18,10 +18,16 @@ pub(crate) fn view_history_diff(
         index,
         file,
         |diff| {
+            let key = history::file_key(app.git.git_repository.selected.as_deref(), &file.path);
+            let mut context: super::DiffRenderCtx<'_> = diff.context;
+            context.selected_diff_lines = app.git.git_diff_selected_lines.iter()
+                .filter(|line| line.file == key)
+                .map(|line| (line.file.as_str(), line.line, line.is_old))
+                .collect();
             let [background, add_line, add_word, del_line, del_word] = diff.colors;
             super::file_view::view_file(
                 app,
-                &diff.context,
+                &context,
                 &file.path,
                 file.old_content.as_deref().zip(file.new_content.as_deref()),
                 false,
@@ -40,7 +46,17 @@ pub(crate) fn view_history_diff(
                         | super::super::utils::FileStatus::Renamed
                 ),
             )
-            .map(project_event)
+            .map(move |message| match &message {
+                Message::Git(
+                    GitMessage::DiffDragSelectStart(file, ..)
+                    | GitMessage::DiffDragSelectHover(file, ..)
+                    | GitMessage::OpenDiffContextMenu { file, .. },
+                ) if file == &key => HistoryEvent::Browse(message),
+                Message::Git(GitMessage::CopyDiffSelection | GitMessage::CloseDiffContextMenu) => {
+                    HistoryEvent::Browse(message)
+                }
+                _ => project_event(message),
+            })
         },
     )
     .map(|action| match action {
@@ -61,7 +77,8 @@ fn project_event(message: Message) -> HistoryEvent<Message> {
         Message::Git(GitMessage::PreviewDiffFile(_)) => HistoryEvent::PreviewFile,
         Message::Git(GitMessage::CopyDiffFile { .. }) => HistoryEvent::CopyFile,
         event @ Message::Git(
-            GitMessage::ExpandContext(..)
+            GitMessage::RevealDiffFile(_)
+            | GitMessage::ExpandContext(..)
             | GitMessage::ToggleExpandHunk(..)
             | GitMessage::DiffHoverEnter(..)
             | GitMessage::DiffHoverExit(..),

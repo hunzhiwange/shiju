@@ -34,7 +34,7 @@ fn ssh_endpoint_override_preserves_remote_and_persisted_config() {
     assert_eq!(remote.url().unwrap(), original_url);
     assert_eq!(remote.pushurl().unwrap(), Some(endpoint));
     assert_eq!(
-        remote.fetch_refspecs().unwrap().get(0),
+        remote.fetch_refspecs().unwrap().get(0).unwrap(),
         Some("+refs/heads/*:refs/remotes/origin/*")
     );
 

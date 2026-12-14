@@ -58,6 +58,8 @@ pub fn render(i18n: desktop_i18n::I18n, scroll_id: iced::widget::Id) -> Element<
             (Icon::Link, i18n.__("连接器"), iced::color!(0xc85458), Message::OpenConnectors),
         ]
         .into_iter()
+        .filter(|(_, _, _, message)| desktop_ui_controls::shiju_cloud_enabled()
+            || !matches!(message, Message::OpenShijuKnowledge | Message::OpenConnectors))
         .map(|(icon, label, accent, message)| app_chip(icon, label, accent, message)),
     );
 

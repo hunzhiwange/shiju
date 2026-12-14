@@ -1,3 +1,4 @@
+use crate::app::message::chat::stream::changes;
 use crate::app::message::project::PreparedSessionOpenSource;
 use crate::app::message::project::ProjectMessage;
 use crate::app::message::project::helpers::{
@@ -517,13 +518,16 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     &target_session_id,
                 );
                 let queued = crate::app::message::chat::stream::start_next(app, &target_session_id);
-                return Some(iced::Task::batch([trajectory, queued, employee_label]));
+                return Some(iced::Task::batch([
+                    trajectory, queued, employee_label, changes::history(app, false),
+                ]));
             }
 
             let commit_started_at = Instant::now();
             let message_count = prepared.messages.len();
             apply_prepared_session_open(app, prepared, open_generation);
             let trajectory_refresh_task = iced::Task::batch([
+                changes::history(app, false),
                 employee_label,
                 crate::app::message::chat::refresh_active_trajectory_raw_task(
                     app,
@@ -589,13 +593,16 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.chat_view.chat_copy_hash_cache.clear();
             app.chat_view.chat_message_measured_heights.clear();
             app.sync_chat_virtualizer_compat_fields();
-            Some(crate::app::message::project::prepare_session_ui_chunks_task(
-                session_id,
-                app.active_shared_chat_messages(),
-                vec![0],
-                None,
-                app.general_settings.dialogue_flow_show_reasoning_summary,
-            ))
+            Some(iced::Task::batch([
+                changes::history(app, false),
+                crate::app::message::project::prepare_session_ui_chunks_task(
+                    session_id,
+                    app.active_shared_chat_messages(),
+                    vec![0],
+                    None,
+                    app.general_settings.dialogue_flow_show_reasoning_summary,
+                ),
+            ]))
         }
         ProjectMessage::SessionMessagesRefreshed {
             gateway_user_generation,
@@ -629,16 +636,23 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.get_session_runtime_mut(&id).stream_save.seq_base = seq_base;
             let shared_chat = crate::app::session::shared_chat_messages(app.chat_view.chat.clone());
             app.store_session_chat_snapshot(id.clone(), shared_chat.clone(), app.chat_view.chat_message_ids.clone());
+            let summaries = changes::history(app, false);
             if !changed {
-                return Some(crate::app::message::chat::refresh_active_trajectory_raw_task(app, &id));
+                return Some(iced::Task::batch([
+                    summaries,
+                    crate::app::message::chat::refresh_active_trajectory_raw_task(app, &id),
+                ]));
             }
             app.invalidate_chat_ui_preserving_scroll();
             history_state(app).finish_base_ui();
             let base_chunk_start = app.preferred_base_chat_ui_chunk_start();
             app.pin_chat_ui_chunk(Some(base_chunk_start));
             app.mark_chat_ui_chunks_preparing(&[base_chunk_start]);
-            Some(prepare_session_ui_task(id, shared_chat, base_chunk_start, true,
-                app.general_settings.dialogue_flow_show_reasoning_summary))
+            Some(iced::Task::batch([
+                summaries,
+                prepare_session_ui_task(id, shared_chat, base_chunk_start, true,
+                    app.general_settings.dialogue_flow_show_reasoning_summary),
+            ]))
         }
         ProjectMessage::SessionMessagesLoaded(res) => {
             match res {
@@ -678,12 +692,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         if restored_session_model {
                             app.sync_active_session_preferences();
                         }
+                        let summaries = changes::history(app, false);
                         if commit.same_visible {
-                            return Some(
-                                crate::app::message::chat::refresh_active_trajectory_raw_task(
-                                    app, &id,
-                                ),
-                            );
+                            return Some(iced::Task::batch([
+                                summaries,
+                                crate::app::message::chat::refresh_active_trajectory_raw_task(app, &id),
+                            ]));
                         }
                         app.chat_view.chat_scroll_id = iced::widget::Id::unique();
                         app.invalidate_chat_ui_state();
@@ -705,17 +719,16 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
 
                         if !needs_preparation {
                             app.pin_chat_ui_chunk(None);
+                            return Some(summaries);
                         } else {
                             let base_chunk_start = app.preferred_base_chat_ui_chunk_start();
                             app.pin_chat_ui_chunk(Some(base_chunk_start));
                             app.mark_chat_ui_chunks_preparing(&[base_chunk_start]);
-                            return Some(prepare_session_ui_task(
-                                id,
-                                shared_chat,
-                                base_chunk_start,
-                                true,
-                                app.general_settings.dialogue_flow_show_reasoning_summary,
-                            ));
+                            return Some(iced::Task::batch([
+                                summaries,
+                                prepare_session_ui_task(id, shared_chat, base_chunk_start, true,
+                                    app.general_settings.dialogue_flow_show_reasoning_summary),
+                            ]));
                         }
                     } else {
                         tracing::warn!(
@@ -753,13 +766,11 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         let base_chunk_start = app.preferred_base_chat_ui_chunk_start();
                         app.pin_chat_ui_chunk(Some(base_chunk_start));
                         app.mark_chat_ui_chunks_preparing(&[base_chunk_start]);
-                        return Some(prepare_session_ui_task(
-                            id,
-                            shared_chat,
-                            base_chunk_start,
-                            true,
-                            app.general_settings.dialogue_flow_show_reasoning_summary,
-                        ));
+                        return Some(iced::Task::batch([
+                            changes::history(app, false),
+                            prepare_session_ui_task(id, shared_chat, base_chunk_start, true,
+                                app.general_settings.dialogue_flow_show_reasoning_summary),
+                        ]));
                     } else {
                         app.input_feedback.error_message = Some(format!("Failed to load session messages: {}", e));
                     }

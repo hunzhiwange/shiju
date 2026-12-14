@@ -208,12 +208,8 @@ impl StreamHost for Host {
     }
     async fn refresh_stream_diff_summary(
         session: &str,
-        parts: &[session_engine::message::Part],
     ) -> anyhow::Result<Option<session_info::Summary>> {
-        Ok(crate::session::summary::refresh_stream_diff_summary(session, parts).await?)
-    }
-    async fn refresh_session_diff_summary(session: &str) -> anyhow::Result<session_info::Summary> {
-        Ok(crate::session::summary::refresh_session_diff_summary(session).await?)
+        Ok(crate::session::summary::refresh_stream_diff_summary(session).await?)
     }
     fn spawn_first_response_title(
         runtime: &tokio::runtime::Handle,

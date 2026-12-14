@@ -414,6 +414,7 @@ fn snapshot<'a>(
     let last_copied_code_hash = app.clipboard_state.last_copied_code_hash;
     let emit_message = emit.clone();
     MessageViewSnapshot {
+        changes: None,
         chat: &transcript.chat,
         chat_message_ids: &transcript.ids,
         chat_render_cache: &transcript.cache,

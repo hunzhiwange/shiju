@@ -62,6 +62,10 @@ impl DelegateAgentSettingsEntry {
             && !self.allowed_tools.iter().any(|id| is_mcp_dynamic_tool_id(id.trim()))
     }
 
+    pub fn visible_in_ui(&self) -> bool {
+        desktop_ui_controls::shiju_cloud_enabled() || !self.is_employee()
+    }
+
     pub fn can_start_session(&self) -> bool {
         self.enabled
             && (!cfg!(target_arch = "wasm32") || self.key != crate::acp::EMPLOYEE_ACP_PROFILE)

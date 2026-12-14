@@ -78,6 +78,9 @@ impl App {
                 self.general_settings.chat_timezone.parse().expect("validated system timezone"),
             );
         }
+        if !self.general_settings.shiju_cloud_saving && !edited(self, "shiju_cloud_enabled") {
+            desktop_ui_controls::set_shiju_cloud_enabled(system.shiju_cloud_enabled);
+        }
         if !self.general_settings.task_completion_notification_saving
             && !edited(self, "task_completion_notification")
         {

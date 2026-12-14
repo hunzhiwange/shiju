@@ -580,6 +580,8 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             message,
             AgentsMessage::CatalogToggled { .. }
                 | AgentsMessage::CatalogCopied(_)
+                | AgentsMessage::CatalogFilterChanged(_)
+                | AgentsMessage::CatalogQueryChanged(_)
                 | AgentsMessage::SelectAgent(_)
         )
     {
@@ -606,8 +608,8 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
     let invert_skill_selection =
         matches!(&message, AgentsMessage::AllowedSkillsInvertSelection(_, _));
     match message {
-        AgentsMessage::CatalogTabSelected(official) => {
-            app.state.catalog_official = official;
+        AgentsMessage::CatalogFilterChanged(filter) => {
+            app.state.catalog_filter = filter;
             Task::none()
         }
         AgentsMessage::CatalogQueryChanged(query) => {
@@ -696,7 +698,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                         &agent.key,
                         Some(agent.definition),
                     ));
-                    app.state.catalog_official = false;
+                    app.state.catalog_filter = crate::catalog::CatalogFilter::All;
                     app.state.catalog_query.clear();
                     Task::none()
                 }

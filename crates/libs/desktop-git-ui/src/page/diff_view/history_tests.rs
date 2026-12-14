@@ -33,6 +33,13 @@ fn historical_diff_blocks_worktree_actions_and_allows_browsing() {
     assert!(matches!(
         history::history_event(
             0,
+            project_event(Message::Git(GitMessage::RevealDiffFile("src/new.rs".into())))
+        ),
+        HistoryAction::Browse(Message::Git(GitMessage::RevealDiffFile(path))) if path == "src/new.rs"
+    ));
+    assert!(matches!(
+        history::history_event(
+            0,
             project_event(Message::Git(GitMessage::ExpandContext(
                 "history/file.rs".into(),
                 0,

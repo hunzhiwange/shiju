@@ -4,6 +4,8 @@ pub enum StreamMessage {
     AgentContextLoaded(u64, Vec<String>),
     AgentModelRecovery(u64, gateway_chat_stream::GatewayModelRecoveryEvent),
     AgentPostToolRound(u64, String, u32),
+    AgentChangesUpdated(u64, vw_api_session::SessionChangeUpdated),
+    AgentChangesReconnected(u64, String),
     AgentSessionDiffSummary(u64, String, session_info::Summary),
     AgentStepFinish(
         u64,
@@ -60,6 +62,8 @@ impl<M, P, V, D, T, G, Media> From<StreamMessage>
             StreamMessage::AgentPostToolRound(v0, v1, v2) => {
                 ChatMessage::AgentPostToolRound(v0, v1, v2)
             }
+            StreamMessage::AgentChangesUpdated(id, update) => ChatMessage::AgentChangesUpdated(id, update),
+            StreamMessage::AgentChangesReconnected(id, session) => ChatMessage::AgentChangesReconnected(id, session),
             StreamMessage::AgentSessionDiffSummary(v0, v1, v2) => {
                 ChatMessage::AgentSessionDiffSummary(v0, v1, v2)
             }

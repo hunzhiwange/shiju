@@ -201,6 +201,9 @@ pub fn candidates(
     }
     let mut models = Vec::new();
     for provider in input.providers {
+        if !desktop_settings_providers::provider_state::provider_visible(&provider.id) {
+            continue;
+        }
         for model in
             provider.models.iter().filter(|model| model.enabled && model.supports_text_chat())
         {

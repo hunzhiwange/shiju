@@ -347,3 +347,232 @@ async fn task_pool_agent_rejects_unknown_or_disabled_definition() {
     crate::config::update(serde_json::json!({"agents":{"main":{"enabled":false}}})).await.unwrap();
     gateway_session::stream_acceptance::task_pool_agent_rejects_unknown_or_disabled_definition::<Host>().await;
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn session_changes_history_flow() {
+    use gateway_session::stream_runtime_acceptance_host::RuntimeAcceptanceHost;
+    use serde_json::json;
+    use std::fs;
+
+    const PHASE: &str = "SHIJU_HISTORY_FLOW_PHASE";
+    let Ok(phase) = std::env::var(PHASE) else {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let name =
+            format!("{}::session_changes_history_flow", module_path!().split_once("::").unwrap().1);
+        for phase in ["write", "restart"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name, "--test-threads=1"])
+                .env(PHASE, phase)
+                .env("HOME", &root)
+                .env("VIBEWINDOW_TEST_ROOT", &root)
+                .env("VW_MODEL_RECOVERY_TEST_ROOT", &root)
+                .env("VIBEWINDOW_CONFIG_DIR", root.join("config"))
+                .env_remove("VIBEWINDOW_WORKSPACE")
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{phase}: {} {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        return;
+    };
+    let root = std::env::current_dir().unwrap();
+    crate::session::llm::prompt::ensure_host();
+    let _streams = Host::stream_guard().await;
+    if phase == "write" {
+        Host::update_config(json!({
+            "providers":{"model-recovery":{"api":"https://example.test/v1","models":{"original":{"status":"active"}}}},
+            "agents":{"main":{"provider":"model-recovery","model":"original","allowed_tools":["file_read","file_write"]}}
+        })).await.unwrap();
+    }
+    for kind in ["plain", "dirty", "unborn"] {
+        let dir = root.join(kind);
+        let file = dir.join("说明.txt");
+        let ids = root.join(format!("{kind}.json"));
+        let session = format!("ses_history_{kind}");
+        let other = format!("ses_other_{kind}");
+        if phase == "write" {
+            fs::create_dir(&dir).unwrap();
+            fs::write(&file, "").unwrap();
+            if kind != "plain" {
+                let repo = git2::Repository::init(&dir).unwrap();
+                if kind == "dirty" {
+                    fs::write(dir.join("local.txt"), "base").unwrap();
+                    let mut index = repo.index().unwrap();
+                    for path in ["说明.txt", "local.txt"] {
+                        index.add_path(Path::new(path)).unwrap();
+                    }
+                    index.write().unwrap();
+                    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+                    let author = git2::Signature::now("Test", "test@example.com").unwrap();
+                    repo.commit(Some("HEAD"), &author, &author, "base", &tree, &[]).unwrap();
+                    fs::write(dir.join("local.txt"), "uncommitted").unwrap();
+                }
+            }
+            let lines = |n: usize| (1..=n).map(|i| format!("line {i}\n")).collect::<String>();
+            let first =
+                history_turn(&dir, &session, "first", "说明.txt", &[lines(100), lines(20)]).await;
+            assert_eq!(fs::read_to_string(&file).unwrap(), lines(20));
+            let foreign =
+                history_turn(&dir, &other, "other", "other.txt", &["other\n".into()]).await;
+            let last = history_turn(&dir, &session, "last", "说明.txt", &[String::new()]).await;
+            assert_ne!(first, last);
+            fs::write(&ids, serde_json::to_vec(&[first, last, foreign]).unwrap()).unwrap();
+        }
+        let [first, last, foreign]: [String; 3] =
+            serde_json::from_slice(&fs::read(ids).unwrap()).unwrap();
+        check_history_scope(&dir, &session, Some(first), Some(("说明.txt", 20, 0, "+line 20")))
+            .await;
+        check_history_scope(&dir, &session, Some(last), Some(("说明.txt", 0, 20, "-line 20")))
+            .await;
+        check_history_scope(&dir, &session, None, None).await;
+        check_history_scope(&dir, &other, Some(foreign), Some(("other.txt", 1, 0, "+other"))).await;
+        assert_eq!(fs::read(&file).unwrap().len(), 0);
+        match kind {
+            "plain" => assert!(!dir.join(".git").exists()),
+            "dirty" => {
+                assert_eq!(fs::read_to_string(dir.join("local.txt")).unwrap(), "uncommitted")
+            }
+            _ => assert_eq!(
+                git2::Repository::open(&dir).unwrap().head().err().unwrap().code(),
+                git2::ErrorCode::UnbornBranch
+            ),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn history_turn(
+    dir: &Path,
+    session: &str,
+    turn: &str,
+    path: &str,
+    writes: &[String],
+) -> String {
+    use gateway_session::stream_runtime_acceptance_host::RuntimeAcceptanceHost;
+    use llm_runtime::StreamEvent;
+    use serde_json::json;
+    let enqueue = |step: usize, name: &str, args: Value| {
+        Host::enqueue(vec![
+            StreamEvent::ToolCalls(vec![model_types::ToolCall {
+                kind: Default::default(),
+                namespace: None,
+                id: format!("{session}-{turn}-{step}"),
+                name: name.into(),
+                arguments: args.to_string(),
+            }]),
+            StreamEvent::Done {
+                usage: Default::default(),
+                finish_reason: Some("tool_calls".into()),
+            },
+        ]);
+    };
+    if dir.join(path).exists() {
+        enqueue(0, "file_read", json!({"path":path}));
+    }
+    for (i, text) in writes.iter().enumerate() {
+        enqueue(i + 1, "file_write", json!({"path":path,"content":text}));
+    }
+    Host::enqueue(vec![
+        StreamEvent::Delta("done".into()),
+        StreamEvent::Done { usage: Default::default(), finish_reason: Some("stop".into()) },
+    ]);
+    let request = GatewayChatStreamRequest {
+        session_id: Some(session.to_owned().into()),
+        messages: vec![json!({"role":"user","content":format!("Update {path} ({turn})")})],
+        model: Some("model-recovery/original".into()),
+        agent: Some("main".into()),
+        allowed_tools: Some(vec!["file_read".into(), "file_write".into()]),
+        options: Some(json!({"full_access":true})),
+        ..Default::default()
+    };
+    let mut updates = Vec::new();
+    let mut totals = Vec::new();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        collect_gateway_chat_stream_with_observer(dir.display().to_string(), request, |event| {
+            if event["type"] == "chat.session_change_updated" {
+                assert_eq!(event["sessionID"], session);
+                updates.push(event["messageID"].as_str().unwrap().to_owned());
+            }
+            if event["type"] == "chat.session_updated" {
+                let summary = &event["session"]["summary"];
+                if let Some(count) = summary["additions"].as_u64() {
+                    totals.push(count);
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    if writes.len() == 2 {
+        assert!(totals.contains(&100), "{totals:?}");
+        assert_eq!(totals.last(), Some(&20));
+    }
+    let id = result.parent_message_id.unwrap();
+    assert!(!updates.is_empty() && updates.iter().all(|u| u == &id));
+    id
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn check_history_scope(
+    dir: &Path,
+    session: &str,
+    message_id: Option<String>,
+    expected: Option<(&str, u64, u64, &str)>,
+) {
+    use super::super::message_ops::Host as QueryHost;
+    use axum::{
+        extract::{Path as Id, Query},
+        http::HeaderMap,
+    };
+    use gateway_session::session_ops::{session_change_details, session_change_summary};
+    use vw_api_session::{
+        GatewaySessionChangeDetailQuery, GatewaySessionDiffQuery, SessionChangeCounts,
+        SessionChangeCoverage,
+    };
+    let query = GatewaySessionDiffQuery { directory: Some(dir.display().to_string()), message_id };
+    let summary = session_change_summary::<QueryHost>(
+        Id(session.into()),
+        Query(query.clone()),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(summary.scope, query.scope());
+    assert_eq!(summary.session_id, session);
+    assert_eq!(summary.coverage, SessionChangeCoverage::Complete);
+    assert_eq!(summary.files.len(), usize::from(expected.is_some()));
+    let detail = session_change_details::<QueryHost>(
+        Id(session.into()),
+        Query(GatewaySessionChangeDetailQuery {
+            query,
+            file_id: summary.files.first().map(|f| f.file_id.clone()),
+        }),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(detail.session_id, session);
+    assert_eq!(detail.coverage, summary.coverage);
+    assert_eq!(detail.scope, summary.scope);
+    assert_eq!(detail.revision, summary.revision);
+    assert_eq!(detail.files.len(), summary.files.len());
+    if let Some((path, additions, deletions, line)) = expected {
+        let item = &detail.files[0];
+        assert_eq!(item.file, summary.files[0]);
+        assert_eq!(item.file.path, path);
+        assert_eq!(item.file.counts, Some(SessionChangeCounts { additions, deletions }));
+        assert!(item.unified_diff.as_ref().unwrap().lines().any(|l| l == line));
+    }
+}

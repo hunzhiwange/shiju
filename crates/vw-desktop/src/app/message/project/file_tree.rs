@@ -32,6 +32,14 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         app.git_workbench.cancel_file_rename();
         return Some(iced::Task::none());
     }
+    if app.file_manager.file_manager_show_changes
+        && crate::app::message::git::diff::panel(app).is_some()
+        && matches!(&message, ProjectMessage::FileTreeRightClicked(..)
+            | ProjectMessage::FileTreeAction(_) | ProjectMessage::FileTreeRenameSave
+            | ProjectMessage::FileTreeCreateSave)
+    {
+        return Some(iced::Task::none());
+    }
     if desktop_workspace::interaction::handle_local(&mut app.file_tree_interaction, &message) {
         return Some(iced::Task::none());
     }

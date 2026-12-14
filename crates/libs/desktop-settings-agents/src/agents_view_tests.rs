@@ -1,3 +1,9 @@
+const SOURCE: &str = include_str!("catalog.rs");
+#[test]
+fn agent_catalog_reserves_space_between_content_and_scrollbar() {
+    assert!(SOURCE.contains("container(content).padding([0, 7])"));
+}
+
 #[test]
 fn agent_project_options_put_current_first_and_deduplicate_recent_paths() {
     let current = Some("/repo/current".to_string());

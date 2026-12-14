@@ -1198,9 +1198,22 @@ fn session_content<'a>(
     use desktop_workspace::views::project::layout::chat::conversation_layout;
 
     let summary = column![
-        SingleLineLabel::new(agent_title(state, tab), 15.0)
-            .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
-            .shrink(),
+    let model_info = super::composer::client_model(ui.i18n, tab).map(|(model, effort)| {
+        let name = desktop_chat_input::input_panel::model_popover::model_toggle_label(
+            &app.model_settings.providers, model,
+        );
+        let level = ui.label("推理强度：%s").replace("%s", effort);
+        text(format!("{name} · {level}")).size(12).style(settings_muted_text_style)
+    });
+        row![
+            SingleLineLabel::new(agent_title(state, tab), 15.0)
+                .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
+                .shrink(),
+        ]
+        .extend(model_info.map(Into::into))
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .wrap(),
         container(SingleLineLabel::new(tab.session.directory.clone(), 11.0).shrink())
             .style(|theme| container::Style {
                 text_color: settings_muted_text_style(theme).color,
@@ -1395,12 +1408,16 @@ fn agent_launch_dialog<'a>(
     if dialog.mode == WorkbenchTaskMode::CLIENT_ACP {
         fields = fields.push(settings_field_label(ui.label("模型")));
         let model: Element<'a, Message> = match &dialog.models {
-            Some(Ok(models)) if !models.is_empty() => settings_select(
-                models.iter().cloned(), dialog.model.clone(), move |model| ui.msg(Action::LaunchModel(model)),
-            )
-            .placeholder(ui.label("选择网关模型"))
-            .width(Length::Fill)
-            .into(),
+            Some(Ok(models)) if !models.is_empty() => dialog.model_picker
+                .view(
+                    AgentLaunch::model_context(
+                        models,
+                        agent.and_then(|profile| profile.matching_backend(None)).unwrap_or_default(),
+                    ),
+                    ui.i18n,
+                    AgentLaunch::MODEL_PICKER_ID,
+                )
+                .map(move |action| ui.msg(Action::LaunchModel(action))),
             Some(Ok(_)) => text(ui.label("此项目暂无可用的网关模型")).size(13).into(),
             Some(Err(())) => settings_error_banner(ui.label("无法读取网关模型").to_owned()).into(),
             None => text(ui.label("正在读取网关模型…")).size(13).into(),
@@ -1430,7 +1447,12 @@ fn agent_launch_dialog<'a>(
             ].spacing(6),
         ].spacing(12),
     ).width(Length::Fill).max_width(480);
-    settings_modal_overlay_with_escape(base, close, card)
+    let dismiss = if dialog.model_picker.open {
+        ui.msg(Action::LaunchModel(super::launch_models::Action::Close))
+    } else {
+        close
+    };
+    settings_modal_overlay_with_escape(base, dismiss, card)
 }
 
 fn draft_dialog<'a>(

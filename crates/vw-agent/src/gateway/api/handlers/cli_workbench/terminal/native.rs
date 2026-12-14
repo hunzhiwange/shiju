@@ -133,6 +133,8 @@ pub(in super::super) async fn start(
         capabilities: capabilities(&target),
         agent_activity: None,
         acp_model_source: None,
+        acp_model: None,
+        reasoning_effort: None,
         ssh_surface,
         recent_request_ids: Vec::new(),
         target,

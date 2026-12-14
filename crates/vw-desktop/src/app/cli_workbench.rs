@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
+use desktop_chat_input::input_panel::execution_model_picker as launch_models;
+use desktop_settings_providers::state::ProviderModelsSummary;
 use desktop_session::message::chat::input::popovers::WorkbenchTaskMode;
 use desktop_terminal::group_order;
 use desktop_terminal::message::TabCloseScope;
@@ -367,11 +369,32 @@ struct AgentLaunch {
     recovery_targets: Option<Vec<CliWorkbenchTarget>>,
     auto_resume: bool,
     employee: Option<super::digital_employees::chat::Selection>,
-    models: Option<Result<Vec<String>, ()>>,
-    model: Option<String>,
+    models: Option<Result<Vec<ProviderModelsSummary>, ()>>,
+    model_picker: launch_models::Picker,
 }
 
 impl AgentLaunch {
+    const MODEL_PICKER_ID: &'static str = "cli-workbench-launch-model";
+
+    fn model_context<'a>(
+        providers: &'a [ProviderModelsSummary],
+        backend: &'a str,
+    ) -> launch_models::Context<'a> {
+        use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+        // Launch mode owns the source. The picker uses the backend to filter effort levels.
+        const SOURCES: &[AcpModelSourceCapability] = &[AcpModelSourceCapability::Supported {
+            source: AcpModelSource::SessionModel,
+        }];
+        launch_models::Context {
+            agent: launch_models::Agent::Acp {
+                backend,
+                sources: Some(SOURCES),
+                native_efforts: None,
+            },
+            catalog: launch_models::Catalog::Ready(providers),
+        }
+    }
+
     fn is_current(&self, state: &Workbench) -> bool {
         !state.starting && state.selected_project().is_some_and(|(id, project)| {
             id == self.project && !project.disconnected && project.active_layout == self.layout

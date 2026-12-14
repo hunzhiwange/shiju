@@ -85,6 +85,7 @@ pub fn fixed_model<Message: Clone + 'static>(
     providers: &[ProviderModelsSummary],
     cli_local: bool,
     model: Option<&str>,
+    reasoning_label: Option<&str>,
 ) -> Element<'static, Message> {
     let (icon, label) = if cli_local {
         (ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE), i18n.__("智能体原生模型").to_owned())
@@ -97,7 +98,7 @@ pub fn fixed_model<Message: Clone + 'static>(
     } else {
         (ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE), i18n.__("客户端模型").to_owned())
     };
-    model_control(icon.into(), label, None, false, None)
+    model_control(icon.into(), label, reasoning_label, false, None)
 }
 
 fn model_control<Message: Clone + 'static>(

@@ -17,6 +17,17 @@ use super::{
 };
 use crate::app::components::input_panel::{composer_appearance, fixed_project};
 
+pub(super) fn client_model(i18n: desktop_i18n::I18n, tab: &Tab) -> Option<(&str, &'static str)> {
+    if tab.session.acp_model_source != Some(AcpModelSource::SessionModel) {
+        return None;
+    }
+    let model = tab.session.acp_model.as_deref().or_else(|| tab.conversation.model())?;
+    let effort = desktop_chat_input::input_panel::reasoning_selector::localized_reasoning_effort_label(
+        i18n, tab.session.reasoning_effort,
+    );
+    Some((model, effort))
+}
+
 pub(super) fn view<'a>(
     app: &'a App,
     ui: View,
@@ -69,13 +80,16 @@ pub(super) fn view<'a>(
         _ => None,
     };
     let source = tab.session.acp_model_source;
-    let model = tab.conversation.model();
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let client = client_model(i18n, tab);
+    let model = client.map(|(model, _)| model).or_else(|| tab.conversation.model());
     let selected_model = (source.is_some() || model.is_some()).then(|| {
         fixed_model(
-            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+            i18n,
             &app.model_settings.providers,
             source == Some(AcpModelSource::CliLocal),
             model,
+            client.map(|(_, effort)| effort),
         )
     });
 

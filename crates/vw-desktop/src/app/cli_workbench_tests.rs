@@ -13,6 +13,8 @@ fn session(project: &str, id: &str, state: Process) -> CliWorkbenchSession {
         directory: format!("/projects/{project}"),
         target: CliWorkbenchTarget::Acp { agent: "acp-codex".into() },
         acp_model_source: None,
+        acp_model: None,
+        reasoning_effort: None,
         state,
         agent_activity: None,
         ssh_surface: None,
@@ -782,6 +784,26 @@ fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
     assert!(!update::launch_target_available(&workbench, &codex));
 }
 
+fn launch_catalog(reference: &str) -> Vec<ProviderModelsSummary> {
+    let (provider, model) = reference.split_once('/').unwrap();
+    vec![ProviderModelsSummary {
+        id: provider.into(),
+        name: provider.into(),
+        models: vec![desktop_settings_providers::state::ModelSummary {
+            id: model.into(),
+            name: model.into(),
+            enabled: true,
+            toolcall: true,
+            attachment: false,
+            context_limit: 0,
+            detail: serde_json::json!({"capabilities": {
+                "reasoning": true,
+                "reasoning_options": [{"type": "effort", "values": ["high"]}]
+            }}),
+        }],
+    }]
+}
+
 #[test]
 fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabilities() {
     use vw_api_acp_model::acp_model_source::{AcpModelSource as Source, AcpModelSourceCapability};
@@ -802,8 +824,8 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         recovery_targets: Some(vec![]),
         auto_resume: true,
         employee: None,
-        models: Some(Ok(vec![model.clone()])),
-        model: None,
+        models: Some(Ok(launch_catalog(&model))),
+        model_picker: Default::default(),
     };
     let mut workbench = Workbench {
         terminal_available: true,
@@ -827,17 +849,31 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
 
     dialog.mode = WorkbenchTaskMode::CLIENT_ACP;
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
-    dialog.model = Some(model.clone());
+    let _ = dialog.model_picker.update::<Message>(
+        AgentLaunch::model_context(dialog.models.as_ref().unwrap().as_ref().unwrap(), "codex"),
+        AgentLaunch::MODEL_PICKER_ID,
+        launch_models::Action::Model {
+            provider_id: "deepseek".into(),
+            model: "deepseek-flash".into(),
+        },
+    );
+    let _ = dialog.model_picker.update::<Message>(
+        AgentLaunch::model_context(dialog.models.as_ref().unwrap().as_ref().unwrap(), "codex"),
+        AgentLaunch::MODEL_PICKER_ID,
+        launch_models::Action::Reasoning(Some(vw_api_types::ReasoningEffortDto::High)),
+    );
     let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
     assert_eq!(target, codex);
     let acp = acp.unwrap();
     assert_eq!(acp.model_source, Source::SessionModel);
     assert_eq!(acp.model.as_ref(), Some(&model));
+    assert_eq!(acp.reasoning_effort, Some(vw_api_types::ReasoningEffortDto::High));
 
     dialog.mode = WorkbenchTaskMode::NATIVE_ACP;
     let acp = update::agent_launch_options(&workbench, &dialog).unwrap().1.unwrap();
     assert_eq!(acp.model_source, Source::CliLocal);
     assert!(acp.model.is_none());
+    assert!(acp.reasoning_effort.is_none());
 
     dialog.target = claude.clone();
     workbench.agents[1].sources = vec![AcpModelSourceCapability::Supported {
@@ -856,6 +892,7 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
     let acp = acp.unwrap();
     assert_eq!(acp.model_source, Source::CliLocal);
     assert!(acp.model.is_none());
+    assert!(acp.reasoning_effort.is_none());
 
     workbench.selected = Some("other".into());
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
@@ -1367,6 +1404,8 @@ fn recovery_record(status: RecoveryStatus) -> Record {
         directory: "/projects/a".into(),
         target: update::native_codex_target(),
         acp_model_source: None,
+        acp_model: None,
+        reasoning_effort: None,
         auto_resume: true,
         automatic_attempts_exhausted: false,
         status,
@@ -2021,7 +2060,7 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
     let generation = state.scope_generation;
     let event = |action| Surface::Terminal.message(Event::Window(main, action));
     let response = |action| Surface::Terminal.message(Event::Response(main, generation, action));
-    let model = "provider/model";
+    let model = "provider/family/model";
     for (group, session_id, source, letter) in [
         (dock, "dock", Source::CliLocal, 'd'),
         (resource, "resource", Source::SessionModel, 'r'),
@@ -2029,6 +2068,10 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
         let mut live = session("a", session_id, Process::Ready);
         live.directory.clone_from(&directory);
         live.acp_model_source = Some(source);
+        if source == Source::SessionModel {
+            live.acp_model = Some(model.into());
+            live.reasoning_effort = Some(vw_api_types::ReasoningEffortDto::High);
+        }
         let (client, server) = workbench_recovery_desktop_gateway(vec![("200 OK", json!(live))]);
         app.terminal_ssh.client = Some(client);
         let pane = app.terminal_ssh.projects["a"].layout_panes(group).unwrap().focused;
@@ -2038,9 +2081,22 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
         let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
         let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::Acp(source))));
         if source == Source::SessionModel {
-            let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(vec![model.into()]))));
+            use launch_models::Action as Picker;
+            let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+            let pick = |action| event(Action::LaunchModel(action));
+            let _ = app.update(pick(Picker::Open));
+            let _ = app.update(pick(Picker::Search("family".into())));
+            let _ = app.update(pick(Picker::Model {
+                provider_id: "unknown".into(),
+                model: "family/model".into(),
+            }));
             assert_eq!(app.update(event(Action::Confirm)).units(), 0);
-            let _ = app.update(event(Action::LaunchModel(model.into())));
+            let _ = app.update(pick(Picker::Model {
+                provider_id: "provider".into(),
+                model: "family/model".into(),
+            }));
+            let _ = app.update(pick(Picker::Reasoning(Some(vw_api_types::ReasoningEffortDto::High))));
+            let _ = app.update(pick(Picker::Close));
         }
         let start = app.update(event(Action::Confirm));
         apply_launch_outputs(&mut app, start).await;
@@ -2049,7 +2105,12 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
         assert_eq!(request.target, target);
         let options = request.acp.unwrap();
         assert_eq!(options.model_source, source);
+        assert_eq!(options.reasoning_effort, (source == Source::SessionModel)
+            .then_some(vw_api_types::ReasoningEffortDto::High));
         assert_eq!(options.model.as_deref(), (source == Source::SessionModel).then_some(model));
+        let tab = &app.terminal_ssh.projects["a"].tabs[session_id];
+        let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+        assert_eq!(composer::client_model(i18n, tab), (source == Source::SessionModel).then_some((model, "高")));
         assert!(terminal_gateway_view(&app, group, group == resource).is_some());
         let edit = text_editor::Action::Edit(text_editor::Edit::Insert(letter));
         let input = composer_context::Action::Input(Input::InputEditorAction(edit));

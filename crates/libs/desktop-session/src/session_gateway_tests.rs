@@ -519,3 +519,141 @@ async fn session_history_conflict_does_not_rebase_and_retry_wrong_rows() {
     assert!(matches!(result, Err(super::SessionMessageDeltaSaveError::HistoryConflict(_))));
     request.await.unwrap();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod change_request_identity {
+    use super::stop_stub;
+    use crate::session_gateway::changes::*;
+    use vw_api_transport::TenantScope;
+
+    fn context() -> ChangeContext {
+        ChangeContext {
+            session_id: "s".into(),
+            directory: Some("/p".into()),
+            user_generation: 1,
+            open_generation: 2,
+        }
+    }
+
+    const SUMMARY: &str = r#"{"sessionID":"s","scope":{"kind":"turn","messageID":"u"},"revision":3,"coverage":"complete","files":[{"fileID":"f","path":"a","status":"modified","detail_available":true}]}"#;
+    const EMPTY: &str = r#"{"sessionID":"s","scope":{"kind":"turn","messageID":"u"},"revision":4,"coverage":"complete","files":[]}"#;
+    const DETAIL: &str = r#"{"sessionID":"s","scope":{"kind":"turn","messageID":"u"},"revision":3,"coverage":"complete","files":[{"fileID":"f","path":"a","status":"modified","detail_available":true,"unified_diff":"+a"}]}"#;
+
+    async fn fetch(request: ChangeRequest, body: &'static str) -> ChangeReply {
+        let (client, wire) =
+            stop_stub("200 OK", body, TenantScope::new("platform-test", "company-test").unwrap())
+                .await;
+        let reply = request.fetch(&client).await;
+        let http = wire.await.unwrap();
+        assert!(http.starts_with("GET /v1/session/s/changes/"));
+        assert!(http.contains("directory=%2Fp"));
+        assert!(http.contains("messageID=u"));
+        if body == DETAIL {
+            assert!(http.contains("/details?") && http.contains("fileID="));
+        } else {
+            assert!(http.contains("/summary?") && !http.contains("fileID="));
+        }
+        reply
+    }
+
+    #[tokio::test]
+    async fn reconnect_and_replay_cannot_revive_empty_turn() {
+        let mut state = SessionChanges::default();
+        let ctx = context();
+        let first = state.history(&ctx, ["u"], false).pop().unwrap();
+        assert!(state.history(&ctx, ["u"], false).is_empty());
+        assert!(state.apply(&ctx, fetch(first, SUMMARY).await));
+        let detail = state.details(&ctx, Some("u"), Some("f")).unwrap();
+        assert!(state.apply(&ctx, fetch(detail, DETAIL).await));
+        assert!(matches!(state.detail(&ctx, Some("u"), Some("f")), Some(Load::Ready(_))));
+        let pending = state.history(&ctx, ["u"], true).pop().unwrap();
+        let latest = state.history(&ctx, ["u"], true).pop().unwrap();
+        let reply = fetch(latest, EMPTY).await;
+        assert!(state.apply(&ctx, reply.clone()));
+        assert!(!state.apply(&ctx, reply));
+        assert!(!state.apply(&ctx, fetch(pending, SUMMARY).await));
+        assert!(
+            matches!(state.summary(&ctx, Some("u")), Some(Load::Ready(s)) if s.files.is_empty())
+        );
+        assert!(state.detail(&ctx, Some("u"), Some("f")).is_none());
+    }
+
+    #[tokio::test]
+    async fn switched_context_timeout_and_wrong_file() {
+        let ctx = context();
+        let mut state = SessionChanges::default();
+        let request = state.history(&ctx, ["u"], false).pop().unwrap();
+        let reply = fetch(request.clone(), SUMMARY).await;
+        for other in [
+            ChangeContext { session_id: "other".into(), ..ctx.clone() },
+            ChangeContext { directory: Some("/other".into()), ..ctx.clone() },
+            ChangeContext { open_generation: 3, ..ctx.clone() },
+            ChangeContext { user_generation: 2, ..ctx.clone() },
+        ] {
+            assert!(!state.apply(&other, reply.clone()));
+            assert!(state.summary(&other, Some("u")).is_none());
+        }
+        let (client, wire) = stop_stub(
+            "504 Gateway Timeout",
+            r#"{"error":"timeout"}"#,
+            TenantScope::new("platform-test", "company-test").unwrap(),
+        )
+        .await;
+        assert!(state.apply(&ctx, request.fetch(&client).await));
+        wire.await.unwrap();
+        assert!(matches!(state.summary(&ctx, Some("u")), Some(Load::Failed)));
+        assert!(!state.apply(&ctx, reply));
+        let wrong = state.details(&ctx, Some("u"), Some("other")).unwrap();
+        assert!(state.apply(&ctx, fetch(wrong, DETAIL).await));
+        assert!(matches!(state.detail(&ctx, Some("u"), Some("other")), Some(Load::Failed)));
+    }
+
+    #[tokio::test]
+    async fn notification_rejects_stale_revision_and_wrong_scope() {
+        let ctx = context();
+        let mut state = SessionChanges::default();
+        use crate::agent_stream::session_change_message;
+        use crate::agent_stream_events::StreamMessage;
+        let payload: serde_json::Value = serde_json::from_str(
+            r#"{"type":"chat.session_change_updated","sessionID":"s","messageID":"u","revision":4}"#,
+        ).unwrap();
+        assert!(session_change_message(7, "other", payload.clone()).is_none());
+        let Some(StreamMessage::AgentChangesUpdated(7, event)) =
+            session_change_message(7, "s", payload)
+        else { panic!("missing scoped update") };
+        let request = state.updated(&ctx, &event).pop().unwrap();
+        assert!(state.updated(&ctx, &event).is_empty());
+        assert!(state.apply(&ctx, fetch(request, SUMMARY).await));
+        assert!(matches!(state.summary(&ctx, Some("u")), Some(Load::Failed)));
+        let retry = state.history(&ctx, ["u"], true).pop().unwrap();
+        let wrong = r#"{"sessionID":"s","scope":{"kind":"session"},"revision":5,"coverage":"complete","files":[]}"#;
+        assert!(state.apply(&ctx, fetch(retry, wrong).await));
+        assert!(matches!(state.summary(&ctx, Some("u")), Some(Load::Failed)));
+    }
+
+    #[tokio::test]
+    async fn session_net_and_turn_have_independent_revisions_and_requests() {
+        let mut state = SessionChanges::default();
+        let ctx = context();
+        assert!(state.request_summary(&ctx, Some(" ")).is_none());
+        let session = state.request_summary(&ctx, None).unwrap();
+        let (client, wire) = stop_stub("200 OK",
+            r#"{"sessionID":"s","scope":{"kind":"session"},"revision":2,"coverage":"complete","files":[]}"#,
+            TenantScope::new("platform-test", "company-test").unwrap()).await;
+        assert!(state.apply(&ctx, session.fetch(&client).await));
+        assert!(!wire.await.unwrap().contains("messageID"));
+        let event =
+            serde_json::from_str(r#"{"sessionID":"s","messageID":"u","revision":3}"#).unwrap();
+        let mut pending = state.updated(&ctx, &event);
+        assert_eq!(pending.len(), 2);
+        assert!(state.apply(&ctx, fetch(pending.remove(0), SUMMARY).await));
+        assert!(matches!(state.summary(&ctx, None), Some(Load::Loading)));
+        assert!(
+            matches!(state.summary(&ctx, Some("u")), Some(Load::Ready(s)) if s.files.len() == 1)
+        );
+        let old = state.details(&ctx, Some("u"), Some("f")).unwrap();
+        let _new = state.details(&ctx, Some("u"), Some("g")).unwrap();
+        assert!(!state.apply(&ctx, fetch(old, DETAIL).await));
+        assert!(state.detail(&ctx, Some("u"), Some("f")).is_none());
+    }
+}

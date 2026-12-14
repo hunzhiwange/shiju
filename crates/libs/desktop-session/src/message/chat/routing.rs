@@ -174,6 +174,9 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AgentStepFinish(_, _, _, _, _, _, _)
             | ChatMessage::AgentStepCostLoaded(_, _, _, _, _)
             | ChatMessage::AgentPostToolRound(_, _, _)
+            | ChatMessage::AgentChangesUpdated(..)
+            | ChatMessage::AgentChangesReconnected(..)
+            | ChatMessage::SessionChangesLoaded(_)
             | ChatMessage::AgentSessionDiffSummary(_, _, _)
             | ChatMessage::SessionSummaryReloaded(_)
             | ChatMessage::SessionSaveAck

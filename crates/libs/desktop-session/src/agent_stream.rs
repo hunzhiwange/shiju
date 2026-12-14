@@ -8,6 +8,16 @@ use reconnect::*;
 use workflow::*;
 use plan_run::*;
 
+pub(crate) fn session_change_message(
+    request_id: u64,
+    session: &str,
+    payload: serde_json::Value,
+) -> Option<StreamMessage> {
+    let event: vw_api_session::SessionChangeUpdated = serde_json::from_value(payload).ok()?;
+    (event.session_id == session && !event.message_id.trim().is_empty())
+        .then_some(StreamMessage::AgentChangesUpdated(request_id, event))
+}
+
 pub fn desktop_stream_request_id(req: &AgentRequest) -> String {
     use std::hash::{Hash, Hasher};
     use std::sync::OnceLock;
@@ -775,6 +785,7 @@ fn gateway_agent_stream(
                     )
                     .await
                 } else {
+                    let mut refresh_on_resume = attempt > 1;
                     gateway_chat_stream::stream_chat_resumable_with_headers(
                         &endpoint,
                         req.root.as_deref(),
@@ -786,6 +797,14 @@ fn gateway_agent_stream(
                             let event = stream_event.event;
                             if resume.last_event_id.is_none_or(|last| event_id > last) {
                                 saw_new_event = true;
+                            }
+                            if refresh_on_resume {
+                                if let Err(error) = output.try_send(StreamMessage::AgentChangesReconnected(
+                                    req.id, req.session.clone(),
+                                )) {
+                                    return gateway_stream_stop_after_forward_err(error, &mut stop_reason);
+                                }
+                                refresh_on_resume = false;
                             }
                             let event_kind = match &event {
                                 gateway_chat_stream::GatewayChatStreamEvent::Delta(_) => "delta",
@@ -888,6 +907,9 @@ fn gateway_agent_stream(
                                             failed_turn_ids = assistant_id.zip(user_id)
                                                 .map(|(assistant, user)| (assistant.to_owned(), user.to_owned()));
                                             None
+                                        }
+                                        "chat.session_change_updated" => {
+                                            session_change_message(req.id, &req.session, payload)
                                         }
                                         "chat.session_updated" => payload
                                             .get("session")

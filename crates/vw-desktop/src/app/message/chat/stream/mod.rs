@@ -2,6 +2,7 @@
 pub(crate) mod delta_scheduler;
 pub(super) mod draft;
 pub(crate) use draft::refresh_pending_publication;
+pub(crate) mod changes;
 mod permissions;
 mod questions;
 mod steps;
@@ -466,6 +467,21 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     );
                 }
                 Err(error) => tracing::warn!(%error, "failed to reload session summary"),
+            }
+            Task::none()
+        }
+        ChatMessage::AgentChangesUpdated(id, event) => {
+            changes::on_stream(app, id, &event.session_id, Some(&event))
+        }
+        ChatMessage::AgentChangesReconnected(id, session) => {
+            changes::on_stream(app, id, &session, None)
+        }
+        ChatMessage::SessionChangesLoaded(reply) => {
+            if let Some(ctx) = changes::context(app)
+                && app.session_state.changes.apply(&ctx, reply)
+            {
+                app.chat_view.chat_render_cache.clear();
+                app.chat_view.chat_message_measured_heights.clear();
             }
             Task::none()
         }

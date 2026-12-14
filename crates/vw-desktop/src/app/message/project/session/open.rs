@@ -157,6 +157,7 @@ pub(crate) fn open_project_session(
         let queued = crate::app::message::chat::stream::start_next(app, &id);
         return iced::Task::batch(vec![
             open_task,
+            crate::app::message::chat::stream::changes::history(app, false),
             restore_scroll_task,
             employee_label,
             queued,
@@ -222,6 +223,7 @@ pub(crate) fn open_project_session(
     };
     iced::Task::batch(vec![
         open_task,
+        crate::app::message::chat::stream::changes::history(app, false),
         requesting_cache_prewarm_task,
         history_load_task,
         media,

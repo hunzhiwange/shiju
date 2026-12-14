@@ -313,6 +313,9 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     AgentStepCostLoaded(u64, String, u32, Option<String>, Option<f64>),
 
     AgentPostToolRound(u64, String, u32),
+    SessionChangesLoaded(crate::session_gateway::changes::ChangeReply),
+    AgentChangesUpdated(u64, vw_api_session::SessionChangeUpdated),
+    AgentChangesReconnected(u64, String),
     AgentSessionDiffSummary(u64, String, session_info::Summary),
     SessionSummaryReloaded(Result<session_info::Info, String>),
 

@@ -10684,6 +10684,7 @@ dependencies = [
  "libc",
  "open",
  "tokio",
+ "unicode-segmentation",
 ]
 
 [[package]]

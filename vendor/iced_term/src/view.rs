@@ -4,8 +4,8 @@ use crate::backend::{
 use crate::bindings::{BindingAction, InputKind};
 use crate::terminal::{Event, Terminal};
 use crate::theme::TerminalStyle;
-use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::index::Point as TerminalGridPoint;
+use alacritty_terminal::grid::{Dimensions, Indexed};
+use alacritty_terminal::index::{Column, Line, Point as TerminalGridPoint};
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::{cell, TermMode};
 use alacritty_terminal::vte::ansi::{self as ansi, NamedColor};
@@ -26,6 +26,7 @@ use iced_core::widget::operation::{self, Focusable};
 use iced_graphics::core::widget::{tree, Tree};
 use iced_graphics::core::Widget;
 use iced_graphics::geometry::Stroke;
+use unicode_segmentation::UnicodeSegmentation;
 
 const REPEAT_DELAY: Duration = Duration::from_millis(250);
 const REPEAT_INTERVAL: Duration = Duration::from_millis(20);
@@ -39,6 +40,63 @@ fn text_bounds(mut bounds: Rectangle) -> Rectangle {
     bounds
 }
 
+// Alacritty stores combining marks on a base cell, but a single emoji
+// can span multiple base cells. Shape the cluster once, keeping PTY columns
+// for cursor, selection, backgrounds and the following glyph.
+fn row_glyphs(cells: &[cell::Cell]) -> Vec<(usize, usize, String)> {
+    if cells
+        .iter()
+        .all(|c| c.c.is_ascii() && c.zerowidth().is_none())
+    {
+        return cells
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| !matches!(cell.c, ' ' | '\t'))
+            .map(|(column, cell)| (column, 1, cell.c.to_string()))
+            .collect();
+    }
+    let mut text = String::with_capacity(cells.len());
+    let mut starts = Vec::with_capacity(cells.len());
+    for (column, cell) in cells.iter().enumerate() {
+        if cell.flags.intersects(
+            cell::Flags::WIDE_CHAR_SPACER
+                | cell::Flags::LEADING_WIDE_CHAR_SPACER,
+        ) {
+            continue;
+        }
+        starts.push((text.len(), column));
+        text.push(cell.c);
+        if let Some(marks) = cell.zerowidth() {
+            text.extend(marks.iter().copied());
+        }
+    }
+
+    let mut glyphs = Vec::new();
+    let mut first = 0;
+    let mut end = 0;
+    for (byte, glyph) in text.grapheme_indices(true) {
+        let limit = byte + glyph.len();
+        while end < starts.len() && starts[end].0 < limit {
+            end += 1;
+        }
+        // A zero-width control may form its own grapheme inside a cell.
+        // Keep it with that cell instead of consuming the next column.
+        if starts.get(end).map_or(text.len(), |next| next.0) != limit {
+            continue;
+        }
+        let (start, column) = starts[first];
+        let last = starts[end - 1].1;
+        let cluster = &text[start..limit];
+        if cluster != " " && cluster != "\t" {
+            let wide = cells[last].flags.contains(cell::Flags::WIDE_CHAR);
+            let width = last - column + 1 + usize::from(wide);
+            glyphs.push((column, width, cluster.to_owned()));
+        }
+        first = end;
+    }
+    glyphs
+}
+
 struct Scrollbar {
     track: Rectangle,
     thumb: Rectangle,
@@ -48,7 +106,7 @@ struct Scrollbar {
 impl Scrollbar {
     fn new(bounds: Rectangle, content: &RenderableContent) -> Option<Self> {
         let grid = &content.grid;
-        let history = grid.history_size();
+        let history = content.history_size;
         if history == 0 || bounds.width <= SCROLLBAR_GUTTER || bounds.height < 2.0 {
             return None;
         }
@@ -57,11 +115,11 @@ impl Scrollbar {
             width: SCROLLBAR_WIDTH,
             ..bounds
         };
-        let thumb_height = (track.height * grid.screen_lines() as f32 / grid.total_lines() as f32)
+        let thumb_height = (track.height * grid.screen_lines() as f32 / (grid.screen_lines() + history) as f32)
             .max(20.0_f32.min(track.height / 2.0));
         let travel = track.height - thumb_height;
         let thumb = Rectangle {
-            y: track.y + travel * (1.0 - grid.display_offset() as f32 / history as f32),
+            y: track.y + travel * (1.0 - content.display_offset as f32 / history as f32),
             height: thumb_height,
             ..track
         };
@@ -123,6 +181,180 @@ impl<'a> TerminalView<'a> {
         false
     }
 
+    fn draw_row(
+        &self,
+        frame: &mut iced::widget::canvas::Frame,
+        content: &RenderableContent,
+        state: &TerminalViewState,
+        index: usize,
+    ) {
+        let term_size = content.terminal_size;
+        let cell_width = term_size.cell_width as f32;
+        let cell_height = term_size.cell_height as f32;
+        let font_size = self.term.font.size;
+        let font_scale_factor = self.term.font.scale_factor;
+        let row = &content.grid[Line(index as i32)];
+        let line = index as i32 - content.display_offset as i32;
+        let display_offset = content.display_offset as f32;
+        let cell_size = Size::new(cell_width, cell_height);
+        let half_w = cell_width * 0.5;
+        let half_h = cell_height * 0.5;
+        // Match the widget's global background color.
+        let default_bg = self
+            .term
+            .theme
+            .get_color(ansi::Color::Named(NamedColor::Background));
+        let default_fg = self
+            .term
+            .theme
+            .get_color(ansi::Color::Named(NamedColor::Foreground));
+
+        let mut bg_batch_rect = BackgroundRect::default();
+        let adaptive_bg = if self.term.adapt_fixed_backgrounds {
+            self.term
+                .theme
+                .adaptive_row_background(row, default_fg, default_bg)
+        } else {
+            None
+        };
+        let mut glyphs = row_glyphs(&row[..]).into_iter().peekable();
+        for (column, cell) in row.into_iter().enumerate() {
+            let indexed = Indexed {
+                point: TerminalGridPoint::new(Line(line), Column(column)),
+                cell,
+            };
+            let x = column as f32 * cell_width;
+            let y = index as f32 * cell_height;
+            let cell_center_y = y + half_h;
+
+            let mut fg = self.term.theme.get_color(indexed.fg);
+            let mut bg = match adaptive_bg {
+                Some((original, adapted)) if indexed.bg == original => adapted,
+                _ => self.term.theme.get_color(indexed.bg),
+            };
+            // The cursor glyph uses the background before selection or reverse video.
+            let cell_bg = bg;
+
+            if indexed
+                .cell
+                .flags
+                .intersects(cell::Flags::DIM | cell::Flags::DIM_BOLD)
+            {
+                fg.a *= 0.7;
+            }
+            if indexed.cell.flags.contains(cell::Flags::INVERSE)
+                || content
+                    .selectable_range
+                    .is_some_and(|r| r.contains(indexed.point))
+            {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+
+            // Batch draw backgrounds: skip default background (container already paints it)
+            if bg != default_bg {
+                if bg_batch_rect.can_extend(bg, x) {
+                    bg_batch_rect.extend(cell_width);
+                } else {
+                    if bg_batch_rect.can_flush() {
+                        frame.fill(
+                            &bg_batch_rect.build(line),
+                            bg_batch_rect.color,
+                        );
+                    }
+
+                    bg_batch_rect = BackgroundRect::default()
+                        .with_cell_height(cell_height)
+                        .with_display_offset(display_offset)
+                        .activate()
+                        .with_color(bg)
+                        .with_start_x(x)
+                        .with_width(cell_width);
+                }
+            } else if bg_batch_rect.can_flush() {
+                frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
+
+                bg_batch_rect = BackgroundRect::default()
+                    .with_cell_height(cell_height)
+                    .with_display_offset(display_offset);
+            }
+
+            // Draw hovered hyperlink underline (rare; keep per-cell for correctness)
+            if content.hovered_hyperlink.as_ref().is_some_and(|range| {
+                range.contains(&indexed.point)
+                    && range.contains(&state.mouse_position_on_grid)
+            }) || indexed.cell.flags.contains(cell::Flags::UNDERLINE)
+            {
+                let underline_height = y + cell_size.height;
+                let underline = Path::line(
+                    Point::new(x, underline_height),
+                    Point::new(x + cell_size.width, underline_height),
+                );
+                frame.stroke(
+                    &underline,
+                    Stroke::default()
+                        .with_width(font_size * 0.15)
+                        .with_color(fg),
+                );
+            }
+
+            if content.cursor_point == indexed.point
+                && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
+            {
+                let cursor_color = self.term.theme.get_color(content.cursor.fg);
+                let cursor_rect = Path::rectangle(Point::new(x, y), cell_size);
+                frame.fill(&cursor_rect, cursor_color);
+            }
+
+            if let Some((_, width, glyph)) = glyphs.next_if(|g| g.0 == column) {
+                let cell_center_x = x + half_w * width as f32;
+                // The glyph under the block cursor must contrast with
+                // the cursor rect (painted above in the cell's pre-swap
+                // fg). Using the post-swap bg — or gating this on
+                // APP_CURSOR, a keypad mode unrelated to rendering —
+                // made the glyph invisible whenever the cell was
+                // INVERSE or inside a selection.
+                if content.cursor_point == indexed.point
+                    && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
+                {
+                    fg = cell_bg;
+                }
+                let mut font = self.term.font.font_type;
+                if !glyph.is_ascii()
+                    && font.family == iced::font::Family::Monospace
+                {
+                    font.family = iced::Font::DEFAULT.family;
+                }
+                if indexed
+                    .cell
+                    .flags
+                    .intersects(cell::Flags::BOLD | cell::Flags::DIM_BOLD)
+                {
+                    font.weight = FontWeight::Bold;
+                }
+                if indexed.cell.flags.contains(cell::Flags::ITALIC) {
+                    font.style = FontStyle::Italic;
+                }
+                let text = Text {
+                    content: glyph,
+                    position: Point::new(cell_center_x, cell_center_y),
+                    font,
+                    size: iced_core::Pixels(font_size),
+                    color: fg,
+                    align_x: Alignment::Center,
+                    align_y: Vertical::Center,
+                    shaping: Shaping::Advanced,
+                    line_height: LineHeight::Relative(font_scale_factor),
+                    ..Default::default()
+                };
+                frame.fill_text(text);
+            }
+        }
+
+        if bg_batch_rect.can_flush() {
+            frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
+        }
+    }
+
     fn handle_resize(
         &mut self,
         state: &mut TerminalViewState,
@@ -176,7 +408,7 @@ impl<'a> TerminalView<'a> {
             ButtonReleased(Left) if state.scrollbar_grab.take().is_some() => None,
             _ => return false,
         };
-        if let Some(offset) = offset.filter(|&offset| offset != content.grid.display_offset()) {
+        if let Some(offset) = offset.filter(|&offset| offset != content.display_offset) {
             shell.publish(Event::BackendCall(self.term.id, Command::ScrollTo(offset)));
         }
         shell.capture_event();
@@ -208,13 +440,13 @@ impl<'a> TerminalView<'a> {
         bounds: Rectangle,
     ) -> InputMethod<&'state str> {
         let content = self.term.backend.renderable_content();
-        let point = content.grid.cursor.point;
+        let point = content.cursor_point;
         let width =
             f32::from(content.terminal_size.cell_width).min(bounds.width);
         let height =
             f32::from(content.terminal_size.cell_height).min(bounds.height);
         let x = (point.column.0 as f32 * width).min(bounds.width - width);
-        let row = point.line.0 as f32 + content.grid.display_offset() as f32;
+        let row = point.line.0 as f32 + content.display_offset as f32;
         let y = (row * height).clamp(0.0, bounds.height - height);
 
         InputMethod::Enabled {
@@ -309,7 +541,7 @@ impl<'a> TerminalView<'a> {
                             position.x - bounds.x,
                             position.y - bounds.y,
                             &content.terminal_size,
-                            content.grid.display_offset(),
+                            content.display_offset,
                         );
                     }
                     Self::handle_button_released(
@@ -373,9 +605,9 @@ impl<'a> TerminalView<'a> {
         let y = position.y - bounds.y;
         let edge = (f32::from(content.terminal_size.cell_height) * 0.5)
             .min(bounds.height * 0.25);
-        let offset = content.grid.display_offset();
+        let offset = content.display_offset;
 
-        if y <= edge && offset < content.grid.history_size() {
+        if y <= edge && offset < content.history_size {
             Some(Command::SelectScroll(1, (x, 0.0)))
         } else if y >= bounds.height - edge && offset > 0 {
             Some(Command::SelectScroll(-1, (x, bounds.height)))
@@ -440,7 +672,7 @@ impl<'a> TerminalView<'a> {
             cursor_x,
             cursor_y,
             &terminal_content.terminal_size,
-            terminal_content.grid.display_offset(),
+            terminal_content.display_offset,
         );
 
         // Keep each gesture with the receiver of the button press.
@@ -620,193 +852,15 @@ impl Widget<Event, Theme, iced::Renderer> for TerminalView<'_> {
         let bounds = layout.bounds();
         let text_area = text_bounds(bounds);
         let Some(clip) = text_area.intersection(viewport) else { return };
-        let term_size = content.terminal_size;
-        let cell_width = term_size.cell_width as f32;
-        let cell_height = term_size.cell_height as f32;
-        let font_size = self.term.font.size;
-        let font_scale_factor = self.term.font.scale_factor;
-        let geom = self.term.cache.draw(renderer, text_area.size(), |frame| {
-            let display_offset = content.grid.display_offset() as f32;
-            let cell_size = Size::new(cell_width, cell_height);
-            let half_w = cell_width * 0.5;
-            let half_h = cell_height * 0.5;
-            // Match the widget's global background color.
-            let default_bg = self
-                .term
-                .theme
-                .get_color(ansi::Color::Named(NamedColor::Background));
-            let default_fg = self
-                .term
-                .theme
-                .get_color(ansi::Color::Named(NamedColor::Foreground));
-
-            let mut last_line: Option<i32> = None;
-            let mut bg_batch_rect = BackgroundRect::default();
-            let mut adaptive_bg = None;
-
-            for indexed in content.grid.display_iter() {
-                let line = indexed.point.line.0;
-                let col = indexed.point.column.0 as f32;
-
-                let x = col * cell_width;
-                let y = (line as f32 + display_offset) * cell_height;
-                let cell_center_y = y + half_h;
-                let cell_center_x = x + half_w;
-
-                if last_line != Some(line) {
-                    if bg_batch_rect.can_flush() {
-                        let line = last_line.unwrap_or(line);
-                        frame.fill(
-                            &bg_batch_rect.build(line),
-                            bg_batch_rect.color,
-                        );
-                    }
-
-                    last_line = Some(line);
-                    bg_batch_rect = BackgroundRect::default()
-                        .with_cell_height(cell_height)
-                        .with_display_offset(display_offset);
-                    if self.term.adapt_fixed_backgrounds {
-                        adaptive_bg = self.term.theme.adaptive_row_background(
-                            &content.grid[indexed.point.line],
-                            default_fg,
-                            default_bg,
-                        );
-                    }
-                }
-
-                let mut fg = self.term.theme.get_color(indexed.fg);
-                let mut bg = match adaptive_bg {
-                    Some((original, adapted)) if indexed.bg == original => adapted,
-                    _ => self.term.theme.get_color(indexed.bg),
-                };
-                // The cursor glyph uses the background before selection or reverse video.
-                let cell_bg = bg;
-
-                if indexed
-                    .cell
-                    .flags
-                    .intersects(cell::Flags::DIM | cell::Flags::DIM_BOLD)
-                {
-                    fg.a *= 0.7;
-                }
-                if indexed.cell.flags.contains(cell::Flags::INVERSE)
-                    || content
-                        .selectable_range
-                        .is_some_and(|r| r.contains(indexed.point))
-                {
-                    std::mem::swap(&mut fg, &mut bg);
-                }
-
-                // Batch draw backgrounds: skip default background (container already paints it)
-                if bg != default_bg {
-                    if bg_batch_rect.can_extend(bg, x) {
-                        bg_batch_rect.extend(cell_width);
-                    } else {
-                        if bg_batch_rect.can_flush() {
-                            frame.fill(
-                                &bg_batch_rect.build(line),
-                                bg_batch_rect.color,
-                            );
-                        }
-
-                        bg_batch_rect = BackgroundRect::default()
-                            .with_cell_height(cell_height)
-                            .with_display_offset(display_offset)
-                            .activate()
-                            .with_color(bg)
-                            .with_start_x(x)
-                            .with_width(cell_width);
-                    }
-                } else if bg_batch_rect.can_flush() {
-                    frame.fill(&bg_batch_rect.build(line), bg_batch_rect.color);
-
-                    bg_batch_rect = BackgroundRect::default()
-                        .with_cell_height(cell_height)
-                        .with_display_offset(display_offset);
-                }
-
-                // Draw hovered hyperlink underline (rare; keep per-cell for correctness)
-                if content.hovered_hyperlink.as_ref().is_some_and(|range| {
-                    range.contains(&indexed.point)
-                        && range.contains(&state.mouse_position_on_grid)
-                }) || indexed.cell.flags.contains(cell::Flags::UNDERLINE)
-                {
-                    let underline_height = y + cell_size.height;
-                    let underline = Path::line(
-                        Point::new(x, underline_height),
-                        Point::new(x + cell_size.width, underline_height),
-                    );
-                    frame.stroke(
-                        &underline,
-                        Stroke::default()
-                            .with_width(font_size * 0.15)
-                            .with_color(fg),
-                    );
-                }
-
-                if content.grid.cursor.point == indexed.point
-                    && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
-                {
-                    let cursor_color =
-                        self.term.theme.get_color(content.cursor.fg);
-                    let cursor_rect =
-                        Path::rectangle(Point::new(x, y), cell_size);
-                    frame.fill(&cursor_rect, cursor_color);
-                }
-
-                if indexed.c != ' ' && indexed.c != '\t' {
-                    // The glyph under the block cursor must contrast with
-                    // the cursor rect (painted above in the cell's pre-swap
-                    // fg). Using the post-swap bg — or gating this on
-                    // APP_CURSOR, a keypad mode unrelated to rendering —
-                    // made the glyph invisible whenever the cell was
-                    // INVERSE or inside a selection.
-                    if content.grid.cursor.point == indexed.point
-                        && content.terminal_mode.contains(TermMode::SHOW_CURSOR)
-                    {
-                        fg = cell_bg;
-                    }
-                    let mut font = self.term.font.font_type;
-                    if indexed
-                        .cell
-                        .flags
-                        .intersects(cell::Flags::BOLD | cell::Flags::DIM_BOLD)
-                    {
-                        font.weight = FontWeight::Bold;
-                    }
-                    if indexed.cell.flags.contains(cell::Flags::ITALIC) {
-                        font.style = FontStyle::Italic;
-                    }
-                    let text = Text {
-                        content: indexed.cell.c.to_string(),
-                        position: Point::new(cell_center_x, cell_center_y),
-                        font,
-                        size: iced_core::Pixels(font_size),
-                        color: fg,
-                        align_x: Alignment::Center,
-                        align_y: Vertical::Center,
-                        shaping: Shaping::Advanced,
-                        line_height: LineHeight::Relative(font_scale_factor),
-                        ..Default::default()
-                    };
-                    frame.fill_text(text);
-                }
-            }
-
-            if bg_batch_rect.can_flush() {
-                frame.fill(
-                    &bg_batch_rect.build(last_line.unwrap_or(0)),
-                    bg_batch_rect.color,
-                );
-            }
-        });
-
         use iced::advanced::graphics::geometry::Renderer as _;
-        // Cache pane-local coordinates so a moved pane stays inside its clip.
         renderer.with_layer(clip, |renderer| {
             renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
-                renderer.draw_geometry(geom);
+                for (index, cache) in content.rows.iter().enumerate() {
+                    let geom = cache.draw(renderer, text_area.size(), |frame| {
+                        self.draw_row(frame, content, state, index);
+                    });
+                    renderer.draw_geometry(geom);
+                }
             });
         });
         if let Some(bar) = Scrollbar::new(bounds, content) {
@@ -1207,6 +1261,10 @@ mod link_click_tests;
 #[cfg(test)]
 #[path = "selection_scroll_tests.rs"]
 mod selection_scroll_tests;
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod render_tests;
 
 #[cfg(test)]
 #[path = "scrollback_tests.rs"]

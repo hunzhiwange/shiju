@@ -15,6 +15,7 @@ use alacritty_terminal::term::{
 use alacritty_terminal::vte::ansi::{ClearMode, Handler, Processor};
 use alacritty_terminal::{Grid, tty};
 use iced::keyboard::Modifiers;
+use iced::widget::canvas::Cache;
 use iced_core::Size;
 use std::cmp::min;
 use std::io::Result;
@@ -290,25 +291,16 @@ impl Backend {
         size: TerminalSize,
         transport: Transport,
     ) -> Self {
-        let last_content = {
-            let mut term = term.lock();
-            RenderableContent {
-                grid: term.grid().clone(),
-                selectable_range: None,
-                terminal_mode: *term.mode(),
-                terminal_size: size,
-                cursor: term.grid_mut().cursor_cell().clone(),
-                hovered_hyperlink: None,
-            }
-        };
-        Self {
+        let mut backend = Self {
             term,
             working_directory,
             size,
             transport,
-            last_content,
+            last_content: RenderableContent::default(),
             url_regex: RegexSearch::new(URL_REGEX).expect("invalid url regexp"),
-        }
+        };
+        backend.sync();
+        backend
     }
 
     pub(crate) fn feed_output(&mut self, bytes: &[u8], reset: bool) -> bool {
@@ -319,7 +311,7 @@ impl Backend {
         if reset {
             term.reset_state();
             attached.parser = Processor::default();
-            self.last_content.hovered_hyperlink = None;
+            self.last_content.set_hover(None);
         }
         attached.parser.advance(&mut *term, bytes);
         // HTTP polling may leave a synchronized frame open until its terminator arrives.
@@ -450,17 +442,35 @@ impl Backend {
         point: Point,
     ) -> Action {
         if matches!(link_action, LinkAction::Clear) {
-            self.last_content.hovered_hyperlink = None;
+            self.last_content.set_hover(None);
             return Action::Ignore;
         }
 
         let url =
             self.regex_match_at(terminal, point, &mut self.url_regex.clone());
         // The point refers to the displayed grid, which can lag live PTY output.
-        let path = || path_links::path_at(&self.last_content.grid, point);
+        let path = || {
+            // Wrapped paths can extend outside the viewport. Only use live
+            // rows if the visible part still matches the displayed snapshot.
+            let grid = terminal.grid();
+            let snapshot = &self.last_content;
+            let offset = snapshot.display_offset as i32;
+            if grid.display_offset() != snapshot.display_offset
+                || grid.screen_lines() != snapshot.grid.screen_lines()
+                || !(0..grid.screen_lines() as i32).contains(&(point.line.0 + offset))
+            {
+                return None;
+            }
+            let (range, path) = path_links::path_at(grid, point)?;
+            let first = range.start().line.0.max(-offset);
+            let last = range.end().line.0.min(grid.screen_lines() as i32 - offset - 1);
+            (first..=last)
+                .all(|line| grid[Line(line)] == snapshot.grid[Line(line + offset)])
+                .then_some((range, path))
+        };
         if matches!(link_action, LinkAction::Hover) {
-            self.last_content.hovered_hyperlink =
-                url.or_else(|| path().map(|(range, _)| range));
+            let range = url.or_else(|| path().map(|(range, _)| range));
+            self.last_content.set_hover(range);
         } else if let Some(range) = url {
             let url = terminal.bounds_to_string(*range.start(), *range.end());
             if url
@@ -656,15 +666,13 @@ impl Backend {
         }
     }
 
-    pub(crate) fn write_input(&mut self, input: Vec<u8>) -> bool {
+    pub(crate) fn write_input(&mut self, input: Vec<u8>) {
         self.write(input);
         let term = self.term.clone();
         let mut term = term.lock();
         if Self::scroll_to_input(&mut term) {
             self.internal_sync(&mut term);
-            return true;
         }
-        false
     }
 
     fn scroll_to_input(term: &mut Term<EventProxy>) -> bool {
@@ -771,12 +779,71 @@ impl Backend {
             None => None,
         };
 
-        let cursor = terminal.grid_mut().cursor_cell().clone();
-        self.last_content.grid = terminal.grid().clone();
-        self.last_content.selectable_range = selectable_range;
-        self.last_content.cursor = cursor.clone();
-        self.last_content.terminal_mode = *terminal.mode();
-        self.last_content.terminal_size = self.size;
+        let content = &mut self.last_content;
+        let lines = terminal.screen_lines();
+        let columns = terminal.columns();
+        let offset = terminal.grid().display_offset();
+        let resized = lines != content.grid.screen_lines()
+            || columns != content.grid.columns();
+        if resized {
+            content.grid = Grid::new(lines, columns, 0);
+            let group = content.cache_group;
+            content.rows.resize_with(lines, || Cache::with_group(group));
+        }
+        // Alacritty reports viewport-relative rows. A direct grid scroll
+        // (selection drag) can also change the viewport without VT damage.
+        let full = resized || offset != content.display_offset;
+        content.dirty.resize(lines, false);
+        content.dirty.fill(full);
+        match terminal.damage() {
+            term::TermDamage::Full => content.dirty.fill(true),
+            term::TermDamage::Partial(damage) => {
+                for bounds in damage {
+                    content.dirty[bounds.line] = true;
+                }
+            },
+        }
+        terminal.reset_damage();
+        if content.terminal_size.cell_width != self.size.cell_width
+            || content.terminal_size.cell_height != self.size.cell_height
+        {
+            content.invalidate();
+        }
+        if selectable_range != content.selectable_range {
+            for range in [content.selectable_range, selectable_range]
+                .into_iter()
+                .flatten()
+            {
+                content.invalidate_lines(range.start.line, range.end.line);
+            }
+        }
+        for (index, &dirty) in content.dirty.iter().enumerate() {
+            if dirty {
+                // Zero-width additions can modify an earlier cell in the row.
+                let line = Line(index as i32);
+                let source = &terminal.grid()[line - offset as i32];
+                if full || &content.grid[line] != source {
+                    content.grid[line][..].clone_from_slice(&source[..]);
+                    content.rows[index].clear();
+                }
+            }
+        }
+        let cursor = terminal.grid().cursor.point;
+        if cursor != content.cursor_point
+            || terminal.mode().contains(TermMode::SHOW_CURSOR)
+                != content.terminal_mode.contains(TermMode::SHOW_CURSOR)
+        {
+            let old_line = content.cursor_point.line;
+            content.invalidate_lines(old_line, old_line);
+            content.invalidate_lines(cursor.line, cursor.line);
+        }
+        content.history_size = terminal.history_size();
+        content.display_offset = offset;
+        content.cursor_point = cursor;
+        content.selectable_range = selectable_range;
+        content.cursor = terminal.grid()[cursor].clone();
+        content.terminal_mode = *terminal.mode();
+        content.terminal_size = self.size;
     }
 
     pub fn renderable_content(&self) -> &RenderableContent {
@@ -829,20 +896,60 @@ fn visible_regex_match_iter<'a>(
 }
 
 pub struct RenderableContent {
+    // Snapshot rows are viewport-relative. Cursor, selection and links
+    // retain Alacritty's absolute line coordinates.
     pub grid: Grid<Cell>,
+    pub display_offset: usize,
+    pub history_size: usize,
+    pub rows: Vec<Cache>,
+    cache_group: iced_graphics::cache::Group,
+    dirty: Vec<bool>,
     pub hovered_hyperlink: Option<RangeInclusive<Point>>,
     pub selectable_range: Option<SelectionRange>,
+    pub cursor_point: Point,
     pub cursor: Cell,
     pub terminal_mode: TermMode,
     pub terminal_size: TerminalSize,
+}
+
+impl RenderableContent {
+    pub fn invalidate(&self) {
+        for cache in &self.rows {
+            cache.clear();
+        }
+    }
+
+    fn invalidate_lines(&self, first: Line, last: Line) {
+        let offset = self.display_offset as i32;
+        let start = (first.0 + offset).max(0) as usize;
+        let end = (last.0 + offset + 1).max(0) as usize;
+        for cache in self.rows.iter().take(end).skip(start) {
+            cache.clear();
+        }
+    }
+
+    fn set_hover(&mut self, range: Option<RangeInclusive<Point>>) {
+        if self.hovered_hyperlink != range {
+            for link in self.hovered_hyperlink.iter().chain(range.iter()) {
+                self.invalidate_lines(link.start().line, link.end().line);
+            }
+            self.hovered_hyperlink = range;
+        }
+    }
 }
 
 impl Default for RenderableContent {
     fn default() -> Self {
         Self {
             grid: Grid::new(0, 0, 0),
+            display_offset: 0,
+            history_size: 0,
+            rows: Vec::new(),
+            cache_group: iced_graphics::cache::Group::unique(),
+            dirty: Vec::new(),
             hovered_hyperlink: None,
             selectable_range: None,
+            cursor_point: Point::default(),
             cursor: Cell::default(),
             terminal_mode: TermMode::empty(),
             terminal_size: TerminalSize::default(),

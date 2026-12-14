@@ -120,7 +120,7 @@ async fn dragging_at_either_edge_scrolls_and_extends_the_selection_until_release
             Cursor::Unavailable,
         );
         let offset = |term: &Terminal| {
-            term.backend.renderable_content().grid.display_offset()
+            term.backend.renderable_content().display_offset
         };
         assert_eq!(offset(&term), (initial_offset + 2 * direction) as usize);
         let selected = term.selected_text();

@@ -69,15 +69,18 @@ fn adaptive_backgrounds_follow_theme_on_replayed_history_and_live_prompt() {
         false,
     );
 
-    let check = |term: &Terminal, adapts: bool| {
-        let grid = &term.backend.renderable_content().grid;
+    let check = |term: &mut Terminal, adapts: bool| {
         let foreground = term.theme.get_color(Color::Named(NamedColor::Foreground));
         let background = term.theme.get_color(Color::Named(NamedColor::Background));
-        assert!(grid.history_size() > 0);
-        for (line, original) in [
-            (grid.topmost_line(), Color::Indexed(255)),
-            (grid.bottommost_line(), Color::Spec(Rgb { r: 238, g: 238, b: 238 })),
+        let history = term.backend.renderable_content().history_size;
+        assert!(history > 0);
+        for (offset, original) in [
+            (history, Color::Indexed(255)),
+            (0, Color::Spec(Rgb { r: 238, g: 238, b: 238 })),
         ] {
+            term.handle(Command::ProxyToBackend(backend::Command::ScrollTo(offset)));
+            let grid = &term.backend.renderable_content().grid;
+            let line = if offset == 0 { grid.bottommost_line() } else { grid.topmost_line() };
             let row = &grid[line];
             assert_eq!(row[Column(0)].bg, original);
             let remapped = term.theme.adaptive_row_background(row, foreground, background);
@@ -91,11 +94,11 @@ fn adaptive_backgrounds_follow_theme_on_replayed_history_and_live_prompt() {
             }
         }
     };
-    check(&term, false);
+    check(&mut term, false);
     term.handle(Command::ChangeTheme(Box::default()));
-    check(&term, true);
+    check(&mut term, true);
     term.handle(Command::ChangeTheme(Box::new(light)));
-    check(&term, false);
+    check(&mut term, false);
     assert!(term.take_attached_input().0.is_empty());
 }
 

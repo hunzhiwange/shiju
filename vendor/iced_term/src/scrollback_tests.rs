@@ -75,7 +75,7 @@ fn scrollbar_tracks_local_history_and_drags_from_bottom_to_top() {
         position: (20.0, 20.0),
     };
     term.handle(ProxyToBackend(scroll));
-    assert_eq!(term.backend.renderable_content().grid.display_offset(), 3);
+    assert_eq!(term.backend.renderable_content().display_offset, 3);
     assert!(term.take_attached_input().0.is_empty());
     term.handle(ProxyToBackend(Command::ScrollTo(0)));
 
@@ -105,7 +105,7 @@ fn scrollbar_tracks_local_history_and_drags_from_bottom_to_top() {
         }
     }
     let content = term.backend.renderable_content();
-    assert_eq!(content.grid.display_offset(), content.grid.history_size());
+    assert_eq!(content.display_offset, content.history_size);
     assert!(state.scrollbar_grab.is_none());
     assert!(!term.has_selection());
 }

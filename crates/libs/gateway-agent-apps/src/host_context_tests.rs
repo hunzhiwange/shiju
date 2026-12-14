@@ -10,6 +10,18 @@ fn write_policy(path: &Path, contents: &[u8], mode: u32) {
 }
 
 #[test]
+fn invalid_local_policy_directory_does_not_block_startup() {
+    let home = tempfile::tempdir().unwrap();
+    let config = config_runtime_paths::home_config_dir(home.path());
+    fs::create_dir_all(&config).unwrap();
+    let root = config.join("local-apps");
+    fs::write(&root, b"invalid").unwrap();
+    recover_providers_for_home(home.path(), None).unwrap();
+    assert_eq!(fs::read(root).unwrap(), b"invalid");
+    assert!(!config_runtime_paths::global_database_path(home.path()).exists());
+}
+
+#[test]
 fn stale_local_policies_do_not_block_other_tenants() {
     let home = tempfile::tempdir().unwrap();
     let root = config_runtime_paths::home_config_dir(home.path()).join("local-apps");

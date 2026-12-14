@@ -58,17 +58,20 @@ fn recover_providers_for_home(
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(_) => return Err("provider recovery policy directory unavailable".into()),
+        Err(error) => {
+            tracing::warn!(kind = ?error.kind(), "local provider policy directory unavailable; recovery deferred");
+            return Ok(());
+        }
     };
     for entry in entries {
-        let entry = entry.map_err(|_| "provider recovery policy directory unavailable")?;
-        if !entry
-            .file_type()
-            .map_err(|_| "provider recovery policy directory unavailable")?
-            .is_dir()
-        {
-            continue;
-        }
+        let entry = match entry.and_then(|entry| Ok((entry.file_type()?, entry))) {
+            Ok((kind, entry)) if kind.is_dir() => entry,
+            Ok(_) => continue,
+            Err(error) => {
+                tracing::warn!(kind = ?error.kind(), "cannot inspect local provider directory; skipping entry");
+                continue;
+            }
+        };
         let path = entry.path().join("access.json");
         // A stale local grant must not prevent other tenants or the gateway from starting.
         // Failed recovery leaves pending transactions intact and skips this tenant's import.

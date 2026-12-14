@@ -60,6 +60,9 @@ struct Grant {
     #[serde(default)]
     #[serde(rename = "data_export")]
     _legacy_data_export: Option<serde::de::IgnoredAny>,
+    // Older desktop grants included this flag. It confers no current permission.
+    #[serde(default, rename = "preferences_write")]
+    _legacy_preferences_write: bool,
     #[serde(default)]
     external_sessions_read: Vec<ExternalHistoryPermit>,
     #[serde(default)]
@@ -72,8 +75,6 @@ struct Grant {
     external_terminal_settings: bool,
     #[serde(default)]
     actions: Vec<vw_api_app_operations::AppLifecycleAction>,
-    #[serde(default)]
-    preferences_write: bool,
     #[serde(default)]
     provider_config_read: bool,
     #[serde(default, rename = "claude_config_read_projects")]
@@ -920,6 +921,10 @@ fn execution_context(
 #[path = "gateway_execution.rs"]
 mod gateway_execution;
 use gateway_execution::gateway_host;
+
+#[cfg(test)]
+#[path = "grant_tests.rs"]
+mod grant_tests;
 
 /// Policy load or startup validation failed. Details stay out of request responses.
 #[derive(Clone, Copy, Debug)]

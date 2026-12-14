@@ -247,7 +247,7 @@ pub fn initialize(home: &Path, platform: &str, company: &str) -> anyhow::Result<
     let document = serde_json::json!({
         "principals": [{"id": PRINCIPAL_ID, "token_sha256": hex::encode(Sha256::digest(token.as_bytes())),
             "grants": [{"platform_id": platform, "company_id": company, "host_id": HOST_ID,
-                "actions": ["install", "update", "uninstall"], "preferences_write": true, "launch": true}]}],
+                "actions": ["install", "update", "uninstall"], "launch": true}]}],
         "hosts": [{"id": HOST_ID, "online": true, "binding": "local", "home": home,
             "search_paths": paths, "applications": if cfg!(target_os = "macos") { PathBuf::from("/Applications") } else { home.join(".local/share/applications") },
             "lifecycle": npm.map(|npm| serde_json::json!({"prefix": prefix, "npm": npm}))}]

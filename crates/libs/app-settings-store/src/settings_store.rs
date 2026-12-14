@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use vw_api_transport::id::TenantScope;
 
@@ -29,12 +29,6 @@ COMMIT;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewaySetting {
-    pub config_key: String,
-    pub payload_json: String,
-}
-
-pub struct GatewaySettingPreimage {
-    pub namespace: &'static str,
     pub config_key: String,
     pub payload_json: String,
 }
@@ -150,22 +144,17 @@ impl GatewaySettingsStore {
         Ok(())
     }
 
-    pub fn update_with_preimages<T>(
+    pub fn update<T>(
         &self,
         tenant: &TenantScope,
         namespace: &str,
         config_key: &str,
-        preimages: &[GatewaySettingPreimage],
         update: impl FnOnce(Option<&str>) -> Result<(T, Option<String>)>,
     ) -> Result<T> {
         let mut changed = false;
         let result = (|| -> Result<_> {
             validate_identifier(namespace, "gateway settings namespace")?;
             validate_identifier(config_key, "gateway settings config key")?;
-            for preimage in preimages {
-                validate_identifier(preimage.namespace, "gateway settings namespace")?;
-                validate_identifier(&preimage.config_key, "gateway settings config key")?;
-            }
             let update = |current: Option<&str>| {
                 let (result, replacement) = update(current)?;
                 changed = replacement.as_deref().is_some_and(|value| Some(value) != current);
@@ -174,20 +163,11 @@ impl GatewaySettingsStore {
             let database = match &self.provider {
                 GatewaySettingsStoreProvider::Sqlite(database) => database,
                 GatewaySettingsStoreProvider::Postgres(store) => {
-                    return store
-                        .update_with_preimages(tenant, namespace, config_key, preimages, update);
+                    return store.update(tenant, namespace, config_key, update);
                 }
             };
 
             database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
-                for preimage in preimages {
-                    let current =
-                        get_sqlite(transaction, tenant, preimage.namespace, &preimage.config_key)?;
-                    ensure!(
-                        current.as_deref() == Some(preimage.payload_json.as_str()),
-                        "referenced configuration changed"
-                    );
-                }
                 let current = get_sqlite(transaction, tenant, namespace, config_key)?;
                 let (result, replacement) = update(current.as_deref())?;
                 if let Some(payload) = replacement {
@@ -206,54 +186,6 @@ impl GatewaySettingsStore {
 
         })()?;
         if changed {
-            crate::change_events::committed(tenant, namespace);
-        }
-        Ok(result)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn apply_mcp_migration(
-        &self, tenant: &TenantScope, namespace: &str,
-        expected: &[GatewaySetting], replacements: &[GatewaySetting],
-    ) -> Result<bool> {
-        self.apply_catalog_migration(tenant, namespace, expected, replacements)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn apply_catalog_migration(
-        &self,
-        tenant: &TenantScope,
-        namespace: &str,
-        expected: &[GatewaySetting],
-        replacements: &[GatewaySetting],
-    ) -> Result<bool> {
-        let result = (|| -> Result<_> {
-            validate_identifier(namespace, "migration namespace")?;
-            for row in replacements {
-                validate_identifier(&row.config_key, "migration key")?;
-                validate_identifier(&row.payload_json, "migration payload")?;
-            }
-            let GatewaySettingsStoreProvider::Sqlite(database) = &self.provider else {
-                bail!("atomic catalog migration is not supported by this backend");
-            };
-            database.with_sqlite_transaction(TransactionBehavior::Immediate, |transaction| {
-                let current = {
-                    let mut statement = transaction.prepare(
-                        "SELECT config_key, payload_json FROM gateway_settings WHERE platform_id=?1 AND company_id=?2 AND namespace=?3 ORDER BY config_key"
-                    )?;
-                    statement.query_map(params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), namespace], |row| {
-                        Ok(GatewaySetting { config_key: row.get(0)?, payload_json: row.get(1)? })
-                    })?.collect::<rusqlite::Result<Vec<_>>>()?
-                };
-                if current != expected { return Ok(false); }
-                for row in replacements {
-                    upsert_sqlite(transaction, tenant, namespace, &row.config_key, &row.payload_json, current_timestamp_ms()?)?;
-                }
-                Ok(true)
-            })
-
-        })()?;
-        if result {
             crate::change_events::committed(tenant, namespace);
         }
         Ok(result)
@@ -437,56 +369,6 @@ impl GatewaySettingsStore {
         })()?;
         if result {
             crate::change_events::committed(tenant, namespace);
-        }
-        Ok(result)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn delete_with_reference<E>(
-        &self,
-        tenant: &TenantScope,
-        record: (&str, &str),
-        reference: Option<(&str, &str, &str)>,
-        cleanup: impl FnOnce() -> Result<(), E>,
-    ) -> Result<Result<(), E>> {
-        let result = (|| -> Result<_> {
-            let (namespace, key) = record;
-            validate_identifier(namespace, "gateway settings namespace")?;
-            validate_identifier(key, "gateway settings config key")?;
-            let (ref_ns, ref_key, ref_value) = reference
-                .map_or((None, None, None), |(ns, key, value)| (Some(ns), Some(key), Some(value)));
-            match &self.provider {
-                GatewaySettingsStoreProvider::Sqlite(database) => {
-                    let mut connection = database.connect_sqlite()?;
-                    let tx = connection.transaction()?;
-                    tx.execute(
-                        "DELETE FROM gateway_settings WHERE platform_id = ?1 AND company_id = ?2
-                         AND ((namespace = ?3 AND config_key = ?4)
-                              OR (namespace = ?5 AND config_key = ?6 AND payload_json = ?7))",
-                        params![
-                            tenant.platform_id().as_ref(),
-                            tenant.company_id().as_ref(),
-                            namespace,
-                            key,
-                            ref_ns,
-                            ref_key,
-                            ref_value,
-                        ],
-                    )?;
-                    if let Err(error) = cleanup() {
-                        return Ok(Err(error));
-                    }
-                    tx.commit()?;
-                    Ok(Ok(()))
-                }
-                GatewaySettingsStoreProvider::Postgres(store) => {
-                    store.delete_with_reference(tenant, record, reference, cleanup)
-                }
-            }
-
-        })()?;
-        if result.is_ok() {
-            crate::change_events::committed(tenant, record.0);
         }
         Ok(result)
     }

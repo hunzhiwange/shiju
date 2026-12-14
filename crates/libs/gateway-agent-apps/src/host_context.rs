@@ -39,13 +39,22 @@ pub fn provider_discovery_host(
 /// Runs before the gateway accepts requests, without depending on a desktop page.
 #[cfg(target_os = "macos")]
 pub fn recover_providers_on_startup() -> Result<(), String> {
-    if let Some(path) = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE") {
-        return startup_provider_policy(std::path::Path::new(&path));
+    let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from);
+    recover_providers_for_home(&agent_paths::paths().home, policy.as_deref())
+}
+
+#[cfg(target_os = "macos")]
+fn recover_providers_for_home(
+    home: &std::path::Path,
+    policy: Option<&std::path::Path>,
+) -> Result<(), String> {
+    // An explicit administrator policy is mandatory. Never fall back to local grants.
+    if let Some(path) = policy {
+        return startup_provider_policy(home, path);
     }
     // The configured runtime root locates existing tenant policies only. Live
     // resource paths always come from previously persisted executor registration.
-    let directory =
-        config_runtime_paths::home_config_dir(&agent_paths::paths().home).join("local-apps");
+    let directory = config_runtime_paths::home_config_dir(home).join("local-apps");
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -61,8 +70,16 @@ pub fn recover_providers_on_startup() -> Result<(), String> {
             continue;
         }
         let path = entry.path().join("access.json");
-        if path.try_exists().map_err(|_| "provider recovery policy unavailable")? {
-            startup_provider_policy(&path)?;
+        // A stale local grant must not prevent other tenants or the gateway from starting.
+        // Failed recovery leaves pending transactions intact and skips this tenant's import.
+        match path.try_exists() {
+            Ok(false) => continue,
+            Ok(true) => {
+                if let Err(error) = startup_provider_policy(home, &path) {
+                    tracing::warn!(%error, "local provider startup deferred for one tenant");
+                }
+            }
+            Err(_) => tracing::warn!("cannot inspect local provider policy; skipping tenant"),
         }
     }
     Ok(())
@@ -148,10 +165,14 @@ pub fn authorize_provider_login(
 }
 
 #[cfg(target_os = "macos")]
-fn startup_provider_policy(path: &std::path::Path) -> Result<(), String> {
+fn startup_provider_policy(home: &std::path::Path, path: &std::path::Path) -> Result<(), String> {
     access::recover_provider_policy(path).map_err(|_| "provider recovery policy unavailable")?;
-    let database = agent_database::GlobalDatabase::for_home(&agent_paths::paths().home)
+    let database = agent_database::GlobalDatabase::for_home(home)
         .map_err(|_| "provider import storage unavailable")?;
     access::import_provider_policy(path, &database)
         .map_err(|_| "provider import policy unavailable".into())
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "host_context_tests.rs"]
+mod tests;

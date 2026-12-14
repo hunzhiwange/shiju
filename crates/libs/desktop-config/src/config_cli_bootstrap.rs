@@ -115,21 +115,37 @@ fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: 
 
     #[cfg(not(windows))]
     {
+        // launchd 会在网关组件重试期间保持守护进程存活，反复重装会中断恢复。
+        #[cfg(target_os = "macos")]
+        use std::sync::atomic::{AtomicBool, Ordering};
+        #[cfg(target_os = "macos")]
+        static START_PENDING: AtomicBool = AtomicBool::new(false);
+
         let installed = service_installed(&home);
         let health = gateway_health(&endpoint);
         let running = service_running(&home);
-        let running_build_id = health
-            .as_ref()
-            .and_then(|body| body.get("build_id"))
-            .and_then(serde_json::Value::as_str);
-        let service_outdated =
-            installed && running && running_build_id != Some(cli_build_id.as_str());
+        #[cfg(target_os = "macos")]
+        let start_pending = START_PENDING.load(Ordering::Relaxed);
+        #[cfg(not(target_os = "macos"))]
+        let start_pending = false;
+        // 先给已有服务一次完整的就绪等待时间，再决定是否替换无响应的旧进程。
+        #[cfg(target_os = "macos")]
+        if installed
+            && running
+            && !start_pending
+            && health.is_none()
+            && wait_for_gateway_build(&endpoint, &cli_build_id, GATEWAY_STARTUP_TIMEOUT)
+        {
+            return Ok(());
+        }
 
-        if service_install_required(service_outdated, installed) {
-            if service_outdated {
+        let install =
+            service_install_required(installed, running, health.as_ref(), &cli_build_id, start_pending);
+        if install {
+            if installed {
                 tracing::info!(
                     target: "vw_desktop",
-                    running_build_id = ?running_build_id,
+                    running_build_id = ?health.as_ref().and_then(health_build_id),
                     cli_build_id = %cli_build_id,
                     "local service is unavailable or uses a different build; reinstalling the local service"
                 );
@@ -137,13 +153,18 @@ fn bootstrap_cli_service(config: GatewayClientSystemSettingsConfig, cache_path: 
             run_cli_command(&cli, &config_dir, &["service", "install"])?;
         }
 
-        if service_outdated || !running || health.is_none() {
+        if install || !running {
             run_cli_command(&cli, &config_dir, &["service", "start"])?;
+            #[cfg(target_os = "macos")]
+            START_PENDING.store(true, Ordering::Relaxed);
         }
 
-        wait_for_gateway_build(&endpoint, &cli_build_id, GATEWAY_STARTUP_TIMEOUT)
-            .then_some(())
-            .ok_or_else(|| format!("Gateway 服务启动后构建版本未就绪: {}", endpoint.describe()))
+        if !wait_for_gateway_build(&endpoint, &cli_build_id, GATEWAY_STARTUP_TIMEOUT) {
+            return Err(format!("Gateway 服务启动后构建版本未就绪: {}", endpoint.describe()));
+        }
+        #[cfg(target_os = "macos")]
+        START_PENDING.store(false, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -302,8 +323,25 @@ fn replace_staged_cli(staged: &Path, target: &Path) -> Result<(), String> {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), any(not(windows), test)))]
-fn service_install_required(service_outdated: bool, service_installed: bool) -> bool {
-    service_outdated || !service_installed
+fn service_install_required(
+    installed: bool,
+    running: bool,
+    health: Option<&serde_json::Value>,
+    expected_build: &str,
+    start_pending: bool,
+) -> bool {
+    if !installed || !running {
+        return !installed;
+    }
+    match health {
+        Some(body) => health_build_id(body) != Some(expected_build),
+        None => !start_pending,
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), any(not(windows), test)))]
+fn health_build_id(body: &serde_json::Value) -> Option<&str> {
+    body.get("build_id").and_then(serde_json::Value::as_str)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -504,10 +542,7 @@ fn gateway_health_ready(endpoint: &GatewayRuntimeEndpoint) -> bool {
 
 #[cfg(all(not(target_arch = "wasm32"), any(not(windows), test)))]
 fn gateway_build_id(endpoint: &GatewayRuntimeEndpoint) -> Option<String> {
-    gateway_health(endpoint)?
-        .get("build_id")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+    health_build_id(&gateway_health(endpoint)?).map(str::to_string)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), any(not(windows), test)))]
@@ -606,7 +641,7 @@ fn service_running(home: &Path) -> bool {
             .output()
             .ok()
             .and_then(|output| String::from_utf8(output.stdout).ok())
-            .is_some_and(|text| text.lines().any(|line| line.contains(MACOS_SERVICE_LABEL)))
+            .is_some_and(|text| launchd_service_loaded(&text))
     }
 
     #[cfg(target_os = "linux")]
@@ -633,6 +668,12 @@ fn service_running(home: &Path) -> bool {
         let _ = home;
         false
     }
+}
+
+#[cfg(target_os = "macos")]
+fn launchd_service_loaded(list: &str) -> bool {
+    // KeepAlive 任务在 launchd 重新拉起进程期间可能暂时没有 PID。
+    list.lines().any(|line| line.split_whitespace().nth(2) == Some(MACOS_SERVICE_LABEL))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

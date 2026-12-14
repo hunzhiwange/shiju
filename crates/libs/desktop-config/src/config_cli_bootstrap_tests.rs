@@ -233,10 +233,29 @@ fn cli_binary_name_matches_current_platform() {
 
 #[test]
 fn service_install_is_required_for_outdated_or_missing_service() {
-    assert!(service_install_required(true, true));
-    assert!(service_install_required(true, false));
-    assert!(service_install_required(false, false));
-    assert!(!service_install_required(false, true));
+    let old = serde_json::json!({"status":"ok", "build_id":"old"});
+    let current = serde_json::json!({"status":"ok", "build_id":"current"});
+    assert!(service_install_required(false, false, None, "current", false));
+    assert!(service_install_required(true, true, Some(&old), "current", false));
+    assert!(!service_install_required(true, true, Some(&current), "current", false));
+    assert!(!service_install_required(true, false, None, "current", false));
+}
+
+#[test]
+fn unresponsive_service_can_be_replaced_once_while_startup_is_pending() {
+    assert!(service_install_required(true, true, None, "current", false));
+    assert!(!service_install_required(true, true, None, "current", true));
+    assert!(service_install_required(false, false, None, "current", true));
+    let old = serde_json::json!({"status":"ok", "build_id":"old"});
+    assert!(service_install_required(true, true, Some(&old), "current", true));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn launchd_matches_the_exact_job_even_between_processes() {
+    assert!(launchd_service_loaded("PID\tStatus\tLabel\n42\t0\tcom.vibewindow.daemon\n"));
+    assert!(launchd_service_loaded("-\t1\tcom.vibewindow.daemon"));
+    assert!(!launchd_service_loaded("42\t0\tcom.vibewindow.daemon.dev"));
 }
 
 #[cfg(unix)]

@@ -32,6 +32,7 @@ pub enum Message {
  OpenProjects,
 }
 pub struct Input<'a> {
+ pub project_order: Option<&'a crate::project_order::ProjectOrder>,
  pub recent_projects: &'a [String],
  pub recent_projects_edits: &'a [String],
  pub recent_projects_meta: &'a [crate::project_message::edit_meta::RecentProjectMeta],
@@ -524,8 +525,8 @@ pub fn project_list_action_order() -> [&'static str; 8] {
     })
 }
 
-fn recent_project_badge(app: &Input<'_>, index: usize, name: &str) -> ProjectBadge {
-    let path = app.recent_projects.get(index).cloned().unwrap_or_default();
+fn recent_project_badge(app: &Input<'_>, path: &str, name: &str) -> ProjectBadge {
+    let path = path.to_owned();
     let title = if name.trim().is_empty() { path.clone() } else { name.to_owned() };
     let meta = app.recent_projects_meta.iter().find(|meta| meta.path == path);
     let selected = app.project_path.as_ref() == Some(&path);
@@ -543,13 +544,19 @@ fn recent_project_badge(app: &Input<'_>, index: usize, name: &str) -> ProjectBad
 }
 
 pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element<'a, Message> {
-
-
-    let menu_open =
-        app.code_projects_menu_open && app.recent_projects_edits.len() > VISIBLE_PROJECTS;
+    let mut projects: Vec<_> = app
+        .recent_projects
+        .iter()
+        .zip(app.recent_projects_edits)
+        .map(|(path, name)| (path.as_str(), name.as_str()))
+        .collect();
+    if let Some(order) = app.project_order {
+        order.sort(&mut projects, |(path, _)| path);
+    }
+    let menu_open = app.code_projects_menu_open && projects.len() > VISIBLE_PROJECTS;
     let mut projects_col = column![].spacing(8).align_x(iced::Alignment::Center);
-    for (index, name) in app.recent_projects_edits.iter().take(VISIBLE_PROJECTS).enumerate() {
-        let project = recent_project_badge(app, index, name);
+    for &(path, name) in projects.iter().take(VISIBLE_PROJECTS) {
+        let project = recent_project_badge(app, path, name);
         let title = project.title.clone();
         let path = project.path.clone();
         let button =
@@ -569,8 +576,8 @@ pub fn projects_list<'a>(app: &Input<'_>, collapsed_hover_mode: bool) -> Element
         };
     }
 
-    if app.recent_projects_edits.len() > VISIBLE_PROJECTS {
-        projects_col = projects_col.push(overflow::view(app, menu_open));
+    if projects.len() > VISIBLE_PROJECTS {
+        projects_col = projects_col.push(overflow::view(app, &projects, menu_open));
     }
 
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);

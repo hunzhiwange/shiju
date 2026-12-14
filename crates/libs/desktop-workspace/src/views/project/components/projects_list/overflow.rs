@@ -15,7 +15,11 @@ use super::{
 
 const PROJECTS_PER_ROW: usize = 4;
 
-pub(super) fn view(app: &Input<'_>, open: bool) -> Element<'static, Message> {
+pub(super) fn view(
+    app: &Input<'_>,
+    entries: &[(&str, &str)],
+    open: bool,
+) -> Element<'static, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let open_menu = Message::CodeProjectsMenuChanged(true);
     let icon = svg(get_icon(Icon::DotsThreeVertical))
@@ -29,11 +33,10 @@ pub(super) fn view(app: &Input<'_>, open: bool) -> Element<'static, Message> {
     }
 
     let mut grid = column![].spacing(6);
-    for (row_index, names) in app.recent_projects_edits.chunks(PROJECTS_PER_ROW).enumerate() {
+    for chunk in entries.chunks(PROJECTS_PER_ROW) {
         let mut projects = row![].spacing(6);
-        for (column_index, name) in names.iter().enumerate() {
-            let index = row_index * PROJECTS_PER_ROW + column_index;
-            let project = recent_project_badge(app, index, name);
+        for &(path, name) in chunk {
+            let project = recent_project_badge(app, path, name);
             let title = project.title.clone();
             projects = projects.push(title_tooltip(
                 project_badge_button(project, true),
@@ -41,7 +44,7 @@ pub(super) fn view(app: &Input<'_>, open: bool) -> Element<'static, Message> {
                 TooltipPosition::Bottom,
             ));
         }
-        for _ in names.len()..PROJECTS_PER_ROW {
+        for _ in chunk.len()..PROJECTS_PER_ROW {
             projects = projects.push(Space::new().width(Length::FillPortion(1)));
         }
         grid = grid.push(projects);

@@ -3,6 +3,7 @@ use iced::widget::{Space, container};
 use iced::{Element, Length, Theme};
 #[derive(Default)]
 struct ProjectsFixture {
+    project_order: crate::project_order::ProjectOrder,
     recent_projects: Vec<String>,
     recent_projects_edits: Vec<String>,
     code_projects_menu_open: bool,
@@ -11,6 +12,7 @@ fn projects_list(app: &ProjectsFixture, collapsed: bool) -> Element<'static, Mes
     projects_list::projects_list(
         &projects_list::Input {
             selected_action: None,
+            project_order: Some(&app.project_order),
             recent_projects: &app.recent_projects,
             recent_projects_edits: &app.recent_projects_edits,
             recent_projects_meta: &[],
@@ -93,13 +95,18 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
     );
     drop(six_projects);
     app.recent_projects_edits.push(seventh_name);
+    app.project_order.toggle_pin("/tmp/project-6");
 
     for theme in [Theme::Light, Theme::Dark] {
         app.code_projects_menu_open = false;
         let mut ui = UserInterface::build(rail(&app), size, Cache::new(), &mut renderer);
         let style = Style { text_color: theme.palette().text };
         let first_project = Point::new(28.0, 26.0);
-        update(&mut ui, &mut renderer, first_project, &move_to(first_project));
+        assert!(
+            update(&mut ui, &mut renderer, first_project, &move_to(first_project))
+                .iter()
+                .any(|message| matches!(message, Message::RecentHovered(Some(path)) if path == "/tmp/project-6"))
+        );
         ui.draw(&mut renderer, &theme, &style, mouse::Cursor::Available(first_project));
         let pixels = renderer.screenshot(Size::new(640, 600), 1.0, theme.palette().background);
         let background = &pixels[..4];
@@ -129,7 +136,7 @@ fn code_projects_rail_renders_titles_and_opens_the_four_column_grid() {
             matches!(
                 message,
                 Message::OpenRecentPressed(path)
-                    if path == "/tmp/project-6"
+                    if path == "/tmp/project-5"
             )
         }));
         assert!(

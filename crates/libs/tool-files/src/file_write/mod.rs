@@ -156,11 +156,11 @@ impl<H: crate::FileToolHost> FileWriteTool<H> {
         let existed = requested_path.exists();
         let (old_content, resolved_existing, read_state_metadata) = if existed {
             let resolved = self.ensure_existing_file_allowed(&requested_path).await?;
+            let display = display_path(&self.security.workspace_dir, &resolved);
+            let read_state = require_read_state_for_existing_file::<H>(&resolved, &display, "write")?;
             let old_content = tokio::fs::read_to_string(&resolved)
                 .await
                 .map_err(|error| anyhow::anyhow!("Failed to read file: {error}"))?;
-            let display = display_path(&self.security.workspace_dir, &resolved);
-            let read_state = require_read_state_for_existing_file::<H>(&resolved, &display, "write")?;
             ensure_read_state_is_fresh(&read_state, &old_content, &display, "write")?;
             let metadata =
                 read_state_metadata_for_path::<H>(&self.security.workspace_dir, &resolved, "write");
@@ -186,32 +186,31 @@ impl<H: crate::FileToolHost> FileWriteTool<H> {
             self.ensure_target_not_symlink(&resolved_target).await?;
         }
 
+        let size = args.content.len();
+        let file = build_file_descriptor(
+            &self.security.workspace_dir,
+            &resolved_target,
+            size as u64,
+        );
+        let patch_summary = build_patch_summary(&file.path, &old_content, &args.content);
+        let snapshot = snapshot_from_text(&args.content);
         let changed = !existed || old_content != args.content;
         if changed {
-            tokio::fs::write(&resolved_target, &args.content)
-                .await
-                .map_err(|error| anyhow::anyhow!("Failed to write file: {error}"))?;
-
-            let rel = display_path(&self.security.workspace_dir, &resolved_target);
-            file::publish_edited(rel.clone());
-            watcher::publish_updated(rel, if existed { "change" } else { "add" });
+            crate::commit_direct_write(&resolved_target, existed.then_some(old_content), args.content)
+                .await?;
+            file::publish_edited(file.path.clone());
+            watcher::publish_updated(file.path.clone(), if existed { "change" } else { "add" });
         }
 
         let _ = note_current_read_state::<H>(
             &resolved_target,
-            args.content.len(),
+            size,
             false,
             None,
             None,
-            Some(snapshot_from_text(&args.content)),
+            Some(snapshot),
         );
 
-        let file = build_file_descriptor(
-            &self.security.workspace_dir,
-            &resolved_target,
-            args.content.len() as u64,
-        );
-        let patch_summary = build_patch_summary(&file.path, &old_content, &args.content);
         let structured_patch = StructuredPatch { hunks: patch_summary.hunks.clone() };
         let payload = if existed {
             WritePayload::Update {

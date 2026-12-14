@@ -1,7 +1,7 @@
-const SOURCE: &str = include_str!("agents_view.rs");
+const SOURCE: &str = include_str!("catalog.rs");
 #[test]
 fn agent_catalog_reserves_space_between_content_and_scrollbar() {
-    assert!(SOURCE.contains("container(catalog::grid(input.catalog)).padding([0, 7])"));
+    assert!(SOURCE.contains("container(content).padding([0, 7])"));
 }
 
 #[test]

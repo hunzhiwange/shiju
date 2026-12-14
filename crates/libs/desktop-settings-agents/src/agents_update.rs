@@ -603,7 +603,9 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             message,
             AgentsMessage::CatalogToggled { .. }
                 | AgentsMessage::CatalogCopied(_)
-                | AgentsMessage::CatalogCardToggled(_)
+                | AgentsMessage::CatalogFilterChanged(_)
+                | AgentsMessage::CatalogQueryChanged(_)
+                | AgentsMessage::SelectAgent(_)
         )
     {
         return Task::none();
@@ -613,7 +615,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             message,
             AgentsMessage::ProfileSaved(_)
                 | AgentsMessage::ProfileModelSourceLoaded { .. }
-                | AgentsMessage::CatalogCardToggled(_)
         )
     {
         return Task::none();
@@ -621,18 +622,12 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
     let invert_skill_selection =
         matches!(&message, AgentsMessage::AllowedSkillsInvertSelection(_, _));
     match message {
-        AgentsMessage::CatalogTabSelected(official) => {
-            app.state.catalog_official = official;
+        AgentsMessage::CatalogFilterChanged(filter) => {
+            app.state.catalog_filter = filter;
             Task::none()
         }
         AgentsMessage::CatalogQueryChanged(query) => {
             app.state.catalog_query = query;
-            Task::none()
-        }
-        AgentsMessage::CatalogCardToggled(key) => {
-            if !app.state.catalog_expanded.remove(&key) {
-                app.state.catalog_expanded.insert(key);
-            }
             Task::none()
         }
         AgentsMessage::CatalogRuntimeSettings(backend) => {
@@ -717,7 +712,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                         &agent.key,
                         Some(agent.definition),
                     ));
-                    app.state.catalog_official = false;
+                    app.state.catalog_filter = crate::catalog::CatalogFilter::All;
                     app.state.catalog_query.clear();
                     Task::none()
                 }

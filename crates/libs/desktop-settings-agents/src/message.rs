@@ -2,9 +2,8 @@ use iced::widget::text_editor;
 #[derive(Debug, Clone)]
 #[allow(private_interfaces)]
 pub enum AgentsMessage {
-    CatalogTabSelected(bool),
+    CatalogFilterChanged(crate::catalog::CatalogFilter),
     CatalogQueryChanged(String),
-    CatalogCardToggled(String),
     CatalogToggle(String, bool),
     CatalogToggled {
         key: String,

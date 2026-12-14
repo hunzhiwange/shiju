@@ -17,9 +17,8 @@ pub enum AgentConfigTab {
 #[derive(Debug, Clone)]
 /// 表示 AgentsSettingsState 相关的应用状态或派生数据。
 pub struct AgentsSettingsState {
-    pub catalog_official: bool,
+    pub catalog_filter: crate::catalog::CatalogFilter,
     pub catalog_query: String,
-    pub catalog_expanded: std::collections::BTreeSet<String>,
     pub catalog_busy: bool,
     pub profile_entering_key: bool,
     pub profile_modal: Option<DelegateAgentSettingsEntry>,
@@ -79,9 +78,8 @@ impl AgentsSettingsState {
 impl Default for AgentsSettingsState {
     fn default() -> Self {
         Self {
-            catalog_official: false,
+            catalog_filter: Default::default(),
             catalog_query: String::new(),
-            catalog_expanded: Default::default(),
             catalog_busy: false,
             profile_entering_key: false,
             profile_modal: None,

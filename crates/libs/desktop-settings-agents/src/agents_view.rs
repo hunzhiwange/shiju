@@ -6,12 +6,8 @@ use crate::{
 };
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use desktop_ui_controls::system_settings_common::*;
+use iced::widget::{button, column, container, responsive, text};
 use iced::{Element, Length, Theme};
-use iced::widget::{
-    button, column, container, scrollable,
-    scrollable::{Direction, Scrollbar},
-    text,
-};
 
 pub struct Input<'a> {
     pub state: &'a AgentsSettingsState,
@@ -47,15 +43,10 @@ pub fn agents_view(mut input: Input<'_>) -> Element<'_, Event> {
         }
     }
 
-    let mut content = column![
-        catalog::controls(input.catalog),
-        scrollable(container(catalog::grid(input.catalog)).padding([0, 7]))
-            .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-            .height(Length::Fill),
-    ]
-    .spacing(14)
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let mut content = column![responsive(move |size| catalog::view(input.catalog, size.width))]
+        .spacing(14)
+        .width(Length::Fill)
+        .height(Length::Fill);
 
     if settings.loading {
         let label = if settings.config_ready {
@@ -63,11 +54,8 @@ pub fn agents_view(mut input: Input<'_>) -> Element<'_, Event> {
         } else {
             "正在加载…"
         };
-        content = content.push(
-            text(tr(input.catalog.locale, label))
-                .size(12)
-                .style(settings_muted_text_style),
-        );
+        content = content
+            .push(text(tr(input.catalog.locale, label)).size(12).style(settings_muted_text_style));
     } else if !settings.config_ready {
         content = content.push(
             button(text(tr(input.catalog.locale, "重新加载")).size(SETTINGS_CONTROL_TEXT_SIZE))
@@ -92,4 +80,5 @@ pub fn agent_project_options(current: Option<&str>, recent: &[String]) -> Vec<St
 }
 
 #[cfg(test)]
-#[path="agents_view_tests.rs"] mod tests;
+#[path = "agents_view_tests.rs"]
+mod tests;

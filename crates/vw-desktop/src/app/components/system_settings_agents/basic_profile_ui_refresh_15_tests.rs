@@ -312,9 +312,10 @@ async fn agent_profile_modal_preserves_catalog_scroll() {
     let (mut app, _root, draft) = fixture();
     app.general_settings.desktop_locale = DesktopLocale::SimplifiedChinese;
     app.navigation_tabs.screen = Screen::AgentManagement(AgentManagementPage::Agents);
-    app.agents_settings.entries = (0..16)
+    app.agents_settings.entries = (0..36)
         .map(|index| DelegateAgentSettingsEntry {
             key: format!("fixture-{index}"),
+            label: format!("Agent {index}"),
             ..draft.clone()
         })
         .collect();
@@ -322,7 +323,12 @@ async fn agent_profile_modal_preserves_catalog_scroll() {
     let size = Size::new(1200.0, 740.0);
     let mut cache = Cache::new();
     let catalog_scroll = |geometry: &Geometry| {
-        *geometry.scrolls.iter().find(|(bounds, _, _)| bounds.width > 500.0).unwrap()
+        let first_tab = geometry.label("Agent 0").center();
+        *geometry
+            .scrolls
+            .iter()
+            .find(|(bounds, content, _)| bounds.contains(first_tab) && content.height > bounds.height)
+            .expect("scrollable agent tabs")
     };
     let before = {
         let mut scene = Scene {

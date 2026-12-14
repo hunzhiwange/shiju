@@ -2,6 +2,7 @@
 use super::profile_update::{ProfileFixture, dispatch};
 use super::{profile_inputs as inputs, profile_render as profile_modal};
 use crate::agents_state::AgentConfigTab;
+use crate::catalog::CatalogFilter;
 use crate::message::Event as Message;
 use crate::message::{AcpMessage, AgentsMessage as A};
 use crate::state::DelegateAgentSettingsEntry;
@@ -263,10 +264,11 @@ async fn ui_refresh_15_layout_and_interaction() {
     let (mut app, _root, mut draft) = fixture();
     draft.runtime = AgentRuntime::Acp { backend: BACKEND.into() };
     app.agents_settings.entries = vec![draft.clone()];
-    for index in 0..12 {
+    for index in 0..32 {
         let mut other = draft.clone();
         other.key = format!("fixture-{index}");
         other.label = format!("样例智慧體 {index}");
+        other.enabled = index != 12;
         app.agents_settings.entries.push(other);
     }
 
@@ -276,35 +278,54 @@ async fn ui_refresh_15_layout_and_interaction() {
             for width in [640, 960] {
                 let mut page = Scene::new(inputs::agents(&app), &mut renderer, width, 840);
                 let geometry = page.geometry(&renderer);
-                let catalog_tab = geometry.label(tr(locale, "官方智能体"));
+                assert_eq!(geometry.inputs.len(), 1);
+                let search = geometry.inputs[0].1;
+                let filter = geometry
+                    .focusable
+                    .iter()
+                    .find(|bounds| {
+                        bounds.y > search.center().y
+                            && bounds.contains(Point::new(search.center().x, bounds.center().y))
+                    })
+                    .expect("filter below search");
+                assert!(filter.center().y < geometry.scrolls[0].0.y);
+                assert!(page.click(&mut renderer, filter.center()).is_empty());
                 assert!(matches!(
-                    page.click(&mut renderer, catalog_tab.center()).as_slice(),
-                    [Message::Agents(A::CatalogTabSelected(true))]
+                    page.send(
+                        &mut renderer,
+                        &[key(Named::ArrowDown), key(Named::Enter)],
+                        mouse::Cursor::Unavailable,
+                    )
+                    .as_slice(),
+                    [Message::Agents(A::CatalogFilterChanged(CatalogFilter::Official))]
                 ));
                 let add = geometry.label(tr(locale, "新增智能体"));
-                assert!((add.center().y - catalog_tab.center().y).abs() < 0.5);
-                assert_eq!(geometry.inputs.len(), 1);
+                assert!(add.x > filter.x + filter.width);
                 assert!(matches!(
                     page.click(&mut renderer, add.center()).as_slice(),
                     [Message::Agents(A::AddAgentOpened)]
                 ));
-                assert!(!geometry.labels.iter().any(|(label, _)| label == tr(locale, "编辑配置")));
-                let expand = geometry.label(tr(locale, "展开"));
-                let events = page.click(&mut renderer, expand.center());
+                let other = geometry.label("样例智慧體 0");
+                assert!(other.x < geometry.label(KEY).x);
+                assert!(geometry.labels.iter().all(|(label, _)| label != tr(locale, "展开")));
                 assert!(matches!(
-                    events.as_slice(),
-                    [Message::Agents(A::CatalogCardToggled(id))] if id == KEY
+                    page.click(&mut renderer, other.center()).as_slice(),
+                    [Message::Agents(A::SelectAgent(id))] if id == "fixture-0"
                 ));
                 drop(page);
-                dispatch(&mut app, A::CatalogCardToggled(KEY.into()));
-
+                dispatch(&mut app, A::SelectAgent("fixture-0".into()));
                 let mut page = Scene::new(inputs::agents(&app), &mut renderer, width, 840);
                 let geometry = page.geometry(&renderer);
-                let collapse = geometry.label(tr(locale, "收起"));
+                geometry.label("fixture-0");
+                assert!(geometry.labels.iter().all(|(label, _)| label != KEY));
                 assert!(matches!(
-                    page.click(&mut renderer, collapse.center()).as_slice(),
-                    [Message::Agents(A::CatalogCardToggled(id))] if id == KEY
+                    page.click(&mut renderer, geometry.label(tr(locale, "编辑配置")).center()).as_slice(),
+                    [Message::Agents(A::ProfileOpen(id))] if id == "fixture-0"
                 ));
+                drop(page);
+                dispatch(&mut app, A::SelectAgent(KEY.into()));
+                let mut page = Scene::new(inputs::agents(&app), &mut renderer, width, 840);
+                let geometry = page.geometry(&renderer);
                 let edit = geometry.label(tr(locale, "编辑配置"));
                 let start = geometry.label(tr(locale, "开始会话"));
                 let copy = geometry.label(tr(locale, "复制"));
@@ -330,8 +351,10 @@ async fn ui_refresh_15_layout_and_interaction() {
                     page.click(&mut renderer, start.center()).as_slice(),
                     [Message::Agents(A::CatalogLaunch(id))] if id == KEY
                 ));
+                assert_eq!(geometry.scrolls.len(), 2);
                 let (scroll, content, _) = geometry.scrolls[0];
                 assert!(content.height > scroll.height);
+                assert!(scroll.x + scroll.width <= geometry.scrolls[1].0.x);
                 let cursor = mouse::Cursor::Available(edit.center());
                 assert!(
                     page.send(
@@ -353,19 +376,29 @@ async fn ui_refresh_15_layout_and_interaction() {
                         &[Event::Mouse(mouse::Event::WheelScrolled {
                             delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -80.0 },
                         })],
-                        cursor
+                        mouse::Cursor::Available(scroll.center())
                     )
                     .is_empty()
                 );
-                assert!(page.geometry(&renderer).scrolls[0].2.y > 0.0);
-                drop(page);
-                dispatch(&mut app, A::CatalogCardToggled(KEY.into()));
-                assert!(app.agents_settings.catalog_expanded.is_empty());
+                let after = page.geometry(&renderer);
+                assert!(after.scrolls[0].2.y > 0.0);
+                assert_eq!(after.scrolls[1].2.y, 0.0);
             }
         }
     }
 
     app.agents_settings.active_config_tab = AgentConfigTab::Agents;
+    dispatch(&mut app, A::CatalogFilterChanged(CatalogFilter::Disabled));
+    let mut disabled = Scene::new(inputs::agents(&app), &mut renderer, 640, 840);
+    let geometry = disabled.geometry(&renderer);
+    geometry.label("fixture-12");
+    assert!(geometry.labels.iter().all(|(label, _)| label != KEY));
+    drop(disabled);
+    dispatch(&mut app, A::CatalogFilterChanged(CatalogFilter::All));
+    app.agents_settings.catalog_query = "fixture-12".into();
+    let mut filtered = Scene::new(inputs::agents(&app), &mut renderer, 640, 840);
+    filtered.geometry(&renderer).label("fixture-12");
+    drop(filtered);
     app.agents_settings.catalog_query = "no-match".into();
     let mut empty = Scene::new(inputs::agents(&app), &mut renderer, 640, 840);
     empty.geometry(&renderer).label("No matching agents");
@@ -531,7 +564,7 @@ async fn ui_refresh_15_preserves_values_and_disabled_states() {
     app.agents_settings.profile_saving = true;
     app.agents_settings.catalog_busy = true;
     app.agents_settings.entries.push(draft.clone());
-    app.agents_settings.catalog_expanded.insert(KEY.into());
+    app.agents_settings.selected_agent = KEY.into();
     let mut busy = Scene::new(profile(&app), &mut renderer, 420, 680);
     let geometry = busy.geometry(&renderer);
     for label in ["Cancel", "Delete agent", "Saving…"] {
@@ -539,8 +572,12 @@ async fn ui_refresh_15_preserves_values_and_disabled_states() {
     }
     busy.screenshot(&mut renderer, &Theme::Dark, mouse::Cursor::Unavailable, "profile-busy");
     drop(busy);
-    let mut cards =
-        Scene::new(crate::catalog::grid(inputs::catalog_input(&app)), &mut renderer, 640, 840);
+    let mut cards = Scene::new(
+        crate::catalog::view(inputs::catalog_input(&app), 640.0),
+        &mut renderer,
+        640,
+        840,
+    );
     let geometry = cards.geometry(&renderer);
     for label in ["Edit", "Copy", "Disable", "Start session"] {
         assert!(cards.click(&mut renderer, geometry.label(label).center()).is_empty());

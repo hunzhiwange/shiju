@@ -4,7 +4,7 @@ use super::styles::rounded_action_btn_style;
 use desktop_assets::assets::Icon;
 use iced::alignment::Vertical;
 use iced::widget::{Button, Row, button, container, row, text};
-use iced::{Alignment, Border, Element, Padding, Pixels, Theme};
+use iced::{Alignment, Border, Element, Length, Padding, Pixels, Theme};
 
 const TAB_TEXT_SIZE: Pixels = Pixels(15.0);
 
@@ -109,4 +109,51 @@ pub fn settings_tab_row<'a, Message>(
     tabs: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Row<'a, Message> {
     row(tabs).spacing(8).align_y(Alignment::Center)
+}
+
+pub fn sidebar_action<'a, Message: Clone + 'a>(
+    icon: Element<'a, Message>,
+    label: impl Into<String>,
+    trailing: Option<String>,
+    active: bool,
+    event: Message,
+) -> Element<'a, Message> {
+    let label: String = label.into();
+    let mut content = row![
+        container(icon).center_x(20),
+        container(text(label).size(13).wrapping(text::Wrapping::None))
+            .width(Length::Fill)
+            .clip(true),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    if let Some(trailing) = trailing {
+        content = content
+            .push(text(trailing).size(12).wrapping(text::Wrapping::None).style(text::secondary));
+    }
+    sidebar_button(container(content).center_y(Length::Fill), active, event).padding([0, 8]).into()
+}
+
+pub fn sidebar_button<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    active: bool,
+    event: Message,
+) -> iced::widget::Button<'a, Message> {
+    button(content)
+        .width(Length::Fill)
+        .height(30)
+        .style(move |theme, status| {
+            let ink = theme.palette().text;
+            let mut style = rounded_action_btn_style(theme, status);
+            style.border = iced::border::rounded(7);
+            style.background = match status {
+                button::Status::Pressed => Some(ink.scale_alpha(0.11).into()),
+                button::Status::Hovered if active => Some(ink.scale_alpha(0.09).into()),
+                _ if active => Some(ink.scale_alpha(0.07).into()),
+                button::Status::Hovered => Some(ink.scale_alpha(0.045).into()),
+                _ => None,
+            };
+            style
+        })
+        .on_press(event)
 }

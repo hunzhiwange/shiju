@@ -9,21 +9,17 @@ doctest = false
 
 [dependencies]
 iced_runtime = "0.14"
-web-time = "1"
 config-ui = { path = "../config-ui" }
 desktop-i18n = { path = "../desktop-i18n" }
 image = "0.25"
 gateway-app-lifecycle = { path = "../gateway-app-lifecycle" }
 gateway-endpoint = { path = "../gateway-endpoint" }
-rand = "0.10.3"
 desktop-apps-ui = { path = "../desktop-apps-ui" }
 desktop-provider-apps = { path = "../desktop-provider-apps" }
 gateway-aggregation = { path = "../gateway-aggregation" }
 gateway-aggregation-native = { path = "../gateway-aggregation-native" }
 gateway-aggregation-omo = { path = "../gateway-aggregation-omo" }
-gateway-app-provider = { path = "../gateway-app-provider" }
 vw-api-app-aggregation = { path = "../api-app-aggregation" }
-vw-api-app-provider-base = { path = "../api-app-provider-base" }
 vw-api-app-identity = { path = "../api-app-identity" }
 vw-api-app-operations = { path = "../api-app-operations" }
 vw-api-task = { path = "../api-task" }
@@ -37,7 +33,3 @@ serde_json = "1"
 directories = "6"
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "sync", "time"] }
 iced = { version = "0.14", features = ["image", "svg", "advanced", "tokio"] }
-
-[dev-dependencies]
-vw-api-chat-identity = { path = "../api-chat-identity" }
-vw-api-app-provider-profiles = { path = "../api-app-provider-profiles" }

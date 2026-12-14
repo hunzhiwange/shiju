@@ -176,6 +176,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AgentPostToolRound(_, _, _)
             | ChatMessage::AgentChangesUpdated(..)
             | ChatMessage::AgentChangesReconnected(..)
+            | ChatMessage::ChangeCard(_)
             | ChatMessage::SessionChangesLoaded(_)
             | ChatMessage::AgentSessionDiffSummary(_, _, _)
             | ChatMessage::SessionSummaryReloaded(_)

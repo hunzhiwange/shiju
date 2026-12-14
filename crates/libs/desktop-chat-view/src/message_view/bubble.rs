@@ -319,6 +319,7 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
     } else {
         body
     };
+    let body = body.extend(super::assistant_render::change_card(app, idx));
     let body = if user_preview.is_some() {
         let i18n = desktop_i18n::I18n::new(app.desktop_locale);
         let toggle = button(

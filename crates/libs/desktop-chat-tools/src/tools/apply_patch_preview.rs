@@ -301,3 +301,27 @@ mod tests;
 #[cfg(test)]
 #[path = "apply_patch_preview_tests.rs"]
 mod coverage_tests;
+
+/// Keep hunk coordinates for bounded hover previews. Reconstructing before/after
+/// bodies would lose offsets between non-contiguous hunks.
+pub fn numbered_preview_lines(diff: &str) -> impl Iterator<Item = (u64, &str)> {
+    let mut positions = None;
+    diff.lines().filter_map(move |line| {
+        if let Some(header) = line.strip_prefix("@@ -") {
+            positions = header.split_once(" +").and_then(|(old, new)| {
+                let start = |s: &str| s.split([',', ' ']).next()?.parse::<u64>().ok();
+                Some((start(old)?, start(new)?))
+            });
+            return None;
+        }
+        let (old, new) = positions.as_mut()?;
+        let number = match line.as_bytes().first()? {
+            b'-' => *old,
+            b'+' | b' ' => *new,
+            _ => return None,
+        };
+        if !line.starts_with('+') { *old = old.saturating_add(1); }
+        if !line.starts_with('-') { *new = new.saturating_add(1); }
+        Some((number, line))
+    })
+}

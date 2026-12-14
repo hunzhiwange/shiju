@@ -476,12 +476,14 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::AgentChangesReconnected(id, session) => {
             changes::on_stream(app, id, &session, None)
         }
+        ChatMessage::ChangeCard(action) => changes::on_card(app, action),
         ChatMessage::SessionChangesLoaded(reply) => {
+            let turn = reply.summary_turn().map(str::to_owned);
             if let Some(ctx) = changes::context(app)
                 && app.session_state.changes.apply(&ctx, reply)
+                && let Some(turn) = turn
             {
-                app.chat_view.chat_render_cache.clear();
-                app.chat_view.chat_message_measured_heights.clear();
+                return changes::refresh_card(app, &turn);
             }
             Task::none()
         }

@@ -1,4 +1,23 @@
 use std::collections::HashMap;
+pub use vw_api_session::{SessionChangeCounts, SessionChangeCoverage};
+
+#[derive(Clone)]
+pub enum CardAction {
+    Toggle { context: ChangeContext, turn: String },
+    Preview { context: ChangeContext, turn: String, file: String },
+    Open { context: ChangeContext, turn: String, file: Option<String> },
+}
+
+impl std::fmt::Debug for CardAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Toggle { .. } => "Toggle",
+            Self::Preview { .. } => "Preview",
+            Self::Open { .. } => "Open",
+        })
+    }
+}
+
 use vw_api_session::{
     GatewaySessionChangeDetailQuery, GatewaySessionChangeDetails, GatewaySessionChangeSummary,
     GatewaySessionDiffQuery, SessionChangeUpdated,
@@ -23,6 +42,7 @@ pub enum Load<T> {
 enum Target {
     Summary,
     Details(Option<String>),
+    Preview(String),
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +62,15 @@ enum Payload {
 #[derive(Clone)]
 pub struct ChangeReply(ChangeRequest, Option<Payload>);
 
+impl ChangeReply {
+    pub fn summary_turn(&self) -> Option<&str> {
+        match self.0.target {
+            Target::Summary => self.0.query.message_id.as_deref(),
+            Target::Details(_) | Target::Preview(_) => None,
+        }
+    }
+}
+
 // Chat messages are debug-logged. Keep file paths, patches and errors out of logs.
 impl std::fmt::Debug for ChangeReply {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,11 +89,13 @@ impl ChangeRequest {
             Target::Summary => {
                 client.session_change_summary(session, &self.query).await.ok().map(Payload::Summary)
             }
-            Target::Details(file_id) => {
-                let query = GatewaySessionChangeDetailQuery {
-                    query: self.query.clone(),
-                    file_id: file_id.clone(),
+            Target::Details(_) | Target::Preview(_) => {
+                let file_id = match &self.target {
+                    Target::Preview(id) => Some(id.clone()),
+                    Target::Details(id) => id.clone(),
+                    Target::Summary => unreachable!(),
                 };
+                let query = GatewaySessionChangeDetailQuery { query: self.query.clone(), file_id };
                 client.session_change_details(session, &query).await.ok().map(Payload::Details)
             }
         };
@@ -74,6 +105,7 @@ impl ChangeRequest {
 
 #[derive(Default)]
 struct View {
+    expanded: bool,
     revision: Option<u64>,
     summary: Option<(u64, Load<GatewaySessionChangeSummary>)>,
     // Only retain the current selection for this scope.
@@ -86,12 +118,22 @@ pub struct SessionChanges {
     generation: u64,
     // None is the session net change, never an alias for the latest turn.
     views: HashMap<Option<String>, View>,
+    // Keep at most one hover response, independent of the panel selection.
+    preview: Option<Preview>,
+}
+
+struct Preview {
+    generation: u64,
+    turn: String,
+    file: String,
+    value: Load<GatewaySessionChangeDetails>,
 }
 
 impl SessionChanges {
     fn select(&mut self, ctx: &ChangeContext) {
         if self.context.as_ref() != Some(ctx) {
             self.views.clear();
+            self.preview = None;
             self.context = Some(ctx.clone());
         }
     }
@@ -101,6 +143,18 @@ impl SessionChanges {
             return None;
         }
         self.views.get(&turn.map(str::to_owned))
+    }
+
+    pub fn expanded(&self, ctx: &ChangeContext, turn: &str) -> bool {
+        self.view(ctx, Some(turn)).is_some_and(|view| view.expanded)
+    }
+
+    pub fn toggle_card(&mut self, ctx: &ChangeContext, turn: &str) {
+        if self.context.as_ref() == Some(ctx)
+            && let Some(view) = self.views.get_mut(&Some(turn.to_owned()))
+        {
+            view.expanded = !view.expanded;
+        }
     }
 
     pub fn summary(
@@ -132,12 +186,49 @@ impl SessionChanges {
         let view = self.views.entry(query.message_id.clone()).or_default();
         match &target {
             Target::Summary => {
+                if self.preview.as_ref().is_some_and(|p| Some(p.turn.as_str()) == turn) {
+                    self.preview = None;
+                }
                 view.summary = Some((generation, Load::Loading));
                 view.detail = None;
+            }
+            Target::Preview(file) => {
+                self.preview = Some(Preview {
+                    generation,
+                    turn: turn.expect("preview always targets a turn").to_owned(),
+                    file: file.clone(),
+                    value: Load::Loading,
+                });
             }
             Target::Details(file) => view.detail = Some((generation, file.clone(), Load::Loading)),
         }
         ChangeRequest { context: ctx.clone(), query, target, generation }
+    }
+
+    pub fn preview(
+        &self,
+        ctx: &ChangeContext,
+        turn: &str,
+        file: &str,
+    ) -> Option<&Load<GatewaySessionChangeDetails>> {
+        let p = self.preview.as_ref()?;
+        (self.context.as_ref() == Some(ctx) && p.turn == turn && p.file == file).then_some(&p.value)
+    }
+
+    pub fn request_preview(
+        &mut self,
+        ctx: &ChangeContext,
+        turn: &str,
+        file: &str,
+    ) -> Option<ChangeRequest> {
+        let Load::Ready(summary) = self.summary(ctx, Some(turn))? else { return None };
+        if file.trim().is_empty()
+            || !summary.files.iter().any(|f| f.file_id == file && f.detail_available)
+            || matches!(self.preview(ctx, turn, file), Some(Load::Loading | Load::Ready(_)))
+        {
+            return None;
+        }
+        Some(self.begin(ctx, Some(turn), Target::Preview(file.to_owned())))
     }
 
     pub fn request_summary(
@@ -248,6 +339,25 @@ impl SessionChanges {
                             view.detail = None;
                         }
                         Load::Ready(s)
+                    }
+                    _ => Load::Failed,
+                };
+            }
+            Target::Preview(file) => {
+                let Some(p) = &mut self.preview else { return false };
+                if p.generation != request.generation || !matches!(p.value, Load::Loading) {
+                    return false;
+                }
+                p.value = match payload {
+                    Some(Payload::Details(d))
+                        if d.scope == scope && valid(&d.session_id, d.revision)
+                            && d.files.len() == 1 && d.files[0].file.file_id == file
+                            // A later turn can advance the shared session revision.
+                            // Accept only the exact file metadata on this historical card.
+                            && matches!(&view.summary, Some((_, Load::Ready(s)))
+                                if s.files.contains(&d.files[0].file)) =>
+                    {
+                        Load::Ready(d)
                     }
                     _ => Load::Failed,
                 };

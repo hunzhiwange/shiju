@@ -11335,5 +11335,18 @@
   "正在加载发布版本…": "Loading releases…",
   "task release date must be on or after its start date": "Release date must be on or after the start date",
   "task release name already exists": "A release with that name already exists",
+  "本轮": "This turn",
+  "上一轮": "Previous turn",
+  "本次会话": "This session",
+  "仅显示部分变更": "Some changes may be missing",
+  "变更加载失败": "Failed to load changes",
+  "变更详情不可用": "Change details unavailable",
+  "变更记录不可用": "Change history unavailable",
+  "正在加载变更": "Loading changes…",
+  "暂无变更": "No changes",
+  "展开全部文件": "Show all files",
+  "无文本差异": "No text differences",
+  "已变更 1 个文件": "1 file changed",
+  "已变更 %u 个文件": "%u files changed",
   "expected a date in YYYY-MM-DD format": "Enter a date in YYYY-MM-DD format"
 }

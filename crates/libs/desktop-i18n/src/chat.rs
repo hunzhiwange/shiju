@@ -154,3 +154,10 @@ impl MessageMeta {
         }
     }
 }
+
+pub fn changed_files(i18n: I18n, count: usize) -> String {
+    if count == 1 {
+        return i18n.__("已变更 1 个文件").to_owned();
+    }
+    i18n.format("已变更 %u 个文件", &[(count as u64).into()]).expect("valid file count")
+}

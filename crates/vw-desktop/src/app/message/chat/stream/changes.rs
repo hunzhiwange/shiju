@@ -70,3 +70,78 @@ pub(super) fn on_stream(
         None => history(app, true),
     }
 }
+
+pub(super) fn refresh_card(app: &mut App, turn: &str) -> Task<Message> {
+    use session_ui_types::ChatRole::{Assistant, User};
+    let chat = &app.chat_view.chat;
+    let Some(start) = chat
+        .iter()
+        .zip(&app.chat_view.chat_message_ids)
+        .position(|(msg, id)| msg.role == User && id.as_deref() == Some(turn))
+    else {
+        return Task::none();
+    };
+    let Some(idx) = chat
+        .iter()
+        .enumerate()
+        .skip(start + 1)
+        .take_while(|(_, msg)| msg.role != User)
+        .filter_map(|(idx, msg)| (msg.role == Assistant).then_some(idx))
+        .last()
+    else {
+        return Task::none();
+    };
+
+    // Card state lives outside the cached markdown and tool bodies.
+    let changes = &app.session_state.changes;
+    let Some(ctx) = context(app) else { return Task::none() };
+    let extra = match changes.summary(&ctx, Some(turn)) {
+        Some(desktop_session::session_gateway::changes::Load::Ready(summary)) => {
+            desktop_chat_view::message_view::contracts::change_card_height(
+                summary.files.len(),
+                changes.expanded(&ctx, turn),
+                summary.coverage,
+            )
+        }
+        Some(desktop_session::session_gateway::changes::Load::Failed) => 30.0,
+        _ => 0.0,
+    };
+    let base = desktop_chat_view::chat_ui::cached_message_height(
+        chat,
+        &app.chat_view.chat_render_cache,
+        idx,
+    )
+    .unwrap_or_else(|| {
+        desktop_chat_view::message_view::text::estimate_message_height_rough(&chat[idx].content)
+    });
+    if !app.chat_view.chat_auto_scroll {
+        app.chat_view.chat_virtualizer.preserve_current_anchor_around();
+    }
+    app.apply_stream_tail_estimated_height(idx, base + extra);
+    super::super::measure_visible_chat_messages_task()
+}
+
+pub(super) fn on_card(
+    app: &mut App,
+    action: desktop_session::session_gateway::changes::CardAction,
+) -> Task<Message> {
+    use desktop_session::session_gateway::changes::CardAction;
+    let Some(ctx) = context(app) else { return Task::none() };
+    match action {
+        CardAction::Toggle { context, turn } if context == ctx => {
+            app.session_state.changes.toggle_card(&ctx, &turn);
+            refresh_card(app, &turn)
+        }
+        CardAction::Preview { context, turn, file } if context == ctx => fetch(
+            app.session_state.changes.request_preview(&ctx, &turn, &file).into_iter().collect(),
+        ),
+        CardAction::Open { context, turn, file } if context == ctx => fetch(
+            app.session_state
+                .changes
+                .details(&ctx, Some(&turn), file.as_deref())
+                .into_iter()
+                .collect(),
+        ),
+        _ => Task::none(),
+    }
+}

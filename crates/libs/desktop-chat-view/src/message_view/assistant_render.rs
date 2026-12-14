@@ -406,3 +406,7 @@ where
     }
     body
 }
+
+#[path = "change_card.rs"]
+mod change_card_view;
+pub(super) use change_card_view::change_card;

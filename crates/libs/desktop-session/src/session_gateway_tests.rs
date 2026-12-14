@@ -557,6 +557,22 @@ mod change_request_identity {
     }
 
     #[tokio::test]
+    async fn turn_change_card_hover_does_not_replace_panel_or_survive_refresh() {
+        let mut state = SessionChanges::default();
+        let ctx = context();
+        let first = state.request_summary(&ctx, Some("u")).unwrap();
+        assert!(state.apply(&ctx, fetch(first, SUMMARY).await));
+        let panel = state.details(&ctx, Some("u"), Some("f")).unwrap();
+        let hover = state.request_preview(&ctx, "u", "f").unwrap();
+        assert!(state.request_preview(&ctx, "u", "f").is_none());
+        assert!(state.apply(&ctx, fetch(hover, DETAIL).await));
+        assert!(matches!(state.preview(&ctx, "u", "f"), Some(Load::Ready(_))));
+        assert!(state.apply(&ctx, fetch(panel, DETAIL).await));
+        let _ = state.request_summary(&ctx, Some("u"));
+        assert!(state.preview(&ctx, "u", "f").is_none());
+    }
+
+    #[tokio::test]
     async fn reconnect_and_replay_cannot_revive_empty_turn() {
         let mut state = SessionChanges::default();
         let ctx = context();

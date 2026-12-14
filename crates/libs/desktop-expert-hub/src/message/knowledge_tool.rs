@@ -155,7 +155,7 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
                     if let KnowledgeDatasetEmbeddingSelection::Model(id) = &app.knowledge.dataset_embedding_selection
                         && !presets.iter().any(|model| &model.id == id)
                     {
-                        app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::FollowGlobal;
+                        app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::Unselected;
                         app.knowledge.embedding_test_result = None;
                     }
                     app.knowledge.embedding_presets = presets;
@@ -395,6 +395,8 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
         KnowledgeToolMessage::DatasetIndexingModeChanged(mode) => {
             if mode == KnowledgeIndexingMode::Economy {
                 app.knowledge.dataset_retrieval_mode = KnowledgeRetrievalMode::FullText;
+                app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::Unselected;
+                app.knowledge.embedding_test_result = None;
                 app.knowledge.dataset_rerank_enabled = false;
                 app.knowledge.dataset_score_threshold_enabled = false;
             }
@@ -410,6 +412,9 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
         }
         KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(selection) => {
             app.knowledge.embedding_test_result = None;
+            if matches!(&selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
+                app.knowledge.dataset_indexing_mode = KnowledgeIndexingMode::HighQuality;
+            }
             app.knowledge.dataset_embedding_selection = selection;
             Task::none()
         }
@@ -442,12 +447,11 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
         }
         KnowledgeToolMessage::OpenCreateDatasetModal => {
             app.knowledge.create_dataset_modal_open = true;
-            app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::FollowGlobal;
+            app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::Unselected;
             app.knowledge.embedding_test_result = None;
             app.knowledge.create_dataset_tab = KnowledgeCreateDatasetTab::Basic;
-            app.knowledge.loading_embedding_status = true;
             app.knowledge.loading_embedding_presets = true;
-            Task::batch([load_embedding_status_task(app), load_embedding_presets_task(app)])
+            load_embedding_presets_task(app)
         }
         KnowledgeToolMessage::CloseCreateDatasetModal => {
             app.knowledge.create_dataset_modal_open = false;
@@ -826,6 +830,18 @@ fn create_dataset(app: &mut KnowledgeUpdate) -> Task<Message> {
             desktop_i18n::workflow::Feedback::new("Score 阈值必须是 0 到 1 之间的数字", vec![]),
         );
     };
+    let embedding_model = selected_dataset_embedding_model(app.knowledge);
+    if embedding_model.is_none()
+        && (app.knowledge.dataset_indexing_mode == KnowledgeIndexingMode::HighQuality
+            || app.knowledge.dataset_retrieval_mode != KnowledgeRetrievalMode::FullText)
+    {
+        app.knowledge.create_dataset_tab = KnowledgeCreateDatasetTab::Indexing;
+        return set_feedback(
+            app,
+            true,
+            desktop_i18n::workflow::Feedback::new("请选择向量模型", vec![]),
+        );
+    }
     app.knowledge.creating_dataset = true;
     let body = KnowledgeDatasetCreateRequest {
         name,
@@ -838,7 +854,7 @@ fn create_dataset(app: &mut KnowledgeUpdate) -> Task<Message> {
         score_threshold_enabled: app.knowledge.dataset_score_threshold_enabled,
         score_threshold,
         rerank_enabled: app.knowledge.dataset_rerank_enabled,
-        embedding_model: selected_dataset_embedding_model(app.knowledge),
+        embedding_model,
         rerank_model: trim_to_option(&app.knowledge.dataset_rerank_model_input),
     };
     Task::perform(create_dataset_async(app.gateway, body), |result| {
@@ -848,7 +864,7 @@ fn create_dataset(app: &mut KnowledgeUpdate) -> Task<Message> {
 
 fn selected_dataset_embedding_model(app: &KnowledgeUiState) -> Option<String> {
     match &app.dataset_embedding_selection {
-        KnowledgeDatasetEmbeddingSelection::FollowGlobal => None,
+        KnowledgeDatasetEmbeddingSelection::Unselected => None,
         KnowledgeDatasetEmbeddingSelection::Model(id) => Some(id.clone()),
     }
 }
@@ -1132,24 +1148,24 @@ fn run_embedding_test(app: &mut KnowledgeUpdate) -> Task<Message> {
     if app.knowledge.testing_embedding {
         return Task::none();
     }
+    let Some(id) = selected_dataset_embedding_model(app.knowledge) else {
+        return Task::none();
+    };
+    let Some(model) = id.strip_prefix("catalog:") else {
+        return Task::none();
+    };
     app.knowledge.testing_embedding = true;
     app.knowledge.embedding_test_result = None;
-    let mut request = embedding_test_request();
-    if let KnowledgeDatasetEmbeddingSelection::Model(id) = &app.knowledge.dataset_embedding_selection
-        && let Some(model) = id.strip_prefix("catalog:")
-    {
-        request.provider_id = Some("catalog".to_owned());
-        request.model = Some(model.to_owned());
-    }
+    let request = embedding_test_request(model);
     Task::perform(embedding_test_async(app.gateway, request), |result| {
         Message::Knowledge(KnowledgeToolMessage::EmbeddingTestFinished(result))
     })
 }
 
-fn embedding_test_request() -> KnowledgeEmbeddingTestRequest {
+fn embedding_test_request(model: &str) -> KnowledgeEmbeddingTestRequest {
     KnowledgeEmbeddingTestRequest {
-        provider_id: None,
-        model: None,
+        provider_id: Some("catalog".to_owned()),
+        model: Some(model.to_owned()),
         dimensions: None,
         api_key_override: None,
         sample_text: None,

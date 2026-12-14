@@ -120,7 +120,7 @@ fn default_state_matches_empty_idle_ui_defaults() {
     assert_eq!(state.create_dataset_tab, KnowledgeCreateDatasetTab::Basic);
     assert_eq!(
         state.dataset_embedding_selection,
-        KnowledgeDatasetEmbeddingSelection::FollowGlobal
+        KnowledgeDatasetEmbeddingSelection::Unselected
     );
     assert!(state.showing_dataset_list);
     assert!(!state.create_dataset_modal_open);

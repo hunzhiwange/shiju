@@ -119,28 +119,32 @@ impl fmt::Display for DatasetEmbeddingOption {
 
 pub(super) fn build_embedding_model_picker(app: ViewInput<'_>) -> Element<'_, Message> {
     let options = dataset_embedding_options(app);
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let placeholder = if app.knowledge.loading_embedding_presets {
+        i18n.__("加载中")
+    } else if options.is_empty() {
+        i18n.__("暂无可用的向量模型，请检查模型连接。")
+    } else {
+        i18n.__("请选择向量模型")
+    };
+    let disabled = options.is_empty() || app.knowledge.testing_embedding || app.knowledge.loading_embedding_presets;
     let selected = options
         .iter()
         .find(|option| option.selection == app.knowledge.dataset_embedding_selection)
-        .cloned()
-        .or_else(|| options.first().cloned());
+        .cloned();
 
     settings_select(options, selected, |option| {
         Message::Knowledge(KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(option.selection))
     })
     .width(Length::Fill)
-    .disabled(app.knowledge.testing_embedding || app.knowledge.loading_embedding_presets)
+    .placeholder(placeholder)
+    .disabled(disabled)
     .option_tooltips()
     .into()
 }
 
 pub(super) fn dataset_embedding_options(app: ViewInput<'_>) -> Vec<DatasetEmbeddingOption> {
-    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-    let mut options = vec![DatasetEmbeddingOption {
-        selection: KnowledgeDatasetEmbeddingSelection::FollowGlobal,
-        label: i18n.__("跟随全局配置（推荐）")
-            .to_string(),
-    }];
+    let mut options = Vec::new();
     for model in &app.knowledge.embedding_presets {
         if let Some(label) = model.id.strip_prefix("catalog:") {
             options.push(DatasetEmbeddingOption {
@@ -153,61 +157,7 @@ pub(super) fn dataset_embedding_options(app: ViewInput<'_>) -> Vec<DatasetEmbedd
 }
 
 pub(super) fn embedding_vector_available(app: ViewInput<'_>) -> bool {
-    if matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
-        return true;
-    }
-    app.knowledge
-        .embedding_status
-        .as_ref()
-        .map(|status| status.vector_available)
-        .or_else(|| app.knowledge.runtime_status.as_ref().map(|status| status.vector))
-        .unwrap_or(false)
-}
-
-pub(super) fn embedding_hybrid_available(app: ViewInput<'_>) -> bool {
-    if matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
-        return true;
-    }
-    app.knowledge
-        .embedding_status
-        .as_ref()
-        .map(|status| status.hybrid_available)
-        .or_else(|| app.knowledge.runtime_status.as_ref().map(|status| status.hybrid))
-        .unwrap_or(false)
-}
-
-pub(super) fn embedding_status_provider_label(
-    i18n: desktop_i18n::I18n,
-    status: Option<&KnowledgeEmbeddingStatusDto>,
-) -> String {
-    status
-        .map(|status| status.provider_id.trim())
-        .filter(|provider| !provider.is_empty())
-        .unwrap_or(i18n.__("检测中"))
-        .to_string()
-}
-
-pub(super) fn embedding_status_model_label(
-    i18n: desktop_i18n::I18n,
-    status: Option<&KnowledgeEmbeddingStatusDto>,
-) -> String {
-    status
-        .map(|status| status.model.trim())
-        .filter(|model| !model.is_empty())
-        .unwrap_or(i18n.__("检测中"))
-        .to_string()
-}
-
-pub(super) fn embedding_status_dimensions_label(
-    i18n: desktop_i18n::I18n,
-    status: Option<&KnowledgeEmbeddingStatusDto>,
-) -> String {
-    status
-        .map(|status| {
-            i18n.format("%s 维", &[(status.dimensions).to_string().into()])
-                .expect("valid display template")
-        })
-        .unwrap_or_else(|| i18n.__("检测中").to_string())
+    app.knowledge.embedding_presets.iter().any(|model| model.id.starts_with("catalog:"))
 }
 
 pub(super) fn embedding_test_result_label(
@@ -242,6 +192,9 @@ pub(super) fn dataset_embedding_model_label(app: ViewInput<'_>, dataset: &Knowle
     if let Some(id) = dataset.embedding_model.as_deref().filter(|id| !id.is_empty()) {
         return id.strip_prefix("catalog:").unwrap_or(id).to_owned();
     }
+    if dataset.indexing_mode == KnowledgeIndexingMode::Economy {
+        return desktop_i18n::I18n::new(app.desktop_locale).__("未使用").to_string();
+    }
     app.knowledge
         .embedding_status
         .as_ref()
@@ -254,7 +207,7 @@ pub(super) fn dataset_embedding_model_label(app: ViewInput<'_>, dataset: &Knowle
                 .expect("valid display template")
         })
         .unwrap_or_else(|| {
-            desktop_i18n::I18n::new(app.desktop_locale).__("跟随全局配置（推荐）").to_string()
+            desktop_i18n::I18n::new(app.desktop_locale).__("检测中").to_string()
         })
 }
 

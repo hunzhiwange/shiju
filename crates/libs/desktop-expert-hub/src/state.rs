@@ -29,7 +29,7 @@ pub enum KnowledgeCreateDatasetTab {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum KnowledgeDatasetEmbeddingSelection {
     #[default]
-    FollowGlobal,
+    Unselected,
     Model(String),
 }
 
@@ -195,7 +195,7 @@ impl Default for KnowledgeUiState {
             dataset_chunking_mode: KnowledgeChunkingMode::General,
             dataset_indexing_mode: KnowledgeIndexingMode::Economy,
             dataset_retrieval_mode: KnowledgeRetrievalMode::FullText,
-            dataset_embedding_selection: KnowledgeDatasetEmbeddingSelection::FollowGlobal,
+            dataset_embedding_selection: KnowledgeDatasetEmbeddingSelection::Unselected,
             dataset_keyword_count_input: "10".to_string(),
             dataset_top_k_input: "10".to_string(),
             dataset_score_threshold_enabled: false,

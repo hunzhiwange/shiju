@@ -7,6 +7,9 @@ use tool_files::file_edit::types::{FileDescriptor, StructuredPatch};
 use tool_files::file_edit::utils::{
     build_file_descriptor, build_patch_summary, display_path, snapshot_from_text,
 };
+use tool_types::{
+    FileState, MAX_FILE_DELTA_BYTES, record_committed_file_delta, record_incomplete_file_delta,
+};
 use tool_types::{Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult};
 use agent_files as file;
 use patch::patch;
@@ -227,15 +230,6 @@ impl<H: FileToolHost> ApplyPatchTool<H> {
         Ok(resolved)
     }
 
-    async fn ensure_target_not_symlink(&self, path: &Path) -> anyhow::Result<()> {
-        if let Ok(meta) = tokio::fs::symlink_metadata(path).await
-            && meta.file_type().is_symlink()
-        {
-            anyhow::bail!("Refusing to write through symlink: {}", path.display());
-        }
-        Ok(())
-    }
-
     fn read_state_metadata(&self, source_path: &Path, display_path: &str) -> Option<Value> {
         current_tool_use_context::<H>()?;
 
@@ -440,43 +434,6 @@ impl<H: FileToolHost> ApplyPatchTool<H> {
         Ok(changes)
     }
 
-    async fn apply_changes(&self, changes: &[FileChange]) -> anyhow::Result<()> {
-        for change in changes {
-            match change.kind {
-                ChangeKind::Add => {
-                    if let Some(parent) = change.file_path.parent() {
-                        tokio::fs::create_dir_all(parent).await?;
-                    }
-                    self.ensure_target_not_symlink(&change.file_path).await?;
-                    tokio::fs::write(&change.file_path, &change.new_content).await?;
-                }
-                ChangeKind::Update => {
-                    self.ensure_target_not_symlink(&change.file_path).await?;
-                    tokio::fs::write(&change.file_path, &change.new_content).await?;
-                }
-                ChangeKind::Move => {
-                    let Some(target) = &change.move_path else {
-                        anyhow::bail!("apply_patch validation failed: missing move path");
-                    };
-                    if let Some(parent) = target.parent() {
-                        tokio::fs::create_dir_all(parent).await?;
-                    }
-                    self.ensure_target_not_symlink(target).await?;
-                    tokio::fs::write(target, &change.new_content).await?;
-                    tokio::fs::remove_file(&change.file_path).await?;
-                }
-                ChangeKind::Delete => {
-                    tokio::fs::remove_file(&change.file_path).await?;
-                }
-            }
-
-            self.publish_change(change);
-            self.update_current_read_state(change);
-        }
-
-        Ok(())
-    }
-
     fn build_response(&self, changes: Vec<FileChange>) -> ApplyPatchResponse {
         let mut patch_hunks = Vec::new();
         let mut warnings = Vec::new();
@@ -589,9 +546,124 @@ impl<H: FileToolHost> ApplyPatchTool<H> {
 
         let changes = self.collect_changes(patch_text).await?;
 
-        self.apply_changes(&changes).await?;
+        apply_changes(&self.security, &changes, |change| {
+            self.publish_change(change);
+            self.update_current_read_state(change);
+        })
+        .await?;
         Ok(self.build_response(changes))
     }
+}
+
+// Read immediately before each write: a previous hunk may have replaced or
+// deleted this destination since collect_changes ran.
+async fn destination_state(security: &SecurityPolicy, path: &Path) -> anyhow::Result<FileState> {
+    let metadata = match tokio::fs::symlink_metadata(path).await {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(FileState::Missing),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.is_symlink() {
+        anyhow::bail!("Refusing to write through symlink: {}", path.display());
+    }
+    if !metadata.is_file() {
+        anyhow::bail!("Target is not a regular file: {}", path.display());
+    }
+    let resolved = tokio::fs::canonicalize(path).await?;
+    if !security.is_resolved_path_allowed(&resolved) {
+        anyhow::bail!(security.resolved_path_violation_message(&resolved));
+    }
+    if metadata.len() > MAX_FILE_DELTA_BYTES as u64 {
+        return Ok(FileState::Unknown);
+    }
+    Ok(tokio::fs::read_to_string(resolved).await.map_or(FileState::Unknown, FileState::Text))
+}
+
+fn record_write(target: &Path, before: FileState, content: &str) {
+    if !matches!(&before, FileState::Text(old) if old == content) {
+        record_committed_file_delta(target, before, None, FileState::Text(content.to_owned()));
+    }
+}
+
+async fn apply_changes(
+    security: &SecurityPolicy,
+    changes: &[FileChange],
+    publish: impl Fn(&FileChange),
+) -> anyhow::Result<()> {
+    for change in changes {
+        let source = &change.file_path;
+        let target = match change.kind {
+            ChangeKind::Move => change.move_path.as_deref()
+                .ok_or_else(|| anyhow!("apply_patch validation failed: missing move path"))?,
+            _ => source.as_path(),
+        };
+        if !matches!(change.kind, ChangeKind::Add) {
+            let meta = tokio::fs::symlink_metadata(source).await?;
+            if !meta.is_file()
+                || tokio::fs::canonicalize(source).await? != *source
+                || tokio::fs::read(source).await? != change.old_content.as_bytes()
+            {
+                anyhow::bail!("File changed before applying patch: {}", source.display());
+            }
+        }
+        if matches!(change.kind, ChangeKind::Delete) {
+            tokio::fs::remove_file(source).await?;
+            record_committed_file_delta(
+                source,
+                FileState::Text(change.old_content.clone()),
+                None,
+                FileState::Missing,
+            );
+        } else {
+            if matches!(change.kind, ChangeKind::Add | ChangeKind::Move)
+                && let Some(parent) = target.parent()
+            {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            let before = if matches!(change.kind, ChangeKind::Update) {
+                FileState::Text(change.old_content.clone())
+            } else {
+                destination_state(security, target).await?
+            };
+            if matches!(change.kind, ChangeKind::Move)
+                && before != FileState::Missing
+                && tokio::fs::canonicalize(target).await? == *source
+            {
+                anyhow::bail!("Move destination matches source: {}", source.display());
+            }
+            if let Err(error) = tokio::fs::write(target, &change.new_content).await {
+                // A failed write can already have created or truncated the file.
+                if before == FileState::Unknown
+                    || destination_state(security, target).await.ok().as_ref() != Some(&before)
+                {
+                    record_incomplete_file_delta();
+                }
+                return Err(error.into());
+            }
+            if matches!(change.kind, ChangeKind::Move) {
+                finish_move(change, target, before).await?;
+            } else {
+                record_write(target, before, &change.new_content);
+            }
+        }
+        publish(change);
+    }
+    Ok(())
+}
+
+async fn finish_move(change: &FileChange, target: &Path, before: FileState) -> anyhow::Result<()> {
+    if let Err(error) = tokio::fs::remove_file(&change.file_path).await {
+        // The destination committed independently; the source was not removed.
+        record_write(target, before, &change.new_content);
+        return Err(error.into());
+    }
+    record_committed_file_delta(
+        &change.file_path,
+        FileState::Text(change.old_content.clone()),
+        Some((target, before)),
+        FileState::Text(change.new_content.clone()),
+    );
+    Ok(())
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -634,3 +706,6 @@ impl<H: FileToolHost> Tool for ApplyPatchTool<H> {
 
 #[cfg(any())]
 include!("obsolete.rs");
+
+#[cfg(test)]
+mod committed_tests;

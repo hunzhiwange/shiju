@@ -82,6 +82,11 @@ pub fn update(app: &mut App, message: GitMessage) -> Task<Message> {
 }
 
 pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) -> Task<Message> {
+    // A chat patch replaces the session or history view in the same inline panel.
+    if source.is_inline() && matches!(&message, GitMessage::OpenChatTextDiff { .. }) {
+        app.session_state.changes.close_panel();
+        app.git.git_repository.history = false;
+    }
     if source.is_inline() && diff::panel(app).is_some() {
         match &message {
             GitMessage::ToggleFullscreen | GitMessage::ToggleHalfFullscreen => {}
@@ -98,6 +103,24 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
         }
     }
     match message {
+        GitMessage::RevealDiffFile(file) => {
+            let state = source.state_mut(app);
+            state.git_diff_file_menu = None;
+            state.git_repository.file_menu = None;
+            let relative = std::path::Path::new(&file);
+            let Some(root) = source.repo_path(app).filter(|_| {
+                !file.is_empty()
+                    && relative.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+            }) else {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "无法在文件夹中显示文件",
+                    vec![],
+                );
+            };
+            let path = std::path::Path::new(&root).join(relative).to_string_lossy().into_owned();
+            reveal_path(source.client(app), path)
+        }
         message @ (GitMessage::RemoteAnimationTick
         | GitMessage::ShowHistory(_)
         | GitMessage::RefreshRepository
@@ -115,6 +138,26 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
         | GitMessage::RemoteFinished { .. }) => repository::update(app, source, message),
         message => effects::update(app, source, message, desktop_git_ui::message_git::controller::update),
     }
+}
+
+pub(crate) fn reveal_path(
+    client: Result<vw_gateway_client::GatewayClient, String>,
+    path: String,
+) -> Task<Message> {
+    use crate::app::message::ViewMessage;
+
+    Task::perform(
+        async move {
+            let result = match client {
+                Ok(client) => {
+                    crate::app::config::reveal_gateway_path_locally(client.endpoint(), &path).await
+                }
+                Err(error) => Err(error),
+            };
+            ViewMessage::PathRevealFinished { path, result }
+        },
+        Message::View,
+    )
 }
 
 #[cfg(test)]

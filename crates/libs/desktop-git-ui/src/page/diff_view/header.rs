@@ -1,4 +1,4 @@
-pub use crate::git_panel::diff_view::header::wrap_diff_header;
+use crate::git_panel::utils::FileStatus;
 use crate::git_panel::ui::header_plain_glyph_button;
 use crate::git_panel::ui::square_icon_button_tiny;
 use crate::page::Message;
@@ -20,6 +20,6 @@ pub fn build_diff_header(
         .zip(fullscreen_icon)
         .map(|((message, tip), icon)| square_icon_button_tiny(icon, tip, message));
     crate::git_panel::diff_view::header::build_diff_header(
-        title, insertions, deletions, close, fullscreen,
+        title, FileStatus::Modified, insertions, deletions, close, fullscreen,
     )
 }

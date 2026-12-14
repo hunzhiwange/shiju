@@ -19,8 +19,7 @@ pub fn view_custom_text_diff<'a>(
 ) -> Element<'a, Message> {
     use crate::git_panel::diff_view::text_diff::{self, TextDiffMessage};
     let close_control = close_message.as_ref().map(|_| {
-        crate::git_panel::ui::header_plain_glyph_button("✕", "关闭".to_string(), Message::None)
-            .map(|_| TextDiffMessage::Close)
+        desktop_ui_controls::system_settings_common::settings_close_button(TextDiffMessage::Close)
     });
     text_diff::view_custom_text_diff(
         &super::diff_view_state(app),

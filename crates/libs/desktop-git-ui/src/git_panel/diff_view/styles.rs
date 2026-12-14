@@ -171,6 +171,25 @@ pub fn merge_diff_row<'a, Message: 'a>(
         .into()
 }
 
+pub(super) fn merged_line<M: 'static>(
+    marker: markers::LineMarkerKind,
+    emphasized: bool,
+    selection: Element<'static, M>,
+    number: Element<'static, M>,
+    content: Element<'static, M>,
+    background: Color,
+) -> Element<'static, M> {
+    let cells = iced::widget::row![
+        markers::line_marker_cell_emphasis(marker, emphasized),
+        selection,
+        number,
+        content,
+    ]
+    .align_y(iced::Alignment::Center)
+    .width(Length::Fill);
+    merge_diff_row_with_background(cells.into(), background, emphasized)
+}
+
 pub fn merge_diff_row_with_background<'a, Message: 'a>(
     content: Element<'a, Message>,
     background: Color,

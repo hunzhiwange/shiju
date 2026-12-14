@@ -69,6 +69,7 @@ pub(super) fn map_diff_message(
     use crate::page::Message;
     Message::Git(match event {
         Local::PreviewDiffFile(file) => GitMessage::PreviewDiffFile(file),
+        Local::RevealDiffFile(file) => GitMessage::RevealDiffFile(file),
         Local::CopyDiffFile { file, deleted_content } => {
             GitMessage::CopyDiffFile { file, deleted_content }
         }

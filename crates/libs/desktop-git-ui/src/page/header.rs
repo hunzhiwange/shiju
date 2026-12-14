@@ -49,22 +49,15 @@ pub(super) fn change_scopes(
     session: bool,
     git: bool,
 ) -> iced::Element<'static, desktop_workspace::workspace_state::ChangeAction> {
-    use desktop_ui_controls::system_settings_common::{
-        primary_action_btn_style, rounded_action_btn_style,
-    };
+    use crate::git_panel::repository::action;
+    use desktop_assets::assets::Icon;
     use desktop_workspace::workspace_state::ChangeAction;
-    use iced::widget::{button, row, text};
-    let scope = |title: &'static str, action, selected: bool| {
-        button(text(title).size(13))
-            .padding([5, 10])
-            .style(if selected { primary_action_btn_style } else { rounded_action_btn_style })
-            .on_press(action)
-    };
+    use iced::widget::row;
     row![
-        scope(i18n.__("本次会话"), ChangeAction::Session, session),
-        scope(i18n.__("上一轮"), ChangeAction::Turn, !session),
-        git.then(|| scope("Git", ChangeAction::Git, false)),
-        scope(i18n.__("刷新"), ChangeAction::Refresh, false),
+        action(Icon::ChatTextFill, i18n.__("本次会话"), ChangeAction::Session, true, session),
+        action(Icon::Clock, i18n.__("上一轮"), ChangeAction::Turn, true, !session),
+        git.then(|| action(Icon::GitBranch, "Git", ChangeAction::Git, true, false)),
+        action(Icon::ArrowRepeat, i18n.__("刷新"), ChangeAction::Refresh, true, false),
     ]
     .spacing(6)
     .wrap()

@@ -22,6 +22,7 @@ pub struct GitDiffCommentDraft {
 #[derive(Debug, Clone)]
 pub enum DiffMessage {
     PreviewDiffFile(String),
+    RevealDiffFile(String),
     CopyDiffFile { file: String, deleted_content: Option<String> },
     RevertDiffFile(String),
     OpenDiffFileMenu(String),

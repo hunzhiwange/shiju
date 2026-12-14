@@ -2,10 +2,10 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer
 use iced::widget::container;
 use iced::{Border, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mouse};
 
-use super::{FileStatus, Message};
+use super::FileStatus;
 use crate::git_panel::panel_layout::is_dark_theme;
 
-pub(super) fn view(
+pub(crate) fn view<Message: 'static>(
     content: Element<'static, Message>,
     status: FileStatus,
     expanded: bool,
@@ -46,13 +46,13 @@ fn header_style(
     }
 }
 
-struct FileHeader {
+struct FileHeader<Message: 'static> {
     content: Element<'static, Message>,
     status: FileStatus,
     expanded: bool,
 }
 
-impl Widget<Message, Theme, Renderer> for FileHeader {
+impl<Message: 'static> Widget<Message, Theme, Renderer> for FileHeader<Message> {
     fn tag(&self) -> widget::tree::Tag {
         widget::tree::Tag::of::<Self>()
     }

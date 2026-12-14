@@ -98,12 +98,7 @@ fn changes_summary(app: &ViewContext<'_>, i18n: I18n) -> Option<Element<'static,
     });
     let file_count =
         i18n.format("%u 个变更文件", &[files.len().into()]).expect("valid repository file count");
-    let line_counts = row![
-        text(format!("+{insertions}")).size(12).style(text::success),
-        text(format!("-{deletions}")).size(12).style(text::danger),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+    let line_counts = change_counts(insertions as u64, deletions as u64);
     Some(
         row![text(file_count).size(12).style(settings_muted_text_style), line_counts]
             .spacing(8)
@@ -118,13 +113,12 @@ fn changes_summary(app: &ViewContext<'_>, i18n: I18n) -> Option<Element<'static,
 #[cfg(test)]
 pub(crate) use domain::traverse_commit_focus;
 
-pub(super) fn session_counts(
-    counts: Option<vw_api_session::SessionChangeCounts>,
-) -> Element<'static, desktop_workspace::workspace_state::ChangeAction> {
-    if let Some(c) = counts
-        && let (Ok(adds), Ok(dels)) = (c.additions.try_into(), c.deletions.try_into())
-    {
-        return desktop_chat_tools::card_style::change_pills(adds, dels);
-    }
-    text("—").size(13).into()
+pub(super) fn change_counts<M: 'static>(insertions: u64, deletions: u64) -> Element<'static, M> {
+    row![
+        text(format!("+{insertions}")).size(12).style(text::success),
+        text(format!("-{deletions}")).size(12).style(text::danger),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into()
 }

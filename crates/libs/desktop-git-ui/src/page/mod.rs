@@ -216,7 +216,8 @@ fn view_layout<'a, E: Clone + 'static>(
             None,
             app.git.git_custom_diff_before_editor.text(),
             app.git.git_custom_diff_after_editor.text(),
-            None,
+            app.git.git_custom_diff_hide_inputs
+                .then_some(Message::Git(message::GitMessage::CloseCustomDiffModal)),
         )
         .map(map)
         .map(Local::External)

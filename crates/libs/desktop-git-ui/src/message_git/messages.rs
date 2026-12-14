@@ -105,6 +105,7 @@ pub enum GitMessage {
     CloseDiffFileMenu,
 
     PreviewDiffFile(String),
+    RevealDiffFile(String),
 
     CopyDiffFile {
         file: String,

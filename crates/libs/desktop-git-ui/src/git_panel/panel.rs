@@ -9,7 +9,7 @@ pub use super::discard_modal::{discard_file_modal, PanelMessage};
 use iced::widget::{scrollable, text_editor, text_input};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use desktop_ui_controls::system_settings_common::{
-    primary_action_btn_style, settings_close_button, settings_text_editor_style,
+    primary_action_btn_style, settings_text_editor_style,
     settings_text_input_style,
 };
 
@@ -209,23 +209,11 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
 
     if app.show_git_custom_diff_modal {
         let diff_view = slots.custom_diff.take().expect("custom diff slot");
-        let diff_view = container(diff_view)
-            .width(Length::Fill)
-            .height(Length::Fixed(360.0))
-            .style(container::rounded_box)
-            .padding(6);
+        // The panel already scrolls. Let the same rows as the inline patch size to their content.
+        let diff_view = container(diff_view).width(Length::Fill).height(Length::Shrink);
 
-        let (header, editors) = if app.git_custom_diff_hide_inputs {
-            let header = row![
-                text(app.git_custom_diff_title)
-                    .size(16)
-                    .line_height(iced::widget::text::LineHeight::Relative(1.0)),
-                container(Space::new()).width(Length::Fill),
-                settings_close_button(ViewMessage::CloseCustomDiffModal),
-            ]
-            .align_y(iced::Alignment::Center)
-            .spacing(10);
-            (header, None)
+        if app.git_custom_diff_hide_inputs {
+            list = list.push(diff_view);
         } else {
             let title_input = text_input(
                 desktop_i18n::I18n::new(app.desktop_locale).__("标题"),
@@ -284,22 +272,17 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             ]
             .spacing(10);
 
-            (header, Some(editors))
-        };
-
-        let block = if let Some(editors) = editors {
-            column![header, editors, diff_view].spacing(12).width(Length::Fill)
-        } else {
-            column![header, diff_view].spacing(12).width(Length::Fill)
-        };
-
-        list = list
-            .push(container(block).width(Length::Fill).style(container::rounded_box).padding(12));
+            let diff_view = diff_view.style(container::rounded_box).padding(6);
+            let block = column![header, editors, diff_view].spacing(12).width(Length::Fill);
+            list = list.push(
+                container(block).width(Length::Fill).style(container::rounded_box).padding(12),
+            );
+        }
     }
 
     if let Some(elem) = slots.chat_diff.take() { list = list.push(elem); }
 
-    if diff_files.is_empty() && !app.has_chat_diff {
+    if diff_files.is_empty() && !app.has_chat_diff && !app.show_git_custom_diff_modal {
         let i18n = desktop_i18n::I18n::new(app.desktop_locale);
         let label = if app.git_diff_file_metas_loading { "加载中" } else { "无变更" };
         list = list.push(text(i18n.__(label)));

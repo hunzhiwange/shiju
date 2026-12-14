@@ -45,19 +45,3 @@ fn build_diff_header_without_close_accepts_complete_fullscreen_control() {
         Some(Icon::ArrowsFullscreen),
     );
 }
-
-#[test]
-fn wrap_diff_header_covers_neutral_added_deleted_and_mixed_styles() {
-    for (insertions, deletions) in [(0, 0), (1, 0), (0, 1), (2, 3)] {
-        let header = super::header::build_diff_header(
-            "src/lib.rs".to_string(),
-            insertions,
-            deletions,
-            None,
-            None,
-            None,
-            None,
-        );
-        let _wrapped = super::header::wrap_diff_header(header, insertions, deletions);
-    }
-}

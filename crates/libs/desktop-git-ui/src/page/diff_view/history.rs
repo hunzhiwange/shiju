@@ -77,7 +77,8 @@ fn project_event(message: Message) -> HistoryEvent<Message> {
         Message::Git(GitMessage::PreviewDiffFile(_)) => HistoryEvent::PreviewFile,
         Message::Git(GitMessage::CopyDiffFile { .. }) => HistoryEvent::CopyFile,
         event @ Message::Git(
-            GitMessage::ExpandContext(..)
+            GitMessage::RevealDiffFile(_)
+            | GitMessage::ExpandContext(..)
             | GitMessage::ToggleExpandHunk(..)
             | GitMessage::DiffHoverEnter(..)
             | GitMessage::DiffHoverExit(..),

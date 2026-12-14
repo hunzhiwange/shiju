@@ -1,11 +1,11 @@
-use iced::widget::{MouseArea, container, row};
+use iced::widget::{MouseArea, container};
 use iced::{Color, Element, Length};
 
 use crate::DiffTheme;
 use crate::git_panel::diff_view::{DiffViewState, DiffMessage as Message};
 
 use super::super::super::utils::{Lang, render_line_content};
-use super::super::markers::{LineMarkerKind, line_marker_cell_emphasis, line_number_cell};
+use super::super::markers::{LineMarkerKind, line_number_cell};
 use super::super::selection::{is_diff_hovered, is_diff_selected};
 use super::super::wrap_diff_row_with_context_menu;
 use super::super::{DiffRenderCtx, diff_highlight_enabled};
@@ -66,13 +66,14 @@ pub fn render_equal_line(
                 false,
             ))
             .into();
-    let r = row![
-        line_marker_cell_emphasis(LineMarkerKind::None, hovered_or_selected),
+    let r = super::super::merged_line(
+        LineMarkerKind::None,
+        hovered_or_selected,
         diff_line_select_spacer(),
         new_num_area,
-        content_area
-    ];
-    let r = container(r).width(Length::Fill);
+        content_area,
+        Color::TRANSPARENT,
+    );
     wrap_diff_row_with_context_menu(
         app,
         file,

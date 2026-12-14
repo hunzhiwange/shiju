@@ -10,7 +10,8 @@ pub mod gaps;
 pub mod hunk_ops;
 pub mod standard;
 pub mod start_end;
-mod file_header;
+pub(crate) mod file_header;
+const FILE_MENU_WIDTH: f32 = if cfg!(target_arch = "wasm32") { 78.0 } else { 148.0 };
 const DIFF_LINE_SELECT_WIDTH: f32 = 18.0;
 
 pub fn diff_line_select_button<Message: Clone + 'static>(
@@ -232,7 +233,14 @@ fn diff_file_actions_menu(
         ),
     ]
     .spacing(0)
-    .width(Length::Fixed(78.0));
+    .width(Length::Fixed(FILE_MENU_WIDTH));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        items = items.push(menu_item(
+            desktop_i18n::I18n::new(locale).__(desktop_i18n::file_manager::reveal_label()),
+            Message::RevealDiffFile(file.to_owned()),
+        ));
+    }
     if !read_only {
         items = items.push(menu_item(
             desktop_i18n::I18n::new(locale).__("回滚"),
@@ -270,6 +278,85 @@ fn diff_file_actions_menu(
                 },
                 ..Default::default()
             }
+        })
+        .into()
+}
+
+pub(crate) fn file_title_button<M: Clone + 'static>(
+    file: &str,
+    old_path: Option<&str>,
+    status: FileStatus,
+    counts: Option<(u64, u64)>,
+    rename_label: Option<&str>,
+    hint: Option<&str>,
+    action: Option<M>,
+) -> Element<'static, M> {
+    let stat_badge = |value: String, positive: bool| {
+        text(value).size(10).line_height(iced::widget::text::LineHeight::Relative(1.0)).style(
+            move |theme: &iced::Theme| {
+                let ext = theme.extended_palette();
+                let color = if positive { ext.success.base.color } else { ext.danger.base.color };
+                iced::widget::text::Style { color: Some(color) }
+            },
+        )
+    };
+    let stats = counts.map(|(insertions, deletions)| {
+        row![
+                stat_badge(format!("+{insertions}"), true),
+                stat_badge(format!("-{deletions}"), false),
+            ]
+            .spacing(3)
+            .align_y(iced::Alignment::Center)
+    });
+
+    let status_dot = container(Space::new().width(Length::Fixed(6.0)).height(Length::Fixed(6.0)))
+        .width(Length::Fixed(6.0))
+        .style(move |theme: &iced::Theme| {
+            let ext = theme.extended_palette();
+            let color = match status {
+                FileStatus::Deleted => ext.danger.base.color,
+                FileStatus::Added | FileStatus::Untracked => ext.success.base.color,
+                FileStatus::Modified | FileStatus::Renamed => ext.primary.base.color,
+                FileStatus::Unknown => ext.secondary.base.text,
+            };
+            iced::widget::container::Style {
+                background: Some(Background::Color(color.scale_alpha(0.92))),
+                border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },
+                ..Default::default()
+            }
+        });
+
+    let (title, wrapping) = match old_path {
+        Some(old_path) => (format!("{old_path} → {file}"), text::Wrapping::WordOrGlyph),
+        None => (file.to_owned(), text::Wrapping::None),
+    };
+    let title = text(title).size(11).wrapping(wrapping).style(|theme: &iced::Theme| {
+        iced::widget::text::Style { color: Some(theme.palette().text.scale_alpha(0.92)) }
+    });
+    let rename_label =
+        rename_label.map(|label| text(label.to_owned()).size(11).style(settings_muted_text_style));
+    let title_with_stats = row![
+        container(status_dot).center_y(28),
+        rename_label,
+        container(title).width(Length::Fill).padding([4, 6]).clip(true),
+        stats.map(|stats| container(stats).padding([0, 4])),
+        hint.map(|label| text(label.to_owned()).size(11).style(settings_muted_text_style))
+    ]
+    .spacing(10)
+    .width(Length::FillPortion(1))
+    .align_y(iced::Alignment::Center);
+
+    button(title_with_stats)
+        .width(Length::FillPortion(1))
+        .padding(0)
+        .on_press_maybe(action)
+        .style(|theme, status| {
+            let mut style = secondary_action_button_style(theme, status);
+            if status == button::Status::Hovered {
+                style.background = None;
+            }
+            style.border.radius = 6.0.into();
+            style
         })
         .into()
 }
@@ -314,70 +401,7 @@ pub fn view_file(
             Message::OpenDiffFileMenu(file.to_string()),
         );
 
-        let stat_badge = |value: String, positive: bool| {
-            text(value).size(10).line_height(iced::widget::text::LineHeight::Relative(1.0)).style(
-                move |theme: &iced::Theme| {
-                    let ext = theme.extended_palette();
-                    let color =
-                        if positive { ext.success.base.color } else { ext.danger.base.color };
-                    iced::widget::text::Style { color: Some(color) }
-                },
-            )
-        };
-        let stats = show_text_diff.then(|| {
-            row![
-                stat_badge(format!("+{insertions}"), true),
-                stat_badge(format!("-{deletions}"), false),
-            ]
-            .spacing(3)
-            .align_y(iced::Alignment::Center)
-        });
-
-        let status_dot =
-            container(Space::new().width(Length::Fixed(6.0)).height(Length::Fixed(6.0)))
-                .width(Length::Fixed(6.0))
-                .style(move |theme: &iced::Theme| {
-                    let ext = theme.extended_palette();
-                    let color = match status {
-                        FileStatus::Deleted => ext.danger.base.color,
-                        FileStatus::Added | FileStatus::Untracked => ext.success.base.color,
-                        FileStatus::Modified | FileStatus::Renamed => ext.primary.base.color,
-                        FileStatus::Unknown => ext.secondary.base.text,
-                    };
-                    iced::widget::container::Style {
-                        background: Some(Background::Color(color.scale_alpha(0.92))),
-                        border: Border {
-                            width: 0.0,
-                            color: Color::TRANSPARENT,
-                            radius: 999.0.into(),
-                        },
-                        ..Default::default()
-                    }
-                });
-
-        let history_rename = render_ctx.read_only && status == FileStatus::Renamed;
-        let (title, wrapping) = match render_ctx.history_old_path.as_deref() {
-            Some(old_path) => (format!("{old_path} → {file}"), text::Wrapping::WordOrGlyph),
-            None => (file.to_owned(), text::Wrapping::None),
-        };
-        let title = text(title).size(11).wrapping(wrapping).style(|theme: &iced::Theme| {
-            iced::widget::text::Style { color: Some(theme.palette().text.scale_alpha(0.92)) }
-        });
-        let rename_label = history_rename
-            .then(|| text(i18n.__("重命名")).size(11).style(settings_muted_text_style));
-        let title_with_stats = row![
-            status_dot,
-            rename_label,
-            container(title).width(Length::Fill).padding([4, 6]).clip(true),
-            stats.map(|stats| container(stats).padding([0, 4])),
-            submodule_needs_commit
-                .then(|| text(submodule_hint).size(11).style(settings_muted_text_style))
-        ]
-        .spacing(10)
-        .width(Length::FillPortion(1))
-        .align_y(iced::Alignment::Center);
-
-        let menu_anchor_x = -54.0;
+        let menu_anchor_x = 24.0 - FILE_MENU_WIDTH;
         let menu_anchor_y = 22.0;
         let menu_trigger =
             container(file_menu_button).center_x(Length::Fixed(28.0)).center_y(Length::Fixed(28.0));
@@ -395,23 +419,20 @@ pub fn view_file(
         .anchor(Point::new(menu_anchor_x, menu_anchor_y))
         .gap(4.0)
         .on_close(Message::CloseDiffFileMenu)
-        .capture_outside_click(false);
+        .capture_outside_click(true);
 
         let action_bar =
             row![file_menu].width(Length::Fixed(28.0)).align_y(iced::Alignment::Center);
 
-        let expand_toggle = button(title_with_stats)
-            .width(Length::FillPortion(1))
-            .padding(0)
-            .on_press_maybe(show_text_diff.then(|| Message::ToggleExpandFile(file.to_owned())))
-            .style(|theme, status| {
-                let mut style = secondary_action_button_style(theme, status);
-                if status == button::Status::Hovered {
-                    style.background = None;
-                }
-                style.border.radius = 6.0.into();
-                style
-            });
+        let expand_toggle = file_title_button(
+            file,
+            render_ctx.history_old_path.as_deref(),
+            status,
+            show_text_diff.then_some((insertions as u64, deletions as u64)),
+            (render_ctx.read_only && status == FileStatus::Renamed).then(|| i18n.__("重命名")),
+            submodule_needs_commit.then_some(submodule_hint),
+            show_text_diff.then(|| Message::ToggleExpandFile(file.to_owned())),
+        );
 
         let mut content = row![];
         if submodule_needs_commit {

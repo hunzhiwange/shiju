@@ -1,15 +1,14 @@
-use iced::widget::{Space, container, row, text};
-use iced::{Background, Border, Color, Element, Length};
+use iced::widget::row;
+use iced::{Element, Length};
 
+use super::file_view::{file_header, file_title_button};
+use crate::git_panel::utils::FileStatus;
 
-
-pub(super) fn mix_color(a: Color, b: Color, ratio: f32) -> Color {
-    let ratio = ratio.clamp(0.0, 1.0);
-    Color {
-        r: a.r + (b.r - a.r) * ratio,
-        g: a.g + (b.g - a.g) * ratio,
-        b: a.b + (b.b - a.b) * ratio,
-        a: a.a + (b.a - a.a) * ratio,
+pub(super) fn text_diff_status(before: &str, after: &str) -> FileStatus {
+    match (before.is_empty(), after.is_empty()) {
+        (true, false) => FileStatus::Added,
+        (false, true) => FileStatus::Deleted,
+        _ => FileStatus::Modified,
     }
 }
 
@@ -35,168 +34,26 @@ pub(super) fn clean_diff_header_title(
         .join(" ")
 }
 
-pub(super) fn diff_stat_badge_text_style(
-    theme: &iced::Theme,
-    positive: bool,
-) -> iced::widget::text::Style {
-    let ext = theme.extended_palette();
-    let pair = if positive { ext.success.base } else { ext.danger.base };
-    iced::widget::text::Style { color: Some(pair.color) }
-}
-
-pub(super) fn diff_stat_badge_container_style(
-    theme: &iced::Theme,
-    positive: bool,
-) -> iced::widget::container::Style {
-    let ext = theme.extended_palette();
-    let pair = if positive { ext.success.base } else { ext.danger.base };
-    iced::widget::container::Style { text_color: Some(pair.color), ..Default::default() }
-}
-
-pub(super) fn diff_header_title_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
-    iced::widget::text::Style { color: Some(theme.palette().text.scale_alpha(0.92)) }
-}
-
-pub(super) fn is_dark_diff_header_theme(theme: &iced::Theme) -> bool {
-    theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
-}
-
-pub(super) fn diff_header_accent(
-    theme: &iced::Theme,
-    insertions: usize,
-    deletions: usize,
-) -> Option<Color> {
-    let ext = theme.extended_palette();
-    if deletions > 0 && insertions == 0 {
-        Some(ext.danger.base.color)
-    } else if insertions > 0 && deletions == 0 {
-        Some(ext.success.base.color)
-    } else if insertions > 0 && deletions > 0 {
-        Some(mix_color(ext.success.base.color, ext.danger.base.color, 0.5))
-    } else {
-        None
-    }
-}
-
-pub(super) fn diff_header_container_style(
-    theme: &iced::Theme,
-    insertions: usize,
-    deletions: usize,
-) -> iced::widget::container::Style {
-    let ext = theme.extended_palette();
-    let is_dark = is_dark_diff_header_theme(theme);
-    let neutral_bg = if is_dark {
-        ext.background.weak.color.scale_alpha(0.24)
-    } else {
-        ext.background.base.color.scale_alpha(0.98)
-    };
-    let neutral_border = ext.background.strong.color.scale_alpha(if is_dark { 0.30 } else { 0.18 });
-    let (background, border_color) = if let Some(accent) =
-        diff_header_accent(theme, insertions, deletions)
-    {
-        (
-            mix_color(neutral_bg, accent.scale_alpha(if is_dark { 0.12 } else { 0.08 }), 0.28),
-            mix_color(neutral_border, accent.scale_alpha(if is_dark { 0.24 } else { 0.16 }), 0.22),
-        )
-    } else {
-        (neutral_bg, neutral_border)
-    };
-    iced::widget::container::Style {
-        background: Some(Background::Color(background)),
-        border: Border { width: 1.0, color: border_color, radius: 10.0.into() },
-        ..Default::default()
-    }
-}
-
-fn diff_stat_badge<'a, Message: 'a>(token: String, positive: bool) -> Element<'a, Message> {
-    container(
-        text(token)
-            .size(11)
-            .line_height(iced::widget::text::LineHeight::Relative(1.0))
-            .style(move |theme: &iced::Theme| diff_stat_badge_text_style(theme, positive)),
-    )
-    .padding([0, 2])
-    .style(move |theme: &iced::Theme| diff_stat_badge_container_style(theme, positive))
-    .into()
-}
-
-pub fn build_diff_header<Message: 'static>(
+pub fn build_diff_header<Message: Clone + 'static>(
     title: String,
+    status: FileStatus,
     insertions: usize,
     deletions: usize,
     close_control: Option<Element<'static, Message>>,
     fullscreen_button: Option<Element<'static, Message>>,
 ) -> Element<'static, Message> {
-    let plus_token = format!("+{}", insertions);
-    let minus_token = format!("-{}", deletions);
-
-    let title_display =
-        clean_diff_header_title(&title, &plus_token, &minus_token, insertions, deletions);
-
-    let stats: Option<Element<'static, Message>> = (insertions > 0 || deletions > 0).then(|| {
-        row![diff_stat_badge(plus_token, true), diff_stat_badge(minus_token, false)]
-            .spacing(5)
-            .align_y(iced::Alignment::Center)
-            .into()
-    });
-
-    let header_content: Element<'static, Message> = if let Some(close_control) = close_control {
-        let title = container(
-            text(title_display)
-                .size(12)
-                .line_height(iced::widget::text::LineHeight::Relative(1.0))
-                .wrapping(iced::widget::text::Wrapping::None)
-                .style(diff_header_title_text_style),
-        )
+    let title = clean_diff_header_title(
+        &title,
+        &format!("+{insertions}"),
+        &format!("-{deletions}"),
+        insertions,
+        deletions,
+    );
+    let counts = (insertions > 0 || deletions > 0).then_some((insertions as u64, deletions as u64));
+    let title = file_title_button::<Message>(&title, None, status, counts, None, None, None);
+    let content = row![title, fullscreen_button, close_control]
+        .spacing(8)
         .width(Length::Fill)
-        .clip(true);
-
-        let mut r = row![title].spacing(10).width(Length::Fill).align_y(iced::Alignment::Center);
-
-        if let Some(stats) = stats {
-            r = r.push(stats);
-        }
-
-        r = r.push(Space::new().width(Length::Fill));
-        if let Some(fullscreen_button) = fullscreen_button {
-            r = r.push(fullscreen_button);
-        }
-        r = r.push(close_control);
-        r.into()
-    } else {
-        let title = container(
-            text(title_display)
-                .size(12)
-                .line_height(iced::widget::text::LineHeight::Relative(1.0))
-                .wrapping(iced::widget::text::Wrapping::None)
-                .style(diff_header_title_text_style),
-        )
-        .width(Length::Fill)
-        .clip(true);
-
-        let mut r = row![title].spacing(10).width(Length::Fill).align_y(iced::Alignment::Center);
-
-        if let Some(stats) = stats {
-            r = r.push(stats);
-        }
-        r = r.push(Space::new().width(Length::Fill));
-        if let Some(fullscreen_button) = fullscreen_button {
-            r = r.push(fullscreen_button);
-        }
-        r.into()
-    };
-
-    header_content
-}
-
-pub fn wrap_diff_header<Message: 'static>(
-    header_content: Element<'static, Message>,
-    insertions: usize,
-    deletions: usize,
-) -> Element<'static, Message> {
-    container(header_content)
-        .padding([8, 10])
-        .width(Length::Fill)
-        .style(move |theme: &iced::Theme| diff_header_container_style(theme, insertions, deletions))
-        .into()
+        .align_y(iced::Alignment::Center);
+    file_header::view(content.into(), status, true)
 }

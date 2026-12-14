@@ -60,13 +60,13 @@ fn hint<'a, External: Clone + 'static>(
     .into()
 }
 
-fn action<External: Clone + 'static>(
+pub(crate) fn action<M: Clone + 'static>(
     icon: Icon,
     label: &str,
-    message: Message<External>,
+    message: M,
     enabled: bool,
     primary: bool,
-) -> Element<'static, Message<External>> {
+) -> Element<'static, M> {
     button(
         row![
             icon_svg(icon, 14.0).style(move |theme: &iced::Theme, _| iced::widget::svg::Style {

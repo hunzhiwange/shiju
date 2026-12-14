@@ -42,6 +42,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
         let epoch = panel.epoch;
         return page::session_view(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+            &app.appearance.app_theme,
             panel,
             diff::has_git(app, &ctx),
             details,

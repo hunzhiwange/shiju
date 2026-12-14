@@ -156,19 +156,7 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
 }
 
 pub(super) fn reveal_path(state: &Workbench, path: String) -> Task<Message> {
-    let client = state.client();
-    Task::perform(
-        async move {
-            let result = match client {
-                Ok(client) => {
-                    crate::app::config::reveal_gateway_path_locally(client.endpoint(), &path).await
-                }
-                Err(error) => Err(error),
-            };
-            ViewMessage::PathRevealFinished { path, result }
-        },
-        Message::View,
-    )
+    crate::app::message::git::reveal_path(state.client(), path)
 }
 
 pub(super) fn open_terminal(app: &mut App, directory: PathBuf) -> Task<Message> {

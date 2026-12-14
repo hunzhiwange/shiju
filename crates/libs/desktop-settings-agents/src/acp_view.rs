@@ -911,6 +911,11 @@ fn catalog_view(input: Input<'_>, width: f32) -> Element<'_, Event> {
     .padding(SETTINGS_CONTROL_PADDING)
     .on_press(acp_message(AcpMessage::Python(PythonMessage::TogglePanel)))
     .style(rounded_action_btn_style);
+    let third_party_btn = button(text(i18n.__("第三方智能体")).size(SETTINGS_CONTROL_TEXT_SIZE))
+        .height(SETTINGS_CONTROL_HEIGHT)
+        .padding(SETTINGS_CONTROL_PADDING)
+        .on_press(Event::OpenThirdPartyAgents)
+        .style(rounded_action_btn_style);
     let refresh_label = if input.state.loading { "刷新中..." } else { "刷新" };
     let refresh_btn = button(text(i18n.__(refresh_label)).size(SETTINGS_CONTROL_TEXT_SIZE))
         .height(SETTINGS_CONTROL_HEIGHT)
@@ -930,7 +935,7 @@ fn catalog_view(input: Input<'_>, width: f32) -> Element<'_, Event> {
     .style(rounded_action_btn_style);
 
     let toolbar = container(
-        row![python_btn, refresh_btn, add_btn]
+        row![python_btn, third_party_btn, refresh_btn, add_btn]
             .spacing(8)
             .align_y(Alignment::Center)
             .wrap()

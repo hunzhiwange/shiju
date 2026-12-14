@@ -21,6 +21,9 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
         Event::ManageNativeCli(product) => super::super::system_settings_acp::cli::message(
             super::super::system_settings_acp::cli::Event::Open(product),
         ),
+        Event::OpenThirdPartyAgents => {
+            Message::View(crate::app::message::ViewMessage::OpenThirdPartyAgents)
+        }
         Event::OpenGatewaySettings => Message::View(
             crate::app::message::ViewMessage::OpenSystemSettingsTarget(
                 crate::app::components::system_settings_search::SystemSettingsSearchTarget::Gateway(

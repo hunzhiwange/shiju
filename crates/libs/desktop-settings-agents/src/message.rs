@@ -144,6 +144,7 @@ pub enum Event {
     RefreshMcp,
     OpenMcp,
     OpenSkills,
+    OpenThirdPartyAgents,
     OpenGatewaySettings,
     ManageNativeCli(Option<vw_api_app_identity::AppId>),
     None,

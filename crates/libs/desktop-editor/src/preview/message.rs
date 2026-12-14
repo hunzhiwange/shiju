@@ -105,6 +105,18 @@ pub enum PreviewMessage {
     LspHoverExited,
 
     #[cfg(not(target_arch = "wasm32"))]
+    LspHoverAction(Action),
+
+    #[cfg(not(target_arch = "wasm32"))]
+    LspHoverCopy,
+
+    #[cfg(not(target_arch = "wasm32"))]
+    LspHoverCopyExpired(std::time::Instant),
+
+    #[cfg(not(target_arch = "wasm32"))]
+    LspHoverMenuHovered(bool),
+
+    #[cfg(not(target_arch = "wasm32"))]
     LspCompletionSelected(usize),
 
     #[cfg(not(target_arch = "wasm32"))]

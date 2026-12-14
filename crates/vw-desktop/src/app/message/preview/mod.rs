@@ -96,6 +96,10 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         PreviewMessage::LspHoverEntered
         | PreviewMessage::LspHoverExited
+        | PreviewMessage::LspHoverAction(_)
+        | PreviewMessage::LspHoverCopy
+        | PreviewMessage::LspHoverCopyExpired(_)
+        | PreviewMessage::LspHoverMenuHovered(_)
         | PreviewMessage::LspCompletionSelected(_)
         | PreviewMessage::LspCompletionClosed
         | PreviewMessage::LspCompletionNavigateUp

@@ -125,11 +125,11 @@ fn parse_hover_text_supports_strings_arrays_and_marked_strings() {
 fn parse_completion_items_accepts_array_or_list_shape() {
     assert_eq!(
         super::parse_completion_items(&json!([{"label": "alpha"}, {"label": 2}])),
-        vec!["alpha".to_string()]
+        vec![iced_code_editor::LspCompletion::from("alpha")]
     );
     assert_eq!(
         super::parse_completion_items(&json!({"items": [{"label": "beta"}]})),
-        vec!["beta".to_string()]
+        vec![iced_code_editor::LspCompletion::from("beta")]
     );
     assert!(super::parse_completion_items(&json!({"items": "invalid"})).is_empty());
 }
@@ -239,7 +239,7 @@ fn handle_client_response_emits_matching_events_and_clears_pending() {
 
     assert!(matches!(rx.try_recv().unwrap(), LspEvent::Hover { text } if text == "hover"));
     assert!(
-        matches!(rx.try_recv().unwrap(), LspEvent::Completion { items } if items == vec!["item"])
+        matches!(rx.try_recv().unwrap(), LspEvent::Completion { items } if items == vec![iced_code_editor::LspCompletion::from("item")])
     );
     assert!(
         matches!(rx.try_recv().unwrap(), LspEvent::Definition { uri, .. } if uri == "file:///main.rs")

@@ -1,4 +1,4 @@
-//! libgit2 远端传输与安全快进；不调用 Git CLI，不强推、不自动合并或 stash。
+//! libgit2 远端传输与拉取；优先快进，分叉时仅自动提交无冲突的合并。
 use git2::{Cred, CredentialType, FetchOptions, PushOptions, RemoteCallbacks, Repository};
 use std::time::{Duration, Instant};
 use vw_api_git::GitRemoteAction;
@@ -145,11 +145,11 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
             if new == old || repo.graph_descendant_of(old, new)? {
                 return Ok(());
             }
-            if !repo.graph_descendant_of(new, old)? {
-                return Err(git2::Error::from_str(
-                    "本地与远端分支已分叉，无法快进拉取，请先处理分叉",
-                ));
-            }
+            let (destination, log) = if repo.graph_descendant_of(new, old)? {
+                (new, "pull: fast-forward")
+            } else {
+                (merge_for_pull(&repo, old, new, name, target)?, "pull: merge")
+            };
             let mut transaction = repo.transaction()?;
             transaction.lock_ref(&refname)?;
             ensure_clean(&repo)?;
@@ -157,8 +157,8 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
             if current.name()? != refname || current.target() != Some(old) {
                 return Err(git2::Error::from_str("拉取期间当前分支发生变化，请刷新后重试"));
             }
-            transaction.set_target(&refname, new, None, "pull: fast-forward")?;
-            let tree = repo.find_commit(new)?.tree()?;
+            transaction.set_target(&refname, destination, None, log)?;
+            let tree = repo.find_commit(destination)?.tree()?;
             let mut checkout = git2::build::CheckoutBuilder::new();
             checkout.safe();
             repo.checkout_tree(tree.as_object(), Some(&mut checkout))?;
@@ -166,6 +166,42 @@ fn sync_inner(path: &str, action: GitRemoteAction) -> Result<(), git2::Error> {
         }
     }
     Ok(())
+}
+
+fn merge_for_pull(
+    repo: &Repository,
+    old: git2::Oid,
+    new: git2::Oid,
+    remote: &str,
+    branch: &str,
+) -> Result<git2::Oid, git2::Error> {
+    // libgit2 可合并无共同祖先的历史，拉取时应拒绝这种情况。
+    repo.merge_base(old, new).map_err(|error| {
+        if error.code() == git2::ErrorCode::NotFound {
+            git2::Error::from_str("本地与远端分支没有共同祖先，无法自动合并")
+        } else {
+            error
+        }
+    })?;
+    let local = repo.find_commit(old)?;
+    let upstream = repo.find_commit(new)?;
+    // 在内存中合并，分支与工作区仍由拉取流程统一检查和更新。
+    let mut index = repo.merge_commits(&local, &upstream, None)?;
+    if index.has_conflicts() {
+        return Err(git2::Error::from_str("拉取存在合并冲突，请手动合并远端分支"));
+    }
+    let signature = repo.signature().map_err(|_| {
+        git2::Error::from_str("自动合并需要 Git 用户信息，请配置 user.name 和 user.email")
+    })?;
+    let tree = repo.find_tree(index.write_tree_to(repo)?)?;
+    repo.commit(
+        None,
+        &signature,
+        &signature,
+        &format!("Merge remote-tracking branch '{remote}/{branch}'"),
+        &tree,
+        &[&local, &upstream],
+    )
 }
 
 fn ensure_clean(repo: &Repository) -> Result<(), git2::Error> {

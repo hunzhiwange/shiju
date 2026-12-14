@@ -88,12 +88,27 @@ fn gateway_remote_publish_fetch_pull_and_divergence_use_git2_only() {
     std::fs::write(local_path.join("note.txt"), "未提交\n").unwrap();
     assert!(remote::sync(path, GitRemoteAction::Pull).is_err());
     assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "未提交\n");
-    commit(&local, "note.txt", "local\n", "local diverges");
+    let mut config = local.config().unwrap();
+    config.set_str("user.name", "Test").unwrap();
+    config.set_str("user.email", "test@example.com").unwrap();
+    let ours = commit(&local, "note.txt", "local\n", "local diverges");
+    let theirs = commit(&peer, "peer.txt", "remote\n", "remote diverges");
+    remote::sync(peer_path.to_str().unwrap(), GitRemoteAction::Push).unwrap();
+    remote::sync(path, GitRemoteAction::Pull).unwrap();
+    let merge = local.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(merge.parent_ids().collect::<Vec<_>>(), vec![ours, theirs]);
+    assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "local\n");
+    assert_eq!(std::fs::read_to_string(local_path.join("peer.txt")).unwrap(), "remote\n");
+    assert_eq!(history::snapshot(path, 1).unwrap().ahead_behind, Some((2, 0)));
+
     commit(&peer, "note.txt", "peer\n", "peer diverges");
     remote::sync(peer_path.to_str().unwrap(), GitRemoteAction::Push).unwrap();
-    let old = local.head().unwrap().target();
-    assert!(remote::sync(path, GitRemoteAction::Pull).unwrap_err().contains("分叉"));
-    assert_eq!(local.head().unwrap().target(), old);
+
+    assert!(remote::sync(path, GitRemoteAction::Pull).unwrap_err().contains("合并冲突"));
+    assert_eq!(local.head().unwrap().target(), Some(merge.id()));
+    assert_eq!(local.state(), git2::RepositoryState::Clean);
+    assert!(local.statuses(None).unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(local_path.join("note.txt")).unwrap(), "local\n");
     assert!(remote::sync(path, GitRemoteAction::Push).is_err());
 }
 

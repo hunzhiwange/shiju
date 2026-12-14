@@ -6,6 +6,7 @@ use axum::extract::Query;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use vw_api_session::session::{
+    GatewaySessionChangeSummary, GatewaySessionChangeDetails, GatewaySessionChangeDetailQuery,
     GatewaySessionDiffQuery, GatewaySessionForkBody, GatewaySessionForkTarget,
     GatewaySessionPatchBody, GatewaySessionResetBody, GatewaySessionSummarizeBody,
     GatewaySessionTitleGenerateBody, GatewaySessionTitleGenerateResponse,
@@ -424,21 +425,93 @@ pub async fn session_reset<H: SessionHost>(
     Ok(Json(result))
 }
 
+async fn scoped_changes<H: SessionHost>(
+    session_id: String,
+    query: GatewaySessionDiffQuery,
+    headers: HeaderMap,
+) -> Result<session_engine::summary::Changes, ApiError> {
+    if query.message_id.as_deref().is_some_and(|id| {
+        id.trim().is_empty() || matches!(id, "." | "..") || id.contains(['/', '\\', '\0'])
+    }) {
+        return Err(ApiError::bad_request("invalid messageID"));
+    }
+    let tenant = H::current_tenant_scope();
+    let query_dir = InstanceQuery { directory: query.directory };
+    let directory = if has_explicit_directory(&query_dir, &headers) {
+        H::resolve_directory(&query_dir, &headers)
+    } else {
+        H::with_tenant_scope(tenant.clone(), H::get_any(&session_id))
+            .await
+            .map_err(session_api_error)?
+            .directory
+    };
+    let scope = SessionScope::new(tenant.clone(), directory).map_err(lifecycle_api_error)?;
+    let directory = scope.directory().to_string_lossy().into_owned();
+    H::with_tenant_instance(tenant, directory, move || {
+        Box::pin(async move {
+            let info = H::get(&session_id).await.map_err(session_api_error)?;
+            if info.id != session_id
+                || instance::project().is_none_or(|project| project.id != info.project_id)
+                || std::fs::canonicalize(&info.directory).ok().as_deref() != Some(scope.directory())
+            {
+                return Err(ApiError::not_found("session outside requested workspace"));
+            }
+            session_engine::summary::changes(session_engine::summary::DiffInput {
+                session_id,
+                message_id: query.message_id,
+            })
+            .await
+            .map_err(|error| match error {
+                session_info::Error::Runtime(_) => {
+                    ApiError::internal("session change history unavailable")
+                }
+                session_info::Error::Storage(_) => ApiError::not_found("message unavailable in session"),
+                other => session_api_error(other),
+            })
+        })
+    })
+    .await
+}
+
 pub async fn session_diff<H: SessionHost>(
     Path(session_id): Path<String>,
     Query(query): Query<GatewaySessionDiffQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<snapshot::FileDiff>>, ApiError> {
-    let tenant = H::current_tenant_scope();
-    let dir = H::resolve_directory(&InstanceQuery { directory: query.directory }, &headers);
-    let diffs = H::with_tenant_instance(tenant, dir, move || {
-        Box::pin(async move {
-            Ok(H::diff(session_id, query.message_id)
-            .await)
-        })
-    })
-    .await?;
-    Ok(Json(diffs))
+    Ok(Json(scoped_changes::<H>(session_id, query, headers).await?.legacy_files()))
+}
+
+pub async fn session_change_summary<H: SessionHost>(
+    Path(session_id): Path<String>,
+    Query(query): Query<GatewaySessionDiffQuery>,
+    headers: HeaderMap,
+) -> Result<Json<GatewaySessionChangeSummary>, ApiError> {
+    let data = scoped_changes::<H>(session_id, query, headers).await?.details();
+    Ok(Json(GatewaySessionChangeSummary {
+        session_id: data.session_id,
+        scope: data.scope,
+        revision: data.revision,
+        coverage: data.coverage,
+        files: data.files.into_iter().map(|item| item.file).collect(),
+    }))
+}
+
+pub async fn session_change_details<H: SessionHost>(
+    Path(session_id): Path<String>,
+    Query(query): Query<GatewaySessionChangeDetailQuery>,
+    headers: HeaderMap,
+) -> Result<Json<GatewaySessionChangeDetails>, ApiError> {
+    let mut data = scoped_changes::<H>(session_id, query.query, headers).await?.details();
+    if let Some(id) = query.file_id {
+        if id.trim().is_empty() {
+            return Err(ApiError::bad_request("invalid fileID"));
+        }
+        data.files.retain(|item| item.file.file_id == id);
+        if data.files.is_empty() {
+            return Err(ApiError::not_found("file outside requested scope"));
+        }
+    }
+    Ok(Json(data))
 }
 
 pub async fn session_summarize<H: SessionHost>(

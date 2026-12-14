@@ -401,10 +401,7 @@ impl GatewaySessionClient {
         session_id: &str,
         query: &vw_api_session::GatewaySessionDiffQuery,
     ) -> Result<vw_api_session::GatewaySessionChangeSummary, String> {
-        let pairs = session_diff_query(query);
-        if query.message_id.as_deref().is_some_and(|id| id.trim().is_empty()) {
-            return Err("messageID must not be empty".into());
-        }
+        let pairs = session_change_query(query)?;
         self.transport.get_json(&format!("{}/changes/summary", session_path(session_id)?), &pairs).await
     }
 
@@ -413,16 +410,14 @@ impl GatewaySessionClient {
         session_id: &str,
         query: &vw_api_session::GatewaySessionChangeDetailQuery,
     ) -> Result<vw_api_session::GatewaySessionChangeDetails, String> {
-        let mut pairs = session_diff_query(&query.query);
+        let mut pairs = session_change_query(&query.query)?;
         if let Some(id) = &query.file_id {
             if id.trim().is_empty() {
                 return Err("fileID must not be empty".into());
             }
             pairs.push(("fileID".into(), id.clone()));
         }
-        if query.query.message_id.as_deref().is_some_and(|id| id.trim().is_empty()) {
-            return Err("messageID must not be empty".into());
-        }
+
         self.transport.get_json(&format!("{}/changes/details", session_path(session_id)?), &pairs).await
     }
 
@@ -630,6 +625,13 @@ fn session_message_page_query(query: &GatewaySessionMessagePageQuery) -> Vec<(St
         },
     ));
     pairs
+}
+
+fn session_change_query(query: &GatewaySessionDiffQuery) -> Result<Vec<(String, String)>, String> {
+    if query.message_id.as_deref().is_some_and(|id| id.trim().is_empty()) {
+        return Err("messageID must not be empty".into());
+    }
+    Ok(session_diff_query(query))
 }
 
 fn session_diff_query(query: &GatewaySessionDiffQuery) -> Vec<(String, String)> {

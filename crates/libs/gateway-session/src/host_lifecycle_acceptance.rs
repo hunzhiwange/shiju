@@ -573,6 +573,63 @@ pub async fn session_ops_cover_diff_summary_reset_and_title_errors<H: SessionHos
     .expect("diff should return an empty list outside git changes");
     assert!(diffs.is_empty());
 
+    let query =
+        GatewaySessionDiffQuery { directory: Some(info.directory.clone()), message_id: None };
+    let Json(summary) =
+        session_change_summary::<H>(Path(info.id.clone()), Query(query.clone()), HeaderMap::new())
+            .await
+            .unwrap();
+    assert_eq!(summary.coverage, SessionChangeCoverage::Unavailable);
+    let canonical = project_path.canonicalize().unwrap();
+    let binding = session_engine::turn_history::bind_turn(
+        &H::current_tenant_scope(),
+        &info.project_id,
+        canonical.to_str().unwrap(),
+        &info.id,
+        "live-user",
+        "live-reply",
+    );
+    binding.incomplete();
+    let Json(live) = session_change_summary::<H>(
+        Path(info.id.clone()),
+        Query(GatewaySessionDiffQuery { message_id: Some("live-reply".into()), ..query.clone() }),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(live.scope, SessionChangeScope::Turn { message_id: "live-user".into() });
+    assert_eq!(live.coverage, SessionChangeCoverage::Partial);
+    assert_eq!(Some(live.revision), binding.committed_revision());
+    drop(binding);
+    let Json(reconnected) = session_change_details::<H>(
+        Path(info.id.clone()),
+        Query(GatewaySessionChangeDetailQuery { query, file_id: None }),
+        HeaderMap::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(reconnected.revision, live.revision);
+    assert_eq!(reconnected.scope, SessionChangeScope::Session);
+    assert_eq!(reconnected.coverage, SessionChangeCoverage::Partial);
+    let other = TempDir::new().unwrap();
+    for (id, directory, message_id) in [
+        (info.id.clone(), other.path().to_string_lossy().into_owned(), None),
+        ("missing".into(), info.directory.clone(), None),
+        (info.id.clone(), info.directory.clone(), Some("wrong".into())),
+    ] {
+        let invalid = GatewaySessionDiffQuery { directory: Some(directory), message_id };
+        assert!(
+            session_change_details::<H>(
+                Path(id.clone()),
+                Query(GatewaySessionChangeDetailQuery { query: invalid.clone(), file_id: None }),
+                HeaderMap::new(),
+            )
+            .await
+            .is_err()
+        );
+        assert!(session_diff::<H>(Path(id), Query(invalid), HeaderMap::new()).await.is_err());
+    }
+
     let summarize_error = session_summarize::<H>(
         Path(info.id.clone()),
         Query(query_for(project_path)),

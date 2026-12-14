@@ -1,7 +1,8 @@
 use super::*;
-use agent_project::instance;
 use crate::message;
-use std::fs;
+use agent_project::instance;
+use serde_json::json;
+use std::{fs, path::PathBuf};
 
 fn user_message_with_summary(
     id: &str,
@@ -114,13 +115,11 @@ fn inputs_deserialize_gateway_field_names_and_optional_message_id() {
 fn error_conversions_preserve_categories_and_display_messages() {
     let session: Error = crate::session_lifecycle::Error::NoProjectContext.into();
     let snapshot: Error = snapshot::Error::Git("invalid snapshot".to_string()).into();
-    let llm: Error =
-        llm_runtime::Error::ProviderNotFound("missing-provider".to_string()).into();
-    let storage: Error =
-        agent_storage::Error::NotFound(agent_storage::NotFoundError {
-            message: "missing record".to_string(),
-        })
-        .into();
+    let llm: Error = llm_runtime::Error::ProviderNotFound("missing-provider".to_string()).into();
+    let storage: Error = agent_storage::Error::NotFound(agent_storage::NotFoundError {
+        message: "missing record".to_string(),
+    })
+    .into();
 
     assert!(matches!(&session, Error::Session(_)));
     assert!(matches!(&snapshot, Error::Snapshot(_)));
@@ -130,301 +129,6 @@ fn error_conversions_preserve_categories_and_display_messages() {
     assert_eq!(snapshot.to_string(), "invalid snapshot");
     assert_eq!(llm.to_string(), "provider not found: missing-provider");
     assert_eq!(storage.to_string(), "missing record");
-}
-
-#[test]
-fn file_diffs_from_patch_parts_counts_unique_files() {
-    let messages = vec![message::WithParts {
-        info: message::Info::User(Box::new(message::UserInfo {
-            id: "msg_1".to_string(),
-            session_id: "ses_1".to_string(),
-            time: message::UserTime { created: 1 },
-            summary: None,
-            agent: "gateway".to_string(),
-            model: message::ModelRef { provider_id: String::new(), model_id: String::new() },
-            system: None,
-            tools: None,
-            variant: None,
-        })),
-        parts: vec![
-            message::Part::Patch(message::PatchPart {
-                base: message::PartBase {
-                    id: "prt_1".to_string(),
-                    session_id: "ses_1".to_string(),
-                    message_id: "msg_1".to_string(),
-                },
-                hash: "tree_1".to_string(),
-                files: vec!["src/main.rs".to_string(), "src/lib.rs".to_string()],
-                additions: None,
-                deletions: None,
-            }),
-            message::Part::Patch(message::PatchPart {
-                base: message::PartBase {
-                    id: "prt_2".to_string(),
-                    session_id: "ses_1".to_string(),
-                    message_id: "msg_1".to_string(),
-                },
-                hash: "tree_2".to_string(),
-                files: vec!["src/main.rs".to_string()],
-                additions: None,
-                deletions: None,
-            }),
-        ],
-    }];
-
-    let diffs = file_diffs_from_patch_parts(&messages);
-
-    assert_eq!(diffs.len(), 2);
-    assert!(diffs.iter().any(|diff| diff.file == "src/main.rs"));
-    assert!(diffs.iter().any(|diff| diff.file == "src/lib.rs"));
-    assert!(diffs.iter().all(|diff| {
-        diff.before.is_empty()
-            && diff.after.is_empty()
-            && diff.additions == 0
-            && diff.deletions == 0
-            && diff.status == Some(snapshot::DiffStatus::Modified)
-    }));
-}
-
-#[test]
-fn file_diffs_from_patch_parts_ignores_other_parts() {
-    let messages = vec![user_message_with_summary(
-        "msg_1",
-        Vec::new(),
-        vec![message::Part::StepStart(message::StepStartPart {
-            base: part_base("prt_1", "msg_1"),
-            snapshot: None,
-        })],
-    )];
-
-    assert!(file_diffs_from_patch_parts(&messages).is_empty());
-}
-
-#[test]
-fn file_diffs_from_message_summaries_sums_changed_files() {
-    let messages = vec![
-        user_message_with_summary(
-            "msg_1",
-            vec![modified_file_diff("src/main.rs", 2, 1), modified_file_diff("src/lib.rs", 1, 0)],
-            Vec::new(),
-        ),
-        user_message_with_summary(
-            "msg_2",
-            vec![modified_file_diff("src/main.rs", 3, 2)],
-            vec![message::Part::Patch(message::PatchPart {
-                base: message::PartBase {
-                    id: "prt_1".to_string(),
-                    session_id: "ses_1".to_string(),
-                    message_id: "msg_2".to_string(),
-                },
-                hash: "tree_1".to_string(),
-                files: vec!["src/main.rs".to_string(), "src/new.rs".to_string()],
-                additions: None,
-                deletions: None,
-            })],
-        ),
-    ];
-
-    let diffs = file_diffs_from_message_summaries(&messages);
-
-    let main = diffs.iter().find(|diff| diff.file == "src/main.rs").unwrap();
-    let lib = diffs.iter().find(|diff| diff.file == "src/lib.rs").unwrap();
-    let new = diffs.iter().find(|diff| diff.file == "src/new.rs").unwrap();
-    assert_eq!(main.additions, 5);
-    assert_eq!(main.deletions, 3);
-    assert_eq!(lib.additions, 1);
-    assert_eq!(lib.deletions, 0);
-    assert_eq!(new.additions, 0);
-    assert_eq!(new.deletions, 0);
-}
-
-#[test]
-fn file_diffs_from_message_summaries_skips_assistants_and_missing_summaries() {
-    let mut without_summary = user_message_with_summary(
-        "msg_1",
-        vec![modified_file_diff("ignored.rs", 1, 1)],
-        Vec::new(),
-    );
-    let message::Info::User(user) = &mut without_summary.info else { unreachable!() };
-    user.summary = None;
-
-    let diffs =
-        file_diffs_from_message_summaries(&[assistant_message("msg_2", "msg_1"), without_summary]);
-
-    assert!(diffs.is_empty());
-}
-
-#[test]
-fn summary_from_diffs_totals_counts_and_file_count() {
-    let summary = summary_from_diffs(&[
-        modified_file_diff("src/main.rs", 4, 2),
-        modified_file_diff("src/lib.rs", 1, 3),
-    ]);
-
-    assert_eq!(summary.additions, 5);
-    assert_eq!(summary.deletions, 5);
-    assert_eq!(summary.files, 2);
-    assert!(summary.diffs.is_none());
-}
-
-#[test]
-fn summary_from_empty_diffs_returns_zero_totals() {
-    let summary = summary_from_diffs(&[]);
-
-    assert_eq!(summary.additions, 0);
-    assert_eq!(summary.deletions, 0);
-    assert_eq!(summary.files, 0);
-    assert!(summary.diffs.is_none());
-}
-
-#[test]
-fn summary_from_persisted_patch_stats_accumulates_all_rounds_and_unique_files() {
-    let mut first = assistant_message("msg_2", "msg_1");
-    first.parts = vec![message::Part::Patch(message::PatchPart {
-        base: part_base("prt_1", "msg_2"),
-        hash: "tree_1".to_string(),
-        files: vec!["src/main.rs".to_string(), "src/lib.rs".to_string()],
-        additions: Some(5),
-        deletions: Some(2),
-    })];
-    let mut second = assistant_message("msg_4", "msg_3");
-    second.parts = vec![message::Part::Patch(message::PatchPart {
-        base: part_base("prt_2", "msg_4"),
-        hash: "tree_2".to_string(),
-        files: vec!["src/main.rs".to_string()],
-        additions: Some(3),
-        deletions: Some(4),
-    })];
-
-    let summary =
-        summary_from_persisted_patch_stats(&[first, second]).expect("persisted patch stats");
-
-    assert_eq!(summary.additions, 8);
-    assert_eq!(summary.deletions, 6);
-    assert_eq!(summary.files, 2);
-    assert!(summary.diffs.is_none());
-}
-
-#[test]
-fn summary_from_persisted_patch_stats_ignores_legacy_or_incomplete_stats() {
-    let mut legacy = assistant_message("msg_2", "msg_1");
-    legacy.parts = vec![message::Part::Patch(message::PatchPart {
-        base: part_base("prt_1", "msg_2"),
-        hash: "tree_1".to_string(),
-        files: vec!["src/main.rs".to_string()],
-        additions: None,
-        deletions: None,
-    })];
-    let mut incomplete = assistant_message("msg_4", "msg_3");
-    incomplete.parts = vec![message::Part::Patch(message::PatchPart {
-        base: part_base("prt_2", "msg_4"),
-        hash: "tree_2".to_string(),
-        files: vec!["src/lib.rs".to_string()],
-        additions: Some(9),
-        deletions: None,
-    })];
-
-    assert!(summary_from_persisted_patch_stats(&[legacy, incomplete]).is_none());
-}
-
-#[test]
-fn instance_paths_use_safe_fallbacks_without_project_context() {
-    assert_eq!(instance_directory_opt(), None);
-    assert_eq!(worktree_path(), PathBuf::from("."));
-}
-
-#[test]
-fn merge_file_diff_accumulates_and_preserves_useful_fields() {
-    let mut diffs = vec![snapshot::FileDiff {
-        file: "src/main.rs".to_string(),
-        before: String::new(),
-        after: "old".to_string(),
-        additions: 1,
-        deletions: 2,
-        status: None,
-    }];
-
-    merge_file_diff(
-        &mut diffs,
-        &snapshot::FileDiff {
-            file: "src/main.rs".to_string(),
-            before: "before".to_string(),
-            after: "after".to_string(),
-            additions: 3,
-            deletions: 4,
-            status: Some(snapshot::DiffStatus::Modified),
-        },
-    );
-
-    assert_eq!(diffs.len(), 1);
-    assert_eq!(diffs[0].additions, 4);
-    assert_eq!(diffs[0].deletions, 6);
-    assert_eq!(diffs[0].before, "before");
-    assert_eq!(diffs[0].after, "after");
-    assert_eq!(diffs[0].status, Some(snapshot::DiffStatus::Modified));
-}
-
-#[test]
-fn merge_file_diff_preserves_existing_fields_and_appends_new_files() {
-    let mut diffs = vec![snapshot::FileDiff {
-        file: "src/main.rs".to_string(),
-        before: "original-before".to_string(),
-        after: "original-after".to_string(),
-        additions: 1,
-        deletions: 2,
-        status: Some(snapshot::DiffStatus::Added),
-    }];
-
-    merge_file_diff(
-        &mut diffs,
-        &snapshot::FileDiff {
-            file: "src/main.rs".to_string(),
-            before: "ignored-before".to_string(),
-            after: String::new(),
-            additions: 3,
-            deletions: 4,
-            status: Some(snapshot::DiffStatus::Deleted),
-        },
-    );
-    merge_file_diff(&mut diffs, &modified_file_diff("src/lib.rs", 5, 6));
-
-    assert_eq!(diffs.len(), 2);
-    assert_eq!(diffs[0].before, "original-before");
-    assert_eq!(diffs[0].after, "original-after");
-    assert_eq!(diffs[0].additions, 4);
-    assert_eq!(diffs[0].deletions, 6);
-    assert_eq!(diffs[0].status, Some(snapshot::DiffStatus::Added));
-    assert_eq!(diffs[1].file, "src/lib.rs");
-}
-
-#[test]
-fn unquote_git_path_decodes_octal_common_escapes_and_leaves_plain_text() {
-    assert_eq!(unquote_git_path(r#""caf\303\251.txt""#), "café.txt");
-    assert_eq!(unquote_git_path(r#""dir\nfile\t\"quoted\".md""#), "dir\nfile\t\"quoted\".md");
-    assert_eq!(unquote_git_path("plain.txt"), "plain.txt");
-}
-
-#[test]
-fn unquote_git_path_handles_dangling_unknown_and_invalid_utf8_escapes() {
-    assert_eq!(unquote_git_path(r#""trail\\""#), "trail\\");
-    assert_eq!(unquote_git_path(r#""\z\b\f\v""#), "z\u{0008}\u{000c}\u{000b}");
-    assert_eq!(unquote_git_path(r#""bad\377utf8""#), "bad�utf8");
-    assert_eq!(unquote_git_path(r#""""#), "");
-}
-
-#[test]
-fn unquote_git_path_handles_trimmed_quotes_octal_widths_and_carriage_return() {
-    assert_eq!(unquote_git_path("  \"spaced path\"  "), "spaced path");
-    assert_eq!(unquote_git_path(r#""\1\12\1018""#), "\u{0001}\nA8");
-    assert_eq!(unquote_git_path(r#""line\rslash\\end""#), "line\rslash\\end");
-    assert_eq!(unquote_git_path("\"trail\\\""), "trail\\");
-    assert_eq!(unquote_git_path("\""), "\"");
-}
-
-#[test]
-fn unquote_git_path_preserves_unquoted_whitespace_and_decodes_literal_unicode() {
-    assert_eq!(unquote_git_path("  plain.txt  "), "  plain.txt  ");
-    assert_eq!(unquote_git_path(r#""目录/文件.rs""#), "目录/文件.rs");
 }
 
 #[test]
@@ -446,7 +150,7 @@ fn extra_handles_empty_input_and_last_duplicate_value_wins() {
 }
 
 #[test]
-fn compute_diff_uses_message_summary_and_patch_fallback_without_snapshots() {
+fn scoped_session_diff_rejects_legacy_patch_and_summary_fallbacks() {
     let messages = vec![user_message_with_summary(
         "msg_1",
         vec![modified_file_diff("src/main.rs", 2, 1)],
@@ -465,8 +169,7 @@ fn compute_diff_uses_message_summary_and_patch_fallback_without_snapshots() {
 
     let diffs = compute_diff(&messages).expect("diffs");
 
-    assert!(diffs.iter().any(|diff| diff.file == "src/main.rs" && diff.additions == 2));
-    assert!(diffs.iter().any(|diff| diff.file == "src/extra.rs" && diff.additions == 0));
+    assert!(diffs.is_empty());
 }
 
 #[test]
@@ -477,7 +180,7 @@ fn compute_diff_empty_messages_returns_no_diffs() {
 }
 
 #[test]
-fn compute_diff_incomplete_snapshot_pairs_use_message_summary_fallback() {
+fn scoped_session_diff_never_combines_unrelated_turns_or_incomplete_snapshots() {
     let start_only = user_message_with_summary(
         "msg_1",
         vec![modified_file_diff("start.rs", 1, 0)],
@@ -498,13 +201,9 @@ fn compute_diff_incomplete_snapshot_pairs_use_message_summary_fallback() {
         })],
     );
 
-    let start_diffs = compute_diff(&[start_only]).expect("start fallback");
-    let finish_diffs = compute_diff(&[finish_only]).expect("finish fallback");
-
-    assert_eq!(start_diffs.len(), 1);
-    assert_eq!(start_diffs[0].file, "start.rs");
-    assert_eq!(finish_diffs.len(), 1);
-    assert_eq!(finish_diffs[0].file, "finish.rs");
+    assert!(compute_diff(std::slice::from_ref(&start_only)).unwrap().is_empty());
+    assert!(compute_diff(std::slice::from_ref(&finish_only)).unwrap().is_empty());
+    assert!(compute_diff(&[start_only, finish_only]).is_err());
 }
 
 #[tokio::test]
@@ -530,72 +229,35 @@ async fn diff_missing_storage_returns_empty_list() {
     assert!(diffs.is_empty());
 }
 
-#[tokio::test]
-async fn diff_reads_unquotes_and_rewrites_persisted_diff_paths() {
-    let session_id = format!("summary-diff-{}", std::process::id());
-    let stored = vec![snapshot::FileDiff {
-        file: r#""caf\303\251.txt""#.to_string(),
-        before: String::new(),
-        after: String::new(),
-        additions: 1,
-        deletions: 0,
-        status: Some(snapshot::DiffStatus::Added),
-    }];
-    agent_storage::write(&["session_diff", &session_id], &stored).await.unwrap();
+fn isolated_storage(test: &str) -> bool {
+    const CHILD: &str = "SHIJU_SCOPED_DIFF_TEST";
+    if std::env::var(CHILD).as_deref() == Ok(test) {
+        return false;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg(format!("{}::{test}", module_path!().split_once("::").unwrap().1))
+        .args(["--exact", "--test-threads=1"])
+        .env(CHILD, test)
+        .env("VIBEWINDOW_TEST_HOME", root.path())
+        .env("VIBEWINDOW_TEST_ROOT", root.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(root.path().join("verified").exists());
+    true
+}
 
-    let diffs = diff(DiffInput { session_id: session_id.clone(), message_id: None }).await;
-
-    assert_eq!(diffs[0].file, "café.txt");
-    let rewritten =
-        agent_storage::read::<Vec<snapshot::FileDiff>>(&["session_diff", &session_id])
-            .await
-            .unwrap();
-    assert_eq!(rewritten[0].file, "café.txt");
+fn mark_verified() {
+    let root = PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
+    fs::write(root.join("verified"), []).unwrap();
 }
 
 #[tokio::test]
-async fn diff_recomputes_stale_empty_cache_from_session_messages() {
-    let session_id = format!("summary-diff-stale-cache-{}", std::process::id());
-    let message_id = format!("msg-stale-cache-{}", std::process::id());
-    let part_id = format!("prt-stale-cache-{}", std::process::id());
-    let info = message::Info::User(Box::new(message::UserInfo {
-        id: message_id.clone(),
-        session_id: session_id.clone(),
-        time: message::UserTime { created: 1 },
-        summary: None,
-        agent: "gateway".to_string(),
-        model: message::ModelRef { provider_id: String::new(), model_id: String::new() },
-        system: None,
-        tools: None,
-        variant: None,
-    }));
-    let part = message::Part::Patch(message::PatchPart {
-        base: message::PartBase { id: part_id, session_id: session_id.clone(), message_id },
-        hash: "tree-stale-cache".to_string(),
-        files: vec!["demo/111.md".to_string()],
-        additions: None,
-        deletions: None,
-    });
-
-    message::update_message(&info).await.expect("persist message");
-    message::update_part(&part).await.expect("persist patch part");
-    storage::write(&["session_diff", &session_id], &Vec::<snapshot::FileDiff>::new())
-        .await
-        .expect("persist empty diff cache");
-
-    let diffs =
-        recompute_session_diff_for_read(&session_id).await.expect("recompute persisted messages");
-
-    assert_eq!(diffs.len(), 1);
-    assert_eq!(diffs[0].file, "demo/111.md");
-
-    let read_diffs = diff(DiffInput { session_id, message_id: None }).await;
-    assert_eq!(read_diffs.len(), 1);
-    assert_eq!(read_diffs[0].file, "demo/111.md");
-}
-
-#[tokio::test]
-async fn diff_fallback_includes_untracked_file_as_added() {
+async fn scoped_session_diff_ignores_unowned_workspace_changes() {
+    if isolated_storage("scoped_session_diff_ignores_unowned_workspace_changes") {
+        return;
+    }
     use agent_snapshot as snapshot;
 
     let _env_guard = {
@@ -707,13 +369,7 @@ async fn diff_fallback_includes_untracked_file_as_added() {
 
             let diffs = diff(DiffInput { session_id: session_id.clone(), message_id: None }).await;
 
-            let untracked_diff = diffs
-                .iter()
-                .find(|d| d.file == "untracked.txt")
-                .expect("untracked.txt should be in diffs");
-            assert_eq!(untracked_diff.status, Some(snapshot::DiffStatus::Added));
-            assert_eq!(untracked_diff.after, "new content\n");
-            assert!(untracked_diff.additions > 0);
+            assert!(diffs.is_empty());
 
             for part in &user_msg.parts {
                 message::remove_part(&session_id, &message_id, part.id())
@@ -725,4 +381,106 @@ async fn diff_fallback_includes_untracked_file_as_added() {
     })
     .await
     .expect("instance provide");
+    mark_verified();
+}
+
+#[tokio::test]
+async fn scoped_session_diff_preserves_turns_after_net_empty_and_ignores_old_cache() {
+    if isolated_storage("scoped_session_diff_preserves_turns_after_net_empty_and_ignores_old_cache")
+    {
+        return;
+    }
+    use crate::turn_history::{bind_turn, collect, remove_history};
+    use tool_types::{FileDeltaScope, FileState, record_committed_file_delta};
+    use vw_api_session::SessionChangeCoverage;
+
+    let tmp = tempfile::tempdir().unwrap();
+    instance::provide(tmp.path(), None, move || {
+        Box::pin(async move {
+            let session = format!("ses_{}", uuid::Uuid::new_v4());
+            let tenant = session_store::ui_store::current_tenant_scope();
+            let project = crate::session_lifecycle::project_id().unwrap();
+            let dir = instance::directory();
+            let path = PathBuf::from(&dir).join("note");
+            fs::write(&path, "one\n").unwrap();
+            let query = |id: Option<&str>| DiffInput {
+                session_id: session.clone(),
+                message_id: id.map(str::to_owned),
+            };
+            storage::write(&["session_diff", &session], &vec![modified_file_diff("old", 8, 4)])
+                .await
+                .unwrap();
+            assert!(diff(query(None)).await.is_empty());
+            assert_eq!(
+                changes(query(None)).await.unwrap().details().coverage,
+                SessionChangeCoverage::Unavailable
+            );
+            for (user, assistant, before, after) in
+                [("u1", "a1", "one\n", "two\n"), ("u2", "a2", "two\n", "one\n")]
+            {
+                let mut msg = user_message_with_summary(user, vec![], vec![]).info;
+                msg.set_session_id(&session);
+                message::update_message(&msg).await.unwrap();
+                let mut reply = assistant_message(assistant, user).info;
+                reply.set_session_id(&session);
+                message::update_message(&reply).await.unwrap();
+                let binding = bind_turn(&tenant, &project, &dir, &session, user, assistant);
+                assert_eq!(binding.committed_revision(), None);
+                let batch = collect(&tenant, &project, &dir, &session, assistant).unwrap();
+                let scope =
+                    FileDeltaScope::new(&PathBuf::from(&dir), assistant, move |d| batch.record(d));
+                scope.sync_scope(|| {
+                    fs::write(&path, after).unwrap();
+                    record_committed_file_delta(
+                        &path,
+                        FileState::Text(before.into()),
+                        None,
+                        FileState::Text(after.into()),
+                    );
+                });
+                assert!(binding.committed_revision().is_some());
+                let current = changes(query(Some(assistant))).await.unwrap().details();
+                assert_eq!(Some(current.revision), binding.committed_revision());
+                assert_eq!(current.files.len(), 1);
+            }
+            let original = message::get(&session, "u1").await.unwrap();
+            summarize_message(&session, "u1", &[original]).await.unwrap();
+            let message::Info::User(user) = message::get(&session, "u1").await.unwrap().info else {
+                panic!("expected user message");
+            };
+            let summary = user.summary.unwrap();
+            assert_eq!(summary.diffs[0].additions, 1);
+            assert!(summary.diffs[0].before.is_empty() && summary.diffs[0].after.is_empty());
+            let first = diff(query(Some("a1"))).await;
+            let mut detail = changes(query(Some("u1"))).await.unwrap().details();
+            let stats = totals(&detail).unwrap();
+            assert_eq!((stats.files, stats.additions, stats.deletions), (1, 1, 1));
+            detail.files[0].file.counts = None;
+            assert!(totals(&detail).is_none());
+            assert_eq!(first[0].before, "one\n");
+            assert_eq!(first[0].after, "two\n");
+            assert_eq!(diff(query(Some("u2"))).await[0].after, "one\n");
+            assert!(changes(query(Some("wrong"))).await.is_err());
+            let net = changes(query(None)).await.unwrap().details();
+            assert_eq!(net.coverage, SessionChangeCoverage::Complete);
+            assert_eq!(net.revision, 2);
+            assert!(net.files.is_empty());
+            assert_eq!(totals(&net).unwrap().files, 0);
+            assert!(diff(query(None)).await.is_empty());
+            let _binding = bind_turn(&tenant, &project, &dir, &session, "live", "pending");
+            _binding.incomplete();
+            let live = changes(query(Some("pending"))).await.unwrap().details();
+            assert_eq!(live.coverage, SessionChangeCoverage::Partial);
+            assert!(live.files.is_empty());
+            assert!(totals(&live).is_none());
+            remove_history(&tenant, &project, &dir, &session).unwrap();
+            for id in ["a1", "a2", "u1", "u2"] {
+                message::remove_message(&session, id).await.unwrap();
+            }
+            storage::remove(&["session_diff", &session]).await.unwrap();
+        })
+    })
+    .await
+    .unwrap();
+    mark_verified();
 }

@@ -1929,7 +1929,7 @@ async fn start_chat_producer<H: StreamHost>(
             let event_session = stream_session_id.clone();
             let event_root = root_dir.clone();
             let event_assistant = stream_message_ids.as_ref().map(|ids| ids.assistant_id.clone());
-            let _change_binding = stream_message_ids.as_ref().map(|ids| {
+            let change_binding = stream_message_ids.as_ref().map(|ids| {
                 let binding = session_engine::turn_history::bind_turn(
                     &tenant,
                     app_session_scope.as_deref().expect("persistent stream has project scope"),
@@ -2063,23 +2063,15 @@ async fn start_chat_producer<H: StreamHost>(
                 };
                 let mut summary_update = None;
                 let mut failed_turn_ids = None;
-                if matches!(ev, session_engine::processor_events::StreamEvent::PostToolRound { .. })
+                let refresh_changes = matches!(ev, session_engine::processor_events::StreamEvent::PostToolRound { .. })
                     || (preserve_structured_prompt
-                        && matches!(
-                            ev,
-                            session_engine::processor_events::StreamEvent::StepFinish { .. }
-                        ))
-                {
-                    let parts = patch_recorder
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .parts
-                        .clone();
+                        && matches!(ev, session_engine::processor_events::StreamEvent::StepFinish { .. }));
+                if refresh_changes && change_binding.is_some() {
                     match runtime_handle.block_on(H::with_tenant_scope(
                         tenant.clone(),
                         instance::provide_context(
                             project_context.clone(),
-                            H::refresh_stream_diff_summary(&stream_session_id, &parts),
+                            H::refresh_stream_diff_summary(&stream_session_id),
                         ),
                     )) {
                         Ok(summary) => summary_update = summary,
@@ -2350,6 +2342,21 @@ async fn start_chat_producer<H: StreamHost>(
                 }
                 let mut sink =
                     sink_for_run.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                // Use the resumable event channel. Repeat the last committed revision
+                // before the terminal event even if it was already sent mid-turn.
+                if (refresh_changes || terminal)
+                    && let Some(ids) = &stream_message_ids
+                    && let Some(revision) = change_binding.as_ref().and_then(|binding| binding.committed_revision())
+                {
+                    let update = vw_api_session::SessionChangeUpdated {
+                        session_id: stream_session_id.clone(),
+                        message_id: ids.user_id.clone(),
+                        revision,
+                    };
+                    let mut event = serde_json::json!(update);
+                    event["type"] = serde_json::json!("chat.session_change_updated");
+                    let _ = (sink.send)(event, false);
+                }
                 if let Some(summary) = summary_update {
                     let _ = (sink.send)(
                         serde_json::json!({
@@ -3060,18 +3067,13 @@ pub async fn persist_stream_chat_turn_for_agent<H: StreamHost>(
         H::now_ms(), session_id, query, assistant_text, model, usage, finish_reason,
         preallocated_ids, extra_assistant_parts, message_agent, assistant_error, processing_time,
     ).await?;
-    let summary =
-        if !extra_assistant_parts.iter().any(|part| !matches!(part, message::Part::Tool(_))) {
+    let summary = match H::refresh_stream_diff_summary(session_id).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            tracing::warn!(session_id, %error, "failed to persist session diff summary");
             None
-        } else {
-            match H::refresh_session_diff_summary(session_id).await {
-                Ok(summary) => Some(summary),
-                Err(error) => {
-                    tracing::warn!(session_id, %error, "failed to persist session diff summary");
-                    None
-                }
-            }
-        };
+        }
+    };
 
     Ok((assistant_id, user_id, summary))
 }

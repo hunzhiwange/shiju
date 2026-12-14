@@ -169,31 +169,72 @@ impl TurnDiffTracker {
             && self.paths.get(key).is_none_or(|entry| entry.current == *before)
     }
 
-    pub fn files(&mut self) -> Vec<SessionChangeFileDetail> {
+    fn net_paths(paths: &BTreeMap<Key, Entry>) -> Vec<(&Key, &Key)> {
         // A destination with its own baseline is an overwrite. Show the source
         // deletion and the destination update independently in that case.
         let mut pairs = BTreeMap::new();
-        for (key, entry) in &self.paths {
+        for (key, entry) in paths {
             if let Some(origin) = &entry.origin
                 && origin != key
                 && entry.baseline == FileState::Missing
-                && self.paths[origin].baseline != FileState::Missing
-                && self.paths[origin].current == FileState::Missing
+                && paths[origin].baseline != FileState::Missing
+                && paths[origin].current == FileState::Missing
             {
                 pairs.insert(origin, key);
             }
         }
         let destinations: BTreeSet<_> = pairs.values().copied().collect();
         let mut files = Vec::new();
-        for (left, entry) in &self.paths {
+        for (left, entry) in paths {
             if destinations.contains(left) {
                 continue;
             }
             let right = pairs.get(left).copied().unwrap_or(left);
-            let after = &self.paths[right].current;
+            let after = &paths[right].current;
             if left == right && &entry.baseline == after {
                 continue;
             }
+            files.push((left, right));
+        }
+        files
+    }
+
+    pub(crate) fn legacy_files(&self) -> Vec<agent_snapshot::FileDiff> {
+        use agent_snapshot::{DiffStatus, FileDiff};
+        let text = |state: &FileState| match state {
+            FileState::Text(value) => value.clone(),
+            _ => String::new(),
+        };
+        Self::net_paths(&self.paths)
+            .into_iter()
+            .filter_map(|(left, right)| {
+                let before = &self.paths[left].baseline;
+                let after = &self.paths[right].current;
+                let file = render(left, right, before, after).file;
+                let counts = file.counts?;
+                Some(FileDiff {
+                    file: file.path,
+                    before: text(before),
+                    after: text(after),
+                    additions: counts.additions as i64,
+                    deletions: counts.deletions as i64,
+                    status: Some(match file.status {
+                        SessionChangeStatus::Added => DiffStatus::Added,
+                        SessionChangeStatus::Deleted => DiffStatus::Deleted,
+                        SessionChangeStatus::Modified | SessionChangeStatus::Renamed => {
+                            DiffStatus::Modified
+                        }
+                    }),
+                })
+            })
+            .collect()
+    }
+
+    pub fn files(&mut self) -> Vec<SessionChangeFileDetail> {
+        let mut files = Vec::new();
+        for (left, right) in Self::net_paths(&self.paths) {
+            let entry = &self.paths[left];
+            let after = &self.paths[right].current;
             // The baseline is immutable. Reusing a source path can change
             // pairing without changing the destination's current content.
             if self.cache.get(right).is_none_or(|(cached, _)| cached != left) {

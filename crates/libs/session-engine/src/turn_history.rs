@@ -29,6 +29,7 @@ pub struct Snapshot {
 #[derive(Default)]
 struct Active {
     parents: BTreeMap<String, String>,
+    revisions: BTreeMap<String, u64>,
     deleted: bool,
 }
 
@@ -119,11 +120,22 @@ pub fn bind_turn(
 
 impl Drop for TurnBinding {
     fn drop(&mut self) {
-        self.store.active.lock().unwrap_or_else(|e| e.into_inner()).parents.remove(&self.assistant);
+        let mut active = self.store.active.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(user) = active.parents.remove(&self.assistant)
+            && !active.parents.values().any(|id| id == &user)
+        {
+            active.revisions.remove(&user);
+        }
     }
 }
 
 impl TurnBinding {
+    /// Only visible after the atomic rename has succeeded.
+    pub fn committed_revision(&self) -> Option<u64> {
+        let active = self.store.active.lock().unwrap_or_else(|e| e.into_inner());
+        active.revisions.get(active.parents.get(&self.assistant)?).copied()
+    }
+
     pub fn incomplete(&self) {
         if let Some(batch) = begin(self.store.clone(), &self.assistant) {
             batch.incomplete();
@@ -178,7 +190,7 @@ impl Drop for Pending {
         if deltas.is_empty() {
             return;
         }
-        let active = self.store.active.lock().unwrap_or_else(|e| e.into_inner());
+        let mut active = self.store.active.lock().unwrap_or_else(|e| e.into_inner());
         if active.deleted {
             return;
         }
@@ -190,12 +202,30 @@ impl Drop for Pending {
                 .track_batch("local", deltas.iter().cloned());
             history.session.track_batch("local", deltas);
             history.revision += 1;
-            self.store.save(&history)
+            self.store.save(&history)?;
+            active.revisions.insert(self.user.clone(), history.revision);
+            Ok(())
         });
         if result.is_err() {
             tracing::warn!("failed to persist session change history");
         }
     }
+}
+
+pub(crate) fn active_user(
+    tenant: &TenantScope,
+    project: &str,
+    directory: &str,
+    session: &str,
+    message: &str,
+) -> Option<String> {
+    let store = store(tenant, project, directory, session);
+    let active = store.active.lock().unwrap_or_else(|e| e.into_inner());
+    active
+        .parents
+        .get(message)
+        .or_else(|| active.parents.values().find(|id| id.as_str() == message))
+        .cloned()
 }
 
 pub fn read_history(
@@ -205,6 +235,18 @@ pub fn read_history(
     session: &str,
     user: Option<&str>,
 ) -> anyhow::Result<Option<Snapshot>> {
+    Ok(read_tracker(tenant, project, directory, session, user)?.map(|(revision, mut tracker)| {
+        Snapshot { revision, coverage: tracker.coverage(), files: tracker.files() }
+    }))
+}
+
+pub(crate) fn read_tracker(
+    tenant: &TenantScope,
+    project: &str,
+    directory: &str,
+    session: &str,
+    user: Option<&str>,
+) -> anyhow::Result<Option<(u64, TurnDiffTracker)>> {
     let store = store(tenant, project, directory, session);
     let active = store.active.lock().unwrap_or_else(|e| e.into_inner());
     if active.deleted {
@@ -216,17 +258,10 @@ pub fn read_history(
     }
     drop(active);
     let tracker = match user {
-        Some(id) => {
-            let Some(turn) = history.turns.get_mut(id) else { return Ok(None) };
-            turn
-        }
-        None => &mut history.session,
+        Some(id) => history.turns.remove(id),
+        None => Some(history.session),
     };
-    Ok(Some(Snapshot {
-        revision: history.revision,
-        coverage: tracker.coverage(),
-        files: tracker.files(),
-    }))
+    Ok(tracker.map(|tracker| (history.revision, tracker)))
 }
 
 pub(crate) fn remove_history(

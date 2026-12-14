@@ -52,7 +52,13 @@ pub(super) fn sync(
     path: &str,
     action: GitRemoteAction,
 ) -> Result<Option<GitTrackingStatus>, String> {
-    sync_inner(path, action).map_err(|error| error.to_string())
+    sync_inner(path, action).map_err(|error| {
+        if action == GitRemoteAction::Push && error.code() == git2::ErrorCode::NotFastForward {
+            "远端有新提交，请先拉取再推送".to_owned()
+        } else {
+            error.to_string()
+        }
+    })
 }
 
 fn sync_inner(
@@ -226,7 +232,18 @@ fn merge_for_pull(
     // 在内存中合并，分支与工作区仍由拉取流程统一检查和更新。
     let mut index = repo.merge_commits(&local, &upstream, None)?;
     if index.has_conflicts() {
-        return Err(git2::Error::from_str("拉取存在合并冲突，请手动合并远端分支"));
+        // Only preview conflicts. Never write conflict markers into the user's checkout.
+        let mut paths = Vec::new();
+        for conflict in index.conflicts()?.take(3) {
+            let conflict = conflict?;
+            if let Some(entry) = conflict.our.or(conflict.their).or(conflict.ancestor) {
+                paths.push(String::from_utf8_lossy(&entry.path).replace(char::is_control, " "));
+            }
+        }
+        return Err(git2::Error::from_str(&format!(
+            "拉取存在合并冲突，请手动合并远端分支。冲突示例：{}",
+            paths.join(", ")
+        )));
     }
     let signature = repo.signature().map_err(|_| {
         git2::Error::from_str("自动合并需要 Git 用户信息，请配置 user.name 和 user.email")

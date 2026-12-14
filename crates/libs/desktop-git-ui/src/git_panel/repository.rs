@@ -107,6 +107,8 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
         == app.context_path.as_deref();
     let enabled = valid && !state.loading && !state.remote_busy && !app.git_commit_in_progress;
     let snapshot = &state.snapshot;
+    let (ahead, behind) = snapshot.ahead_behind.unwrap_or_default();
+    let pull_first = valid && snapshot.upstream && behind > 0;
     let counts = if valid {
         snapshot
             .ahead_behind
@@ -129,17 +131,17 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
         ),
         action(
             Icon::CloudDownload,
-            i18n.__("拉取"),
+            if pull_first && ahead > 0 { i18n.__("拉取并合并") } else { i18n.__("拉取") },
             Message::RunRemote(RemoteAction::Pull),
             enabled && snapshot.upstream,
-            false
+            pull_first
         ),
         action(
             Icon::CloudUpload,
             if snapshot.upstream { i18n.__("推送") } else { i18n.__("发布分支") },
             Message::RunRemote(RemoteAction::Push),
-            enabled && snapshot.remote.is_some() && snapshot.branch.is_some(),
-            true
+            enabled && !pull_first && snapshot.remote.is_some() && snapshot.branch.is_some(),
+            !pull_first
         ),
         action(
             Icon::ArrowRepeat,

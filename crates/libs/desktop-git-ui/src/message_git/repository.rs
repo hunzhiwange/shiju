@@ -326,7 +326,8 @@ pub fn update(
                                 worktree_id: context.worktree_id,
                                 action,
                             })
-                            .await?;
+                            .await
+                            .map_err(desktop_i18n::git::remote_error)?;
                         if response.ok {
                             Ok(response.tracking)
                         } else {

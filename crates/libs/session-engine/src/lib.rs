@@ -66,6 +66,9 @@ pub mod runner_ingest;
 pub mod runner_todos;
 pub mod runner_todo_updates;
 pub mod turn_policy;
+pub mod turn_diff;
+#[cfg(test)]
+mod turn_diff_tests;
 pub mod tools_exec;
 pub mod tool_output;
 #[cfg(test)]

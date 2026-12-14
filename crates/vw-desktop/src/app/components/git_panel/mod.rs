@@ -29,6 +29,24 @@ fn map(message: page::Message) -> Message {
     }
 }
 pub fn view(app: &App) -> iced::Element<'_, Message> {
+    use desktop_session::session_gateway::changes::Load;
+    use crate::app::message::{chat::stream::changes, git::diff};
+    if let Some(ctx) = changes::context(app)
+        && let Some(panel) = app.session_state.changes.panel(&ctx)
+    {
+        let details = match app.session_state.changes.detail(&ctx, panel.turn(), None) {
+            Some(Load::Ready(data)) => Ok(data),
+            Some(Load::Failed) => Err("变更加载失败"),
+            _ => Err("正在加载变更"),
+        };
+        let epoch = panel.epoch;
+        return page::session_view(
+            desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+            panel,
+            diff::has_git(app, &ctx),
+            details,
+        ).map(move |action| diff::message(epoch, action));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = crate::app::workbench_projects::workspace_picker_target(app, true) {
         let title = desktop_workspace::basic::display_name_for_path(

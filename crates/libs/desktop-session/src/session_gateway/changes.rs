@@ -1,8 +1,10 @@
+use desktop_workspace::workspace_state::{ChangeAction, ChangePanel};
 use std::collections::HashMap;
 pub use vw_api_session::{SessionChangeCounts, SessionChangeCoverage};
 
 #[derive(Clone)]
 pub enum CardAction {
+    Panel { epoch: u64, action: ChangeAction },
     Toggle { context: ChangeContext, turn: String },
     Preview { context: ChangeContext, turn: String, file: String },
     Open { context: ChangeContext, turn: String, file: Option<String> },
@@ -11,6 +13,7 @@ pub enum CardAction {
 impl std::fmt::Debug for CardAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Panel { .. } => "Panel",
             Self::Toggle { .. } => "Toggle",
             Self::Preview { .. } => "Preview",
             Self::Open { .. } => "Open",
@@ -114,6 +117,7 @@ struct View {
 
 #[derive(Default)]
 pub struct SessionChanges {
+    panel: Option<ChangePanel>,
     context: Option<ChangeContext>,
     generation: u64,
     // None is the session net change, never an alias for the latest turn.
@@ -130,9 +134,35 @@ struct Preview {
 }
 
 impl SessionChanges {
+    pub fn panel(&self, ctx: &ChangeContext) -> Option<&ChangePanel> {
+        self.panel.as_ref().filter(|_| self.context.as_ref() == Some(ctx))
+    }
+
+    pub fn panel_mut(&mut self, ctx: &ChangeContext) -> Option<&mut ChangePanel> {
+        self.panel.as_mut().filter(|_| self.context.as_ref() == Some(ctx))
+    }
+
+    pub fn open_panel(&mut self, ctx: &ChangeContext, anchor: String, file: Option<String>, session: bool) {
+        self.select(ctx);
+        self.generation += 1;
+        let mut panel = ChangePanel::new(self.generation, anchor, file);
+        panel.session = session;
+        self.panel = Some(panel);
+    }
+
+    pub fn close_panel(&mut self) {
+        self.panel = None;
+    }
+
+    pub fn refresh_panel(&mut self, ctx: &ChangeContext) -> Option<ChangeRequest> {
+        let turn = self.panel(ctx)?.turn().map(str::to_owned);
+        Some(self.begin(ctx, turn.as_deref(), Target::Details(None)))
+    }
+
     fn select(&mut self, ctx: &ChangeContext) {
         if self.context.as_ref() != Some(ctx) {
             self.views.clear();
+            self.panel = None;
             self.preview = None;
             self.context = Some(ctx.clone());
         }
@@ -382,7 +412,19 @@ impl SessionChanges {
                     {
                         if matches!(&view.summary, Some((_, Load::Ready(s))) if s.revision != d.revision)
                         {
-                            view.summary = None;
+                            // Full details also carry the complete summary. A newer shared
+                            // revision must not make the historical card disappear.
+                            view.summary = if file.is_none() {
+                                Some((request.generation, Load::Ready(GatewaySessionChangeSummary {
+                                    session_id: d.session_id.clone(),
+                                    scope: d.scope.clone(),
+                                    revision: d.revision,
+                                    coverage: d.coverage,
+                                    files: d.files.iter().map(|item| item.file.clone()).collect(),
+                                })))
+                            } else {
+                                None
+                            };
                         }
                         view.revision = Some(d.revision);
                         Load::Ready(d)

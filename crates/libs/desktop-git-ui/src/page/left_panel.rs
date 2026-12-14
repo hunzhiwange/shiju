@@ -117,3 +117,14 @@ fn changes_summary(app: &ViewContext<'_>, i18n: I18n) -> Option<Element<'static,
 
 #[cfg(test)]
 pub(crate) use domain::traverse_commit_focus;
+
+pub(super) fn session_counts(
+    counts: Option<vw_api_session::SessionChangeCounts>,
+) -> Element<'static, desktop_workspace::workspace_state::ChangeAction> {
+    if let Some(c) = counts
+        && let (Ok(adds), Ok(dels)) = (c.additions.try_into(), c.deletions.try_into())
+    {
+        return desktop_chat_tools::card_style::change_pills(adds, dels);
+    }
+    text("—").size(13).into()
+}

@@ -43,3 +43,31 @@ pub(super) fn worktree_menu_toggle_message(open: bool) -> Message {
 pub(super) fn filter_options_toggle_message(open: bool) -> Message {
     super::view_messages::map(domain::filter_options_toggle_message(open))
 }
+
+pub(super) fn change_scopes(
+    i18n: desktop_i18n::I18n,
+    session: bool,
+    git: bool,
+) -> iced::Element<'static, desktop_workspace::workspace_state::ChangeAction> {
+    use desktop_ui_controls::system_settings_common::{
+        primary_action_btn_style, rounded_action_btn_style,
+    };
+    use desktop_workspace::workspace_state::ChangeAction;
+    use iced::widget::{button, row, text};
+    let scope = |title: &'static str, action, selected: bool| {
+        button(text(title).size(13))
+            .padding([5, 10])
+            .style(if selected { primary_action_btn_style } else { rounded_action_btn_style })
+            .on_press(action)
+    };
+    row![
+        scope(i18n.__("本次会话"), ChangeAction::Session, session),
+        scope(i18n.__("上一轮"), ChangeAction::Turn, !session),
+        git.then(|| scope("Git", ChangeAction::Git, false)),
+        scope(i18n.__("刷新"), ChangeAction::Refresh, false),
+    ]
+    .spacing(6)
+    .wrap()
+    .vertical_spacing(4)
+    .into()
+}

@@ -129,3 +129,72 @@ fn focus_file_resets_preview_state_and_opens_diff() {
     assert!(app.navigation_panels.show_diff);
     assert!(app.git.git_diff_file_menu.is_none());
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn change_panel_host_pins_original_turn_and_blocks_git_messages() {
+    use crate::app::message::{ChatMessage, chat::stream};
+    use desktop_session::session_gateway::changes::{CardAction, Load};
+    use desktop_workspace::workspace_state::ChangeAction;
+    let mut app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    app.navigation_tabs.project_path = Some(dir.path().to_string_lossy().into_owned());
+    app.session_state.active_session_id = Some("s".into());
+    app.git.git_changed_files = vec!["same.rs".into()];
+    app.navigation_tabs.active_preview_path = Some("old.rs".into());
+    let ctx = stream::changes::context(&app).unwrap();
+    let _ = stream::update(
+        &mut app,
+        ChatMessage::ChangeCard(CardAction::Open {
+            context: ctx.clone(),
+            turn: "old".into(),
+            file: Some("old-id".into()),
+        }),
+    );
+    assert!(app.navigation_tabs.active_preview_path.is_none());
+    assert!(app.file_manager.file_manager_show_changes);
+    assert!(app.navigation_panels.show_diff);
+    let panel = super::diff::panel(&app).unwrap();
+    assert_eq!(panel.turn(), Some("old"));
+    assert_eq!(panel.selected.as_deref(), Some("old-id"));
+    let epoch = panel.epoch;
+    assert!(matches!(
+        app.session_state.changes.detail(&ctx, Some("old"), None),
+        Some(Load::Loading)
+    ));
+    let _ = update(&mut app, GitMessage::ToggleStageFile("same.rs".into(), true));
+    let _ = update(&mut app, GitMessage::FocusFile("same.rs".into()));
+    assert!(app.git.staged_files_selected.is_empty() && app.git.git_focused_file.is_none());
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Session);
+    assert_eq!(super::diff::panel(&app).unwrap().turn(), None);
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn);
+    assert_eq!(super::diff::panel(&app).unwrap().turn(), None);
+    let epoch = super::diff::panel(&app).unwrap().epoch;
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn);
+    assert_eq!(super::diff::panel(&app).unwrap().turn(), Some("old"));
+    assert_eq!(app.git.git_changed_files, ["same.rs"]);
+    assert!(!dir.path().join(".git").exists());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn change_panel_host_failure_and_return_to_git() {
+    use crate::app::message::{ChatMessage, chat::stream};
+    use desktop_session::session_gateway::changes::Load;
+    use desktop_workspace::workspace_state::ChangeAction;
+    let mut app = test_app();
+    let dir = tempfile::tempdir().unwrap();
+    git2::Repository::init(dir.path()).unwrap();
+    app.navigation_tabs.project_path = Some(dir.path().to_string_lossy().into_owned());
+    app.session_state.active_session_id = Some("s".into());
+    let ctx = stream::changes::context(&app).unwrap();
+    let request = app.session_state.changes.details(&ctx, Some("u"), None).unwrap();
+    let _ = super::diff::open(&mut app, &ctx, "u".into(), None);
+    let _ = stream::update(&mut app, ChatMessage::SessionChangesLoaded(request.failed()));
+    assert!(matches!(app.session_state.changes.detail(&ctx, Some("u"), None), Some(Load::Failed)));
+    let epoch = super::diff::panel(&app).unwrap().epoch;
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Git);
+    assert!(super::diff::panel(&app).is_none());
+    let _ = update(&mut app, GitMessage::FocusFile("git.rs".into()));
+    assert_eq!(app.git.git_focused_file.as_deref(), Some("git.rs"));
+}

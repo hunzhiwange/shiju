@@ -222,7 +222,7 @@ pub fn view_file_manager_with_changes<'a>(
         scroll_tree(
             container(tree_list::build_changes_list_for(app, changes)).width(Length::Fill).into(),
             false,
-            None,
+            app.project_path.as_deref(),
         )
     } else {
         scroll_tree(

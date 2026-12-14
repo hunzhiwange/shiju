@@ -135,13 +135,12 @@ pub(super) fn on_card(
         CardAction::Preview { context, turn, file } if context == ctx => fetch(
             app.session_state.changes.request_preview(&ctx, &turn, &file).into_iter().collect(),
         ),
-        CardAction::Open { context, turn, file } if context == ctx => fetch(
-            app.session_state
-                .changes
-                .details(&ctx, Some(&turn), file.as_deref())
-                .into_iter()
-                .collect(),
-        ),
+        CardAction::Open { context, turn, file } if context == ctx => {
+            crate::app::message::git::diff::open(app, &ctx, turn, file)
+        }
+        CardAction::Panel { epoch, action } => {
+            crate::app::message::git::diff::action(app, epoch, action)
+        }
         _ => Task::none(),
     }
 }

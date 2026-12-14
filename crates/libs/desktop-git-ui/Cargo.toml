@@ -8,6 +8,8 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+desktop-chat-tools = { path = "../desktop-chat-tools" }
+vw-api-session = { path = "../api-session" }
 serde_json = "1"
 desktop-chat-view = { path = "../desktop-chat-view" }
 iced = { version = "0.14", features = ["advanced", "svg"] }
@@ -39,4 +41,3 @@ iced_runtime = "0.14"
 image = "0.25.9"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tempfile = "3"
-desktop-chat-tools = { path = "../desktop-chat-tools" }

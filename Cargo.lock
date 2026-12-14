@@ -6024,6 +6024,7 @@ dependencies = [
  "urlencoding",
  "vw-api-git",
  "vw-api-project",
+ "vw-api-session",
  "vw-gateway-client",
  "web-time",
 ]

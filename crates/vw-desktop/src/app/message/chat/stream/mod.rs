@@ -481,9 +481,12 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             let turn = reply.summary_turn().map(str::to_owned);
             if let Some(ctx) = changes::context(app)
                 && app.session_state.changes.apply(&ctx, reply)
-                && let Some(turn) = turn
             {
-                return changes::refresh_card(app, &turn);
+                let sync = crate::app::message::git::diff::sync(app, &ctx);
+                return match turn {
+                    Some(turn) => Task::batch([sync, changes::refresh_card(app, &turn)]),
+                    None => sync,
+                };
             }
             Task::none()
         }

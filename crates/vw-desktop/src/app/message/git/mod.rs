@@ -82,6 +82,21 @@ pub fn update(app: &mut App, message: GitMessage) -> Task<Message> {
 }
 
 pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) -> Task<Message> {
+    if source.is_inline() && diff::panel(app).is_some() {
+        match &message {
+            GitMessage::ToggleFullscreen | GitMessage::ToggleHalfFullscreen => {}
+            GitMessage::StageAllFinished(_) | GitMessage::CommitSelectedFinished(_) => {
+                app.git.git_commit_in_progress = false;
+                return Task::none();
+            }
+            GitMessage::RemoteFinished { .. } => {
+                app.git.git_repository.remote_busy = false;
+                app.git.git_repository.remote_action = None;
+                return Task::none();
+            }
+            _ => return Task::none(),
+        }
+    }
     match message {
         message @ (GitMessage::RemoteAnimationTick
         | GitMessage::ShowHistory(_)
@@ -117,8 +132,7 @@ mod refresh_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod repository_tests;
 
-#[cfg(test)]
-mod diff;
+pub(crate) mod diff;
 
 #[cfg(test)]
 mod modal;

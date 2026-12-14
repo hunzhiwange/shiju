@@ -420,3 +420,6 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 pub(crate) mod ops_tests;
+
+mod session_changes;
+pub use session_changes::{session_scroll_ids, session_view};
